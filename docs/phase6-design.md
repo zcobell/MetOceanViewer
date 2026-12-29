@@ -746,8 +746,9 @@ with its own answer; Refresh, its failure, and the way back; a product that is g
     pairs that others have with it;
   - an empty tray is no `SessionCompare`, whatever its range and measure are;
   - a layer's `core::SeriesSettings` are the same in the application and in a session, made for the
-    table that was read. A layer whose settings do not fit its columns is dropped
-    (`session_layer_dropped`), whatever the version of the file. The role and the color have a type on
+    table that was read. What is a height is for the registry to say, so the reader calls a shift what
+    this version does; a layer whose settings then do not fit its columns is left out
+    (`session_settings_unfit`), whatever the version of the file. The role and the color have a type on
     each side: `to_file` and `from_file` of `tests/app/test_session_layer.cpp` are for P14 to take,
     with the round trip of every setting. A session has two things that the application does not
     keep: `source`, the file's name beside the one the user gave, and a `kind` that may be absent;
@@ -828,9 +829,8 @@ told "the lines are in the wrong order", not "damaged".
   the registry knows by now wins over the `standard_name` beside it.
 - **What is dropped, whole.** An unknown token in a layer's columns drops that layer, never the one
   member: a height without its new datum would be a wrong height. So do settings that do not fit the
-  columns. An unknown network drops that
-  compared station or answer. Words that only inform (a layer's `kind`, `units`) read as nothing.
-  Indices are resolved before anything is dropped. Each has its warning.
+  columns (`session_settings_unfit`). An unknown network drops that compared station or answer. Words
+  that only inform (a layer's `kind`, `units`) read as nothing. Indices are resolved before anything is dropped. Each has its warning.
 - When anything was dropped, or the file's minor version is newer, the open file is `Partial`: the
   warning names what is missing, and Save becomes Save as, since it would destroy the rest.
 
@@ -949,7 +949,7 @@ then tries that folder for all the missing ones by name.
 | name, color, checked | layer name, own color (L11), shown |
 | unit multiplier, y shift | below |
 | x shift (hours) | the layer's time shift, but see below |
-| velocity and wind files | v4 drew the speed: the speed column (§2.4), which the y shift goes to |
+| velocity and wind files | v4 drew the speed, and so does v5, from the components (§2.4). Its y shift and factor are not carried over: the computed speed has no settings. A factor that only changes the unit needs nothing; any other, and a shift, is named in the import's report as not taken over |
 | plot title, axis labels, line style, y range, dates | not imported, and said so. The dates become the range asked for when "use all data" was off |
 
 **An ADCIRC row with an x shift waits for the user.** v4 read ADCIRC's cold start in the computer's
@@ -1055,7 +1055,8 @@ one leads.
   `uninsdeletevalue uninsdeletekeyifempty`; the entry that deletes the old value stays. The smoke
   test then checks them, and `docs/packaging.md` names them. To test on a Mac where v4 was chosen for
   `.mvs` first: it has to stay the choice.
-- P3 stays "1.0 draft" until P14 has saved every kind of layer.
+- P3 stays "1.0 draft" until P14 has saved every kind of layer and P16 has added the factor of a
+  column: what is added after that is a new minor version, named in `requires`.
 - **For P9,** from P4's review: `table.series()` and `table.column_of()` see the file and not the
   settings. Pairing by them would miss a stated quantity and compare values that are not shifted.
   `StationLayer` should offer the only way: a station's adjusted series, the adjusted meta, and
@@ -1067,10 +1068,10 @@ one leads.
   Decide which: another unit of the file means to read it again.
 - **For P14:** `StationLayer`, `MarkLayer` and `ProjectLayer` have no `==`, which "changed" (§6.5)
   needs. A scale that is imported (P16) has to be told in the row and the legend, "× 1.05" (§7).
-- **For P16:** the draft of the session format had a `scale` in a column, which nothing could apply;
-  it is gone. When a scale comes back while the format is a draft, it is a member of the column, between
-  `stated` and `shift`. Afterwards it is a new minor version that names it in `requires`, since an
-  older reader would draw other numbers.
+- **For P16:** a column's settings get a bare factor, `scale`, in `core::ColumnSettings` and in the
+  session format: finite, not 0, applied between `stated` and `shift`, and refused for a direction.
+  There is none until then. An earlier draft of the format had a factor with an offset, which `shift`
+  already is.
 - **To cut first:** P19, then P18.
 
 **The approved drawings** (D143) are outside the repository (D79): Add data's pane; Details in the light
@@ -1134,4 +1135,4 @@ To change as the packages are built. Done: `packaging.md` with `packaging/` for
 | `docs/v5-extras.md` item C | it says no interpolation in v5.0, and that `residual` serves model minus observed: §3.2 replaces both |
 | `docs/cli.md` | `convert` refuses session files; `hwm-stats`' default (D137) |
 | `docs/legacy-formats.md` §10 | the importer's defaults, once built |
-| `docs/session-format.md` | "draft" goes, once sessions are in the application (P14) |
+| `docs/session-format.md` | `scale` in a column (P16); then "draft" goes, once P14 and P16 are built |

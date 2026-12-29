@@ -351,7 +351,10 @@ constexpr std::array warning_codes{
                      "lines after the last station of the count were not "
                      "read"},
     Row<WarningCode>{WarningCode::session_layer_dropped,
-                     "a layer that this version cannot show was left out"},
+                     "a layer that needs a newer version was left out"},
+    Row<WarningCode>{WarningCode::session_settings_unfit,
+                     "a layer whose settings do not fit its data was left "
+                     "out"},
     Row<WarningCode>{
         WarningCode::session_station_dropped,
         "a compared station that this version cannot show was left out"},

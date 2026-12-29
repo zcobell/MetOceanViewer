@@ -495,28 +495,25 @@ TEST_CASE("a line that is not known", "[io][session]") {
 // Every word is known, and they do not go together: a height would be wrong.
 TEST_CASE("a layer whose settings do not fit its columns is left out",
           "[io][session]") {
-  constexpr std::string_view rebased =
-      R"({"rebase_m":0.11,"from":"NAVD88","onto":"MSL"})";
   constexpr std::string_view stated =
       R"({"quantity":"water_level_prediction","unit":"ft","datum":"MSL"})";
   struct Case {
-    std::string_view what;
+    std::string_view what;  // the column and the fault
     std::string_view is;
     std::string_view becomes;
   };
   const Case c = GENERATE_COPY(
-      Case{"the heights are on another datum", R"("from":"NAVD88")",
+      Case{"water_level: leaves_another_datum", R"("from":"NAVD88")",
            R"("from":"MLLW")"},
-      Case{"onto where they are", R"("onto":"MSL")", R"("onto":"NAVD88")"},
-      Case{"a height is raised, not added to", rebased, R"({"add":1})"},
-      Case{"what is no height is not raised", R"({"add":273.15})",
-           R"({"raise_m":1})"},
-      Case{"the file says the unit", R"("datum":"NAVD88","shift":{"rebase_m")",
+      Case{"water_level: same_datum", R"("onto":"MSL")", R"("onto":"NAVD88")"},
+      Case{"salt: not_a_height", R"({"add":273.15})", R"({"raise_m":1})"},
+      Case{"water_level: unit_known", R"("datum":"NAVD88","shift":{"rebase_m")",
            R"("datum":"NAVD88","stated":{"unit":"ft"},"shift":{"rebase_m")"},
-      Case{"another column is that", stated, R"({"quantity":"water_level"})"},
-      Case{"a unit of something else", stated,
+      Case{"value: quantity_taken", stated,
+           R"({"quantity":"water_level","unit":"ft"})"},
+      Case{"value: unit_of_another_kind", stated,
            R"({"quantity":"water_level_prediction","unit":"kt"})"},
-      Case{"no finite number of feet", R"({"raise_m":-0.5})",
+      Case{"value: not_finite", R"({"raise_m":-0.5})",
            R"({"raise_m":1.7e308})"});
   CAPTURE(c.what);
   const std::string_view version = GENERATE("1.0", "1.1");
@@ -524,7 +521,10 @@ TEST_CASE("a layer whose settings do not fit its columns is left out",
       parse(as_version(with(written(make::full()), c.is, c.becomes), version));
   REQUIRE(read.has_value());
   CHECK(read->value == without_its_run());
-  CHECK(has(read->warnings, WarningCode::session_layer_dropped, "Ike, run 3"));
+  CHECK(has(read->warnings, WarningCode::session_settings_unfit,
+            std::format("Ike, run 3: {}", c.what)));
+  CHECK_FALSE(std::ranges::contains(
+      read->warnings, WarningCode::session_layer_dropped, &io::Warning::code));
   CHECK(has(read->warnings, WarningCode::session_measure_replaced,
             "model_minus_observed"));
 }

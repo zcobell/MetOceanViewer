@@ -22,8 +22,11 @@
 #include "mov/core/meta.hpp"
 #include "mov/core/provider/coops.hpp"
 #include "mov/core/quantity.hpp"
+#include "mov/core/sample.hpp"
+#include "mov/core/series_settings.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/station_table.hpp"
+#include "mov/core/timeseries.hpp"
 #include "mov/core/to_vector.hpp"
 #include "mov/core/units.hpp"
 #include "mov/io/detail/station_catalog_text.hpp"
@@ -56,6 +59,26 @@ using mov::test::session::written;
 [[nodiscard]] const core::SeriesMeta& first_column(const SessionFile& session) {
   return std::get<io::SessionStations>(session.work.layers.at(0).data)
       .table->schema()[0];
+}
+
+[[nodiscard]] const core::SeriesSettings& settings_of(
+    const SessionFile& session) {
+  return std::get<io::SessionStations>(session.work.layers.at(0).data).settings;
+}
+[[nodiscard]] core::ColumnShift shift_of(const SessionFile& session,
+                                         core::ColumnIndex k) {
+  return must(settings_of(session).column(k).shift);
+}
+// What is drawn of column `k` of the first layer's first station.
+[[nodiscard]] std::vector<core::Sample> drawn_of(const SessionFile& session,
+                                                 core::ColumnIndex k) {
+  const auto& layer =
+      std::get<io::SessionStations>(session.work.layers.at(0).data);
+  const core::TimeSeries series =
+      core::adjusted(layer.table->series(core::StationIndex{0}, k),
+                     layer.settings, k)
+          .value();
+  return core::to_vector(series.samples());
 }
 
 // The tokens of a table, or of all enumerators up to `last`.
@@ -226,23 +249,80 @@ TEST_CASE("a quantity that the registry has learned", "[io][session]") {
     CHECK(read->warnings.empty());
   }
   SECTION("loses a datum that it cannot have") {
-    const std::string wind =
-        with_first(text, R"("quantity":"water_level","unit":"m")",
-                   R"("quantity":"wind_speed","unit":"m s-1")");
-    constexpr std::string_view rebased =
-        R"(,"shift":{"rebase_m":0.11,"from":"MSL","onto":"NAVD88"})";
-    // What was put on another datum is no height now: the layer goes.
-    const auto shifted = parse(wind);
-    REQUIRE(shifted.has_value());
-    CHECK(has(shifted->warnings, WarningCode::session_layer_dropped,
-              "Ike, run 3"));
-    const auto read = parse(with(wind, rebased, ""));
+    const auto read = parse(
+        with(with_first(text, R"("quantity":"water_level","unit":"m")",
+                        R"("quantity":"wind_speed","unit":"m s-1")"),
+             R"(,"shift":{"rebase_m":0.11,"from":"MSL","onto":"NAVD88"})", ""));
     REQUIRE(read.has_value());
     CHECK(first_column(read->value).quantity() ==
           core::QuantityId{core::Quantity::wind_speed});
     CHECK_FALSE(first_column(read->value).datum().has_value());
     CHECK(
         has(read->warnings, WarningCode::session_datum_dropped, "wind_speed"));
+  }
+}
+
+// Whether a series is a height is for the registry to say, and it says another
+// thing in another version: the shift is the same number.
+TEST_CASE("a shift is what this version calls it", "[io][session]") {
+  using core::LengthUnit;
+  constexpr std::string_view rebased =
+      R"({"rebase_m":0.11,"from":"MSL","onto":"NAVD88"})";
+  const std::string text = written(make::worked_example());
+  const std::vector<core::Sample> drawn =
+      drawn_of(make::worked_example(), core::ColumnIndex{0});
+
+  SECTION("a height of an older file that is none now") {
+    const std::string_view shift =
+        GENERATE_COPY(rebased, R"({"raise_m":0.11})");
+    const auto read = parse(with(with_first(text, R"("quantity":"water_level")",
+                                            R"("quantity":"wave_height")"),
+                                 rebased, shift));
+    REQUIRE(read.has_value());
+    CHECK(shift_of(read->value, core::ColumnIndex{0}) ==
+          core::ColumnShift{
+              core::PlainOffset{.by = 0.11, .unit = LengthUnit::meter}});
+    CHECK(drawn_of(read->value, core::ColumnIndex{0}) == drawn);
+    CHECK(
+        has(read->warnings, WarningCode::session_datum_dropped, "wave_height"));
+    CHECK(read->warnings.size() == 1);
+  }
+  SECTION("what a newer file adds to is a height here") {
+    // A token that this registry does not have can have a datum.
+    const auto read = parse(as_version(
+        with(with_first(text, R"("quantity":"water_level","unit":"m")",
+                        R"("quantity":"swell","unit":"m")"),
+             rebased, R"({"add":0.11})"),
+        "1.1"));
+    REQUIRE(read.has_value());
+    CHECK(shift_of(read->value, core::ColumnIndex{0}) ==
+          core::ColumnShift{core::Raise{.by = make::meters(0.11)}});
+    CHECK(drawn_of(read->value, core::ColumnIndex{0}) == drawn);
+    CHECK(read->warnings.size() == 1);  // that the file is newer
+  }
+  SECTION("in the unit that is stated, without the datum that is") {
+    const auto read = parse(with(written(make::full()),
+                                 R"("quantity":"water_level_prediction")",
+                                 R"("quantity":"wave_height")"));
+    REQUIRE(read.has_value());
+    const core::ColumnSettings column =
+        settings_of(read->value).column(core::ColumnIndex{2});
+    CHECK_FALSE(column.stated.datum.has_value());
+    CHECK(column.shift == std::optional{core::ColumnShift{core::PlainOffset{
+                              .by = make::meters(-0.5).as(LengthUnit::foot),
+                              .unit = LengthUnit::foot}}});
+    CHECK(
+        has(read->warnings, WarningCode::session_datum_dropped, "wave_height"));
+    CHECK(read->warnings.size() == 1);
+  }
+  SECTION("and what is no length stays what it was") {
+    // Nobody calls 0.11 m of a speed a shift: the layer goes.
+    const auto read =
+        parse(with_first(text, R"("quantity":"water_level","unit":"m")",
+                         R"("quantity":"wind_speed","unit":"m s-1")"));
+    REQUIRE(read.has_value());
+    CHECK(has(read->warnings, WarningCode::session_settings_unfit,
+              "Ike, run 3: wind_speed: not_a_height"));
   }
 }
 

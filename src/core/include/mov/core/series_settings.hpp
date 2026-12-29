@@ -9,6 +9,7 @@
 #include <expected>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -108,6 +109,10 @@ enum class SettingsFault : std::uint8_t {
   /// A time shift beyond the times a file can hold.
   time_out_of_range,
 };
+
+/// A stable lower-case identifier, the same as the enumerator's name (for logs
+/// and tests; user-facing text belongs to the app).
+[[nodiscard]] std::string_view to_token(SettingsFault fault) noexcept;
 
 /// The fault, and the column that has it; none for the time and for
 /// column_count.

@@ -12,7 +12,7 @@ namespace mov::io {
 namespace {
 
 // Indexed by the enumerator's value; the static_assert keeps it in step.
-constexpr std::array<std::string_view, 61> tokens{
+constexpr std::array<std::string_view, 62> tokens{
     "times_reordered",
     "duplicate_times_dropped",
     "conflicting_duplicate_times",
@@ -67,6 +67,7 @@ constexpr std::array<std::string_view, 61> tokens{
     "wind_unit_ignored",
     "extra_station_lines",
     "session_layer_dropped",
+    "session_settings_unfit",
     "session_station_dropped",
     "session_selection_dropped",
     "session_answer_dropped",

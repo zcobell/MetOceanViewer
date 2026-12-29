@@ -202,10 +202,14 @@ enum class WarningCode : std::uint8_t {
   extra_station_lines,
 
   // ---- sessions (docs/session-format.md) ------------------------------------
-  /// A layer that this version cannot show, left out with its data and all that
-  /// refers to it: one of a newer version's file, or one whose settings do not
-  /// fit its columns. Subject: its name.
+  /// A layer of a newer version's file that this one cannot show, left out with
+  /// its data and all that refers to it. Subject: its name.
   session_layer_dropped,
+  /// A layer whose settings do not fit its columns, left out in the same way.
+  /// Subject: its name, the column's quantity and the core::SettingsFault, as
+  /// in
+  /// `Run 3: water_level: leaves_another_datum`.
+  session_settings_unfit,
   /// A compared station that was left out: of a network this version does not
   /// know, of something it cannot ask, or of a layer that was left out.
   /// Subject: its id, or its network's token when it has none; empty for a

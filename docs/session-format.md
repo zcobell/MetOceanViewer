@@ -3,8 +3,9 @@
 Normative spec of a `.movs` file: what a user of MetOceanViewer v5 has open, with its data, in one
 file that can be opened later, on another computer or without the network. It is published so that a
 third party can read or write a session without reading our code. **It is a draft until sessions are
-in the application** (work package P14 of [`phase6-design.md`](phase6-design.md)): until then the
-format can change without a new version, and no file of it is kept.
+in the application**, with the factor of a column that an import of v4 needs (work packages P14 and
+P16 of [`phase6-design.md`](phase6-design.md)): until then the format can change without a new version,
+and no file of it is kept.
 
 The structure of each line is in
 [`docs/schemas/session-v1.schema.json`](schemas/session-v1.schema.json) (JSON Schema draft 2020-12).
@@ -109,9 +110,19 @@ are always as the file had them. They fit the layer's columns:
   datum: `from` is the one they are on, stated or not, and `onto` is not the same; neither is `STND`.
   Anything else is added to. To raise by 0 or to add 0 is no shift.
 
-Settings that do not fit are no damage, in any version: the registry grows (§7), and what one version
-calls a height can be none in the next. The reader leaves out the whole layer, as §7 says of a word
-that it does not know.
+**Whether a series is a height is for the reader's own registry to say**, which can be newer or older
+than the writer's (§7). All three shifts add one number, so a reader calls a shift what it is in its
+own version, and draws the same numbers. For a column in a unit of length, stated or not:
+
+- `raise_m` and `rebase_m` of what can have no datum are an `add` of the same length, in the column's
+  unit;
+- an `add` to a height is a `raise_m`;
+- a `stated.datum` of what can have none is dropped, like the column's own `datum`
+  (`session_datum_dropped`).
+
+Settings that then do not fit (a rebase from another datum than the heights are on, a unit that the
+file itself says) are no damage, in any version. The reader leaves out the whole layer, with all that
+refers to it (`session_settings_unfit`), and never shows it as if nothing were set.
 
 ### 3.2 `view`
 
@@ -274,8 +285,9 @@ does not know. A **minor** version only adds. Line 1 stays as it is in all versi
   `quantity` of a column, a token that is not known is the file's own, in any version.
 - **The registry of quantities grows**, and a token that was a file's own when it was written can be
   one of the registry now. The registry wins: a `standard_name` beside it is ignored, and a `datum`
-  that the quantity cannot have is dropped (`session_datum_dropped`). That is no error in any
-  version.
+  that the quantity cannot have is dropped (`session_datum_dropped`). A height can so become none, and
+  its shift a number that is added (§3.1). That is no error in any version. An older reader, to which
+  the token is the file's own, goes the other way.
 - **A file of a newer minor version** is read as far as it is known, with the warning `minor_newer`:
   - an unknown member or line is ignored and counted (`newer_content_ignored`), and so is each
     unknown word, whatever comes of it below;

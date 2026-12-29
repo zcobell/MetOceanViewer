@@ -353,10 +353,12 @@ class Reader : public json::Decoder {
   [[nodiscard]] Decoded<std::optional<core::DataSource>> source_of(
       const Value& v);
   [[nodiscard]] Decoded<core::FileStation> file_station_of(const Value& v);
-  // A layer whose settings do not fit its columns is left out: nullopt.
+  // nullopt for a layer whose settings do not fit its columns, which is left
+  // out: `warnings` tell so, and call the layer `name`.
   [[nodiscard]] Decoded<std::optional<StationsDraft>> stations_of(
-      const Value& v, std::vector<Warning>& warnings);
+      const Value& v, std::string_view name, std::vector<Warning>& warnings);
   [[nodiscard]] Decoded<MarksDraft> marks_of(const Value& v);
+  // nullopt as that of stations_of.
   [[nodiscard]] Decoded<std::optional<LayerDraft>> layer_of(
       const Value& v, std::vector<Warning>& warnings);
   [[nodiscard]] Decoded<LayerLines> lines_of(const Value& layer) const;

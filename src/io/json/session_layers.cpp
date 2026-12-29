@@ -9,6 +9,7 @@
 #include <limits>
 #include <optional>
 #include <ranges>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -50,6 +51,49 @@
 #include "session_reader.hpp"
 
 namespace mov::io::detail::session {
+
+namespace {
+
+// What a warning calls settings that do not fit: the layer, the column and the
+// fault.
+[[nodiscard]] std::string subject_of(std::string_view layer,
+                                     std::span<const core::SeriesMeta> schema,
+                                     const core::SettingsError& error) {
+  const std::string_view fault = core::to_token(error.fault);
+  return error.column
+      .transform([&](core::ColumnIndex k) {
+        return std::format("{}: {}: {}", layer,
+                           core::token(schema[k.value()].quantity()), fault);
+      })
+      .value_or(std::format("{}: {}", layer, fault));
+}
+
+// `shift`, of a series of `quantity` in `unit`, as this version calls it. Each
+// shift adds one number, and whether a series in a unit of length is a height
+// is for the registry to say: the writer's was another one.
+[[nodiscard]] core::ColumnShift as_called_here(core::ColumnShift shift,
+                                               const core::QuantityId& quantity,
+                                               std::optional<core::Unit> unit) {
+  const auto* const length =
+      unit ? std::get_if<core::LengthUnit>(&*unit) : nullptr;
+  const bool can_be_height = core::datum_applicable(quantity);
+  if (const auto* const add = std::get_if<core::PlainOffset>(&shift)) {
+    if (length != nullptr and can_be_height) {
+      return core::Raise{.by = core::Length::in(add->by, *length)};
+    }
+    // The file does not say the unit, which is the column's.
+    return core::PlainOffset{.by = add->by, .unit = std::move(unit)};
+  }
+  if (length == nullptr or can_be_height) {
+    return shift;
+  }
+  const auto* const raise = std::get_if<core::Raise>(&shift);
+  const core::Length by =
+      raise != nullptr ? raise->by : std::get<core::Rebase>(shift).by;
+  return core::PlainOffset{.by = by.as(*length), .unit = std::move(unit)};
+}
+
+}  // namespace
 
 Decoded<SessionColor> Reader::color_of(const Value& v) {
   return opened(v, color_keep, "work.layers[].stations.color")
@@ -170,17 +214,23 @@ Decoded<Reader::ColumnDraft> Reader::column_of(const Value& v,
                               [this](const Value& s) { return shift_of(s); });
             });
       })
-      .transform([](auto&& parts) {
+      .transform([&](auto&& parts) {
         auto& [meta, stated, shift] = parts;
         core::ColumnSettings settings{
             .stated = std::move(stated).value_or(core::ColumnStatement{}),
             .shift = std::move(shift)};
-        auto* const offset =
-            settings.shift ? std::get_if<core::PlainOffset>(&*settings.shift)
-                           : nullptr;
-        if (offset != nullptr) {
-          offset->unit =
-              settings.stated.unit ? settings.stated.unit : meta.unit();
+        const core::QuantityId quantity =
+            core::quantity_with(meta, settings.stated);
+        // As meta_in drops the column's own.
+        if (settings.stated.datum and not core::datum_applicable(quantity)) {
+          warnings.push_back({.code = WarningCode::session_datum_dropped,
+                              .subject = std::string{core::token(quantity)}});
+          settings.stated.datum.reset();
+        }
+        if (settings.shift) {
+          settings.shift = as_called_here(
+              *std::move(settings.shift), quantity,
+              settings.stated.unit ? settings.stated.unit : meta.unit());
         }
         return ColumnDraft{.meta = std::move(meta),
                            .settings = std::move(settings)};
@@ -264,7 +314,7 @@ Decoded<core::FileStation> Reader::file_station_of(const Value& v) {
 }
 
 Decoded<std::optional<StationsDraft>> Reader::stations_of(
-    const Value& v, std::vector<Warning>& warnings) {
+    const Value& v, std::string_view name, std::vector<Warning>& warnings) {
   // For information only: a layer of a kind that is not known is shown too.
   const auto kind = [this](const Value& s) {
     return left_out_if_newer(
@@ -307,7 +357,7 @@ Decoded<std::optional<StationsDraft>> Reader::stations_of(
               });
             });
       })
-      .transform([](auto&& parts) -> std::optional<StationsDraft> {
+      .transform([&](auto&& parts) -> std::optional<StationsDraft> {
         auto& [of, role, color, later, columns, stations] = parts;
         auto schema = core::to_vector(
             columns | std::views::transform(&ColumnDraft::meta));
@@ -317,6 +367,9 @@ Decoded<std::optional<StationsDraft>> Reader::stations_of(
              .columns = core::to_vector(
                  columns | std::views::transform(&ColumnDraft::settings))});
         if (not settings) {
+          warnings.push_back(
+              {.code = WarningCode::session_settings_unfit,
+               .subject = subject_of(name, schema, settings.error())});
           return std::nullopt;
         }
         return StationsDraft{.kind = of.value_or(std::nullopt),
@@ -414,7 +467,7 @@ Decoded<std::optional<LayerDraft>> Reader::layer_of(
              },
              [&]() -> Decoded<std::optional<Data>> {
                if (stations != nullptr) {
-                 return stations_of(*stations, warnings)
+                 return stations_of(*stations, subject_in(v, "name"), warnings)
                      .transform([](std::optional<StationsDraft> s) {
                        return std::move(s).transform([](StationsDraft draft) {
                          return Data{std::move(draft)};

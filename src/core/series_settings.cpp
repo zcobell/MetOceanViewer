@@ -16,6 +16,7 @@
 #include <ranges>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -231,7 +232,7 @@ namespace {
 [[nodiscard]] double moved(double value, double by,
                            const std::optional<double>& circle) {
   const double sum = value + by;
-  if (not circle) {
+  if (not circle or not std::isfinite(sum)) {
     return sum;
   }
   const double rest = std::fmod(sum, *circle);
@@ -269,6 +270,25 @@ namespace {
 }
 
 }  // namespace
+
+std::string_view to_token(SettingsFault fault) noexcept {
+  static constexpr std::array<std::string_view, 18> tokens{
+      "column_count",         "quantity_known",
+      "unit_known",           "datum_known",
+      "quantity_taken",       "unit_of_another_kind",
+      "datum_without_length", "no_datum_for_quantity",
+      "datum_of_one_station", "not_a_height",
+      "is_a_height",          "no_datum_to_leave",
+      "leaves_another_datum", "leaves_station_datum",
+      "same_datum",           "offset_in_another_unit",
+      "not_finite",           "time_out_of_range",
+  };
+  static_assert(
+      static_cast<std::size_t>(SettingsFault::time_out_of_range) + 1 ==
+          tokens.size(),
+      "a SettingsFault has no token");
+  return tokens.at(static_cast<std::size_t>(fault));
+}
 
 bool is_of_shift(SettingsFault fault) noexcept {
   static constexpr std::array of_shift{SettingsFault::not_a_height,

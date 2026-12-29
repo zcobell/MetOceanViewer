@@ -64,19 +64,22 @@ Decoded<std::vector<LayerPart>> Reader::layers_of(
     if (not lines) {
       return std::unexpected{lines.error()};
     }
-    std::optional<LayerDraft> draft;
+    // None for one with a word that is not known, and none in it for one whose
+    // settings do not fit.
+    std::optional<std::optional<LayerDraft>> draft;
     if (not std::holds_alternative<UnknownLines>(*lines)) {
       auto read = left_out_if_newer(layer_of(layer, warnings));
       if (not read) {
         return std::unexpected{std::move(read).error()};
       }
-      draft = (*std::move(read)).value_or(std::nullopt);
+      draft = *std::move(read);
     }
     if (not draft) {
       warnings.push_back({.code = WarningCode::session_layer_dropped,
                           .subject = subject_in(layer, "name")});
     }
-    return LayerPart{.lines = *lines, .layer = std::move(draft)};
+    return LayerPart{.lines = *lines,
+                     .layer = std::move(draft).value_or(std::nullopt)};
   });
 }
 

@@ -275,6 +275,13 @@ TEST_CASE("a shift by nothing is none", "[core][settings]") {
             .has_value());
 }
 
+TEST_CASE("each fault has its own name", "[core][settings]") {
+  CHECK(core::to_token(Fault::column_count) == "column_count");
+  CHECK(core::to_token(Fault::not_a_height) == "not_a_height");
+  CHECK(core::to_token(Fault::leaves_another_datum) == "leaves_another_datum");
+  CHECK(core::to_token(Fault::time_out_of_range) == "time_out_of_range");
+}
+
 TEST_CASE("a direction stays within the circle", "[core][settings]") {
   const core::SeriesMeta direction =
       meta(core::Quantity::wind_direction, core::degree());
@@ -297,6 +304,16 @@ TEST_CASE("a direction stays within the circle", "[core][settings]") {
   CHECK(turned(350.0, 10.0) == 0.0);
   CHECK(turned(10.0, -10.0 - 1e-14) < 360.0);
   CHECK(turned(90.0, 725.0) == 95.0);
+  // Too much for a double is no direction, and least of all north.
+  const auto beyond = core::adjusted(
+      core::TimeSeries::make({core::Time{0h}}, {must(core::Sample::of(1e308))},
+                             direction)
+          .value(),
+      settings_of(direction, moved(core::PlainOffset{.by = 1.7e308,
+                                                     .unit = core::degree()})),
+      core::ColumnIndex{0});
+  REQUIRE(beyond.has_value());
+  CHECK(beyond->samples()[0].is_missing());
   // As the file has it, when nothing turns it.
   CHECK(core::adjusted_value(360.0, direction, {}) == 360.0);
 }
