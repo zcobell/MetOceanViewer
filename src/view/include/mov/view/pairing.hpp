@@ -49,6 +49,11 @@
 /// 2 to 4 are within the tolerance, which is inclusive. So by meters alone
 /// NDBC's record of a CO-OPS gauge cannot win and then have no water level.
 ///
+/// In 3 and 4 a gauge that has a height on the run's datum goes before a nearer
+/// one that has not (decision 157): without a common datum there are no
+/// statistics. A run whose datum is not stated, or is its station's own zero,
+/// takes the nearest.
+///
 /// Of equally near ones that of the layer that was added first wins, and of the
 /// network that comes first in PairingInputs::network_order; within either the
 /// first station. The order of PairingInputs::layers decides no pair.
@@ -236,6 +241,9 @@ struct Paired {
   StationRef station;
   core::Length distance;
   PairedBy by;
+  /// The run's datum, where it is why a nearer gauge of the same step is not
+  /// the partner: "nearest with NAVD88".
+  std::optional<RunDatum> nearest_with{};
   friend bool operator==(const Paired&, const Paired&) = default;
 };
 /// Nothing within the tolerance has the quantity at the run's time:
@@ -283,6 +291,9 @@ struct Nearby {
   /// By which step it can be the partner, never by `user`; or the days that it
   /// covers, none of which is of the run: then it is none by the rule.
   std::variant<PairedBy, NotThen> as;
+  /// The run's datum, where a gauge has the quantity on it at that time. Not
+  /// told of a station of a file.
+  std::optional<RunDatum> on{};
   friend bool operator==(const Nearby&, const Nearby&) = default;
 };
 

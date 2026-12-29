@@ -67,21 +67,24 @@ struct ChosenDatum {
   DatumBy by;
 };
 
+/// `datum` as CO-OPS names it, where the station has it.
+[[nodiscard]] std::optional<core::coops::Datum> served(
+    const core::Capabilities<Coops>& caps, RunDatum datum) {
+  return core::coops::from_vertical(datum.value())
+      .and_then([&caps](core::coops::Datum named) {
+        return core::serves(caps, named) ? std::optional{named} : std::nullopt;
+      });
+}
+
 [[nodiscard]] ChosenDatum datum_for(const core::Capabilities<Coops>& caps,
                                     const WantedDatum& wanted) {
-  const auto if_served = [&caps](DatumBy by) {
-    return [&caps, by](core::coops::Datum datum) {
-      return core::serves(caps, datum)
-                 ? std::optional{ChosenDatum{.datum = datum, .by = by}}
-                 : std::nullopt;
-    };
-  };
-  return wanted.picked.and_then(if_served(DatumBy::user))
-      .or_else([&] {
-        return core::find_map(wanted.runs, [&](RunDatum datum) {
-          return core::coops::from_vertical(datum.value())
-              .and_then(if_served(DatumBy::follows_run));
-        });
+  if (wanted.picked and core::serves(caps, *wanted.picked)) {
+    return {.datum = *wanted.picked, .by = DatumBy::user};
+  }
+  return core::find_map(wanted.runs,
+                        [&caps](RunDatum datum) { return served(caps, datum); })
+      .transform([](core::coops::Datum datum) {
+        return ChosenDatum{.datum = datum, .by = DatumBy::follows_run};
       })
       .value_or(ChosenDatum{.datum = core::coops::default_datum(caps),
                             .by = DatumBy::by_default});
@@ -161,6 +164,14 @@ struct UsgsObserved {
       });
 }
 
+/// The one of `series` that is on `datum`; null without one.
+[[nodiscard]] const UsgsObserved* on_datum(
+    const std::vector<UsgsObserved>& series, RunDatum datum) {
+  const auto found = std::ranges::find(series, std::optional{datum.value()},
+                                       &UsgsObserved::datum);
+  return found != series.end() ? &*found : nullptr;
+}
+
 }  // namespace
 
 Offer ObservedOf<Coops>::offer(const core::Capabilities<Coops>& caps,
@@ -174,6 +185,12 @@ Offer ObservedOf<Coops>::offer(const core::Capabilities<Coops>& caps,
              })
              ? Offer{Offered{}}
              : Offer{NotOffered{}};
+}
+
+bool ObservedOf<Coops>::has_datum(const core::Capabilities<Coops>& caps,
+                                  core::Quantity quantity,
+                                  const TimeAsked& /*time*/, RunDatum datum) {
+  return core::datum_applicable(quantity) and served(caps, datum).has_value();
 }
 
 std::optional<ObservedChoice> ObservedOf<Coops>::choice(
@@ -232,6 +249,12 @@ Offer ObservedOf<Usgs>::offer(const core::Capabilities<Usgs>& caps,
   return NotThen{.days = *std::ranges::min_element(days, {}, from_then)};
 }
 
+bool ObservedOf<Usgs>::has_datum(const core::Capabilities<Usgs>& caps,
+                                 core::Quantity quantity, const TimeAsked& time,
+                                 RunDatum datum) {
+  return on_datum(usgs_series_for(caps, quantity, time), datum) != nullptr;
+}
+
 std::optional<ObservedChoice> ObservedOf<Usgs>::choice(
     const io::CatalogEntry<Usgs>& gauge, core::Quantity quantity,
     const TimeAsked& time, const WantedDatum& wanted) {
@@ -254,9 +277,8 @@ std::optional<ObservedChoice> ObservedOf<Usgs>::choice(
   return core::find_map(
              wanted.runs,
              [&](RunDatum datum) -> std::optional<ObservedChoice> {
-               const auto on = std::ranges::find(
-                   series, std::optional{datum.value()}, &UsgsObserved::datum);
-               return on != series.end()
+               const UsgsObserved* const on = on_datum(series, datum);
+               return on != nullptr
                           ? std::optional{asking(*on, DatumBy::follows_run)}
                           : std::nullopt;
              })
@@ -267,6 +289,13 @@ Offer ObservedOf<Ndbc>::offer(const core::Capabilities<Ndbc>& /*caps*/,
                               core::Quantity quantity,
                               const TimeAsked& /*time*/) {
   return has(quantity) ? Offer{Offered{}} : Offer{NotOffered{}};
+}
+
+bool ObservedOf<Ndbc>::has_datum(const core::Capabilities<Ndbc>& /*caps*/,
+                                 core::Quantity quantity,
+                                 const TimeAsked& /*time*/, RunDatum datum) {
+  return quantity == core::Quantity::water_level and
+         datum.value() == core::VerticalDatum::mllw;
 }
 
 std::optional<ObservedChoice> ObservedOf<Ndbc>::choice(

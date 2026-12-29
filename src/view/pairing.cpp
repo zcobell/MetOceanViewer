@@ -76,31 +76,38 @@ struct Wanted {
   core::QuantityId quantity;
   /// The time that the station covers.
   std::optional<core::TimeRange> range;
+  /// The run's, where a gauge can have it.
+  std::optional<RunDatum> datum;
 };
 
-/// The place and the times of `run`, when it is a run's station and the run has
-/// a series of `quantity` that says what it measures.
+/// The place, the times and the datum of `run`, when it is a run's station and
+/// the run has a series of `quantity` that says what it measures.
 [[nodiscard]] std::optional<Wanted> wanted_by(
     const PairingInputs& inputs, const ProjectStationRef& run,
     const core::QuantityId& quantity) {
   const PairingLayer* const layer = layer_of(inputs, run.layer);
   if (layer == nullptr or layer->role != LayerRole::model or
-      run.station >= layer->stations().size() or not says_what(quantity) or
-      layer->stations().find(quantity) == nullptr) {
+      run.station >= layer->stations().size() or not says_what(quantity)) {
+    return std::nullopt;
+  }
+  const AdjustedSeries* const series = layer->stations().find(quantity);
+  if (series == nullptr) {
     return std::nullopt;
   }
   const core::StationIndex station{run.station};
   return Wanted{.at = layer->stations().location(station),
                 .quantity = quantity,
-                .range = layer->stations().times(station)};
+                .range = layer->stations().times(station),
+                .datum = series->meta().datum().and_then(RunDatum::of)};
 }
 
 // ---- Where partners are looked for ----
 
 // A source of partners for one quantity: its stations' index, where station i
 // is, what it can be (nullopt: it does not have the quantity), its name, and
-// its rank among sources whose stations are equally near. `step` is the one by
-// which its stations can be partners.
+// its rank among sources whose stations are equally near; and whether it has
+// the quantity on the run's datum. `step` is the one by which its stations can
+// be partners.
 
 /// A layer of observations with a series of the quantity.
 struct LayerSource {
@@ -124,6 +131,10 @@ struct LayerSource {
   [[nodiscard]] StationRef ref(std::uint32_t i) const {
     return ProjectStationRef{.layer = layer->id, .station = i};
   }
+  /// Decision 157 is of gauges: of the user's own files the nearest.
+  [[nodiscard]] static std::optional<RunDatum> on(std::uint32_t /*i*/) {
+    return std::nullopt;
+  }
   /// Layers are told apart by their ids, which are in the ref.
   [[nodiscard]] static std::size_t rank() noexcept { return 0; }
 };
@@ -137,7 +148,8 @@ struct NetworkSource {
 
   const SharedGauges<P>* gauges;
   core::Quantity quantity;
-  std::optional<core::TimeRange> range;
+  TimeAsked time;
+  std::optional<RunDatum> datum;
   const PairingInputs* inputs;
 
   [[nodiscard]] const core::PointIndex& index() const {
@@ -158,23 +170,28 @@ struct NetworkSource {
                          [&](Offered) -> Out {
                            return found_without(i) ? std::nullopt : Out{step};
                          }},
-        ObservedOf<P>::offer(
-            entry(i).caps, quantity,
-            {.range = range, .listed = gauges->catalog().header().generated}));
+        ObservedOf<P>::offer(entry(i).caps, quantity, time));
+  }
+  [[nodiscard]] std::optional<RunDatum> on(std::uint32_t i) const {
+    return datum and ObservedOf<P>::has_datum(entry(i).caps, quantity, time,
+                                              *datum)
+               ? datum
+               : std::nullopt;
   }
   /// Whether it was asked for a time around the run's, and had none.
   [[nodiscard]] bool found_without(std::uint32_t i) const {
-    if (inputs->without.empty() or not range) {
+    if (inputs->without.empty() or not time.range) {
       return false;
     }
     const auto found =
         inputs->without.find({.gauge = CatalogRef<P>{.id = entry(i).station.id},
                               .quantity = quantity});
     return found != inputs->without.end() and
-           std::ranges::any_of(found->second,
-                               [&then = *range](const core::TimeRange& asked) {
-                                 return asked.contains(then);
-                               });
+           std::ranges::any_of(
+               found->second,
+               [&then = *time.range](const core::TimeRange& asked) {
+                 return asked.contains(then);
+               });
   }
   [[nodiscard]] StationRef ref(std::uint32_t i) const {
     return CatalogRef<P>{.id = entry(i).station.id};
@@ -205,10 +222,13 @@ void for_each_source(const PairingInputs& inputs, const Wanted& wanted, F f) {
   for_each_catalog_provider([&]<class P>() {
     const SharedGauges<P>* const gauges = gauges_of<P>(inputs.gauges);
     if (gauges != nullptr and ObservedOf<P>::has(*registered)) {
-      f(NetworkSource<P>{.gauges = gauges,
-                         .quantity = *registered,
-                         .range = wanted.range,
-                         .inputs = &inputs});
+      f(NetworkSource<P>{
+          .gauges = gauges,
+          .quantity = *registered,
+          .time = {.range = wanted.range,
+                   .listed = gauges->catalog().header().generated},
+          .datum = wanted.datum,
+          .inputs = &inputs});
     }
   });
 }
@@ -233,16 +253,18 @@ struct Candidate {
 };
 
 /// The rule's order, and the only place that has it: the step, with those last
-/// that have the quantity at other times; the distance; and what decides a tie.
-/// Something that should go before the distance, such as a datum in common with
-/// the run, goes between the two.
+/// that have the quantity at other times; a datum in common with the run; the
+/// distance; and what decides a tie.
 [[nodiscard]] bool goes_before(const Candidate& a, const Candidate& b) {
   const auto step = [](const Candidate& c) {
     const auto* const by = std::get_if<PairedBy>(&c.station.as);
     return std::pair{by == nullptr, by != nullptr ? *by : PairedBy{}};
   };
-  return std::tuple{step(a), a.station.distance, a.rank, a.station.station} <
-         std::tuple{step(b), b.station.distance, b.rank, b.station.station};
+  const auto key = [&step](const Candidate& c) {
+    return std::tuple{step(c), not c.station.on, c.station.distance, c.rank,
+                      c.station.station};
+  };
+  return key(a) < key(b);
 }
 
 /// Calls `f(candidate)` for each station of `source` within `radius` that has
@@ -262,7 +284,8 @@ void for_each_candidate(const Source& source, const Wanted& wanted,
     if (const auto as = source.as(i)) {
       f(Candidate{.station = {.station = source.ref(i),
                               .distance = distance,
-                              .as = *as},
+                              .as = *as,
+                              .on = source.on(i)},
                   .rank = source.rank()});
     }
   });
@@ -286,21 +309,27 @@ struct First {
     return Undecided{};
   }
   First first;
+  std::optional<core::Length> nearest;
   for_each_source(inputs, wanted, [&]<class Source>(const Source& source) {
     if (Source::step == step) {
       for_each_candidate(
-          source, wanted, inputs.tolerance,
-          [&first](const Candidate& candidate) {
+          source, wanted, inputs.tolerance, [&](const Candidate& candidate) {
             if (std::holds_alternative<PairedBy>(candidate.station.as)) {
               first(candidate);
+              const core::Length distance = candidate.station.distance;
+              nearest = std::min(nearest.value_or(distance), distance);
             }
           });
     }
   });
-  return first.best.transform([step](const Candidate& candidate) {
-    return Pairing{Paired{.station = candidate.station.station,
-                          .distance = candidate.station.distance,
-                          .by = step}};
+  return first.best.transform([&](const Candidate& candidate) {
+    const Nearby& station = candidate.station;
+    return Pairing{Paired{.station = station.station,
+                          .distance = station.distance,
+                          .by = step,
+                          .nearest_with = nearest < station.distance
+                                              ? station.on
+                                              : std::nullopt}};
   });
 }
 

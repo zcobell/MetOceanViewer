@@ -16,6 +16,7 @@
 #include <variant>
 #include <vector>
 
+#include "mov/core/datum.hpp"
 #include "mov/core/geo.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/time.hpp"
@@ -130,4 +131,28 @@ TEST_CASE("the shipped sites are paired by the time of the run",
   };
   CHECK(partner(1) == view::StationRef{t::usgs("USGS-02291000")});
   CHECK(partner(2) == view::StationRef{t::usgs("USGS-02291001")});
+}
+
+TEST_CASE("at Brazos Santiago Pass a run on NAVD88 is paired with CO-OPS",
+          "[view][pairing][snapshot][datum]") {
+  // The site has gage heights since June 2024; the CO-OPS gauge 7 m away has
+  // NAVD88 (decision 157).
+  view::PairingInputs inputs{.gauges = mov::test::view::snapshot_gauges()};
+  const auto* const site = t::installed_of<Usgs>(inputs.gauges)
+                               .catalog()
+                               .find(t::usgs("USGS-08474395").id);
+  REQUIRE(site != nullptr);
+  const std::vector<core::Location> place{site->station.location};
+  inputs.layers = {
+      t::run_in(2025, 1, place, {t::level(core::VerticalDatum::navd88)}),
+      t::run_in(2025, 2, place)};
+  const auto pair = [&inputs](std::uint32_t run) {
+    return std::get<view::Paired>(mov::test::must(
+        view::pairing_of(inputs, t::station(run), t::water_level)));
+  };
+  CHECK(pair(1).station == view::StationRef{t::coops("8779749")});
+  CHECK(pair(1).nearest_with ==
+        view::RunDatum::of(core::VerticalDatum::navd88));
+  CHECK(pair(2).station == view::StationRef{t::usgs("USGS-08474395")});
+  CHECK(pair(2).nearest_with == std::nullopt);
 }

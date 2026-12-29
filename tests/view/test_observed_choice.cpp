@@ -8,6 +8,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <chrono>
+#include <concepts>
 #include <format>
 #include <optional>
 #include <ranges>
@@ -307,6 +308,45 @@ TEST_CASE("USGS: the parameter and the sensor that have data then",
         days(year{2007} / 10 / 1, year{2026} / 6 / 1));
   CHECK(offer_of(site, Quantity::discharge, september(site, 2008)) ==
         Offer{view::NotOffered{}});
+}
+
+TEST_CASE("a gauge has a run's datum exactly where it is asked for on it",
+          "[view][observed][datum]") {
+  const auto agree = []<class P>(const io::Catalog<P>& of, Quantity quantity,
+                                 VerticalDatum datum, bool has) {
+    const view::TimeAsked time = september(of, 2020);
+    const auto choice =
+        must(choice_of(of, quantity, time, {.runs = {on(datum)}}));
+    const DatumBy by = [&choice] {
+      if constexpr (std::same_as<P, Coops>) {
+        return std::get<view::CoopsChoice>(choice.first).wish().datum_by;
+      } else {
+        return std::get<view::UsgsChoice>(choice.first).datum_by;
+      }
+    }();
+    return (by == DatumBy::follows_run) == has and
+           view::ObservedOf<P>::has_datum(of.entries().front().caps, quantity,
+                                          time, on(datum)) == has;
+  };
+  const io::Catalog<Coops> coops = coops_that(on_four_datums);
+  CHECK(agree(coops, Quantity::water_level, VerticalDatum::navd88, true));
+  CHECK(agree(coops, Quantity::water_level, VerticalDatum::mhw, false));
+  CHECK(agree(coops, Quantity::water_level, VerticalDatum::ngvd29, false));
+  const io::Catalog<Usgs> site = site_with({"00060", "00065", "62619"});
+  CHECK(agree(site, Quantity::water_level, VerticalDatum::ngvd29, true));
+  CHECK(agree(site, Quantity::water_level, VerticalDatum::navd88, false));
+  CHECK(agree(site, Quantity::discharge, VerticalDatum::ngvd29, false));
+
+  // NDBC's tide is above MLLW, and there is nothing to choose.
+  const io::Catalog<Ndbc> buoys = catalog_from_text<Ndbc>(t::catalog_of(
+      "ndbc", "ndbc", {{.id = "42040", .place = t::at(29, -88)}}));
+  const auto tide_on = [&buoys](VerticalDatum datum) {
+    return view::ObservedOf<Ndbc>::has_datum(buoys.entries().front().caps,
+                                             Quantity::water_level,
+                                             any_time(buoys), on(datum));
+  };
+  CHECK(tide_on(VerticalDatum::mllw));
+  CHECK_FALSE(tide_on(VerticalDatum::msl));
 }
 
 TEST_CASE("USGS: a series that was silent for a few weeks still reports",

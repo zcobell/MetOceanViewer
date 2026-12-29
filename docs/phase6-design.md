@@ -403,7 +403,11 @@ where observations stop is there whenever rule 4 fires.
    by the series in its entry, which are dated;
 4. a gauge that *may* have it: an NDBC station, whose entry says only what platform it is.
 
-Within a step the nearest wins, inside the tolerance. When a gauge turns out to have none at that
+Within a step the nearest wins, inside the tolerance; but in steps 3 and 4 a gauge that has the
+heights on the run's datum goes before a nearer one that has not (D157), since without a common datum
+there are no statistics (D135). At Brazos Santiago Pass a USGS site with gage heights alone is 7 m
+from a CO-OPS gauge that has NAVD88: a run on NAVD88 is compared with CO-OPS. A run whose datum is
+not stated, or is STND, takes the nearest. When a gauge turns out to have none at that
 time, the next candidate is taken. The user's choice is of a station for every quantity: one that
 does not have a quantity leaves it to the rule.
 
@@ -515,9 +519,11 @@ the measure is Observed again.
 - Each network is `Pending`, `Unavailable` or has its `SharedGauges`. While a network is pending that
   could have a partner at least as good, the pair is `Undecided`, and nothing is asked for: a pair
   with the user's own file, or "None", does not wait, and a known gauge does not wait for NDBC.
-- `Paired` says by which step. `PairGone` says why the user's choice is no partner: its layer was
+- `Paired` says by which step, and in `nearest_with` the run's datum where a nearer gauge was passed
+  over for it: "nearest with NAVD88". The rule asks `ObservedOf<P>::has_datum`, by which the gauge's
+  datum is chosen too. `PairGone` says why the user's choice is no partner: its layer was
   removed or is a run's now, or the catalog could not be read or does not list it.
-- Ties: the layer added first, then the network that is listed first, then the first station. The
+- Ties in distance: the layer added first, then the network that is listed first, then the first station. The
   order of the layers decides no pair, only the order of the runs beside a gauge and whose datum
   leads. `goes_before` in `pairing.cpp` is the one place that orders candidates.
 - A station whose column holds no value has not the quantity, and one that is only `value` pairs with
@@ -1174,6 +1180,7 @@ Asked and answered on 2026-12-25, D130 to D141 as recommended. The text is in th
 | D141 | the question before unsaved work is lost | §6.1 |
 | D142 | D-Flow FM and Delft3D wait for a real file | §1 |
 | D143 | the drawings; the comparison above the chart | §3.1, §9 |
+| D157 | a gauge on the run's datum before a nearer one without (2026-12-29) | §3.4 |
 
 **Real files.** The sources of ADCIRC and Cocoa, read-only beside this repository, stand in for model
 files. Of v4 sessions and HWM files only v4's own test files are there, with those of

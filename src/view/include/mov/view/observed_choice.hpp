@@ -182,6 +182,10 @@ static_assert(std::ranges::all_of(coops_observed_table,
 /// - has: whether the network has a product, parameter or column for a
 /// quantity.
 /// - offer: whether a gauge has it, and at the time.
+/// - has_datum: whether the gauge has the quantity on a run's datum at the
+/// time.
+///   By this one a gauge goes before a nearer one, and the datum is chosen that
+///   it is asked for.
 /// - choice: what to ask of the gauge; nullopt exactly where the offer is
 ///   NotOffered. What is NotThen is asked for all the same: the user chose it.
 template <io::CatalogProvider P>
@@ -198,6 +202,9 @@ struct ObservedOf<core::provider::Coops> {
   [[nodiscard]] static Offer offer(
       const core::Capabilities<core::provider::Coops>& caps,
       core::Quantity quantity, const TimeAsked& time);
+  [[nodiscard]] static bool has_datum(
+      const core::Capabilities<core::provider::Coops>& caps,
+      core::Quantity quantity, const TimeAsked& time, RunDatum datum);
   [[nodiscard]] static std::optional<ObservedChoice> choice(
       const io::CatalogEntry<core::provider::Coops>& gauge,
       core::Quantity quantity, const TimeAsked& time,
@@ -226,6 +233,9 @@ struct ObservedOf<core::provider::Usgs> {
   [[nodiscard]] static Offer offer(
       const core::Capabilities<core::provider::Usgs>& caps,
       core::Quantity quantity, const TimeAsked& time);
+  [[nodiscard]] static bool has_datum(
+      const core::Capabilities<core::provider::Usgs>& caps,
+      core::Quantity quantity, const TimeAsked& time, RunDatum datum);
   [[nodiscard]] static std::optional<ObservedChoice> choice(
       const io::CatalogEntry<core::provider::Usgs>& gauge,
       core::Quantity quantity, const TimeAsked& time,
@@ -243,6 +253,9 @@ struct ObservedOf<core::provider::Ndbc> {
   [[nodiscard]] static Offer offer(
       const core::Capabilities<core::provider::Ndbc>& caps,
       core::Quantity quantity, const TimeAsked& time);
+  [[nodiscard]] static bool has_datum(
+      const core::Capabilities<core::provider::Ndbc>& caps,
+      core::Quantity quantity, const TimeAsked& time, RunDatum datum);
   [[nodiscard]] static std::optional<ObservedChoice> choice(
       const io::CatalogEntry<core::provider::Ndbc>& gauge,
       core::Quantity quantity, const TimeAsked& time,
@@ -253,12 +266,15 @@ struct ObservedOf<core::provider::Ndbc> {
 template <class P>
 concept Observed =
     requires(const io::CatalogEntry<P>& gauge, core::Quantity quantity,
-             const TimeAsked& time, const WantedDatum& wanted) {
+             const TimeAsked& time, const WantedDatum& wanted, RunDatum datum) {
       { ObservedOf<P>::catalog_knows } -> std::same_as<const bool&>;
       { ObservedOf<P>::has(quantity) } -> std::same_as<bool>;
       {
         ObservedOf<P>::offer(gauge.caps, quantity, time)
       } -> std::same_as<Offer>;
+      {
+        ObservedOf<P>::has_datum(gauge.caps, quantity, time, datum)
+      } -> std::same_as<bool>;
       {
         ObservedOf<P>::choice(gauge, quantity, time, wanted)
       } -> std::same_as<std::optional<ObservedChoice>>;
