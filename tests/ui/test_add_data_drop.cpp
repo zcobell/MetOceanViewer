@@ -284,7 +284,8 @@ TEST_CASE("A project's Data row shows, hides, zooms to and removes it",
 
   REQUIRE(mov::test::wait_until_closed(*menu));
   choose("remove");
-  CHECK(projects.count() == 0);
+  // The menu closes first, then the row goes.
+  CHECK(mov::test::drive_until([&] { return projects.count() == 0; }, 5s));
   REQUIRE(mov::test::drive_until(
       [&] { return harness.find(QStringLiteral("projectRow0")) == nullptr; },
       5s));

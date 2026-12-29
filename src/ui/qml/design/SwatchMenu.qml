@@ -62,11 +62,15 @@ Menu {
         }
     }
 
+    // A row is lower than the cell it stands in: the room under the last one is
+    // the menu's padding already. The grid keeps its whole height, so it never
+    // scrolls to its last row.
+    bottomPadding: Tokens.space2 - (grid.cell - Tokens.controlHeight)
+
     contentItem: GridView {
         objectName: "swatchGrid"
         implicitWidth: control.columns * grid.cell
-        // The last row needs no room under it.
-        implicitHeight: contentHeight - Tokens.space3
+        implicitHeight: contentHeight
         cellWidth: grid.cell
         cellHeight: grid.cell
         model: control.contentModel
@@ -76,7 +80,8 @@ Menu {
 
         header: TextLabel {
             leftPadding: Tokens.space2
-            height: Tokens.space5
+            topPadding: Tokens.space1
+            height: Tokens.space5 + topPadding
             text: control.title
             color: Tokens.textSecondary
             font.pixelSize: Tokens.overlineSize

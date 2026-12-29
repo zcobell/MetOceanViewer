@@ -40,8 +40,10 @@ ColumnLayout {
     ColumnLayout {
         id: projects
 
-        // Where the row that went last stood.
-        property int emptied: 0
+        // The menu button of the row that took the place of the one that went
+        // last, or of the last row. Set as a row goes: the focus drops before the
+        // Repeater tells of its count.
+        property Item successor: null
 
         Layout.fillWidth: true
         visible: panel.hasProjects
@@ -51,7 +53,7 @@ ColumnLayout {
             id: projectRows
 
             model: panel.projectLayers
-            onItemRemoved: index => projects.emptied = index
+            onItemRemoved: index => projects.successor = (projectRows.itemAt(Math.min(index, projectRows.count - 1)) as ProjectRow)?.menuButton ?? null
 
             delegate: ProjectRow {
                 id: project
@@ -68,7 +70,7 @@ ColumnLayout {
     // A removed row had the focus: the one in its place has it, or the last.
     readonly property FocusReturn rowsFocus: FocusReturn {
         area: projects
-        fallback: (projectRows.itemAt(Math.min(projects.emptied, projectRows.count - 1)) as ProjectRow)?.menuButton ?? filter
+        fallback: projects.successor ?? filter
     }
 
     // The drop zone: the empty state, or a line after the rows. Taller only

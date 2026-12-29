@@ -18,7 +18,7 @@ using namespace mov::test;
 
 namespace {
 
-// Six colors in rows of four, then a row.
+// Eight colors in rows of four, then a row.
 const QByteArray button_with_swatches = R"(
   Button {
     id: opener
@@ -123,6 +123,10 @@ TEST_CASE("From a SwatchMenu's last colors Down goes to the row under them",
   QuickHarness harness;
   static_cast<void>(load_controls(harness, button_with_swatches));
   open_menu(harness);
+  // It shows all of its rows, so nothing scrolls on the way.
+  const QQuickItem* const grid =
+      part(*popup_named(harness, "menu"), "contentItem");
+  CHECK(grid->height() == grid->property("contentHeight").toDouble());
   harness.press_key(Qt::Key_Down);
   harness.press_key(Qt::Key_Down);
   harness.press_key(Qt::Key_Right);
