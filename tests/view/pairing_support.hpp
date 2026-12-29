@@ -43,6 +43,7 @@
 #include "mov/test/catalogs.hpp"
 #include "mov/view/adjusted_table.hpp"
 #include "mov/view/layer_id.hpp"
+#include "mov/view/network_table.hpp"
 #include "mov/view/pairing.hpp"
 #include "mov/view/project_payload.hpp"
 #include "mov/view/station_ref.hpp"
@@ -101,10 +102,11 @@ struct TestColumn {
 }
 
 /// The table of `columns` at `places`; a column without values has 1.0 at
-/// every station, at `times` hours.
+/// every station, at `times` hours from `start` on.
 [[nodiscard]] inline std::shared_ptr<const core::StationTable> table(
     std::span<const core::Location> places,
-    const std::vector<TestColumn>& columns, std::size_t times = 1) {
+    const std::vector<TestColumn>& columns, std::size_t times = 1,
+    core::Time start = first_time) {
   std::vector<core::Variable> filled;
   for (const TestColumn& c : columns) {
     std::vector<core::Column> per_station(
@@ -129,7 +131,7 @@ struct TestColumn {
   std::vector<core::Time> axis;
   std::ranges::transform(
       std::views::iota(std::size_t{0}, times), std::back_inserter(axis),
-      [](std::size_t i) { return first_time + std::chrono::hours{i}; });
+      [start](std::size_t i) { return start + std::chrono::hours{i}; });
   std::vector<core::StationRow> rows;
   std::ranges::transform(
       std::views::iota(std::size_t{0}, places.size()), std::back_inserter(rows),
@@ -188,14 +190,21 @@ inline constexpr core::QuantityId water_level{core::Quantity::water_level};
   return {.id = LayerId{id},
           .role = role,
           .shown = true,
-          .stations = std::move(stations),
-          .places = std::move(payload)};
+          .placed = {std::move(stations), std::move(payload)}};
 }
 
 [[nodiscard]] inline mov::view::PairingLayer run(
     std::uint32_t id, const std::vector<core::Location>& places,
     const std::vector<TestColumn>& columns = {level()}) {
   return layer(id, LayerRole::model, as_read(table(places, columns)));
+}
+/// A run of one hour, on 13 September of `year`.
+[[nodiscard]] inline mov::view::PairingLayer run_in(
+    int year, std::uint32_t id, const std::vector<core::Location>& places,
+    const std::vector<TestColumn>& columns = {level()}) {
+  const core::Time start{
+      std::chrono::sys_days{std::chrono::year{year} / 9 / 13}};
+  return layer(id, LayerRole::model, as_read(table(places, columns, 1, start)));
 }
 [[nodiscard]] inline mov::view::PairingLayer observations(
     std::uint32_t id, const std::vector<core::Location>& places,
@@ -222,7 +231,7 @@ inline constexpr std::string_view observes_levels =
     R"({"observed":["six_minute"]})";
 inline constexpr std::string_view predicts_only =
     R"({"predictions":"any_interval"})";
-/// A site with a gage height (STND).
+/// A site with a gage height (STND), from 2001 on.
 inline constexpr std::string_view gage_height =
     R"({"series":[{"id":"00000000000000000000000000000001",)"
     R"("parameter":"00065","statistic":"00011","primary":true,"first":"2001-01-01"}]})";
@@ -245,8 +254,29 @@ inline constexpr std::string_view gage_height =
 
 template <io::CatalogProvider P>
 [[nodiscard]] mov::view::SharedGauges<P> gauges(io::Catalog<P> catalog) {
-  return std::make_shared<const mov::view::NetworkGauges<P>>(
-      std::make_shared<const io::Catalog<P>>(std::move(catalog)));
+  return mov::view::SharedGauges<P>{
+      std::make_shared<const io::Catalog<P>>(std::move(catalog))};
+}
+
+/// What `gauges` have of P: its catalog, or why there is none.
+template <io::CatalogProvider P>
+[[nodiscard]] mov::view::NetworkGauges<P>& network(mov::view::Gauges& gauges) {
+  return std::get<mov::view::NetworkGauges<P>>(gauges);
+}
+/// P's gauges, which are installed.
+template <io::CatalogProvider P>
+[[nodiscard]] const mov::view::SharedGauges<P>& installed_of(
+    const mov::view::Gauges& gauges) {
+  return std::get<mov::view::SharedGauges<P>>(
+      std::get<mov::view::NetworkGauges<P>>(gauges));
+}
+
+/// No network's catalog can be read: files alone are paired.
+[[nodiscard]] inline mov::view::Gauges none_installed() {
+  mov::view::Gauges out;
+  mov::view::for_each_catalog_provider(
+      [&out]<class P>() { network<P>(out) = mov::view::Unavailable{}; });
+  return out;
 }
 
 struct TestGauges {
@@ -259,29 +289,29 @@ struct TestGauges {
 [[nodiscard]] inline mov::view::Gauges installed(const TestGauges& given) {
   using namespace mov::test::view;
   mov::view::Gauges out;
-  std::get<mov::view::SharedGauges<Coops>>(out) = gauges(
+  network<Coops>(out) = gauges(
       catalog_from_text<Coops>(catalog_of("noaa_coops", "coops", given.coops)));
-  std::get<mov::view::SharedGauges<Usgs>>(out) =
+  network<Usgs>(out) =
       gauges(catalog_from_text<Usgs>(catalog_of("usgs", "usgs", given.usgs)));
-  std::get<mov::view::SharedGauges<Ndbc>>(out) =
+  network<Ndbc>(out) =
       gauges(catalog_from_text<Ndbc>(catalog_of("ndbc", "ndbc", given.ndbc)));
   return out;
 }
 
 /// The gauge of P with the id `text`.
 template <io::CatalogProvider P>
-[[nodiscard]] StationRef gauge(std::string_view text) {
+[[nodiscard]] mov::view::CatalogRef<P> gauge(std::string_view text) {
   auto id = core::StationId<P>::make(text);
   REQUIRE(id.has_value());
-  return mov::view::CatalogRef<P>{.id = *std::move(id)};
+  return {.id = *std::move(id)};
 }
-[[nodiscard]] inline StationRef coops(std::string_view id) {
+[[nodiscard]] inline auto coops(std::string_view id) {
   return gauge<core::provider::Coops>(id);
 }
-[[nodiscard]] inline StationRef usgs(std::string_view id) {
+[[nodiscard]] inline auto usgs(std::string_view id) {
   return gauge<core::provider::Usgs>(id);
 }
-[[nodiscard]] inline StationRef ndbc(std::string_view id) {
+[[nodiscard]] inline auto ndbc(std::string_view id) {
   return gauge<core::provider::Ndbc>(id);
 }
 

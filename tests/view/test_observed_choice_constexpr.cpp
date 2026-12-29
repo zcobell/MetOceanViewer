@@ -5,6 +5,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "mov/core/datum.hpp"
 #include "mov/core/provider/coops.hpp"
 #include "mov/core/provider/ndbc.hpp"
 #include "mov/core/provider/usgs.hpp"
@@ -27,6 +28,14 @@ TEST_CASE("each network's row has its quantities", "[view][observed]") {
   STATIC_REQUIRE_FALSE(view::ObservedOf<Usgs>::has(Quantity::wind_speed));
   STATIC_REQUIRE(view::ObservedOf<Ndbc>::has(Quantity::wave_height));
   STATIC_REQUIRE_FALSE(view::ObservedOf<Ndbc>::has(Quantity::discharge));
+}
+
+TEST_CASE("a station's own zero is no datum to follow", "[view][observed]") {
+  using mov::core::VerticalDatum;
+  STATIC_REQUIRE_FALSE(view::RunDatum::of(VerticalDatum::stnd).has_value());
+  STATIC_REQUIRE(view::RunDatum::of(VerticalDatum::navd88)
+                     .transform(&view::RunDatum::value) ==
+                 VerticalDatum::navd88);
 }
 
 TEST_CASE("a quantity that some network observes", "[view][observed]") {

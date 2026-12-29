@@ -91,7 +91,7 @@ class AdjustedTable {
                                         const AdjustedSeries& series) const;
   /// Whether `series` has a value at `station`: a file has every column at
   /// every station, also where nothing was measured. It stops at the first
-  /// value of a column; a computed series is computed.
+  /// value.
   [[nodiscard]] bool has_value(core::StationIndex station,
                                const AdjustedSeries& series) const;
   /// From the station's first time to its last, which is in the range; nullopt

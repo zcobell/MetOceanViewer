@@ -21,9 +21,9 @@ namespace mov::test::view {
   for (const char* const network : {"noaa_coops", "usgs", "ndbc"}) {
     std::visit(
         [&gauges]<class P>(io::Catalog<P> catalog) {
-          std::get<mov::view::SharedGauges<P>>(gauges) =
-              std::make_shared<const mov::view::NetworkGauges<P>>(
-                  std::make_shared<const io::Catalog<P>>(std::move(catalog)));
+          std::get<mov::view::NetworkGauges<P>>(gauges) =
+              mov::view::SharedGauges<P>{
+                  std::make_shared<const io::Catalog<P>>(std::move(catalog))};
         },
         snapshot(network));
   }

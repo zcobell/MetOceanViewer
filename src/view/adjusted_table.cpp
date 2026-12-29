@@ -91,10 +91,7 @@ bool AdjustedTable::has_value(core::StationIndex station,
                              &core::Sample::is_value);
                        },
                        [&](const core::DerivedColumn& column) {
-                         const core::TimeSeries computed =
-                             core::derive(*made_->table, station, column);
-                         return std::ranges::any_of(computed.samples(),
-                                                    &core::Sample::is_value);
+                         return core::has_value(*made_->table, station, column);
                        }},
       series.from_);
 }

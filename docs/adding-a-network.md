@@ -131,9 +131,10 @@ Research on the candidate networks is in `research/gauge-networks.md`.
     what makes the same request in `view::same_choice`. A choice whose menus come later carries its
     wish.
     **[compile]** An `ObservedOf<P>` (`observed_choice.hpp`): what a model run is compared with
-    here. For each quantity it says whether a gauge offers it, from the catalog entry (`maybe`
-    where the entry cannot tell), and what choice asks for it, on which datum
-    (docs/phase6-design.md §3.4). A product that is a prediction is not an observation.
+    here. For each quantity and time it says whether a gauge offers it, from the catalog entry
+    (`catalog_knows` is false where no entry can tell), and what choice asks for it, on which datum
+    (docs/phase6-design.md §3.4). Where the entries give dates, a gauge without data at the time is
+    `NotThen`; a last day shortly before the catalog's own is that of a series that still reports. A product that is a prediction is not an observation.
 21. **[compile]** A row of `view::history_table` (`history_limit.hpp`): how far back the
     network's data go (`FullHistory`, `KeepsDays` or `BeginsOn`), from the provider's own
     documentation. The Range calendar, the typed dates and the note on a carried range take

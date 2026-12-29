@@ -155,7 +155,7 @@ TEST_CASE("what pairing needs of a layer, and what is none of it",
   CHECK(before.id == id);
   CHECK(before.role == view::LayerRole::observations);
   CHECK(before.shown);
-  CHECK(before.places.get() ==
+  CHECK(&before.placed.places() ==
         &stations_of(*projects.find(id))->data()->payload);
   CHECK(now() == before);
 
@@ -172,10 +172,10 @@ TEST_CASE("what pairing needs of a layer, and what is none of it",
   shift(projects, id, 0.25, 1h);
   const view::PairingLayer moved = now();
   CHECK_FALSE(moved == as_run);
-  const auto* const level = moved.stations.find(core::Quantity::water_level);
+  const auto* const level = moved.stations().find(core::Quantity::water_level);
   REQUIRE(level != nullptr);
   const core::TimeSeries raised =
-      moved.stations.values(core::StationIndex{0}, *level);
+      moved.stations().values(core::StationIndex{0}, *level);
   const core::TimeSeries read =
       stations_of(*projects.find(id))
           ->data()

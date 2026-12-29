@@ -8,14 +8,10 @@
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
-#include <expected>
-#include <iterator>
+#include <functional>
 #include <limits>
-#include <memory>
 #include <optional>
 #include <ranges>
-#include <set>
-#include <span>
 #include <tuple>
 #include <utility>
 #include <variant>
@@ -60,68 +56,69 @@ namespace {
   return found != inputs.layers.end() ? &*found : nullptr;
 }
 
-/// The entry of a network's gauge, or why there is none.
+/// The gauges of a network; null while there are none.
 template <io::CatalogProvider P>
-[[nodiscard]] std::expected<const io::CatalogEntry<P>*, WhyGone> entry_of(
-    const Gauges& gauges, const CatalogRef<P>& ref) {
-  const auto& network = std::get<SharedGauges<P>>(gauges);
-  if (network == nullptr) {
-    return std::unexpected{WhyGone::no_catalog};
-  }
-  const io::CatalogEntry<P>* const entry = network->catalog().find(ref.id);
-  if (entry == nullptr) {
-    return std::unexpected{WhyGone::not_in_catalog};
-  }
-  return entry;
+[[nodiscard]] const SharedGauges<P>* gauges_of(const Gauges& gauges) {
+  return std::get_if<SharedGauges<P>>(&std::get<NetworkGauges<P>>(gauges));
 }
 
-/// Where a station is that can be a partner, or why it cannot.
-[[nodiscard]] std::expected<core::Location, WhyGone> partner_at(
-    const PairingInputs& inputs, const StationRef& partner) {
-  using Out = std::expected<core::Location, WhyGone>;
-  return std::visit(
-      core::Overloaded{
-          [&](const ProjectStationRef& ref) -> Out {
-            const PairingLayer* const layer = layer_of(inputs, ref.layer);
-            if (layer == nullptr or ref.station >= layer->stations.size()) {
-              return std::unexpected{WhyGone::layer_removed};
-            }
-            if (layer->role == LayerRole::model) {
-              return std::unexpected{WhyGone::used_as_run};
-            }
-            return layer->stations.location(core::StationIndex{ref.station});
-          },
-          [&]<io::CatalogProvider P>(const CatalogRef<P>& ref) -> Out {
-            return entry_of(inputs.gauges, ref)
-                .transform([](const io::CatalogEntry<P>* entry) {
-                  return entry->station.location;
-                });
-          }},
-      partner);
+/// The entry of a network's gauge; null when no catalog has it (now).
+template <io::CatalogProvider P>
+[[nodiscard]] const io::CatalogEntry<P>* entry_of(const Gauges& gauges,
+                                                  const CatalogRef<P>& ref) {
+  const SharedGauges<P>* const network = gauges_of<P>(gauges);
+  return network != nullptr ? network->catalog().find(ref.id) : nullptr;
+}
+
+/// What is looked for: a partner for a run's station.
+struct Wanted {
+  core::Location at;
+  core::QuantityId quantity;
+  /// The time that the station covers.
+  std::optional<core::TimeRange> range;
+};
+
+/// The place and the times of `run`, when it is a run's station and the run has
+/// a series of `quantity` that says what it measures.
+[[nodiscard]] std::optional<Wanted> wanted_by(
+    const PairingInputs& inputs, const ProjectStationRef& run,
+    const core::QuantityId& quantity) {
+  const PairingLayer* const layer = layer_of(inputs, run.layer);
+  if (layer == nullptr or layer->role != LayerRole::model or
+      run.station >= layer->stations().size() or not says_what(quantity) or
+      layer->stations().find(quantity) == nullptr) {
+    return std::nullopt;
+  }
+  const core::StationIndex station{run.station};
+  return Wanted{.at = layer->stations().location(station),
+                .quantity = quantity,
+                .range = layer->stations().times(station)};
 }
 
 // ---- Where partners are looked for ----
 
 // A source of partners for one quantity: its stations' index, where station i
-// is, by which step it can be one (nullopt: it does not offer the quantity),
-// its name, and its rank among sources whose stations are equally near.
+// is, what it can be (nullopt: it does not have the quantity), its name, and
+// its rank among sources whose stations are equally near. `step` is the one by
+// which its stations can be partners.
 
 /// A layer of observations with a series of the quantity.
 struct LayerSource {
+  static constexpr PairedBy step = PairedBy::own_file;
+
   const PairingLayer* layer;
   const AdjustedSeries* series;
 
-  static constexpr std::array possible_steps{PairedBy::own_file};
-
   [[nodiscard]] const core::PointIndex& index() const {
-    return layer->places->index();
+    return layer->placed.places().index();
   }
   [[nodiscard]] core::Location at(std::uint32_t i) const {
-    return layer->stations.location(core::StationIndex{i});
+    return layer->stations().location(core::StationIndex{i});
   }
-  [[nodiscard]] std::optional<PairedBy> step_of(std::uint32_t i) const {
-    return layer->stations.has_value(core::StationIndex{i}, *series)
-               ? std::optional{PairedBy::own_file}
+  [[nodiscard]] std::optional<std::variant<PairedBy, NotThen>> as(
+      std::uint32_t i) const {
+    return layer->stations().has_value(core::StationIndex{i}, *series)
+               ? std::optional{std::variant<PairedBy, NotThen>{step}}
                : std::nullopt;
   }
   [[nodiscard]] StationRef ref(std::uint32_t i) const {
@@ -134,12 +131,14 @@ struct LayerSource {
 /// A network that has the quantity.
 template <io::CatalogProvider P>
 struct NetworkSource {
-  const NetworkGauges<P>* gauges;
-  core::Quantity quantity;
-  const std::set<FoundWithout>* without;
+  static constexpr PairedBy step = ObservedOf<P>::catalog_knows
+                                       ? PairedBy::known_gauge
+                                       : PairedBy::possible_gauge;
 
-  static constexpr std::array possible_steps{PairedBy::known_gauge,
-                                             PairedBy::possible_gauge};
+  const SharedGauges<P>* gauges;
+  core::Quantity quantity;
+  std::optional<core::TimeRange> range;
+  const PairingInputs* inputs;
 
   [[nodiscard]] const core::PointIndex& index() const {
     return gauges->index();
@@ -150,168 +149,245 @@ struct NetworkSource {
   [[nodiscard]] core::Location at(std::uint32_t i) const {
     return entry(i).station.location;
   }
-  [[nodiscard]] std::optional<PairedBy> step_of(std::uint32_t i) const {
-    const Offer offer = ObservedOf<P>::offer(entry(i).caps, quantity);
-    if (offer == Offer::no or
-        without->contains({.gauge = ref(i), .quantity = quantity})) {
-      return std::nullopt;
+  [[nodiscard]] std::optional<std::variant<PairedBy, NotThen>> as(
+      std::uint32_t i) const {
+    using Out = std::optional<std::variant<PairedBy, NotThen>>;
+    return std::visit(
+        core::Overloaded{[](NotOffered) -> Out { return std::nullopt; },
+                         [](const NotThen& then) -> Out { return then; },
+                         [&](Offered) -> Out {
+                           return found_without(i) ? std::nullopt : Out{step};
+                         }},
+        ObservedOf<P>::offer(
+            entry(i).caps, quantity,
+            {.range = range, .listed = gauges->catalog().header().generated}));
+  }
+  /// Whether it was asked for a time around the run's, and had none.
+  [[nodiscard]] bool found_without(std::uint32_t i) const {
+    if (inputs->without.empty() or not range) {
+      return false;
     }
-    return offer == Offer::yes ? PairedBy::known_gauge
-                               : PairedBy::possible_gauge;
+    const auto found =
+        inputs->without.find({.gauge = CatalogRef<P>{.id = entry(i).station.id},
+                              .quantity = quantity});
+    return found != inputs->without.end() and
+           std::ranges::any_of(found->second,
+                               [&then = *range](const core::TimeRange& asked) {
+                                 return asked.contains(then);
+                               });
   }
   [[nodiscard]] StationRef ref(std::uint32_t i) const {
     return CatalogRef<P>{.id = entry(i).station.id};
   }
-  [[nodiscard]] static std::size_t rank() {
+  [[nodiscard]] std::size_t rank() const {
     return static_cast<std::size_t>(
-        std::ranges::find(display_order, network_of<P>) -
-        display_order.begin());
+        std::ranges::find(inputs->network_order, network_of<P>) -
+        inputs->network_order.begin());
   }
 };
 
-/// Calls `f(source)` for each layer and each network that can have a partner
-/// for `quantity`.
+/// Calls `f(source)` for each layer and each network that can have a partner.
 template <class F>
-void for_each_source(const PairingInputs& inputs,
-                     const core::QuantityId& quantity, F f) {
+void for_each_source(const PairingInputs& inputs, const Wanted& wanted, F f) {
   for (const PairingLayer& layer : inputs.layers) {
-    const AdjustedSeries* const series = layer.role == LayerRole::observations
-                                             ? layer.stations.find(quantity)
-                                             : nullptr;
+    const AdjustedSeries* const series =
+        layer.role == LayerRole::observations
+            ? layer.stations().find(wanted.quantity)
+            : nullptr;
     if (series != nullptr) {
       f(LayerSource{.layer = &layer, .series = series});
     }
   }
-  const auto* const registered = std::get_if<core::Quantity>(&quantity);
+  const auto* const registered = std::get_if<core::Quantity>(&wanted.quantity);
   if (registered == nullptr) {
     return;  // no network has a quantity that only a file names
   }
   for_each_catalog_provider([&]<class P>() {
-    const auto& gauges = std::get<SharedGauges<P>>(inputs.gauges);
+    const SharedGauges<P>* const gauges = gauges_of<P>(inputs.gauges);
     if (gauges != nullptr and ObservedOf<P>::has(*registered)) {
-      f(NetworkSource<P>{.gauges = gauges.get(),
+      f(NetworkSource<P>{.gauges = gauges,
                          .quantity = *registered,
-                         .without = &inputs.without});
+                         .range = wanted.range,
+                         .inputs = &inputs});
     }
   });
 }
 
-/// A partner, and its source's rank.
+/// Whether a catalog that is still to come can have a partner of `step`.
+[[nodiscard]] bool is_awaited(const PairingInputs& inputs, const Wanted& wanted,
+                              PairedBy step) {
+  const auto* const registered = std::get_if<core::Quantity>(&wanted.quantity);
+  return registered != nullptr and
+         core::any_of_types(io::CatalogProviders{}, [&]<class P>() {
+           return NetworkSource<P>::step == step and
+                  std::holds_alternative<Pending>(
+                      std::get<NetworkGauges<P>>(inputs.gauges)) and
+                  ObservedOf<P>::has(*registered);
+         });
+}
+
+/// A station that can be chosen, and its source's rank.
 struct Candidate {
-  Paired pair;
+  Nearby station;
   std::size_t rank;
 };
 
-/// The rule's order: the step, the distance, and what decides a tie.
+/// The rule's order, and the only place that has it: the step, with those last
+/// that have the quantity at other times; the distance; and what decides a tie.
+/// Something that should go before the distance, such as a datum in common with
+/// the run, goes between the two.
 [[nodiscard]] bool goes_before(const Candidate& a, const Candidate& b) {
-  return std::tie(a.pair.by, a.pair.distance, a.rank, a.pair.station) <
-         std::tie(b.pair.by, b.pair.distance, b.rank, b.pair.station);
+  const auto step = [](const Candidate& c) {
+    const auto* const by = std::get_if<PairedBy>(&c.station.as);
+    return std::pair{by == nullptr, by != nullptr ? *by : PairedBy{}};
+  };
+  return std::tuple{step(a), a.station.distance, a.rank, a.station.station} <
+         std::tuple{step(b), b.station.distance, b.rank, b.station.station};
 }
 
-/// The nearest of one step within `radius` of `at`.
-[[nodiscard]] std::optional<Paired> nearest_of(const PairingInputs& inputs,
-                                               const core::QuantityId& quantity,
-                                               core::Location at,
-                                               core::Length radius,
-                                               PairedBy step) {
-  std::vector<Candidate> found;  // one of each source
-  for_each_source(inputs, quantity, [&](const auto& source) {
-    if (not std::ranges::contains(source.possible_steps, step)) {
+/// Calls `f(candidate)` for each station of `source` within `radius` that has
+/// the quantity.
+template <class Source, class F>
+void for_each_candidate(const Source& source, const Wanted& wanted,
+                        core::Length radius, F f) {
+  const auto box = core::ground_box(wanted.at, radius);
+  if (not box) {
+    return;
+  }
+  source.index().for_each_in(*box, [&](std::uint32_t i) {
+    const core::Length distance = core::distance(wanted.at, source.at(i));
+    if (distance > radius) {
       return;
     }
-    const auto nearest = core::nearest_on_ground(
-        source.index(), at, radius,
-        [&source](std::uint32_t i) { return source.at(i); },
-        [&](std::uint32_t i) { return source.step_of(i) == step; });
-    if (nearest) {
-      found.push_back({.pair = {.station = source.ref(nearest->index),
-                                .distance = nearest->distance,
-                                .by = step},
-                       .rank = source.rank()});
+    if (const auto as = source.as(i)) {
+      f(Candidate{.station = {.station = source.ref(i),
+                              .distance = distance,
+                              .as = *as},
+                  .rank = source.rank()});
     }
   });
-  const auto best = std::ranges::min_element(found, goes_before);
-  return best != found.end() ? std::optional{best->pair} : std::nullopt;
+}
+
+/// The first candidate that is given to it, by goes_before.
+struct First {
+  std::optional<Candidate> best{};
+  void operator()(const Candidate& candidate) {
+    if (not best or goes_before(candidate, *best)) {
+      best = candidate;
+    }
+  }
+};
+
+/// The nearest within the tolerance that can be a partner by `step`.
+[[nodiscard]] std::optional<Pairing> by_step(const PairingInputs& inputs,
+                                             const Wanted& wanted,
+                                             PairedBy step) {
+  if (is_awaited(inputs, wanted, step)) {
+    return Undecided{};
+  }
+  First first;
+  for_each_source(inputs, wanted, [&]<class Source>(const Source& source) {
+    if (Source::step == step) {
+      for_each_candidate(
+          source, wanted, inputs.tolerance,
+          [&first](const Candidate& candidate) {
+            if (std::holds_alternative<PairedBy>(candidate.station.as)) {
+              first(candidate);
+            }
+          });
+    }
+  });
+  return first.best.transform([step](const Candidate& candidate) {
+    return Pairing{Paired{.station = candidate.station.station,
+                          .distance = candidate.station.distance,
+                          .by = step}};
+  });
 }
 
 /// The steps that need no choice of the user, in the rule's order.
 constexpr std::array rule_steps{PairedBy::own_file, PairedBy::known_gauge,
                                 PairedBy::possible_gauge};
 
-/// The partner that the rule gives within `radius`, without the user's choice.
-[[nodiscard]] std::optional<Paired> by_rule(const PairingInputs& inputs,
-                                            const core::QuantityId& quantity,
-                                            core::Location at,
-                                            core::Length radius) {
-  return core::find_map(rule_steps, [&](PairedBy step) {
-    return nearest_of(inputs, quantity, at, radius, step);
-  });
+[[nodiscard]] Pairing by_rule(const PairingInputs& inputs,
+                              const Wanted& wanted) {
+  return core::find_map(
+             rule_steps,
+             [&](PairedBy step) { return by_step(inputs, wanted, step); })
+      .value_or(NoneNear{});
 }
 
-/// How far the nearest station is that offers `quantity`, looked for in ever
-/// wider circles from `reach` on: a search of the whole earth asks every gauge.
-[[nodiscard]] std::optional<core::Length> nearest_distance(
-    const PairingInputs& inputs, const core::QuantityId& quantity,
-    core::Location at, core::Length reach) {
-  constexpr std::array times_wider{4.0,
-                                   16.0,
-                                   64.0,
-                                   256.0,
-                                   1024.0,
-                                   4096.0,
-                                   std::numeric_limits<double>::infinity()};
-  return core::find_map(times_wider, [&](double wider) {
-    const std::vector<Paired> found =
-        core::filter_map(rule_steps, [&](PairedBy s) {
-          return nearest_of(inputs, quantity, at, reach * wider, s);
-        });
-    const auto nearest = std::ranges::min_element(found, {}, &Paired::distance);
-    return nearest != found.end() ? std::optional{nearest->distance}
-                                  : std::nullopt;
-  });
+/// Where a station is that can be a partner and has the quantity, now or at
+/// other times; NotOffered where it has it not; or why it is none.
+using Chosen = std::variant<core::Location, NotOffered, Pending, WhyGone>;
+
+[[nodiscard]] Chosen look_up(const PairingInputs& inputs,
+                             const StationRef& partner,
+                             const core::QuantityId& quantity) {
+  return std::visit(
+      core::Overloaded{
+          [&](const ProjectStationRef& ref) -> Chosen {
+            const PairingLayer* const layer = layer_of(inputs, ref.layer);
+            if (layer == nullptr or ref.station >= layer->stations().size()) {
+              return WhyGone::layer_removed;
+            }
+            if (layer->role == LayerRole::model) {
+              return WhyGone::used_as_run;
+            }
+            const core::StationIndex station{ref.station};
+            const AdjustedSeries* const series =
+                layer->stations().find(quantity);
+            if (series == nullptr or
+                not layer->stations().has_value(station, *series)) {
+              return NotOffered{};
+            }
+            return layer->stations().location(station);
+          },
+          [&]<io::CatalogProvider P>(const CatalogRef<P>& ref) -> Chosen {
+            const auto& network = std::get<NetworkGauges<P>>(inputs.gauges);
+            if (std::holds_alternative<Pending>(network)) {
+              return Pending{};
+            }
+            if (std::holds_alternative<Unavailable>(network)) {
+              return WhyGone::no_catalog;
+            }
+            const io::CatalogEntry<P>* const entry =
+                entry_of(inputs.gauges, ref);
+            if (entry == nullptr) {
+              return WhyGone::not_in_catalog;
+            }
+            const auto* const registered =
+                std::get_if<core::Quantity>(&quantity);
+            const bool has_it =
+                registered != nullptr and
+                not std::holds_alternative<NotOffered>(ObservedOf<P>::offer(
+                    entry->caps, *registered,
+                    {.range = std::nullopt, .listed = core::Time{}}));
+            return has_it ? Chosen{entry->station.location}
+                          : Chosen{NotOffered{}};
+          }},
+      partner);
 }
 
-/// The pair that the user chose of the station at `at`.
-[[nodiscard]] Pairing by_hand(const PairingInputs& inputs, core::Location at,
+/// The pair that the user chose; the rule's where the chosen station does not
+/// have the quantity.
+[[nodiscard]] Pairing by_hand(const PairingInputs& inputs, const Wanted& wanted,
                               const std::optional<StationRef>& chosen) {
   if (not chosen) {
     return UnpairedByUser{};
   }
-  const auto partner = partner_at(inputs, *chosen);
-  if (not partner) {
-    return PairGone{.chosen = *chosen, .why = partner.error()};
-  }
-  return Paired{.station = *chosen,
-                .distance = core::distance(at, *partner),
-                .by = PairedBy::user};
-}
-
-/// The place of `run`, when it is a run's station and the run has a series of
-/// `quantity` that says what it measures.
-[[nodiscard]] std::optional<core::Location> run_at(
-    const PairingInputs& inputs, const ProjectStationRef& run,
-    const core::QuantityId& quantity) {
-  const PairingLayer* const layer = layer_of(inputs, run.layer);
-  if (layer == nullptr or layer->role != LayerRole::model or
-      run.station >= layer->stations.size() or not says_what(quantity) or
-      layer->stations.find(quantity) == nullptr) {
-    return std::nullopt;
-  }
-  return layer->stations.location(core::StationIndex{run.station});
-}
-
-/// pairing_of, where the station is at `at`; nullopt in place of NoneNear: to
-/// look for the nearest beyond the tolerance takes longer, and runs_beside does
-/// not ask for it.
-[[nodiscard]] std::optional<Pairing> chosen_or_near(
-    const PairingInputs& inputs, const ProjectStationRef& run,
-    const core::QuantityId& quantity, core::Location at) {
-  if (const auto manual = inputs.manual.find(run);
-      manual != inputs.manual.end()) {
-    return by_hand(inputs, at, manual->second);
-  }
-  return by_rule(inputs, quantity, at, inputs.tolerance)
-      .transform([](const Paired& pair) { return Pairing{pair}; });
+  return std::visit(
+      core::Overloaded{[&](const core::Location& at) -> Pairing {
+                         return Paired{
+                             .station = *chosen,
+                             .distance = core::distance(wanted.at, at),
+                             .by = PairedBy::user};
+                       },
+                       [&](NotOffered) { return by_rule(inputs, wanted); },
+                       [](Pending) -> Pairing { return Undecided{}; },
+                       [&](WhyGone why) -> Pairing {
+                         return PairGone{.chosen = *chosen, .why = why};
+                       }},
+      look_up(inputs, *chosen, wanted.quantity));
 }
 
 }  // namespace
@@ -319,51 +395,71 @@ constexpr std::array rule_steps{PairedBy::own_file, PairedBy::known_gauge,
 std::optional<Pairing> pairing_of(const PairingInputs& inputs,
                                   const ProjectStationRef& run,
                                   const core::QuantityId& quantity) {
-  const std::optional<core::Location> at = run_at(inputs, run, quantity);
-  if (not at) {
-    return std::nullopt;
-  }
-  return chosen_or_near(inputs, run, quantity, *at)
-      .or_else([&]() -> std::optional<Pairing> {
-        const core::Length reach =
-            std::max(inputs.tolerance, default_pairing_tolerance);
-        return NoneNear{.nearest =
-                            nearest_distance(inputs, quantity, *at, reach)
-                                .and_then([&](core::Length nearest) {
-                                  return by_rule(inputs, quantity, *at,
-                                                 nearest + inputs.tolerance);
-                                })};
-      });
+  return wanted_by(inputs, run, quantity).transform([&](const Wanted& wanted) {
+    const auto manual = inputs.manual.find(run);
+    return manual != inputs.manual.end()
+               ? by_hand(inputs, wanted, manual->second)
+               : by_rule(inputs, wanted);
+  });
 }
 
-std::vector<Paired> within_reach(const PairingInputs& inputs,
+std::vector<Nearby> within_reach(const PairingInputs& inputs,
                                  const ProjectStationRef& run,
                                  const core::QuantityId& quantity) {
-  const std::optional<core::Location> at = run_at(inputs, run, quantity);
-  const std::optional<core::MercatorBox> box =
-      at.and_then([&inputs](core::Location center) {
-        return core::ground_box(center, inputs.tolerance);
-      });
-  if (not box) {
+  const std::optional<Wanted> wanted = wanted_by(inputs, run, quantity);
+  if (not wanted) {
     return {};
   }
   std::vector<Candidate> found;
-  for_each_source(inputs, quantity, [&](const auto& source) {
-    source.index().for_each_in(*box, [&](std::uint32_t i) {
-      const core::Length distance = core::distance(*at, source.at(i));
-      if (distance > inputs.tolerance) {
-        return;
-      }
-      if (const std::optional<PairedBy> step = source.step_of(i)) {
-        found.push_back({.pair = {.station = source.ref(i),
-                                  .distance = distance,
-                                  .by = *step},
-                         .rank = source.rank()});
-      }
-    });
+  for_each_source(inputs, *wanted, [&](const auto& source) {
+    for_each_candidate(source, *wanted, inputs.tolerance,
+                       [&found](const Candidate& c) { found.push_back(c); });
   });
   std::ranges::sort(found, goes_before);
-  return core::to_vector(found | std::views::transform(&Candidate::pair));
+  return core::to_vector(found | std::views::transform(&Candidate::station));
+}
+
+std::optional<Nearby> nearest_beyond(const PairingInputs& inputs,
+                                     const ProjectStationRef& run,
+                                     const core::QuantityId& quantity) {
+  const std::optional<Wanted> wanted = wanted_by(inputs, run, quantity);
+  if (not wanted) {
+    return std::nullopt;
+  }
+  // Farther than any two points of the plane are apart.
+  constexpr core::MercatorDistance whole_world =
+      *core::MercatorDistance::in_world_widths(2.0);
+  const core::MercatorPoint center = core::to_mercator(wanted->at);
+  // The nearest on the map's plane is near on the ground too, and an index
+  // finds it without asking all of them.
+  std::optional<core::Length> reach;
+  for_each_source(inputs, *wanted, [&](const auto& source) {
+    if (const auto hit = source.index().nearest_in_mercator(
+            center, whole_world,
+            [&source](std::uint32_t i) { return source.as(i).has_value(); })) {
+      const core::Length distance =
+          core::distance(wanted->at, source.at(hit->index));
+      reach = std::min(reach.value_or(distance), distance);
+    }
+  });
+  if (not reach) {
+    return std::nullopt;
+  }
+  // So the nearest on the ground is no farther than that.
+  for_each_source(inputs, *wanted, [&](const auto& source) {
+    if (const auto hit = core::nearest_on_ground(
+            source.index(), wanted->at, *reach,
+            [&source](std::uint32_t i) { return source.at(i); },
+            [&source](std::uint32_t i) { return source.as(i).has_value(); })) {
+      reach = hit->distance;
+    }
+  });
+  First first;
+  for_each_source(inputs, *wanted, [&](const auto& source) {
+    for_each_candidate(source, *wanted, *reach + inputs.tolerance,
+                       std::ref(first));
+  });
+  return first.best.transform([](const Candidate& c) { return c.station; });
 }
 
 namespace {
@@ -381,12 +477,12 @@ namespace {
   std::vector<std::uint32_t> stations =
       core::filter_map(of_run, [&](const ManualPairs::value_type& pair) {
         return pair.second == observed and
-                       pair.first.station < run.stations.size()
+                       pair.first.station < run.stations().size()
                    ? std::optional{pair.first.station}
                    : std::nullopt;
       });
   if (const auto box = core::ground_box(at, inputs.tolerance)) {
-    run.places->index().for_each_in(
+    run.placed.places().index().for_each_in(
         *box, [&stations](std::uint32_t i) { stations.push_back(i); });
   }
   std::ranges::sort(stations);
@@ -404,8 +500,7 @@ namespace {
       [&](std::uint32_t i) -> std::optional<RunStation> {
         const ProjectStationRef station{.layer = run.id, .station = i};
         const std::optional<Pairing> pairing =
-            chosen_or_near(inputs, station, quantity,
-                           run.stations.location(core::StationIndex{i}));
+            pairing_of(inputs, station, quantity);
         const auto* const pair =
             pairing ? std::get_if<Paired>(&*pairing) : nullptr;
         if (pair == nullptr or pair->station != observed) {
@@ -426,14 +521,15 @@ namespace {
 std::vector<RunBeside> runs_beside(const PairingInputs& inputs,
                                    const StationRef& observed,
                                    const core::QuantityId& quantity) {
-  const auto at = partner_at(inputs, observed);
-  if (not at or not says_what(quantity)) {
+  const Chosen found = look_up(inputs, observed, quantity);
+  const auto* const at = std::get_if<core::Location>(&found);
+  if (at == nullptr or not says_what(quantity)) {
     return {};
   }
   return core::filter_map(
       inputs.layers, [&](const PairingLayer& run) -> std::optional<RunBeside> {
         if (run.role != LayerRole::model or not run.shown or
-            run.stations.find(quantity) == nullptr) {
+            run.stations().find(quantity) == nullptr) {
           return std::nullopt;
         }
         std::vector<RunStation> stations =
@@ -473,60 +569,73 @@ std::vector<core::QuantityId> compared_quantities(const AdjustedTable& run) {
 
 std::vector<core::QuantityId> quantities_beside(const PairingInputs& inputs,
                                                 const StationRef& observed) {
-  std::vector<core::QuantityId> beside;
-  // A loop: a quantity that is there already is not looked for again.
+  const auto token = [](const core::QuantityId& q) { return core::token(q); };
+  std::vector<core::QuantityId> quantities;
+  // A loop: distinct in the order of their first run, which no algorithm keeps.
   for (const PairingLayer& run : inputs.layers) {
     if (run.role != LayerRole::model or not run.shown) {
       continue;
     }
-    std::ranges::copy_if(
-        compared_quantities(run.stations), std::back_inserter(beside),
-        [&](const core::QuantityId& quantity) {
-          return not std::ranges::contains(beside, core::token(quantity),
-                                           [](const core::QuantityId& q) {
-                                             return core::token(q);
-                                           }) and
-                 not runs_beside(inputs, observed, quantity).empty();
-        });
+    for (core::QuantityId& quantity : compared_quantities(run.stations())) {
+      if (not std::ranges::contains(quantities, token(quantity), token)) {
+        quantities.push_back(std::move(quantity));
+      }
+    }
   }
-  return beside;
-}
-
-std::optional<core::VerticalDatum> datum_to_follow(
-    const PairingInputs& inputs, std::span<const RunBeside> runs,
-    const core::QuantityId& quantity) {
-  return core::find_map(runs, [&](const RunBeside& run) {
-    const PairingLayer* const layer = layer_of(inputs, run.layer);
-    const AdjustedSeries* const series =
-        layer != nullptr ? layer->stations.find(quantity) : nullptr;
-    const std::optional<core::VerticalDatum> datum =
-        series != nullptr ? series->meta().datum() : std::nullopt;
-    return datum and core::comparable_across_stations(*datum) ? datum
-                                                              : std::nullopt;
+  std::erase_if(quantities, [&](const core::QuantityId& quantity) {
+    return runs_beside(inputs, observed, quantity).empty();
   });
+  return quantities;
 }
 
-std::optional<MemberChoice> observed_choice(const PairingInputs& inputs,
-                                            const StationRef& partner,
-                                            const core::QuantityId& quantity,
-                                            const WantedDatum& wanted) {
-  using Out = std::optional<MemberChoice>;
+namespace {
+
+/// The datums of the runs beside `observed`, in the layers' order, that a gauge
+/// can be asked for.
+[[nodiscard]] std::vector<RunDatum> datums_beside(
+    const PairingInputs& inputs, const StationRef& observed,
+    const core::QuantityId& quantity) {
+  return core::filter_map(
+      runs_beside(inputs, observed, quantity), [&](const RunBeside& run) {
+        const PairingLayer* const layer = layer_of(inputs, run.layer);
+        const AdjustedSeries* const series =
+            layer != nullptr ? layer->stations().find(quantity) : nullptr;
+        return (series != nullptr ? series->meta().datum() : std::nullopt)
+            .and_then(RunDatum::of);
+      });
+}
+
+}  // namespace
+
+std::optional<ObservedChoice> observed_choice(
+    const PairingInputs& inputs, const StationRef& partner,
+    const core::QuantityId& quantity, const core::TimeRange& range,
+    const std::optional<core::coops::Datum>& picked) {
+  using Out = std::optional<ObservedChoice>;
   return std::visit(
       core::Overloaded{
           [&](const ProjectStationRef& ref) -> Out {
-            const PairingLayer* const layer = layer_of(inputs, ref.layer);
-            return partner_at(inputs, partner) and
-                           layer->stations.find(quantity) != nullptr
-                       ? Out{ProjectStation{.ref = ref}}
+            return std::holds_alternative<core::Location>(
+                       look_up(inputs, partner, quantity))
+                       ? Out{ObservedChoice{.first =
+                                                ProjectStation{.ref = ref}}}
                        : std::nullopt;
           },
           [&]<io::CatalogProvider P>(const CatalogRef<P>& ref) -> Out {
-            const auto entry = entry_of(inputs.gauges, ref);
+            const io::CatalogEntry<P>* const entry =
+                entry_of(inputs.gauges, ref);
             const auto* const registered =
                 std::get_if<core::Quantity>(&quantity);
-            return entry and registered != nullptr
-                       ? observed_choice(**entry, *registered, wanted)
-                       : std::nullopt;
+            if (entry == nullptr or registered == nullptr) {
+              return std::nullopt;
+            }
+            const SharedGauges<P>* const network = gauges_of<P>(inputs.gauges);
+            return ObservedOf<P>::choice(
+                *entry, *registered,
+                {.range = range,
+                 .listed = network->catalog().header().generated},
+                {.picked = picked,
+                 .runs = datums_beside(inputs, partner, quantity)});
           }},
       partner);
 }
@@ -534,8 +643,8 @@ std::optional<MemberChoice> observed_choice(const PairingInputs& inputs,
 std::optional<core::TimeRange> run_times(const PairingInputs& inputs,
                                          const ProjectStationRef& run) {
   const PairingLayer* const layer = layer_of(inputs, run.layer);
-  return layer != nullptr and run.station < layer->stations.size()
-             ? layer->stations.times(core::StationIndex{run.station})
+  return layer != nullptr and run.station < layer->stations().size()
+             ? layer->stations().times(core::StationIndex{run.station})
              : std::nullopt;
 }
 

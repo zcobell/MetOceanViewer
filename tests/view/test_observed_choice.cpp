@@ -8,6 +8,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <chrono>
+#include <format>
 #include <optional>
 #include <ranges>
 #include <string>
@@ -19,8 +20,11 @@
 #include "mov/core/datum.hpp"
 #include "mov/core/provider/coops.hpp"
 #include "mov/core/provider/query_defaults.hpp"
+#include "mov/core/provider/station_type.hpp"
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/quantity.hpp"
+#include "mov/core/station.hpp"
+#include "mov/core/time.hpp"
 #include "mov/io/station_catalog.hpp"
 #include "mov/test/must.hpp"
 #include "mov/test/usgs_sites.hpp"
@@ -74,11 +78,44 @@ io::Catalog<Usgs> site_with(const std::vector<std::string>& parameters) {
       {{.id = "USGS-02378500", .place = t::at(30, -87), .says = says}}));
 }
 
+/// At any time.
+template <class P>
+view::TimeAsked any_time(const io::Catalog<P>& of) {
+  return {.range = std::nullopt, .listed = of.header().generated};
+}
+/// In September of `year`.
+template <class P>
+view::TimeAsked september(const io::Catalog<P>& of, int year) {
+  const std::chrono::sys_days first{std::chrono::year{year} / 9 / 1};
+  return {
+      .range =
+          core::TimeRange::make(first, first + std::chrono::days{30}).value(),
+      .listed = of.header().generated};
+}
+
+template <class P>
+std::optional<view::ObservedChoice> choice_of(
+    const io::Catalog<P>& of, Quantity quantity, const view::TimeAsked& time,
+    const view::WantedDatum& wanted = {}) {
+  return view::ObservedOf<P>::choice(of.entries().front(), quantity, time,
+                                     wanted);
+}
 template <class P>
 std::optional<view::MemberChoice> asked(const io::Catalog<P>& of,
                                         Quantity quantity,
                                         const view::WantedDatum& wanted = {}) {
-  return view::observed_choice(of.entries().front(), quantity, wanted);
+  return choice_of(of, quantity, any_time(of), wanted)
+      .transform([](const view::ObservedChoice& c) { return c.first; });
+}
+template <class P>
+Offer offer_of(const io::Catalog<P>& of, Quantity quantity,
+               const view::TimeAsked& time) {
+  return view::ObservedOf<P>::offer(of.entries().front().caps, quantity, time);
+}
+
+/// A run's datum that a gauge can follow.
+view::RunDatum on(VerticalDatum datum) {
+  return must(view::RunDatum::of(datum));
 }
 
 /// The product, datum and who chose it, of what is asked at CO-OPS.
@@ -114,20 +151,50 @@ TEST_CASE("CO-OPS: the first datum that the gauge serves", "[view][observed]") {
     return std::pair{wish.datum, wish.datum_by};
   };
   CHECK(datum({}) == std::pair{cc::Datum::msl, DatumBy::by_default});
-  CHECK(datum({.run = VerticalDatum::navd88}) ==
+  CHECK(datum({.runs = {on(VerticalDatum::navd88)}}) ==
         std::pair{cc::Datum::navd88, DatumBy::follows_run});
-  CHECK(datum({.run = VerticalDatum::msl}) ==
+  CHECK(datum({.runs = {on(VerticalDatum::msl)}}) ==
         std::pair{cc::Datum::msl, DatumBy::follows_run});
   // The station does not have it, or no CO-OPS station does.
-  CHECK(datum({.run = VerticalDatum::mhw}) ==
+  CHECK(datum({.runs = {on(VerticalDatum::mhw)}}) ==
         std::pair{cc::Datum::msl, DatumBy::by_default});
-  CHECK(datum({.run = VerticalDatum::ngvd29}) ==
+  CHECK(datum({.runs = {on(VerticalDatum::ngvd29)}}) ==
         std::pair{cc::Datum::msl, DatumBy::by_default});
+  // The first of the runs' that it serves.
+  CHECK(datum({.runs = {on(VerticalDatum::ngvd29), on(VerticalDatum::mllw),
+                        on(VerticalDatum::navd88)}}) ==
+        std::pair{cc::Datum::mllw, DatumBy::follows_run});
   // The user's own is never changed.
-  CHECK(datum({.picked = cc::Datum::mllw, .run = VerticalDatum::navd88}) ==
-        std::pair{cc::Datum::mllw, DatumBy::user});
-  CHECK(datum({.picked = cc::Datum::mhw, .run = VerticalDatum::navd88}) ==
-        std::pair{cc::Datum::navd88, DatumBy::follows_run});
+  CHECK(
+      datum({.picked = cc::Datum::mllw, .runs = {on(VerticalDatum::navd88)}}) ==
+      std::pair{cc::Datum::mllw, DatumBy::user});
+  CHECK(
+      datum({.picked = cc::Datum::mhw, .runs = {on(VerticalDatum::navd88)}}) ==
+      std::pair{cc::Datum::navd88, DatumBy::follows_run});
+}
+
+TEST_CASE("CO-OPS: hourly heights where there are none of six minutes",
+          "[view][observed]") {
+  const auto then = [](std::string_view says) {
+    const io::Catalog<Coops> catalog = coops_that(says);
+    return must(choice_of(catalog, Quantity::water_level,
+                          september(catalog, 1992),
+                          {.runs = {on(VerticalDatum::navd88)}}))
+        .if_none;
+  };
+  const view::CoopsWish hourly = coops_wish(then(on_four_datums));
+  CHECK(hourly.product == cc::ProductChoice{cc::ObservedVsPredicted{
+                              .grid = cc::PairedGrid::hourly}});
+  CHECK(hourly.datum == cc::Datum::navd88);
+  CHECK(hourly.datum_by == DatumBy::follows_run);
+  CHECK(coops_wish(then(R"({"observed":["six_minute","hourly"]})")).product ==
+        cc::ProductChoice{cc::ObservedLevel{.series = cc::Observed::hourly}});
+  CHECK(then(R"({"observed":["six_minute","one_minute"]})") == std::nullopt);
+  CHECK(then(R"({"observed":["hourly","one_minute"]})") == std::nullopt);
+
+  const io::Catalog<Coops> catalog = coops_that(on_four_datums);
+  CHECK(must(choice_of(catalog, Quantity::wind_speed, any_time(catalog)))
+            .if_none == std::nullopt);
 }
 
 TEST_CASE("CO-OPS: a meteorological product, when the station has it",
@@ -157,8 +224,12 @@ TEST_CASE("USGS: the parameter on the run's datum, else the site's first",
   const io::Catalog<Usgs> all = site_with({"00060", "00065", "62619", "62620"});
   const auto of = [](const io::Catalog<Usgs>& catalog,
                      std::optional<VerticalDatum> run) {
+    view::WantedDatum wanted;
+    if (run) {
+      wanted.runs = {on(VerticalDatum::msl), on(*run)};
+    }
     const auto choice = std::get<view::UsgsChoice>(
-        must(asked(catalog, Quantity::water_level, {.run = run})));
+        must(asked(catalog, Quantity::water_level, wanted)));
     return std::pair{std::get<view::UsgsPending>(choice.series).wish,
                      choice.datum_by};
   };
@@ -183,20 +254,97 @@ TEST_CASE("USGS: only what the catalog lists", "[view][observed][usgs]") {
   CHECK(asked(river, Quantity::wind_speed) == std::nullopt);
 }
 
+TEST_CASE("USGS: the parameter and the sensor that have data then",
+          "[view][observed][usgs][time]") {
+  // As at USGS-02084472 and USGS-01481500.
+  const io::Catalog<Usgs> site = catalog_from_text<Usgs>(t::catalog_of(
+      "usgs", "usgs",
+      {{.id = "USGS-02084472", .place = t::at(35, -77), .says = R"({"series":[
+        {"id":"00000000000000000000000000000001","parameter":"62620",
+         "statistic":"00011","primary":true,
+         "first":"2023-01-02","last":"2023-02-19"},
+        {"id":"00000000000000000000000000000002","parameter":"00065",
+         "statistic":"00011","primary":true,
+         "first":"2007-10-01","last":"2026-06-01"},
+        {"id":"00000000000000000000000000000003","parameter":"00065",
+         "statistic":"00011","primary":true,"sublocation":"Upstream",
+         "first":"2023-10-10","last":"2026-10-14"},
+        {"id":"00000000000000000000000000000004","parameter":"00060",
+         "statistic":"00011","primary":false,
+         "first":"1990-01-01","last":"2026-10-14"}]})"}}));
+  const auto wish = [&site](int year) {
+    const auto choice = std::get<view::UsgsChoice>(
+        must(choice_of(site, Quantity::water_level, september(site, year),
+                       {.runs = {on(VerticalDatum::navd88)}}))
+            .first);
+    return std::pair{must(std::get<view::UsgsPending>(choice.series).wish),
+                     choice.datum_by};
+  };
+  const auto upstream = core::usgs::Sublocation::make("Upstream").value();
+  const auto sensor = [&upstream](bool is_upstream) {
+    return core::usgs::ByParameter{
+        .parameter = by("00065").parameter,
+        .sublocation = is_upstream ? std::optional{upstream} : std::nullopt};
+  };
+  CHECK(wish(2008) == std::pair{sensor(false), DatumBy::by_default});
+  CHECK(wish(2025) == std::pair{sensor(true), DatumBy::by_default});
+  // A month after the catalog: the sensor that still reported goes on.
+  CHECK(wish(2027) == std::pair{sensor(true), DatumBy::by_default});
+  // None has any then. The user chose the site: ask what it has at all.
+  CHECK(wish(1999) == std::pair{by("62620"), DatumBy::follows_run});
+
+  const auto days = [](std::chrono::sys_days first,
+                       std::optional<std::chrono::sys_days> last) {
+    return Offer{view::NotThen{
+        .days =
+            core::ValidRange::make({.first = first, .last = last}).value()}};
+  };
+  using std::chrono::year;
+  CHECK(offer_of(site, Quantity::water_level, september(site, 2008)) ==
+        Offer{view::Offered{}});
+  // Of its series the one that comes nearest.
+  CHECK(offer_of(site, Quantity::water_level, september(site, 1999)) ==
+        days(year{2007} / 10 / 1, year{2026} / 6 / 1));
+  CHECK(offer_of(site, Quantity::discharge, september(site, 2008)) ==
+        Offer{view::NotOffered{}});
+}
+
+TEST_CASE("USGS: a series that was silent for a few weeks still reports",
+          "[view][observed][usgs][time]") {
+  // The catalog is of 15 October 2026.
+  const auto offered_in_2027 = [](std::string_view last) {
+    const std::string says = std::format(
+        R"({{"series":[{{"id":"00000000000000000000000000000001",
+        "parameter":"00065","statistic":"00011","primary":true,
+        "first":"2007-10-01","last":"{}"}}]}})",
+        last);
+    const io::Catalog<Usgs> site = catalog_from_text<Usgs>(t::catalog_of(
+        "usgs", "usgs",
+        {{.id = "USGS-02378500", .place = t::at(30, -87), .says = says}}));
+    return offer_of(site, Quantity::water_level, september(site, 2027)) ==
+           Offer{view::Offered{}};
+  };
+  static_assert(core::usgs_current_within == std::chrono::days{30});
+  CHECK(offered_in_2027("2026-10-14"));
+  CHECK(offered_in_2027("2026-09-15"));
+  CHECK_FALSE(offered_in_2027("2026-09-14"));
+}
+
 TEST_CASE("NDBC: the column of the quantity, which it may not have",
           "[view][observed]") {
   const io::Catalog<Ndbc> buoys = catalog_from_text<Ndbc>(t::catalog_of(
       "ndbc", "ndbc", {{.id = "42040", .place = t::at(29, -88)}}));
   const auto& buoy = buoys.entries().front();
-  CHECK(view::ObservedOf<Ndbc>::offer(buoy.caps, Quantity::wind_speed) ==
-        Offer::maybe);
+  CHECK_FALSE(view::ObservedOf<Ndbc>::catalog_knows);
+  CHECK(offer_of(buoys, Quantity::wind_speed, september(buoys, 2005)) ==
+        Offer{view::Offered{}});
   const view::MemberChoice waves = must(asked(buoys, Quantity::wave_height));
   CHECK(waves == view::MemberChoice{view::NdbcChoice{
                      .station = buoy.station.id,
                      .column = view::NdbcColumn::wave_height}});
   CHECK(asked(buoys, Quantity::discharge) == std::nullopt);
-  CHECK(view::ObservedOf<Ndbc>::offer(buoy.caps, Quantity::discharge) ==
-        Offer::no);
+  CHECK(offer_of(buoys, Quantity::discharge, any_time(buoys)) ==
+        Offer{view::NotOffered{}});
 }
 
 TEST_CASE("a series that the user chose is theirs, also where it was chosen",
@@ -206,7 +354,7 @@ TEST_CASE("a series that the user chose is theirs, also where it was chosen",
       {{.id = 'a', .code = "00065"}, {.id = 'b', .code = "62620"}});
   const view::MemberChoice followed =
       must(asked(site_with({"00065", "62620"}), Quantity::water_level,
-                 {.run = VerticalDatum::navd88}));
+                 {.runs = {on(VerticalDatum::navd88)}}));
   const auto of = [](const view::MemberChoice& choice) {
     return std::get<view::UsgsChoice>(choice).datum_by;
   };

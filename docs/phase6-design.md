@@ -397,24 +397,43 @@ where observations stop is there whenever rule 4 fires.
 ### 3.4 Pairing, and what is asked of the gauge
 
 **Which station.** For a model station and its quantity, in this order; the first that exists wins:
-1. the user's own choice, or "None";
+1. the user's own choice: "None", or a station that has the quantity;
 2. a station of an Observations layer that has the quantity (L3, D134);
-3. a gauge *known* to offer it: a CO-OPS station by its catalog entry, a USGS site by the
-   parameters in its entry;
-4. a gauge that *may* offer it: an NDBC station, whose entry says only what platform it is.
+3. a gauge *known* to have it at the run's time: a CO-OPS station by its catalog entry, a USGS site
+   by the series in its entry, which are dated;
+4. a gauge that *may* have it: an NDBC station, whose entry says only what platform it is.
 
-Within a step the nearest wins, inside the tolerance. When a gauge of step 4 turns out to have
-none, the next candidate is taken. The order matters: 239 of the 1,398 CO-OPS stations in our
+Within a step the nearest wins, inside the tolerance. When a gauge turns out to have none at that
+time, the next candidate is taken. The user's choice is of a station for every quantity: one that
+does not have a quantity leaves it to the rule.
+
+**The run's time matters.** Of the 13,127 USGS sites with a water level, 5,834 have none on the day
+of Ike (12 September 2008). So the time of the run's station decides which site is known to have the
+quantity, and which of its parameters and sublocations is asked for, by the rule that the fetch
+resolves a series with (`core::usgs::sub_range`: the series' days and one more at each end). A site
+that has the quantity at other times only is no partner by the rule; it is named with its days, and
+the user may pick it. The catalog gives a last day to series that still report, too: one that is at
+most 30 days (`core::usgs_current_within`, D92) older than the catalog counts as none. Of the
+19,976 instantaneous series that this takes in, 19,724 had reported within a day of our catalog; the
+30 days are for a sensor that is silent for some weeks.
+To ask a gauge that did not come back costs one request, and to pass over one that did would go
+unnoticed. CO-OPS gives no dates at all: see below.
+
+The order of the steps matters: 239 of the 1,398 CO-OPS stations in our
 catalog have an NDBC entry within 100 m, often the same gauge listed again, and by meters alone it
 could win and then have no water level. From a gauge's side, the runs shown are those whose stations
 have *it* as their pair: the inverse of the same rule, never a search of its own.
 
-**What is asked.** `view::observed_choice(gauge, Quantity, optional<VerticalDatum>) ->
-optional<MemberChoice>` is one table with a row per network: the CO-OPS product, the USGS parameter,
-the NDBC column. A new network needs a row, which `docs/adding-a-network.md` lists (D105).
+**What is asked.** `view::observed_choice(inputs, partner, quantity, range, picked)` works it out,
+from both sides, by one table with a row per network: the CO-OPS product, the USGS parameter, the
+NDBC column. A new network needs a row, which `docs/adding-a-network.md` lists (D105). Where a CO-OPS
+gauge is asked for six-minute water levels, the hourly ones follow if there are none: the six-minute
+ones begin in the mid-1990s, at a date of each station's own that NOAA states nowhere
+(`docs/provider-apis.md` §2.1).
 
-**The datum (L4).** The first shown run in the layers' order decides it, before the first request
-is made, so nothing is fetched twice. `CoopsChoice` and `UsgsChoice` keep who chose the datum:
+**The datum (L4).** Of the shown runs, in the layers' order, the first on a datum that the gauge has
+at that time decides it, before the first request is made, so nothing is fetched twice. A run without
+a datum, on a station's own zero (STND), or on one that the gauge lacks leaves it to the next. `CoopsChoice` and `UsgsChoice` keep who chose the datum:
 `default`, `follows_run` or `user`. A user's choice is never changed for them. Runs on other datums
 say so in their row. Of 295 CO-OPS stations with observed levels, 168 offer NAVD88. For USGS a datum
 is a parameter: 144 sites give heights above a common datum (62620, 62619); 13,112 others give only
@@ -436,7 +455,8 @@ using PeakResult = std::variant<PeakDifference, PeakWithheld>;              // �
 PeakResult peaks(const ObsVsModel&, const TimeRange& asked);
 // view
 using ComparisonRow = std::variant<Waiting, Compared{Skill, MatchCounts, PeakResult}, NotCompared>;
-using Pairing = std::variant<Paired{StationRef, Length, PairedBy}, NoneNear{…}, PairGone, UnpairedByUser>;
+using Pairing = std::variant<Paired{StationRef, Length, PairedBy}, NoneNear, Undecided, PairGone,
+                             UnpairedByUser>;
 ```
 
 - `ComparisonErrc` and `MatchError` are their own types: `ResidualErrc` would refuse a temperature
@@ -479,31 +499,42 @@ the measure is Observed again.
 - `adjusted_table.hpp`: an `AdjustedTable` is a layer's table with its settings, and the one way to
   its series: by the quantity, unit, datum and shift that the user gave, the computed wind speed
   included. Details draws from it, and pairing and P10 read from it.
-- `observed_choice.hpp`: §3.4's table, an `ObservedOf<P>` per network. It says `yes`, `maybe` or `no`
-  to a gauge and a quantity, and makes the `MemberChoice` to ask. `WantedDatum` holds the CO-OPS
-  datum that the user picked last (D153), which goes first, and the run's. USGS offers what its
-  catalog lists: four parameters, so only water levels and discharge. NOAA's predictions beside a
-  run of tides alone are not decided; they would be one more row.
+- `observed_choice.hpp`: §3.4's table, an `ObservedOf<P>` per network. Its `Offer` for a gauge, a
+  quantity and a time is `Offered`, `NotThen` with the days it has, or `NotOffered`; `catalog_knows`
+  is false for NDBC, where `Offered` is only a chance. `WantedDatum` holds the CO-OPS datum that the
+  user picked last (D153), which goes first, and the runs'; a `RunDatum` is never STND. USGS has
+  what its catalog lists: four parameters, so only water levels and discharge, and no others are
+  added. NOAA's predictions beside a run of tides alone wait for the owner; they would be one more
+  row.
 - `pairing.hpp`: `PairingInputs` is all that a pair depends on, compared with `==`: each layer's id,
-  role, shown and `AdjustedTable`; the gauges; the tolerance; the user's pairs; and the gauges that
-  had none when asked. A layer's name and color are not in it. `app::pairing_layer` makes a layer's
-  part. `pairing_of` goes from a run's station to its partner, `runs_beside` back. The second asks
-  the first of each station near the gauge, so the two cannot disagree.
-- `Paired` says by which step. `NoneNear` names the partner that a wider tolerance would give, and
-  `PairGone` why the user's choice is no partner: its layer was removed or is a run's now, or the
-  catalog is missing or does not list it.
-- Ties: the layer added first, then `display_order`, then the first station. The order of the layers
-  decides no pair, only the order of the runs beside a gauge and whose datum leads.
+  role, shown and `PlacedStations`; the gauges; the tolerance; the user's pairs; what gauges had none
+  of when asked; and the order of the networks. A layer's name and color are not in it.
+  `app::pairing_layer` makes a layer's part. `pairing_of` goes from a run's station to its partner,
+  `runs_beside` back. The second asks the first of each station near the gauge, so the two cannot
+  disagree.
+- Each network is `Pending`, `Unavailable` or has its `SharedGauges`. While a network is pending that
+  could have a partner at least as good, the pair is `Undecided`, and nothing is asked for: a pair
+  with the user's own file, or "None", does not wait, and a known gauge does not wait for NDBC.
+- `Paired` says by which step. `PairGone` says why the user's choice is no partner: its layer was
+  removed or is a run's now, or the catalog could not be read or does not list it.
+- Ties: the layer added first, then the network that is listed first, then the first station. The
+  order of the layers decides no pair, only the order of the runs beside a gauge and whose datum
+  leads. `goes_before` in `pairing.cpp` is the one place that orders candidates.
 - A station whose column holds no value has not the quantity, and one that is only `value` pairs with
   nothing until the user says what it is. A hidden layer of observations still pairs.
-- A run without a datum, or on STND, leaves the datum to the next run.
-- Until every catalog is installed or has failed, a nearer gauge can still appear: P10 asks the
-  network for a pair only after that.
+- **For P10.** `run_times` is the range to ask for from a run's side. When `ObservedChoice::first`
+  comes back with no data, ask for `if_none`; when that has none either, or there is no such, add the
+  range to `PairingInputs::without`, and the next candidate is the pair. Never after a request that
+  failed. A range in `without` counts for the stations whose time lies within it.
+- **For P11.** `NoneNear` does not name a neighbor: `nearest_beyond` does, for the shown station
+  alone. The table of all stations (§3.6) says "no gauge near". The neighbor can be a gauge near by
+  that is `NotThen`: the row gives its days in place of its distance.
 - Measured (release, one core of a 2.2 GHz Xeon E5-2696 v4; `[benchmark]` in
-  `tests/view/bench_view.cpp`): 3,000 stations of a run against the 19,617 gauges that we ship take
-  about 75 ms, nearly all of it to name the nearest of the 2,767 that pair with nothing. With a file of
-  observations beside them they take 3 ms. One station takes 2 µs, and so do the runs beside one
-  gauge. An index of the 16,902 USGS sites takes 2.5 ms to build.
+  `tests/view/bench_view.cpp`): the pairs of a run's 3,000 stations with the 19,617 gauges that we
+  ship take 6 ms, and 5 ms where the run is far from all of them. With a file of observations that
+  has a station at every one of the run's, the best case, they take 3 ms. One station takes 1.5 µs,
+  and so do the runs beside one gauge. `nearest_beyond` takes 7 µs with a gauge 4 km away and 12 µs
+  in the middle of the South Atlantic. An index of the 16,902 USGS sites takes 2.5 ms to build.
 
 ### 3.6 All stations of a run (D136)
 

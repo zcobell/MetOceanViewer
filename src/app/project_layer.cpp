@@ -62,10 +62,10 @@ std::optional<view::PairingLayer> pairing_layer(const ProjectLayer& layer) {
       .id = layer.id,
       .role = stations->set().role,
       .shown = layer.shown,
-      .stations = stations->adjusted(),
       // The payload within the content, which it keeps.
-      .places =
-          std::shared_ptr<const view::ProjectPayload>{data, &data->payload}};
+      .placed = {
+          stations->adjusted(),
+          std::shared_ptr<const view::ProjectPayload>{data, &data->payload}}};
 }
 
 std::optional<view::GeoBounds> bounds_of(const ProjectLayer& layer) {

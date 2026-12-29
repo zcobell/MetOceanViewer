@@ -358,16 +358,15 @@ TEST_CASE("display_series over a one-minute year", "[.][benchmark][view]") {
 
 TEST_CASE("a run of 3000 stations beside every gauge", "[.][benchmark][view]") {
   namespace t = mov::test::pairing;
-  // One in ten is 30 m from a gauge, the others are 4 km from one: nothing is
-  // within reach of those, so the search goes on for the nearest.
+  // One in ten is 30 m from a gauge, the others are 4 km from one.
   constexpr std::size_t stations = 3'000;
   view::PairingInputs inputs{.gauges = mov::test::view::snapshot_gauges()};
   std::vector<core::Location> gauges;
   view::for_each_catalog_provider([&]<class P>() {
-    const auto& network = std::get<view::SharedGauges<P>>(inputs.gauges);
-    WARN(network->catalog().size() << " gauges");
+    const auto& network = t::installed_of<P>(inputs.gauges);
+    WARN(network.catalog().size() << " gauges");
     std::ranges::transform(
-        network->catalog().entries(), std::back_inserter(gauges),
+        network.catalog().entries(), std::back_inserter(gauges),
         [](const auto& entry) { return entry.station.location; });
   });
   std::mt19937_64 random{7};  // NOLINT(cert-msc51-cpp): the same every time
@@ -401,17 +400,38 @@ TEST_CASE("a run of 3000 stations beside every gauge", "[.][benchmark][view]") {
   BENCHMARK("pairing_of, one station") {
     return view::pairing_of(without_file, t::station(1), t::water_level);
   };
+  // A run far from every gauge, in the middle of the South Atlantic.
+  view::PairingInputs far = without_file;
+  far.layers = {t::run(
+      1, core::to_vector(std::views::iota(0U, stations) |
+                         std::views::transform([](std::size_t i) {
+                           return t::north_of(t::at(-35.0, -15.0),
+                                              static_cast<double>(i) * 500.0);
+                         })))};
+  REQUIRE(pair_all(far) == 0);
+  BENCHMARK("pairing_of, every station, far from every gauge") {
+    return pair_all(far);
+  };
+  const auto beyond = [](const view::PairingInputs& of) {
+    return view::nearest_beyond(of, t::station(1), t::water_level);
+  };
+  REQUIRE(beyond(far));
+  BENCHMARK("nearest_beyond, one station 4 km from a gauge") {
+    return beyond(without_file);
+  };
+  BENCHMARK("nearest_beyond, one station far from every gauge") {
+    return beyond(far);
+  };
   BENCHMARK("runs_beside, one gauge of the file") {
     return view::runs_beside(inputs, t::station(2), t::water_level);
   };
   const view::PairingInputs again = inputs;
   BENCHMARK("the inputs are the same") { return inputs == again; };
   view::for_each_catalog_provider([&]<class P>() {
-    const io::Catalog<P>& catalog =
-        std::get<view::SharedGauges<P>>(inputs.gauges)->catalog();
+    const io::Catalog<P>& catalog = t::installed_of<P>(inputs.gauges).catalog();
     const auto shared = std::make_shared<const io::Catalog<P>>(catalog);
     BENCHMARK("an index of " + std::to_string(catalog.size()) + " gauges") {
-      return view::NetworkGauges<P>{shared};
+      return view::SharedGauges<P>{shared};
     };
   });
 }
