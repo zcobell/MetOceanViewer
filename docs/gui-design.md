@@ -1291,7 +1291,8 @@ recent first, at most 10; favorites are capped at 500.
 
 ### 4.9 Add data
 
-Phase 4 accepts only the formats D74 lists.
+Phase 4 accepts only the formats D74 lists. Phase 6 adds ADCIRC's outputs and files of high-water
+marks, and with them the options pane (`docs/phase6-design.md` §2, and §2.7 as built).
 
 **Entry points:** the Data tab button, the app menu, Ctrl ⇧ O, and a drop anywhere. Since
 Phase 6 also a file named on the command line or opened from the system
@@ -1313,12 +1314,26 @@ task: immediate for a task still queued, at the next stop poll for the running o
 | Detected kind | Phase 4 |
 |---|---|
 | `station_netcdf`, `foreign_cf_netcdf`, `legacy_station_netcdf`, `imeds` | Read: netCDF on the queue, IMEDS on the pool. Added as a project layer with a name, station count, time span, the next palette slot, a visible switch and a menu (§6.6); its stations on the map, in search and in Details. |
-| `adcirc_netcdf`, `adcirc_ascii`, `dflow_netcdf`, `hwm_csv`; `session`, `legacy_session` (since Phase 6) | Listed as "arrives in a later version" with the reason. |
+| `adcirc_netcdf`, `adcirc_ascii`, `hwm_csv` | Since Phase 6 read, with the options that the pane asks for. In Phase 4 listed as the next row's. |
+| `dflow_netcdf`; `session`, `legacy_session` (since Phase 6) | Listed as "arrives in a later version" with the reason. |
 | `unrecognized_text`, `unsupported_netcdf`, `other_format_netcdf`, a read error | Listed as "can't be read", with `describe`'s reason. |
 
 D55 applies: when every file loads with nothing to ask and no warning, the files are added
 silently and a success toast says so. Otherwise the dialog opens, showing the file list with
-statuses; its options pane stays empty until Phase 6.
+statuses.
+
+**The dialog since Phase 6** (`AddDataDialog.qml`, the approved drawing of D143): the list at the
+left, 52 px a row, and the pane of the selected file at the right.
+- The list (`AddFileList.qml`) is one Tab stop, its selected row; Up, Down, Home and End select
+  another. A row says its kind and status; Cancel is an icon in the row while the file is under way.
+- The pane (`AddDataPane.qml`) has the file's name, then the fields of its form (`MarksFields.qml`,
+  `RunFields.qml`), or how the file went, or, while it is under way, a bar. It scrolls where the window
+  is low; the footer stays.
+- **Add** takes the file in the pane, **Add all** every one whose options are complete; it shows
+  only where another file waits. After Add the pane goes on to the next file that asks, and the focus
+  stays on Add, or goes to Done when nothing is left. Nothing in the dialog moves by itself.
+- What is wrong with an answer stands under its field with a mark, not only in color; the field has it
+  as its description, and it is announced when it comes.
 
 **As built (G13).**
 - `view::file_kind_table` (`mov/view/add_data.hpp`) is the table above: one row per
@@ -2806,7 +2821,8 @@ As built (G4a; `src/ui/qml/design/`, tests `tests/ui/test_<control>.cpp`):
   that shows or hides something: `textAccent`); unchecked, the outline in the normal icon
   color. `Toggle` and
   `CheckBox` without text need an `Accessible.name`. A `TextField` is named by its
-  placeholder unless it sets `Accessible.name`. `SearchField` adds the search icon, a key
+  placeholder unless it sets `Accessible.name`; `invalid` gives it an outline in the danger
+  color and `errorText` as its description. `SearchField` adds the search icon, a key
   cap from `shortcutHint` shown while unfocused, and Escape: it clears the text, or on an
   empty field passes the key on. A `Chip` is a `CheckBox` to screen readers when
   checkable. `ToolTip` is declared by its control, never the attached `ToolTip.text`,

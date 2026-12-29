@@ -265,6 +265,44 @@ row among others; a changed shift reaches Details, Compare and the comparison. `
 names, marked fields. `gui`: the pixels of two and three nested rings, each in its layer's color, and
 a click on the outermost.
 
+### 2.7 As built (P8)
+
+- **One form for ADCIRC**, not one for each format: `AddForm` is `variant<MarksForm, RunForm>`
+  (`mov/view/add_form.hpp`, `mov/view/run_form.hpp`). Most of what is asked is the same, and
+  `RunForm::file` (`variant<AsciiRun, NetcdfRun>`) has what is not. `view::plan_of(form)` is the plan
+  (`AsDetected`, `MarksPlan` or `RunPlan`), or what is missing; `view::state_of(form)` says
+  whether it is complete, open, or has an answer that is wrong. The list says "Check the options" of
+  the last, in the color of a danger.
+- **Nothing is asked when nothing needs asking.** `view::asks` decides after the inspection: a netCDF
+  output of winds with a usable start, whose stations are where EPSG 4326 puts them, is read at once,
+  and the batch stays silent.
+- **What a netCDF file says of its start is shown, not edited**, against §2.1's table: the user could
+  only contradict the file. An older ADCIRC's file that has no usable date is asked for one.
+- **The unit of heights in ASCII** (m or ft) is a choice beside the datum, with m chosen. It asks nothing by itself. ft is
+  stated in the layer's `SeriesSettings`, so its row says it, as "Units and datum…" would. An ASCII
+  file of currents is read in m/s whatever the run's unit was.
+- **Longitude and latitude exchanged.** A netCDF file whose first stations fit both ways round, or
+  that says something else than the coordinate system, opens the pane with a warning and the choice
+  "Exchange longitude and latitude". The reader's own judgment (`docs/model-formats.md`) stands until
+  the user makes that choice.
+- **Where an answer puts the stations** is looked at while the user answers: `app::find_places`, on
+  the pool for a station file and on the queue for a netCDF file, `AddData::look_delay` (300 ms) after
+  the last key. The answer names the coordinate system and the first station's position, or says what is
+  wrong. An answer that has changed meanwhile drops it. No answer is called wrong while it is typed.
+- **The answers of a run** (`view::RunAnswers`: coordinate system, datum, start) go to the other
+  ADCIRC files of the list while "Use the grid, datum and start for … too" is on, as it is at first.
+  Its second line names the values. A file that comes later takes them too. The heights' unit, the
+  kind and the station file stay each file's own. Closing the dialog forgets the start; the
+  coordinate system and the datum last until the application closes.
+- **A reader's error about an answer** comes back to its field (`view::option_at_fault`). One that is
+  about the file's size adds its number of stations and times.
+- **ADCIRC's inspection reads little**: the first lines of the ASCII files (`read_adcirc_ascii_outline`,
+  `read_adcirc_station_outline`), and of a netCDF file its dimensions, times and stations
+  (`outline_adcirc_netcdf`). The time of the last ASCII record is the header's plan, not read.
+- **`app::SelectedFile`** is the file in the pane; `MarksOptions` and `RunOptions` are the objects
+  of the two forms, each `active` while the pane shows one of its files. Another kind of form is an
+  alternative of `AddForm`, an object like them, and its fields in `AddDataPane.qml`.
+
 ---
 
 ## 3. Model against observation
