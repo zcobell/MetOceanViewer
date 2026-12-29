@@ -12,6 +12,7 @@ mov_add_test(
     mov_view_tests
     SOURCES
         test_add_data.cpp
+        test_adjusted_table.cpp
         test_axis_key.cpp
         test_camera_position.cpp
         test_camera_view.cpp
@@ -38,6 +39,8 @@ mov_add_test(
         test_network_tree.cpp
         test_type_states.cpp
         test_min_max_index.cpp
+        test_observed_choice.cpp
+        test_pairing.cpp
         test_pick.cpp
         test_plot_series.cpp
         test_project_payload.cpp
@@ -83,6 +86,7 @@ mov_add_test(
         test_layer_id_constexpr.cpp
         test_marker_constexpr.cpp
         test_network_table_constexpr.cpp
+        test_observed_choice_constexpr.cpp
         test_palette_constexpr.cpp
         test_plot_series_constexpr.cpp
         test_query_menus_constexpr.cpp

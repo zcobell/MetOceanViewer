@@ -16,9 +16,11 @@
 #include "mov/core/station_table.hpp"
 #include "mov/fetch/thrown.hpp"
 #include "mov/io/file_type.hpp"
+#include "mov/view/adjusted_table.hpp"
 #include "mov/view/layer_color.hpp"
 #include "mov/view/layer_id.hpp"
 #include "mov/view/mark_content.hpp"
+#include "mov/view/pairing.hpp"
 #include "mov/view/project_payload.hpp"
 #include "mov/view/project_summary.hpp"
 #include "mov/view/search.hpp"
@@ -68,6 +70,11 @@ class StationLayer {
     return set_;
   }
   [[nodiscard]] const view::StationSettings& set() const&& = delete;
+  /// The stations as set() has them: whatever pairs, compares or draws the
+  /// layer's series takes them from here, not from the file's table.
+  [[nodiscard]] view::AdjustedTable adjusted() const {
+    return {data_->table, set_.series};
+  }
 
   void set_role(view::LayerRole role) noexcept { set_.role = role; }
   void set_color(view::LayerColor color) noexcept { set_.color = color; }
@@ -105,6 +112,13 @@ struct ProjectLayer {
 
 /// `layer`'s stations; null for a layer of marks.
 [[nodiscard]] const StationLayer* stations_of(const ProjectLayer& layer);
+
+/// `layer` as pairing needs it; nullopt for a layer of marks. O(columns): it
+/// shares the stations. Two that are equal make equal pairs, so make it again
+/// for every layersChanged and settingsChanged, and compare
+/// (view::PairingInputs).
+[[nodiscard]] std::optional<view::PairingLayer> pairing_layer(
+    const ProjectLayer& layer);
 
 /// The box that holds all of `layer`; nullopt for an empty one.
 [[nodiscard]] std::optional<view::GeoBounds> bounds_of(

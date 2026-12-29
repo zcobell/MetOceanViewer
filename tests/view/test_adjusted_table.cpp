@@ -1,0 +1,134 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+// A layer's series as the user has them (mov/view/adjusted_table.hpp): what is
+// stated and shifted counts, not what the file says.
+
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
+#include <chrono>
+#include <memory>
+#include <optional>
+#include <vector>
+
+#include "mov/core/datum.hpp"
+#include "mov/core/quantity.hpp"
+#include "mov/core/series_settings.hpp"
+#include "mov/core/station_table.hpp"
+#include "mov/core/time.hpp"
+#include "mov/core/units.hpp"
+#include "mov/test/must.hpp"
+#include "mov/view/adjusted_table.hpp"
+#include "pairing_support.hpp"
+
+namespace core = mov::core;
+namespace view = mov::view;
+namespace t = mov::test::pairing;
+
+using Catch::Matchers::WithinAbs;
+using mov::test::must;
+using namespace std::chrono_literals;
+
+namespace {
+
+constexpr core::StationIndex first{0};
+constexpr core::StationIndex second{1};
+const core::QuantityId unknown{core::GenericQuantity::value()};
+constexpr core::QuantityId wind_speed{core::Quantity::wind_speed};
+
+std::vector<core::Location> two_places() {
+  return {t::at(30.4, -87.2), t::at(30.3, -88.1)};
+}
+
+}  // namespace
+
+TEST_CASE("a series is found by the quantity that the user states",
+          "[view][adjusted]") {
+  const auto table =
+      t::table(two_places(), {{.quantity = unknown, .values = {{1.0}, {2.0}}}});
+  const view::AdjustedTable read = t::as_read(table);
+  CHECK(read.find(t::water_level) == nullptr);
+
+  const view::AdjustedTable stated{
+      table,
+      t::settings(
+          *table,
+          {.later = 1h,
+           .columns = {
+               {.stated = {.quantity = core::Quantity::water_level,
+                           .unit = core::Unit{core::LengthUnit::meter},
+                           .datum = core::VerticalDatum::ngvd29},
+                .shift = core::Rebase{.from = core::VerticalDatum::ngvd29,
+                                      .by = t::meters(0.25),
+                                      .onto = core::VerticalDatum::navd88}}}})};
+  const view::AdjustedSeries* const level = stated.find(t::water_level);
+  REQUIRE(level != nullptr);
+  CHECK(level->column() == core::ColumnIndex{0});
+  CHECK(level->meta().datum() == core::VerticalDatum::navd88);
+  CHECK(stated.find(unknown) == nullptr);
+
+  const core::TimeSeries values = stated.values(second, *level);
+  CHECK(values.meta() == level->meta());
+  REQUIRE(values.size() == 1);
+  CHECK(values.times().front() == t::first_time + 1h);
+  CHECK_THAT(must(values.samples().front().value()), WithinAbs(2.25, 1e-12));
+}
+
+TEST_CASE("a computed series is one of the layer's", "[view][adjusted]") {
+  const core::Unit speed{core::SpeedUnit::meter_per_second};
+  const auto table =
+      t::table(two_places(), {{.quantity = core::Quantity::wind_u,
+                               .unit = speed,
+                               .values = {{3.0}, {std::nullopt}}},
+                              {.quantity = core::Quantity::wind_v,
+                               .unit = speed,
+                               .values = {{4.0}, {4.0}}}});
+  const view::AdjustedTable wind{
+      table, t::settings(*table, {.later = -2h, .columns = {{}, {}}})};
+  const view::AdjustedSeries* const computed = wind.find(wind_speed);
+  REQUIRE(computed != nullptr);
+  CHECK(computed->column() == std::nullopt);
+
+  const core::TimeSeries values = wind.values(first, *computed);
+  CHECK(values.meta().quantity() == wind_speed);
+  CHECK_THAT(must(values.samples().front().value()), WithinAbs(5.0, 1e-12));
+  CHECK(values.times().front() == t::first_time - 2h);
+
+  CHECK(wind.has_value(first, *computed));
+  CHECK_FALSE(wind.has_value(second, *computed));
+}
+
+TEST_CASE("a station without a measured value has none", "[view][adjusted]") {
+  const view::AdjustedTable read = t::as_read(t::table(
+      two_places(),
+      {{.quantity = t::water_level,
+        .values = {{std::nullopt, 0.5}, {std::nullopt, std::nullopt}}}},
+      2));
+  const view::AdjustedSeries* const level = read.find(t::water_level);
+  REQUIRE(level != nullptr);
+  CHECK(read.has_value(first, *level));
+  CHECK_FALSE(read.has_value(second, *level));
+}
+
+TEST_CASE("a station's times move with the layer", "[view][adjusted]") {
+  const auto table = t::table(two_places(), {t::level()}, 3);
+  const view::AdjustedTable moved{
+      table, t::settings(*table, {.later = 30min, .columns = {{}}})};
+  const core::TimeRange range = must(moved.times(first));
+  CHECK(range.begin() == t::first_time + 30min);
+  CHECK(range.end() == t::first_time + 2h + 30min + 1ms);
+
+  CHECK(t::as_read(t::table(two_places(), {t::level()}, 0)).times(first) ==
+        std::nullopt);
+}
+
+TEST_CASE("two are equal for one table and equal settings",
+          "[view][adjusted]") {
+  const auto table = t::table(two_places(), {t::level()});
+  const view::AdjustedTable read = t::as_read(table);
+  CHECK(read == t::as_read(table));
+  CHECK_FALSE(read == t::as_read(t::table(two_places(), {t::level()})));
+  CHECK_FALSE(read ==
+              view::AdjustedTable{
+                  table, t::settings(*table, {.later = 1h, .columns = {{}}})});
+}

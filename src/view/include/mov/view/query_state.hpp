@@ -90,6 +90,9 @@ struct UsgsPending {
 struct UsgsChoice {
   core::StationId<core::provider::Usgs> station;
   std::variant<UsgsPending, UsgsSeriesMenu> series;
+  /// Who chose the series, and with it the datum: at USGS a datum is a
+  /// parameter's. Of the wish while the series are not known.
+  DatumBy datum_by = DatumBy::by_default;
   friend bool operator==(const UsgsChoice&, const UsgsChoice&) = default;
 };
 
@@ -204,8 +207,9 @@ struct Relisted {
 /// from `site` as of `today` (UsgsSeriesMenu::adopt). The series chosen is
 /// the one `current` had chosen when the new menu has it (the site's
 /// series fetched again: a Retry or refresh of the fetch), or its wish, else
-/// core::usgs::default_series's. nullopt when `current` is not that
-/// site's choice: the series arrived for a station no longer selected.
+/// core::usgs::default_series's, which nobody chose (UsgsChoice::datum_by).
+/// nullopt when `current` is not that site's choice: the series arrived for a
+/// station no longer selected.
 [[nodiscard]] std::optional<StationChoice> adopt_series(
     const StationChoice& current,
     const core::StationId<core::provider::Usgs>& station,
@@ -227,7 +231,8 @@ struct Relisted {
 EditEffect set_range(RequestState& request, const core::QueryRange& range);
 
 /// Chooses row `row` of the product menu (product_menu): a CO-OPS product
-/// or a USGS series (request_edited), an NDBC column (display_changed);
+/// or a USGS series (request_edited; choice_changed when the user makes the one
+/// that is chosen their own), an NDBC column (display_changed);
 /// no_such_row when there is no such row (no menu, or a USGS site whose
 /// series are not known yet).
 EditEffect choose_product(RequestState& request, std::size_t row);

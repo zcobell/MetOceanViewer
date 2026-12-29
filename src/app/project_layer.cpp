@@ -19,6 +19,7 @@
 #include "mov/core/station_table.hpp"
 #include "mov/fetch/thrown.hpp"
 #include "mov/view/mark_content.hpp"
+#include "mov/view/pairing.hpp"
 #include "mov/view/project_payload.hpp"
 #include "mov/view/project_summary.hpp"
 #include "mov/view/search.hpp"
@@ -49,6 +50,22 @@ std::expected<void, core::SettingsError> StationLayer::set_series(
 
 const StationLayer* stations_of(const ProjectLayer& layer) {
   return std::get_if<StationLayer>(&layer.content);
+}
+
+std::optional<view::PairingLayer> pairing_layer(const ProjectLayer& layer) {
+  const StationLayer* const stations = stations_of(layer);
+  if (stations == nullptr) {
+    return std::nullopt;
+  }
+  const std::shared_ptr<const StationContent>& data = stations->data();
+  return view::PairingLayer{
+      .id = layer.id,
+      .role = stations->set().role,
+      .shown = layer.shown,
+      .stations = stations->adjusted(),
+      // The payload within the content, which it keeps.
+      .places =
+          std::shared_ptr<const view::ProjectPayload>{data, &data->payload}};
 }
 
 std::optional<view::GeoBounds> bounds_of(const ProjectLayer& layer) {

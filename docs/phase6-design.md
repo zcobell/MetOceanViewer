@@ -475,6 +475,36 @@ Such a line needs a second source, the pair in that layer; a member without one 
 reason. A member that is itself a station of that layer shows its own series. When the layer goes,
 the measure is Observed again.
 
+**As built (P9).** All of it is Qt-free, in `view`:
+- `adjusted_table.hpp`: an `AdjustedTable` is a layer's table with its settings, and the one way to
+  its series: by the quantity, unit, datum and shift that the user gave, the computed wind speed
+  included. Details draws from it, and pairing and P10 read from it.
+- `observed_choice.hpp`: §3.4's table, an `ObservedOf<P>` per network. It says `yes`, `maybe` or `no`
+  to a gauge and a quantity, and makes the `MemberChoice` to ask. `WantedDatum` holds the CO-OPS
+  datum that the user picked last (D153), which goes first, and the run's. USGS offers what its
+  catalog lists: four parameters, so only water levels and discharge. NOAA's predictions beside a
+  run of tides alone are not decided; they would be one more row.
+- `pairing.hpp`: `PairingInputs` is all that a pair depends on, compared with `==`: each layer's id,
+  role, shown and `AdjustedTable`; the gauges; the tolerance; the user's pairs; and the gauges that
+  had none when asked. A layer's name and color are not in it. `app::pairing_layer` makes a layer's
+  part. `pairing_of` goes from a run's station to its partner, `runs_beside` back. The second asks
+  the first of each station near the gauge, so the two cannot disagree.
+- `Paired` says by which step. `NoneNear` names the partner that a wider tolerance would give, and
+  `PairGone` why the user's choice is no partner: its layer was removed or is a run's now, or the
+  catalog is missing or does not list it.
+- Ties: the layer added first, then `display_order`, then the first station. The order of the layers
+  decides no pair, only the order of the runs beside a gauge and whose datum leads.
+- A station whose column holds no value has not the quantity, and one that is only `value` pairs with
+  nothing until the user says what it is. A hidden layer of observations still pairs.
+- A run without a datum, or on STND, leaves the datum to the next run.
+- Until every catalog is installed or has failed, a nearer gauge can still appear: P10 asks the
+  network for a pair only after that.
+- Measured (release, one core of a 2.2 GHz Xeon E5-2696 v4; `[benchmark]` in
+  `tests/view/bench_view.cpp`): 3,000 stations of a run against the 19,617 gauges that we ship take
+  72 ms, nearly all of it to name the nearest of the 2,767 that pair with nothing. With a file of
+  observations beside them they take 3 ms. One station takes 2 µs, and so do the runs beside one
+  gauge. An index of the 16,902 USGS sites takes 2.5 ms to build.
+
 ### 3.6 All stations of a run (D136)
 
 A layer's menu has "Compare all stations…": a table with a row per pair and its measures, sortable,
@@ -713,8 +743,9 @@ with its own answer; Refresh, its failure, and the way back; a product that is g
   computed for display belongs to a project station, and is in no answer); and an NDBC column that
   the menu does not have, which the file may name and which reads as none.
 - The footer uses the app's own date style, "Saved Dec 20, 14:05", with the year when it is another.
-- `DatumBy::follows_run` is stored and compared like the others; nothing sets it before P9. The USGS
-  choice has no `DatumBy` yet.
+- `DatumBy::follows_run` is stored and compared like the others; P10 is the first to set it. The
+  USGS choice has one since P9. An answer's `UsgsAnswer` does not name it, and `io::UsgsPick` can: P14
+  carries it over.
 - **A save while newer data are being asked for** (P14) writes the saved answers of what is asked, as
   they are what can be shown. It may also share the `RawSeries` instead of copying it.
 - `PairFetch` (P10) is to ask the table as the other two do.
@@ -1123,7 +1154,8 @@ files. Of v4 sessions and HWM files only v4's own test files are there, with tho
 
 To change as the packages are built. Done: `packaging.md` with `packaging/` for
 `.movs`, and `cli.md` on session files (P1); `session-format.md` with its schema, and the session in
-`core-design.md` §5.11 and `adding-a-network.md` §3 (P3).
+`core-design.md` §5.11 and `adding-a-network.md` §3 (P3); `ObservedOf` in
+`adding-a-network.md` §5 (P9).
 
 | Page | What |
 |---|---|
@@ -1131,7 +1163,6 @@ To change as the packages are built. Done: `packaging.md` with `packaging/` for
 | `docs/gui-design.md` §1.2, §4.9, §4.10 | the options pane; the keys `defaults/pairingToleranceMeters`, `defaults/hwmBreaksMeters` and `…Feet`, `state/recentSessions`; what a session holds |
 | `docs/chart-design.md` §1.3, §6.2, §6.3 | a layer's color, the composed chart, the `Measure` variant, questions in place of requests |
 | `docs/core-design.md` §3, §5, §9.3 | `skill.hpp`, `PairMoments`, `rebase`; the importer |
-| `docs/adding-a-network.md` | the row of `observed_choice` |
 | `docs/v5-extras.md` item C | it says no interpolation in v5.0, and that `residual` serves model minus observed: §3.2 replaces both |
 | `docs/cli.md` | `convert` refuses session files; `hwm-stats`' default (D137) |
 | `docs/legacy-formats.md` §10 | the importer's defaults, once built |

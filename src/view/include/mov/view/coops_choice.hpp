@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include "mov/core/provider/capabilities.hpp"
@@ -25,6 +26,18 @@ enum class DatumBy : std::uint8_t {
   follows_run,  ///< a model run it is compared with (decision 133)
   user,
 };
+
+/// The user chose a row, with `effect`, so that the datum is theirs now, also
+/// where the row was chosen already (choice_changed). What the edit did.
+constexpr EditEffect chosen_by_user(DatumBy& by, EditEffect effect) noexcept {
+  if (effect == EditEffect::no_such_row) {
+    return effect;
+  }
+  const bool confirmed = std::exchange(by, DatumBy::user) != DatumBy::user;
+  return effect == EditEffect::unchanged and confirmed
+             ? EditEffect::choice_changed
+             : effect;
+}
 
 /// What a CO-OPS choice picks, without the menus it was picked from. A station
 /// that has no menus yet, or none any more, keeps it (CoopsUnlisted), and a

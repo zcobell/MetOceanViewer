@@ -130,6 +130,10 @@ Research on the candidate networks is in `research/gauge-networks.md`.
     A session keeps the choice as an alternative of `view::SavedChoice` (`saved_answer.hpp`), with
     what makes the same request in `view::same_choice`. A choice whose menus come later carries its
     wish.
+    **[compile]** An `ObservedOf<P>` (`observed_choice.hpp`): what a model run is compared with
+    here. For each quantity it says whether a gauge offers it, from the catalog entry (`maybe`
+    where the entry cannot tell), and what choice asks for it, on which datum
+    (docs/phase6-design.md §3.4). A product that is a prediction is not an observation.
 21. **[compile]** A row of `view::history_table` (`history_limit.hpp`): how far back the
     network's data go (`FullHistory`, `KeepsDays` or `BeginsOn`), from the provider's own
     documentation. The Range calendar, the typed dates and the note on a carried range take
