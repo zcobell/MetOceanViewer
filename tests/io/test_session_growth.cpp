@@ -226,9 +226,17 @@ TEST_CASE("a quantity that the registry has learned", "[io][session]") {
     CHECK(read->warnings.empty());
   }
   SECTION("loses a datum that it cannot have") {
-    const auto read =
-        parse(with_first(text, R"("quantity":"water_level","unit":"m")",
-                         R"("quantity":"wind_speed","unit":"m s-1")"));
+    const std::string wind =
+        with_first(text, R"("quantity":"water_level","unit":"m")",
+                   R"("quantity":"wind_speed","unit":"m s-1")");
+    constexpr std::string_view rebased =
+        R"(,"shift":{"rebase_m":0.11,"from":"MSL","onto":"NAVD88"})";
+    // What was put on another datum is no height now: the layer goes.
+    const auto shifted = parse(wind);
+    REQUIRE(shifted.has_value());
+    CHECK(has(shifted->warnings, WarningCode::session_layer_dropped,
+              "Ike, run 3"));
+    const auto read = parse(with(wind, rebased, ""));
     REQUIRE(read.has_value());
     CHECK(first_column(read->value).quantity() ==
           core::QuantityId{core::Quantity::wind_speed});
@@ -251,9 +259,9 @@ TEST_CASE("a quantity that this registry does not have", "[io][session]") {
     CHECK(read->warnings.empty());
   }
   SECTION("is no word of 1.0 as what the user states") {
-    CHECK(must(damage_of(parse(
-                   with_first(text, R"("stated":{"quantity":"water_level")",
-                              R"("stated":{"quantity":"surge")"))))
+    CHECK(must(damage_of(parse(with_first(
+                   text, R"("stated":{"quantity":"water_level_prediction")",
+                   R"("stated":{"quantity":"surge")"))))
               .code == ParseErrc::bad_member);
   }
   SECTION("is no word of 1.0 as the column of an NDBC station") {

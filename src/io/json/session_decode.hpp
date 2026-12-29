@@ -59,19 +59,14 @@ struct MarkLine {};
 struct UnknownLines {};
 using LayerLines = std::variant<SeriesLines, MarkLine, UnknownLines>;
 
-/// A column of a layer: as the file had it, and its settings.
-struct ColumnDraft {
-  core::SeriesMeta meta;
-  SessionColumn settings;
-};
-
 /// A layer without its data.
 struct StationsDraft {
   std::optional<FileType> kind;
   SessionRole role;
   SessionColor color;
-  std::chrono::milliseconds time_shift;
-  std::vector<ColumnDraft> columns;
+  /// The table's schema, and the settings made for it.
+  std::vector<core::SeriesMeta> columns;
+  core::SeriesSettings settings;
   std::vector<core::FileStation> stations;
 };
 struct MarksDraft {

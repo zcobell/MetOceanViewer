@@ -17,10 +17,10 @@
 #include "mov/app/project_layer.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/core/datum.hpp"
+#include "mov/core/series_settings.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/core/unit_system.hpp"
 #include "mov/core/units.hpp"
-#include "mov/view/series_settings.hpp"
 #include "mov/view/station_settings.hpp"
 #include "project_layer_fixtures.hpp"
 
@@ -34,7 +34,7 @@ namespace words = mov::app::layer_words;
 const QLocale english{QLocale::English, QLocale::UnitedStates};
 constexpr auto metric = core::UnitSystem::metric;
 
-[[nodiscard]] view::Raise raised(double metres) {
+[[nodiscard]] core::Raise raised(double metres) {
   return {core::Length::in(metres, core::LengthUnit::meter)};
 }
 
@@ -117,7 +117,7 @@ TEST_CASE("a shifted layer tells its shift", "[app][layer_words]") {
   SECTION("onto another datum") {
     const Layer layer{[](auto& fields) {
       fields.columns[0].shift =
-          view::Rebase{.from = core::VerticalDatum::navd88,
+          core::Rebase{.from = core::VerticalDatum::navd88,
                        .by = raised(0.12).by,
                        .onto = core::VerticalDatum::mllw};
     }};
@@ -125,7 +125,7 @@ TEST_CASE("a shifted layer tells its shift", "[app][layer_words]") {
   }
   SECTION("a series that is no height, by its name") {
     const Layer layer{[](auto& fields) {
-      fields.columns[1].shift = view::PlainOffset{
+      fields.columns[1].shift = core::PlainOffset{
           .by = 1.0, .unit = core::SpeedUnit::meter_per_second};
     }};
     CHECK(layer.row() == QStringLiteral("Observations · Wind speed +1 m/s"));
@@ -174,7 +174,7 @@ TEST_CASE("the facts are the stations and the days", "[app][layer_words]") {
 }
 
 TEST_CASE("every fault says what is wrong", "[app][layer_words]") {
-  using enum view::SettingsFault;
+  using enum core::SettingsFault;
   std::set<QString> sentences;
   for (const auto fault :
        {column_count, quantity_known, unit_known, datum_known, quantity_taken,

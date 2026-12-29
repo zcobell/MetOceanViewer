@@ -24,13 +24,13 @@
 #include "mov/core/datum.hpp"
 #include "mov/core/meta.hpp"
 #include "mov/core/quantity.hpp"
+#include "mov/core/series_settings.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/core/to_vector.hpp"
 #include "mov/core/units.hpp"
 #include "mov/view/layer_choices.hpp"
 #include "mov/view/layer_id.hpp"
 #include "mov/view/series_display.hpp"
-#include "mov/view/series_settings.hpp"
 
 namespace mov::app {
 
@@ -98,23 +98,23 @@ UnitsForm::UnitsForm(ProjectLayerListModel& layers, QObject* parent)
 
 UnitsForm::~UnitsForm() = default;
 
-view::ColumnStatement* UnitsForm::stated() {
+core::ColumnStatement* UnitsForm::stated() {
   return edited_.column() < stated_.size() ? &stated_[edited_.column()]
                                            : nullptr;
 }
 
-const view::ColumnStatement* UnitsForm::stated() const {
+const core::ColumnStatement* UnitsForm::stated() const {
   return edited_.column() < stated_.size() ? &stated_[edited_.column()]
                                            : nullptr;
 }
 
-view::ColumnFields UnitsForm::fields() const {
-  return view::fields_of(*file(), *stated());
+core::ColumnFields UnitsForm::fields() const {
+  return core::fields_of(*file(), *stated());
 }
 
 std::vector<core::Unit> UnitsForm::units() const {
   std::vector<core::Unit> units =
-      view::unit_choices(view::quantity_with(*file(), *stated()));
+      view::unit_choices(core::quantity_with(*file(), *stated()));
   if (file()->datum()) {
     // Nothing but a height is above a datum.
     std::erase_if(units, [](const core::Unit& unit) {
@@ -130,7 +130,7 @@ void UnitsForm::open(const LayerKey& layer) {
   }
   stated_ =
       core::to_vector(stations()->set().series.columns() |
-                      std::views::transform(&view::ColumnSettings::stated));
+                      std::views::transform(&core::ColumnSettings::stated));
   Q_EMIT changed();
 }
 
@@ -153,34 +153,34 @@ void UnitsForm::setColumn(int column) {
   }
 }
 
-void UnitsForm::state(const view::ColumnStatement& next) {
-  *stated() = view::without_misfits(*file(), next);
+void UnitsForm::state(const core::ColumnStatement& next) {
+  *stated() = core::without_misfits(*file(), next);
   Q_EMIT changed();
 }
 
 void UnitsForm::chooseQuantity(int row) {
-  if (file() == nullptr or fields().quantity != view::FileSays::open) {
+  if (file() == nullptr or fields().quantity != core::FileSays::open) {
     return;
   }
-  view::ColumnStatement next = *stated();
+  core::ColumnStatement next = *stated();
   next.quantity = choice_at(view::quantity_choices(), row);
   state(next);
 }
 
 void UnitsForm::chooseUnit(int row) {
-  if (file() == nullptr or fields().unit != view::FileSays::open) {
+  if (file() == nullptr or fields().unit != core::FileSays::open) {
     return;
   }
-  view::ColumnStatement next = *stated();
+  core::ColumnStatement next = *stated();
   next.unit = choice_at(units(), row);
   state(next);
 }
 
 void UnitsForm::chooseDatum(int row) {
-  if (file() == nullptr or fields().datum != view::FileSays::open) {
+  if (file() == nullptr or fields().datum != core::FileSays::open) {
     return;
   }
-  view::ColumnStatement next = *stated();
+  core::ColumnStatement next = *stated();
   next.datum = choice_at(view::datum_choices, row);
   state(next);
 }
@@ -195,7 +195,7 @@ StatedField UnitsForm::quantity() const {
   if (file() == nullptr) {
     return {};
   }
-  return fields().quantity == view::FileSays::open
+  return fields().quantity == core::FileSays::open
              ? open_field(view::quantity_choices(), stated()->quantity,
                           quantity_name)
              : known_field(to_qstring(view::quantity_title(*file())));
@@ -216,7 +216,7 @@ StatedField UnitsForm::datum() const {
   if (const auto known = file()->datum()) {
     return known_field(datum_name(*known));
   }
-  return fields().datum == view::FileSays::open
+  return fields().datum == core::FileSays::open
              ? open_field(view::datum_choices, stated()->datum, datum_name)
              : StatedField{};
 }
@@ -225,9 +225,9 @@ bool UnitsForm::complete() const {
   if (file() == nullptr) {
     return false;
   }
-  using enum view::FileSays;
+  using enum core::FileSays;
   // Of the file alone: a statement can be taken back.
-  const view::ColumnFields says = view::fields_of(*file(), {});
+  const core::ColumnFields says = core::fields_of(*file(), {});
   return says.quantity != open and says.unit != open and says.datum != open;
 }
 
@@ -235,7 +235,7 @@ bool UnitsForm::edited() const {
   const StationLayer* const of = stations();
   return of != nullptr and
          not std::ranges::equal(stated_, of->set().series.columns(), {}, {},
-                                &view::ColumnSettings::stated);
+                                &core::ColumnSettings::stated);
 }
 
 UnitsForm::Entered UnitsForm::entered() const {
@@ -243,16 +243,16 @@ UnitsForm::Entered UnitsForm::entered() const {
   if (edited == nullptr) {
     return std::unexpected{QString{}};
   }
-  view::SeriesSettings::Fields fields = edited->set().series.fields();
+  core::SeriesSettings::Fields fields = edited->set().series.fields();
   // A loop: columns and statements side by side.
   for (std::size_t k = 0; k < fields.columns.size(); ++k) {
     fields.columns[k].stated = stated_[k];
   }
-  return view::SeriesSettings::make(edited->data()->table->schema(),
+  return core::SeriesSettings::make(edited->data()->table->schema(),
                                     std::move(fields))
-      .transform_error([&](const view::SettingsError& error) {
+      .transform_error([&](const core::SettingsError& error) {
         const QString words =
-            view::is_of_shift(error.fault)
+            core::is_of_shift(error.fault)
                 ? QStringLiteral(
                       "This series is shifted, and the shift does not go with "
                       "this. Remove the shift first.")

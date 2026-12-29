@@ -15,23 +15,23 @@
 #include "mov/app/to_qstring.hpp"
 #include "mov/core/geo.hpp"
 #include "mov/core/overloaded.hpp"
+#include "mov/core/series_settings.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/fetch/thrown.hpp"
 #include "mov/view/mark_content.hpp"
 #include "mov/view/project_payload.hpp"
 #include "mov/view/project_summary.hpp"
 #include "mov/view/search.hpp"
-#include "mov/view/series_settings.hpp"
 #include "mov/view/station_ref.hpp"
 #include "mov/view/station_settings.hpp"
 
 namespace mov::app {
 
-std::expected<StationLayer, view::SettingsError> StationLayer::make(
+std::expected<StationLayer, core::SettingsError> StationLayer::make(
     std::shared_ptr<const StationContent> data, view::LayerRole role,
-    view::LayerColor color, view::SeriesSettings::Fields series) {
-  return view::SeriesSettings::make(data->table->schema(), std::move(series))
-      .transform([&](view::SeriesSettings settings) {
+    view::LayerColor color, core::SeriesSettings::Fields series) {
+  return core::SeriesSettings::make(data->table->schema(), std::move(series))
+      .transform([&](core::SeriesSettings settings) {
         return StationLayer{
             std::move(data),
             view::StationSettings{
@@ -39,10 +39,10 @@ std::expected<StationLayer, view::SettingsError> StationLayer::make(
       });
 }
 
-std::expected<void, view::SettingsError> StationLayer::set_series(
-    view::SeriesSettings::Fields series) {
-  return view::SeriesSettings::make(data_->table->schema(), std::move(series))
-      .transform([this](view::SeriesSettings settings) {
+std::expected<void, core::SettingsError> StationLayer::set_series(
+    core::SeriesSettings::Fields series) {
+  return core::SeriesSettings::make(data_->table->schema(), std::move(series))
+      .transform([this](core::SeriesSettings settings) {
         set_.series = std::move(settings);
       });
 }

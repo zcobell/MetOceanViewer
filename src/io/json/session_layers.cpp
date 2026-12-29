@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <format>
 #include <limits>
 #include <optional>
 #include <ranges>
@@ -26,7 +27,7 @@
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/sample.hpp"
-#include "mov/core/series_ops.hpp"
+#include "mov/core/series_settings.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
@@ -83,7 +84,7 @@ Decoded<SessionColor> Reader::color_of(const Value& v) {
       });
 }
 
-Decoded<ColumnStated> Reader::stated_of(const Value& v) {
+Decoded<core::ColumnStatement> Reader::stated_of(const Value& v) {
   constexpr std::string_view path{"work.layers[].stations.columns[].stated"};
   return opened(v, stated_keep, path)
       .and_then([&] {
@@ -107,70 +108,54 @@ Decoded<ColumnStated> Reader::stated_of(const Value& v) {
       })
       .transform([](auto&& parts) {
         auto& [quantity, unit, datum] = parts;
-        return ColumnStated{
+        return core::ColumnStatement{
             .quantity = quantity, .unit = std::move(unit), .datum = datum};
       });
 }
 
-Decoded<core::Calibration> Reader::scale_of(const Value& v) {
-  const auto number = [this](const Value& n) { return number_of(n); };
-  return opened(v, scale_keep, "work.layers[].stations.columns[].scale")
-      .and_then([&] {
-        return io::collect([&] { return at(v, "factor", number); },
-                           [&] { return at(v, "offset", number); });
-      })
-      .and_then([&](const auto& parts) -> Decoded<core::Calibration> {
-        const auto [factor, offset] = parts;
-        const auto scale =
-            core::Calibration::make({.scale = factor, .offset = offset});
-        if (not scale) {  // a JSON number is finite
-          return std::unexpected{fault(ParseErrc::out_of_range, v)};
-        }
-        return *scale;
-      });
-}
-
-Decoded<std::variant<RaisedBy, RebasedBy, AddedTo>> Reader::shift_of(
-    const Value& v) {
-  using Shift = std::variant<RaisedBy, RebasedBy, AddedTo>;
+Decoded<core::ColumnShift> Reader::shift_of(const Value& v) {
+  using Shift = core::ColumnShift;
   constexpr std::string_view path{"work.layers[].stations.columns[].shift"};
   const auto meters = [this](const Value& n) { return meters_of(n); };
+  const auto datum = [&](std::string_view name) {
+    return at(v, name, [&](const Value& s) {
+      return datum_of(s, std::format("{}.{}", path, name));
+    });
+  };
   return opened(v, shift_keep, path).and_then([&]() -> Decoded<Shift> {
     // The first that is there; the others must not be.
     if (json::member(v, "raise_m") != nullptr) {
-      return none_of(v, {"rebase_m", "onto", "add"})
+      return none_of(v, {"rebase_m", "from", "onto", "add"})
           .and_then([&] { return at(v, "raise_m", meters); })
-          .transform([](core::Length by) { return Shift{RaisedBy{.by = by}}; });
+          .transform(
+              [](core::Length by) { return Shift{core::Raise{.by = by}}; });
     }
     if (json::member(v, "rebase_m") != nullptr) {
       return none_of(v, {"add"})
           .and_then([&] {
             return io::collect([&] { return at(v, "rebase_m", meters); },
-                               [&] {
-                                 return at(v, "onto", [&](const Value& s) {
-                                   return datum_of(s,
-                                                   std::string{path} + ".onto");
-                                 });
-                               });
+                               [&] { return datum("from"); },
+                               [&] { return datum("onto"); });
           })
           .transform([](const auto& parts) {
-            const auto& [by, onto] = parts;
-            return Shift{RebasedBy{.by = by, .onto = onto}};
+            const auto& [by, from, onto] = parts;
+            return Shift{core::Rebase{.from = from, .by = by, .onto = onto}};
           });
     }
     if (json::member(v, "add") == nullptr) {
       return std::unexpected{no_alternative(v, shift_keep)};
     }
-    return none_of(v, {"onto"})
+    return none_of(v, {"from", "onto"})
         .and_then([&] {
           return at(v, "add", [this](const Value& n) { return number_of(n); });
         })
-        .transform([](double by) { return Shift{AddedTo{.amount = by}}; });
+        .transform(
+            [](double by) { return Shift{core::PlainOffset{.by = by}}; });
   });
 }
 
-Decoded<ColumnDraft> Reader::column_of(const Value& v,
-                                       std::vector<Warning>& warnings) {
+Decoded<Reader::ColumnDraft> Reader::column_of(const Value& v,
+                                               std::vector<Warning>& warnings) {
   constexpr std::string_view path{"work.layers[].stations.columns[]"};
   return opened(v, column_keep, path)
       .and_then([&] {
@@ -181,21 +166,24 @@ Decoded<ColumnDraft> Reader::column_of(const Value& v,
                               [this](const Value& s) { return stated_of(s); });
             },
             [&] {
-              return if_there(v, "scale",
-                              [this](const Value& s) { return scale_of(s); });
-            },
-            [&] {
               return if_there(v, "shift",
                               [this](const Value& s) { return shift_of(s); });
             });
       })
       .transform([](auto&& parts) {
-        auto& [meta, stated, scale, shift] = parts;
-        return ColumnDraft{
-            .meta = std::move(meta),
-            .settings = {.stated = std::move(stated).value_or(ColumnStated{}),
-                         .scale = scale.value_or(core::Calibration{}),
-                         .shift = shift}};
+        auto& [meta, stated, shift] = parts;
+        core::ColumnSettings settings{
+            .stated = std::move(stated).value_or(core::ColumnStatement{}),
+            .shift = std::move(shift)};
+        auto* const offset =
+            settings.shift ? std::get_if<core::PlainOffset>(&*settings.shift)
+                           : nullptr;
+        if (offset != nullptr) {
+          offset->unit =
+              settings.stated.unit ? settings.stated.unit : meta.unit();
+        }
+        return ColumnDraft{.meta = std::move(meta),
+                           .settings = std::move(settings)};
       });
 }
 
@@ -275,8 +263,8 @@ Decoded<core::FileStation> Reader::file_station_of(const Value& v) {
       });
 }
 
-Decoded<StationsDraft> Reader::stations_of(const Value& v,
-                                           std::vector<Warning>& warnings) {
+Decoded<std::optional<StationsDraft>> Reader::stations_of(
+    const Value& v, std::vector<Warning>& warnings) {
   // For information only: a layer of a kind that is not known is shown too.
   const auto kind = [this](const Value& s) {
     return left_out_if_newer(
@@ -319,13 +307,23 @@ Decoded<StationsDraft> Reader::stations_of(const Value& v,
               });
             });
       })
-      .transform([](auto&& parts) {
-        auto& [of, role, color, shift, columns, stations] = parts;
+      .transform([](auto&& parts) -> std::optional<StationsDraft> {
+        auto& [of, role, color, later, columns, stations] = parts;
+        auto schema = core::to_vector(
+            columns | std::views::transform(&ColumnDraft::meta));
+        auto settings = core::SeriesSettings::make(
+            schema,
+            {.later = later,
+             .columns = core::to_vector(
+                 columns | std::views::transform(&ColumnDraft::settings))});
+        if (not settings) {
+          return std::nullopt;
+        }
         return StationsDraft{.kind = of.value_or(std::nullopt),
                              .role = role,
                              .color = color,
-                             .time_shift = shift,
-                             .columns = std::move(columns),
+                             .columns = std::move(schema),
+                             .settings = *std::move(settings),
                              .stations = std::move(stations)};
       });
 }
@@ -392,8 +390,8 @@ Decoded<MarksDraft> Reader::marks_of(const Value& v) {
       });
 }
 
-Decoded<LayerDraft> Reader::layer_of(const Value& v,
-                                     std::vector<Warning>& warnings) {
+Decoded<std::optional<LayerDraft>> Reader::layer_of(
+    const Value& v, std::vector<Warning>& warnings) {
   using Data = std::variant<StationsDraft, MarksDraft>;
   const Value* const stations = json::member(v, "stations");
   const auto text = [this](const Value& s) { return name_of(s); };
@@ -414,23 +412,29 @@ Decoded<LayerDraft> Reader::layer_of(const Value& v,
                return at(v, "shown",
                          [this](const Value& b) { return bool_of(b); });
              },
-             [&]() -> Decoded<Data> {
+             [&]() -> Decoded<std::optional<Data>> {
                if (stations != nullptr) {
                  return stations_of(*stations, warnings)
-                     .transform(
-                         [](StationsDraft s) { return Data{std::move(s)}; });
+                     .transform([](std::optional<StationsDraft> s) {
+                       return std::move(s).transform([](StationsDraft draft) {
+                         return Data{std::move(draft)};
+                       });
+                     });
                }
                return at(v, "marks", [this](const Value& m) {
-                 return marks_of(m).transform(
-                     [](const MarksDraft& marks) { return Data{marks}; });
+                 return marks_of(m).transform([](const MarksDraft& marks) {
+                   return std::optional{Data{marks}};
+                 });
                });
              })
       .transform([](auto&& parts) {
         auto& [name, source, shown, data] = parts;
-        return LayerDraft{.name = std::move(name),
-                          .source = std::move(source),
-                          .shown = shown,
-                          .data = std::move(data)};
+        return std::move(data).transform([&](Data of) {
+          return LayerDraft{.name = std::move(name),
+                            .source = std::move(source),
+                            .shown = shown,
+                            .data = std::move(of)};
+        });
       });
 }
 

@@ -204,10 +204,10 @@ class Axes {
 // The data of a layer of stations, as they come.
 class TableData {
  public:
-  explicit TableData(std::span<const lines::ColumnDraft> columns)
+  explicit TableData(std::span<const core::SeriesMeta> columns)
       : variables_{core::to_vector(
-            columns | std::views::transform([](const lines::ColumnDraft& c) {
-              return core::Variable{.meta = c.meta, .per_station = {}};
+            columns | std::views::transform([](const core::SeriesMeta& meta) {
+              return core::Variable{.meta = meta, .per_station = {}};
             }))} {}
 
   // The next series. A station's columns all have the axis of its first.
@@ -503,10 +503,7 @@ class SessionBuilder {
                   .kind = s.kind,
                   .role = s.role,
                   .color = s.color,
-                  .time_shift = s.time_shift,
-                  .columns = core::to_vector(
-                      s.columns |
-                      std::views::transform(&lines::ColumnDraft::settings)),
+                  .settings = std::move(s.settings),
                   .table = core::Shared<core::StationTable>{*std::move(table)}};
             },
             [&](const lines::MarksDraft& m) -> std::expected<Made, Error> {

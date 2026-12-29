@@ -46,6 +46,7 @@
 #include "mov/app/station_layers.hpp"
 #include "mov/core/meta.hpp"
 #include "mov/core/sample.hpp"
+#include "mov/core/series_settings.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
 #include "mov/core/unit_system.hpp"
@@ -65,7 +66,6 @@
 #include "mov/view/plot_series.hpp"
 #include "mov/view/query_state.hpp"
 #include "mov/view/series_display.hpp"
-#include "mov/view/series_settings.hpp"
 #include "mov/view/settings.hpp"
 #include "mov/view/station_ref.hpp"
 #include "project_layer_fixtures.hpp"
@@ -88,6 +88,7 @@ using mov::test::providers::Hang;
 using mov::test::providers::HttpRequest;
 using mov::test::providers::json;
 using mov::test::providers::usgs_answer;
+namespace core = mov::core;
 namespace view = mov::view;
 using namespace std::chrono_literals;
 
@@ -363,7 +364,7 @@ TEST_CASE("a display shares, awaits or derives its series",
         auto raised = mov::test::app::series_as_read(*layer, 0);
         auto fields = raised.settings.fields();
         fields.later = std::chrono::hours{1};
-        raised.settings = view::SeriesSettings::make((*layer)->table->schema(),
+        raised.settings = core::SeriesSettings::make((*layer)->table->schema(),
                                                      std::move(fields))
                               .value();
         d.source = std::move(raised);
@@ -951,7 +952,7 @@ TEST_CASE("a computed speed takes the stated unit and the time, and no shift",
       view::LayerId{1}, mov::io::FileType::station_netcdf,
       mov::test::app::wind_table(std::nullopt));
   REQUIRE(built);
-  const auto series_of = [&](view::SeriesSettings settings) {
+  const auto series_of = [&](core::SeriesSettings settings) {
     return mov::app::derive_series(
                {.source =
                     mov::app::ProjectSeries{.layer = *built,
@@ -962,15 +963,15 @@ TEST_CASE("a computed speed takes the stated unit and the time, and no shift",
         ->series;
   };
   const auto schema = (*built)->table->schema();
-  CHECK(series_of(view::SeriesSettings::as_read(schema)).size() == 2);
+  CHECK(series_of(core::SeriesSettings::as_read(schema)).size() == 2);
 
-  const view::ColumnStatement knots{.unit = mov::core::SpeedUnit::knot};
+  const core::ColumnStatement knots{.unit = mov::core::SpeedUnit::knot};
   const auto series = series_of(
-      view::SeriesSettings::make(
+      core::SeriesSettings::make(
           schema, {.later = 1h,
                    .columns = {{.stated = knots,
                                 .shift =
-                                    view::PlainOffset{
+                                    core::PlainOffset{
                                         .by = 10.0,
                                         .unit = mov::core::SpeedUnit::knot}},
                                {.stated = knots}}})

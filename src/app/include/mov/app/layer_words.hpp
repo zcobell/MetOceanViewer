@@ -11,12 +11,12 @@
 
 #include "mov/app/project_layer.hpp"
 #include "mov/core/meta.hpp"
+#include "mov/core/series_settings.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/core/unit_system.hpp"
 #include "mov/core/units.hpp"
 #include "mov/view/ring_step.hpp"
 #include "mov/view/series_display.hpp"
-#include "mov/view/series_settings.hpp"
 #include "mov/view/shift_example.hpp"
 #include "mov/view/station_settings.hpp"
 
@@ -39,7 +39,7 @@ namespace mov::app::layer_words {
 /// The shift of the series that `meta` says the file has: "raised 0.12 m",
 /// "+0.12 m, now MLLW", "+1 m/s". Empty for none.
 [[nodiscard]] QString shift(const QLocale& locale, const core::SeriesMeta& meta,
-                            const view::ColumnSettings& settings,
+                            const core::ColumnSettings& settings,
                             core::UnitSystem units);
 /// "1 h later", "30 min earlier"; empty for none.
 [[nodiscard]] QString later(const QLocale& locale,
@@ -48,13 +48,13 @@ namespace mov::app::layer_words {
 /// What the user stated of the series that `meta` says the file has: "unit m,
 /// datum MSL stated by the user". Empty for nothing.
 [[nodiscard]] QString stated(const core::SeriesMeta& meta,
-                             const view::ColumnStatement& by);
+                             const core::ColumnStatement& by);
 
 /// What was done to a layer's series: its shift and its layer's, "raised 0.12
 /// m, 1 h later", and what was stated of it.
 [[nodiscard]] view::SeriesNote series_note(const QLocale& locale,
                                            const core::SeriesMeta& meta,
-                                           const view::SeriesSettings& settings,
+                                           const core::SeriesSettings& settings,
                                            core::ColumnIndex column,
                                            core::UnitSystem units);
 
@@ -81,7 +81,7 @@ namespace mov::app::layer_words {
                               view::LayerRole role);
 
 /// Why settings cannot be applied, and what to do instead.
-[[nodiscard]] QString fault(view::SettingsFault fault);
+[[nodiscard]] QString fault(core::SettingsFault fault);
 
 /// "12 stations · Jul 1 – Jul 3, 2015", the days with the layer's shift in
 /// time; "116 marks · 13 dry".

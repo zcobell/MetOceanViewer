@@ -19,6 +19,7 @@
 #include "mov/core/quantity.hpp"
 #include "mov/core/sample.hpp"
 #include "mov/core/series_ops.hpp"
+#include "mov/core/series_settings.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
 #include "mov/core/unit_system.hpp"
@@ -189,4 +190,33 @@ TEST_CASE("a residual has the digits of the finer of its pair",
         LabelNotation{FixedNotation{.decimals = 3}});
   CHECK(shown.series[2].notation() ==
         LabelNotation{FixedNotation{.decimals = 3}});
+}
+
+TEST_CASE("a shift adds the digits of its amount and no others",
+          "[view][value_digits]") {
+  const auto meta = [](core::Quantity quantity, core::Unit unit) {
+    return core::SeriesMeta::make(
+        {.quantity = quantity, .unit = std::move(unit)});
+  };
+  const core::SeriesMeta level =
+      meta(core::Quantity::water_level, core::LengthUnit::meter);
+  const core::SeriesMeta wind =
+      meta(core::Quantity::wind_speed, core::SpeedUnit::meter_per_second);
+  const ValueDigits three{.decimals = 3, .computed = false};
+  const auto after = [&three](const core::SeriesMeta& of,
+                              core::ColumnShift by) {
+    return view::adjusted_digits(three, of, {.shift = std::move(by)});
+  };
+  const auto raised = [](double by, core::LengthUnit unit) {
+    return core::Raise{core::Length::in(by, unit)};
+  };
+  CHECK(view::adjusted_digits(three, level, {}) == three);
+  CHECK(after(level, raised(0.12, core::LengthUnit::meter)) == three);
+  CHECK(after(level, raised(0.1234, core::LengthUnit::meter)) ==
+        ValueDigits{.decimals = 4, .computed = false});
+  // 0.4 ft is 0.12192 m: a tenth of a foot needs two decimals of a metre.
+  CHECK(after(level, raised(0.4, core::LengthUnit::foot)) == three);
+  CHECK(after(wind, core::PlainOffset{
+                        .by = 1.25,
+                        .unit = core::SpeedUnit::meter_per_second}) == three);
 }

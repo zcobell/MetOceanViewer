@@ -23,6 +23,7 @@
 #include "mov/core/meta.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/quantity.hpp"
+#include "mov/core/series_settings.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/unit_system.hpp"
@@ -31,7 +32,6 @@
 #include "mov/view/project_summary.hpp"
 #include "mov/view/ring_step.hpp"
 #include "mov/view/series_display.hpp"
-#include "mov/view/series_settings.hpp"
 #include "mov/view/shift_example.hpp"
 #include "mov/view/station_settings.hpp"
 #include "mov/view/time_span.hpp"
@@ -76,23 +76,23 @@ namespace {
 /// The shift with its sign, whatever its kind.
 [[nodiscard]] QString signed_shift(const QLocale& locale,
                                    const core::SeriesMeta& meta,
-                                   const view::ColumnSettings& settings,
+                                   const core::ColumnSettings& settings,
                                    core::UnitSystem units) {
   if (not settings.shift) {
     return {};
   }
   return std::visit(
-      core::Overloaded{[&](const view::Raise& raise) {
+      core::Overloaded{[&](const core::Raise& raise) {
                          return signed_height(locale, raise.by, units);
                        },
-                       [&](const view::Rebase& rebase) {
+                       [&](const core::Rebase& rebase) {
                          return QStringLiteral("%1, now %2")
                              .arg(signed_height(locale, rebase.by, units),
                                   to_qstring(core::to_string(rebase.onto)));
                        },
-                       [&](const view::PlainOffset& offset) {
+                       [&](const core::PlainOffset& offset) {
                          const core::SeriesMeta stated =
-                             view::stated_meta(meta, settings.stated);
+                             core::stated_meta(meta, settings.stated);
                          return signed_amount(locale, offset.by, stated.unit());
                        }},
       *settings.shift);
@@ -107,15 +107,15 @@ template <class Words>
   QStringList parts;
   // A loop: columns and settings side by side, some skipped.
   for (std::size_t k = 0; k < schema.size(); ++k) {
-    const view::ColumnSettings& settings =
+    const core::ColumnSettings& settings =
         layer.set().series.column(core::ColumnIndex{k});
     if (not settings.shift) {
       continue;
     }
     const core::SeriesMeta stated =
-        view::stated_meta(schema[k], settings.stated);
+        core::stated_meta(schema[k], settings.stated);
     const QString said = words(schema[k], settings);
-    parts << (view::is_height(stated)
+    parts << (core::is_height(stated)
                   ? said
                   : QStringLiteral("%1 %2").arg(
                         to_qstring(view::quantity_title(stated)), said));
@@ -137,7 +137,7 @@ struct HeightDatum {
       layer.data()->table->schema();
   // A loop: the first of the columns that can have one.
   for (std::size_t k = 0; k < schema.size(); ++k) {
-    const core::SeriesMeta meta = view::adjusted_meta(
+    const core::SeriesMeta meta = core::adjusted_meta(
         schema[k], layer.set().series.column(core::ColumnIndex{k}));
     if (core::datum_applicable(meta.quantity())) {
       return {.text = meta.datum() ? to_qstring(core::to_string(*meta.datum()))
@@ -148,35 +148,35 @@ struct HeightDatum {
   return {.text = {}, .missing = false};
 }
 
-/// What is wrong with a shift (view::is_of_shift). Not asked for another
+/// What is wrong with a shift (core::is_of_shift). Not asked for another
 /// fault; test_layer_words holds every fault against its sentence.
-[[nodiscard]] QString shift_fault(view::SettingsFault fault) {
+[[nodiscard]] QString shift_fault(core::SettingsFault fault) {
   switch (fault) {
-    case view::SettingsFault::not_a_height:
+    case core::SettingsFault::not_a_height:
       return QStringLiteral(
           "Only heights can be raised. State the unit first, under \"Units "
           "and datum\".");
-    case view::SettingsFault::is_a_height:
+    case core::SettingsFault::is_a_height:
       return QStringLiteral("This is a height: raise it instead.");
-    case view::SettingsFault::no_datum_to_leave:
+    case core::SettingsFault::no_datum_to_leave:
       return QStringLiteral(
           "State which datum the heights are on first, under \"Units and "
           "datum\".");
-    case view::SettingsFault::leaves_another_datum:
+    case core::SettingsFault::leaves_another_datum:
       return QStringLiteral(
           "The heights were put on another datum from the one stated before. "
           "Remove that shift first, under \"Shift…\".");
-    case view::SettingsFault::leaves_station_datum:
+    case core::SettingsFault::leaves_station_datum:
       return QStringLiteral(
           "These heights are above a station datum, which is another one at "
           "each station: one difference cannot be right for all.");
-    case view::SettingsFault::same_datum:
+    case core::SettingsFault::same_datum:
       return QStringLiteral("The heights are on this datum already.");
-    case view::SettingsFault::offset_in_another_unit:
+    case core::SettingsFault::offset_in_another_unit:
       return QStringLiteral(
           "The shift was given in the unit stated before. Remove it first, "
           "under \"Shift…\".");
-    case view::SettingsFault::not_finite:
+    case core::SettingsFault::not_finite:
       return QStringLiteral("This number is too large.");
     default:
       return {};
@@ -238,9 +238,9 @@ QString length_of_time(const QLocale& locale, std::chrono::milliseconds time) {
 }
 
 QString shift(const QLocale& locale, const core::SeriesMeta& meta,
-              const view::ColumnSettings& settings, core::UnitSystem units) {
+              const core::ColumnSettings& settings, core::UnitSystem units) {
   const auto* const raise =
-      settings.shift ? std::get_if<view::Raise>(&*settings.shift) : nullptr;
+      settings.shift ? std::get_if<core::Raise>(&*settings.shift) : nullptr;
   if (raise == nullptr) {
     return signed_shift(locale, meta, settings, units);
   }
@@ -261,12 +261,12 @@ QString later(const QLocale& locale, std::chrono::milliseconds later) {
              : QStringLiteral("%1 earlier").arg(length_of_time(locale, -later));
 }
 
-QString stated(const core::SeriesMeta& meta, const view::ColumnStatement& by) {
+QString stated(const core::SeriesMeta& meta, const core::ColumnStatement& by) {
   QStringList parts;
   if (by.quantity) {
     parts << QStringLiteral("quantity %1")
                  .arg(to_qstring(
-                     view::quantity_title(view::stated_meta(meta, by))));
+                     view::quantity_title(core::stated_meta(meta, by))));
   }
   if (by.unit) {
     parts << QStringLiteral("unit %1").arg(to_qstring(core::symbol(*by.unit)));
@@ -282,7 +282,7 @@ QString stated(const core::SeriesMeta& meta, const view::ColumnStatement& by) {
 
 view::SeriesNote series_note(const QLocale& locale,
                              const core::SeriesMeta& meta,
-                             const view::SeriesSettings& settings,
+                             const core::SeriesSettings& settings,
                              core::ColumnIndex column, core::UnitSystem units) {
   QStringList moved{shift(locale, meta, settings.column(column), units),
                     later(locale, settings.later())};
@@ -299,7 +299,7 @@ QString row_line(const QLocale& locale, const ProjectLayer& layer,
   }
   QStringList told = shifts_of(
       *stations,
-      [&](const core::SeriesMeta& meta, const view::ColumnSettings& settings) {
+      [&](const core::SeriesMeta& meta, const core::ColumnSettings& settings) {
         return shift(locale, meta, settings, units);
       });
   told << later(locale, stations->set().series.later());
@@ -326,7 +326,7 @@ QString menu_shift(const QLocale& locale, const ProjectLayer& layer,
   }
   QStringList parts = shifts_of(
       *stations,
-      [&](const core::SeriesMeta& meta, const view::ColumnSettings& settings) {
+      [&](const core::SeriesMeta& meta, const core::ColumnSettings& settings) {
         return signed_shift(locale, meta, settings, units);
       });
   parts << later(locale, stations->set().series.later());
@@ -358,29 +358,29 @@ QString example(const QLocale& locale, const view::ShiftExample& example,
            told(example.after, datums ? datums->after : none));
 }
 
-QString fault(view::SettingsFault fault) {
-  if (view::is_of_shift(fault)) {
+QString fault(core::SettingsFault fault) {
+  if (core::is_of_shift(fault)) {
     return shift_fault(fault);
   }
   switch (fault) {
-    case view::SettingsFault::column_count:
+    case core::SettingsFault::column_count:
       return QStringLiteral("These settings are of a file with other series.");
-    case view::SettingsFault::quantity_known:
-    case view::SettingsFault::unit_known:
-    case view::SettingsFault::datum_known:
+    case core::SettingsFault::quantity_known:
+    case core::SettingsFault::unit_known:
+    case core::SettingsFault::datum_known:
       return QStringLiteral("The file says this itself.");
-    case view::SettingsFault::quantity_taken:
+    case core::SettingsFault::quantity_taken:
       return QStringLiteral(
           "Another series in this file already has this quantity.");
-    case view::SettingsFault::unit_of_another_kind:
+    case core::SettingsFault::unit_of_another_kind:
       return QStringLiteral("This quantity is not measured in this unit.");
-    case view::SettingsFault::no_datum_for_quantity:
+    case core::SettingsFault::no_datum_for_quantity:
       return QStringLiteral("This quantity is not measured from a datum.");
-    case view::SettingsFault::datum_of_one_station:
+    case core::SettingsFault::datum_of_one_station:
       return QStringLiteral(
           "A station datum is another one at each station. Choose a datum that "
           "they share.");
-    case view::SettingsFault::datum_without_length:
+    case core::SettingsFault::datum_without_length:
       return QStringLiteral(
           "Only a height is above a datum, and this unit is not a length.");
     default:

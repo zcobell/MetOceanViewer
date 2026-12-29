@@ -109,6 +109,7 @@
 #include "mov/app/toast.hpp"
 #include "mov/app/units_form.hpp"
 #include "mov/core/provider/station_type.hpp"
+#include "mov/core/series_settings.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/units.hpp"
 #include "mov/fetch/policy.hpp"
@@ -134,7 +135,6 @@
 #include "mov/view/compare_mark.hpp"
 #include "mov/view/marker.hpp"
 #include "mov/view/ring_step.hpp"
-#include "mov/view/series_settings.hpp"
 #include "mov/view/station_ref.hpp"
 #include "mov/view/view_scale.hpp"
 #include "window_ratio.hpp"
@@ -3065,7 +3065,7 @@ TEST_CASE("Screenshots of a project layer's menu and dialogs",
     const mov::app::ProjectLayer& layer = projects.layers().back();
     auto fields = stations_of(layer)->set().series.fields();
     if (metres != 0.0) {
-      fields.columns[0].shift = mov::view::Raise{
+      fields.columns[0].shift = mov::core::Raise{
           mov::core::Length::in(metres, mov::core::LengthUnit::meter)};
     }
     fields.later = later;

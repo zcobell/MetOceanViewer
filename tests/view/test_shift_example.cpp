@@ -11,12 +11,12 @@
 #include "mov/core/datum.hpp"
 #include "mov/core/meta.hpp"
 #include "mov/core/quantity.hpp"
+#include "mov/core/series_settings.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/core/unit_system.hpp"
 #include "mov/core/units.hpp"
 #include "mov/test/must.hpp"
 #include "mov/view/project_summary.hpp"
-#include "mov/view/series_settings.hpp"
 #include "mov/view/shift_example.hpp"
 
 namespace core = mov::core;
@@ -45,7 +45,7 @@ core::SeriesMeta of(core::Quantity quantity, core::Unit unit) {
       {.quantity = quantity, .unit = std::move(unit)});
 }
 
-view::ColumnSettings moved(view::ColumnShift by) {
+core::ColumnSettings moved(core::ColumnShift by) {
   return {.shift = std::move(by)};
 }
 
@@ -55,7 +55,7 @@ TEST_CASE("a shift's example is the highest value, in the display units",
           "[view][settings]") {
   const auto by = core::Length::in(0.5, core::LengthUnit::meter);
   const auto example = must(
-      view::shift_example(extremes, level(), moved(view::Raise{by}), english));
+      view::shift_example(extremes, level(), moved(core::Raise{by}), english));
   CHECK(example.station == core::StationIndex{3});
   CHECK_THAT(example.before, WithinRel(1.5 / 0.3048));
   CHECK_THAT(example.after, WithinRel(2.0 / 0.3048));
@@ -65,7 +65,7 @@ TEST_CASE("a shift's example is the highest value, in the display units",
 }
 
 TEST_CASE("a shift's example names the two datums", "[view][settings]") {
-  const view::Rebase rebase{
+  const core::Rebase rebase{
       .from = core::VerticalDatum::navd88,
       .by = core::Length::in(0.0, core::LengthUnit::meter),
       .onto = core::VerticalDatum::msl};
@@ -82,7 +82,7 @@ TEST_CASE("what is no height has its own unit in a shift's example",
   const core::Unit knot{core::SpeedUnit::knot};
   const auto example = must(view::shift_example(
       extremes, of(core::Quantity::wind_speed, knot),
-      moved(view::PlainOffset{.by = 2.0, .unit = knot}), metric));
+      moved(core::PlainOffset{.by = 2.0, .unit = knot}), metric));
   CHECK(example.before == 1.5);
   CHECK(example.after == 3.5);
   CHECK(example.unit == knot);
@@ -93,5 +93,5 @@ TEST_CASE("there is not always an example of a shift", "[view][settings]") {
   // No direction is the highest.
   CHECK_FALSE(view::shift_example(
       extremes, of(core::Quantity::wind_direction, core::degree()),
-      moved(view::PlainOffset{.by = 2.0, .unit = core::degree()}), metric));
+      moved(core::PlainOffset{.by = 2.0, .unit = core::degree()}), metric));
 }

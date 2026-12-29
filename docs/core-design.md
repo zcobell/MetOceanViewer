@@ -454,6 +454,12 @@ rules and the pairs. Beside `VectorSeries`:
   returns the series unchanged (equal `OtherUnit`s too); the table overload takes a
   `ColumnIndex` and skips `transform_column` for the identity.
 
+**What the user sets of a file's series** is `SeriesSettings` (`series_settings.hpp`;
+`phase6-design.md` §2.2): a statement and a shift for each column, and a time shift. `make` takes them
+only if they fit the table's schema and names the column at fault, so `adjusted` has nothing left to
+refuse but an overflow of the time. The application's layers and the session files (§5.11) hold this
+one type.
+
 **Chart decimation** is `view`'s, not core's: `view::decimate` over `view::ColumnGrid` and a
 min/max index of the packed values (`docs/chart-design.md` §5.1 to §5.3):
 
@@ -1930,7 +1936,7 @@ a snapshot copies no samples. The instants that a range was go with it as a
 
 ---
 
-### 5.11 v4 sessions — `legacy_session.hpp`, `legacy_path.hpp` (Phase 6 P6)
+### 5.12 v4 sessions — `legacy_session.hpp`, `legacy_path.hpp` (Phase 6 P6)
 
 The contract is in the headers, the format in `docs/legacy-formats.md` §10. Decisions behind them:
 
@@ -1965,7 +1971,7 @@ src/core/include/mov/core/
   time.hpp units.hpp geo.hpp sample.hpp quantity.hpp datum.hpp        vocabulary I
   meta.hpp timeseries.hpp station.hpp station_table.hpp vector_series.hpp  vocabulary II
   vector_columns.hpp                                                  what follows from a table's columns
-  series_ops.hpp datum_shift.hpp                                       operations
+  series_ops.hpp datum_shift.hpp series_settings.hpp                   operations
   pair_moments.hpp hwm.hpp hwm_stats.hpp                               HWM
   skill.hpp                                                            model against gauge (§3.1)
   ascii.hpp utf8.hpp overloaded.hpp cancelled.hpp stop_token.hpp      helpers other layers use
@@ -2049,6 +2055,7 @@ Conventions:
 | series_ops | slice (both overloads); `shift_time` overflow at the front and the back, off-by-one; `scale_offset`; `convert` (table and series, identity, equal `OtherUnit`); `extent` (B13, B14) + `join` associativity, commutativity, idempotence and identity over 13 extents; `Bucket` identity exact, associativity exact on dyadic data (all fields, `first` / `last` included) and within 1e-9 absolute on arbitrary doubles in [−1000, 1000], ties keep the left operand, peak equals `max_element` on 200 random series, `mean()` bit-identical to the plain sum over n, the ±1.7e308 groupings equal, finite and zero; `residual` every `ResidualErrc`, join, combine rule; `tests/core/series_ops_helpers.hpp` (seeded generators, dyadic rows, optional accessors) | `Bucket` small cases, the ±1.7e308 groupings |
 | datum | strings and aliases (N8); `from_heights` normalizes, MSL missing, equal duplicate ok, conflicting → error, NaN → error; `offset(d, d) = 0` even when unknown; antisymmetry; transitivity on dyadic values (exact) and random values (1e-12); F12 rows (`tests/core/datum_fixture.hpp`) | all but F12 |
 | datum_shift | pinned check order; nulls / Dry kept; result datum; input unchanged on error; The Battery +0.77527 m; `rebase`: equal to `shift` by a table's offset, the unit of the series, its own datum, each `RebaseError` | — |
+| series_settings | each `SettingsFault`, with its column; statement, shift and time in this order; what `core::rebase`, `scale_offset` and `shift_time` make of the same; a direction stays in its circle; raised by 0 is no shift | — |
 | hwm | `is_dry` edges; `checked_elevation` / `model_value` bounds; `classify` at every break, decimal ties in meters and feet (`hwm_ties.csv`, `hwm_ties_ft.csv`: `1.8,2.3`, `11.00,12.50`, `-9.94,-6.44`, `12.49999` / `12.50001`); defaults; invalid breaks (NaN first) | all |
 | hwm_stats | `Moments` identity exact, `of(Dry)` = identity, fold halves ≈ whole; `wet_moments` bit-identical to the explicit left fold and different from the reversed one; golden free and origin (F8, `golden.py`); `fit` alternative matches mode (N1); σ n−1 (D17); threshold rows (N2); legacy closed forms agree (free); every `HwmStatsError`; R² nullopt rules; 1e-12 relative | `Moments` small |
 | pair_moments | the identity exact on both sides (`-0.0` too), associativity and commutativity exact on dyadic data and within 1e-12 on random pairs, any split folds to the whole; data far from zero; R² from three pairs that vary by more than a subnormal sum of squares | all but the random data |
@@ -2235,7 +2242,7 @@ trigger is "iff any sample of the column is Dry" (§8.2); `VerticalDatum` includ
   may need it; Phase 3 shifts no provider series client-side).
 - Rotating grid-relative vector components by the meridian convergence (D28).
 - A column-wise vector derivation in core (§5.5).
-- The `.mvs` importer (Phase 6). Its reader is built: §5.11.
+- The `.mvs` importer (Phase 6). Its reader is built: §5.12.
 - Fuzzing netCDF from memory bytes (v5.x; the structure fuzzer covers schemas).
 
 Resolved by the Phase 3 design (`docs/providers-design.md`; the core parts built in WP

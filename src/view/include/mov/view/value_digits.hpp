@@ -5,7 +5,9 @@
 
 #include <optional>
 
+#include "mov/core/meta.hpp"
 #include "mov/core/series_ops.hpp"
+#include "mov/core/series_settings.hpp"
 #include "mov/core/timeseries.hpp"
 #include "mov/view/value_axis.hpp"
 
@@ -49,5 +51,13 @@ struct ValueDigits {
 /// scientific_magnitude up, and for more than max_value_decimals.
 [[nodiscard]] LabelNotation notation_of(
     ValueDigits digits, const std::optional<core::ValueRange>& whole);
+
+/// The digits of the values of a column of `meta` once adjusted
+/// (core::adjusted), of which `as_read` are those the file has: a shift adds
+/// its own, as an amount of metres or of feet, whichever needs fewer. Asked of
+/// the adjusted values themselves, floats that moved would seem computed.
+[[nodiscard]] ValueDigits adjusted_digits(ValueDigits as_read,
+                                          const core::SeriesMeta& meta,
+                                          const core::ColumnSettings& settings);
 
 }  // namespace mov::view

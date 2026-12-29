@@ -29,6 +29,7 @@
 #include "mov/core/overloaded.hpp"
 #include "mov/core/provider/query_defaults.hpp"
 #include "mov/core/quantity.hpp"
+#include "mov/core/series_settings.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
@@ -44,7 +45,6 @@
 #include "mov/view/query_state.hpp"
 #include "mov/view/saved_answer.hpp"
 #include "mov/view/series_display.hpp"
-#include "mov/view/series_settings.hpp"
 #include "mov/view/zone_offsets.hpp"
 
 namespace mov::app {
@@ -242,7 +242,7 @@ namespace {
         // one ever did, this throws and the display ends Failed.
         const core::TimeSeries& read = table.series(station, column);
         SeriesInput out =
-            input(view::adjusted(read, project.settings, column).value());
+            input(core::adjusted(read, project.settings, column).value());
         out.note = layer_words::series_note(locale, table.schema()[k],
                                             project.settings, column, units);
         // Of the values as read: the sums have the noise of their addition.
@@ -260,7 +260,7 @@ namespace {
           layer_words::later(locale, project.settings.later()).toStdString()};
   std::ranges::transform(
       core::derived_columns(
-          view::stated_schema(table.schema(), project.settings)),
+          core::stated_schema(table.schema(), project.settings)),
       std::back_inserter(inputs), [&](const core::DerivedColumn& column) {
         return SeriesInput{
             .series = core::shift_time(core::derive(table, station, column),

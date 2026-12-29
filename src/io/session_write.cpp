@@ -252,7 +252,7 @@ void append_color(std::string& out, const SessionColor& color) {
   m.close();
 }
 
-void append_stated(std::string& out, const ColumnStated& stated) {
+void append_stated(std::string& out, const core::ColumnStatement& stated) {
   Members m{out};
   if (stated.quantity) {
     jt::append_string(m.member("quantity"), core::token(*stated.quantity));
@@ -269,30 +269,25 @@ void append_stated(std::string& out, const ColumnStated& stated) {
 struct ShiftMembers {
   Members& m;
 
-  void operator()(const RaisedBy& s) const {
+  void operator()(const core::Raise& s) const {
     append_meters(m.member("raise_m"), s.by);
   }
-  void operator()(const RebasedBy& s) const {
+  void operator()(const core::Rebase& s) const {
     append_meters(m.member("rebase_m"), s.by);
+    jt::append_string(m.member("from"), core::to_string(s.from));
     jt::append_string(m.member("onto"), core::to_string(s.onto));
   }
-  void operator()(const AddedTo& s) const {
-    append_number(m.member("add"), s.amount);
+  void operator()(const core::PlainOffset& s) const {
+    append_number(m.member("add"), s.by);
   }
 };
 
 void append_column(std::string& out, const core::SeriesMeta& meta,
-                   const SessionColumn& column) {
+                   const core::ColumnSettings& column) {
   Members m{out};
   append_meta(m, meta);
-  if (column.stated != ColumnStated{}) {
+  if (column.stated != core::ColumnStatement{}) {
     append_stated(m.member("stated"), column.stated);
-  }
-  if (column.scale != core::Calibration{}) {
-    Members scale{m.member("scale")};
-    append_number(scale.member("factor"), column.scale.scale());
-    append_number(scale.member("offset"), column.scale.offset());
-    scale.close();
   }
   if (column.shift) {
     Members shift{m.member("shift")};
@@ -331,9 +326,9 @@ void append_stations(std::string& out, const SessionStations& layer,
   jt::append_string(m.member("role"),
                     words::token_of(words::role_tokens, layer.role));
   append_color(m.member("color"), layer.color);
-  append_ms(m.member("time_shift_ms"), layer.time_shift);
+  append_ms(m.member("time_shift_ms"), layer.settings.later());
   append_array(m.member("columns"),
-               std::views::zip(table.schema(), layer.columns),
+               std::views::zip(table.schema(), layer.settings.columns()),
                [](std::string& o, const auto& column) {
                  append_column(o, std::get<0>(column), std::get<1>(column));
                });

@@ -23,12 +23,12 @@
 #include "mov/app/units_form.hpp"
 #include "mov/core/datum.hpp"
 #include "mov/core/quantity.hpp"
+#include "mov/core/series_settings.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/core/units.hpp"
 #include "mov/test/fake_zones.hpp"
 #include "mov/test/manual_time.hpp"
 #include "mov/test/must.hpp"
-#include "mov/view/series_settings.hpp"
 #include "mov/view/settings.hpp"
 #include "project_layer_fixtures.hpp"
 
@@ -58,17 +58,17 @@ struct Rig {
                ? mov::app::LayerKey{projects.layers()[row].id}
                : mov::app::LayerKey{};
   }
-  [[nodiscard]] const view::SeriesSettings& settings() const {
+  [[nodiscard]] const core::SeriesSettings& settings() const {
     return stations_of(projects.layers()[0])->set().series;
   }
-  [[nodiscard]] const view::ColumnSettings& column(int k) const {
+  [[nodiscard]] const core::ColumnSettings& column(int k) const {
     return settings().column(core::ColumnIndex{static_cast<std::size_t>(k)});
   }
   /// The raise of the water level, in metres.
   [[nodiscard]] double raise() const {
-    const view::ColumnShift set = mov::test::must(column(level).shift);
-    REQUIRE(std::holds_alternative<view::Raise>(set));
-    return std::get<view::Raise>(set).by.as(core::LengthUnit::meter);
+    const core::ColumnShift set = mov::test::must(column(level).shift);
+    REQUIRE(std::holds_alternative<core::Raise>(set));
+    return std::get<core::Raise>(set).by.as(core::LengthUnit::meter);
   }
 
   mov::test::ManualTime time{core::Time{}};
@@ -201,8 +201,8 @@ TEST_CASE("heights are put on another datum", "[app][layer_forms]") {
         QStringLiteral("At Pensacola, the layer's highest value goes from "
                        "1.82 m above NAVD88 to 2.02 m above MLLW."));
   REQUIRE(rig.shift.apply());
-  const view::ColumnShift shift = mov::test::must(rig.column(level).shift);
-  CHECK(std::get<view::Rebase>(shift).onto == core::VerticalDatum::mllw);
+  const core::ColumnShift shift = mov::test::must(rig.column(level).shift);
+  CHECK(std::get<core::Rebase>(shift).onto == core::VerticalDatum::mllw);
   // Opened again, it is still NAVD88 that the heights leave.
   rig.shift.open(rig.key());
   CHECK(rig.shift.onAnotherDatum());
@@ -221,8 +221,8 @@ TEST_CASE("another datum needs an amount, and 0 is one", "[app][layer_forms]") {
   rig.shift.setAmount(QStringLiteral("0"));
   CHECK(rig.shift.problem().isEmpty());
   REQUIRE(rig.shift.apply());
-  const view::ColumnShift shift = mov::test::must(rig.column(level).shift);
-  CHECK(std::get<view::Rebase>(shift).by.as(core::LengthUnit::meter) == 0.0);
+  const core::ColumnShift shift = mov::test::must(rig.column(level).shift);
+  CHECK(std::get<core::Rebase>(shift).by.as(core::LengthUnit::meter) == 0.0);
   // Opened again it is still an amount.
   rig.shift.open(rig.key());
   CHECK(rig.shift.amount() == QStringLiteral("0"));
@@ -247,14 +247,14 @@ TEST_CASE("an amount that was not edited stays exact", "[app][layer_forms]") {
   auto fields = rig.settings().fields();
   // No round trip through feet gives this back.
   const core::Length by = core::Length::in(0.1234567, core::LengthUnit::meter);
-  fields.columns[level].shift = view::Raise{by};
+  fields.columns[level].shift = core::Raise{by};
   REQUIRE(rig.projects.set_series(rig.projects.layers()[0].id, fields));
   rig.display.chooseUnits(1);  // English
   rig.shift.open(rig.key());
   rig.shift.setHours(QStringLiteral("1"));
   REQUIRE(rig.shift.apply());
   CHECK(rig.column(level).shift ==
-        std::optional<view::ColumnShift>{view::Raise{by}});
+        std::optional<core::ColumnShift>{core::Raise{by}});
 }
 
 TEST_CASE("a direction has no highest value, but a time",
@@ -292,7 +292,7 @@ TEST_CASE("another series has its own amount, in its own unit",
   REQUIRE(rig.shift.apply());
   CHECK(rig.raise() == Approx(0.5));
   CHECK(rig.column(wind).shift ==
-        std::optional<view::ColumnShift>{view::PlainOffset{
+        std::optional<core::ColumnShift>{core::PlainOffset{
             .by = -2.0, .unit = core::SpeedUnit::meter_per_second}});
 }
 
@@ -356,7 +356,7 @@ TEST_CASE("what the file says cannot be stated", "[app][layer_forms]") {
   rig.units.chooseDatum(1);
   rig.units.chooseQuantity(1);
   REQUIRE(rig.units.apply());
-  CHECK(rig.column(level).stated == view::ColumnStatement{});
+  CHECK(rig.column(level).stated == core::ColumnStatement{});
   rig.units.setColumn(wind);
   CHECK(rig.units.complete());
   CHECK_FALSE(rig.units.datum().applies);
@@ -380,7 +380,7 @@ TEST_CASE("a series without a name is given one", "[app][layer_forms]") {
   SECTION("and its unit and datum") {
     rig.units.chooseDatum(row_of(rig.units.datum(), "MSL"));
     REQUIRE(rig.units.apply());
-    const view::ColumnStatement& stated = rig.column(nameless).stated;
+    const core::ColumnStatement& stated = rig.column(nameless).stated;
     CHECK(stated.quantity == core::Quantity::water_level_prediction);
     CHECK(stated.datum == core::VerticalDatum::msl);
     CHECK(stated.unit == std::optional<core::Unit>{core::LengthUnit::foot});

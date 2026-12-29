@@ -1386,7 +1386,7 @@ statuses; its options pane stays empty until Phase 6.
   4. `Details` and `CompareData`, if they show a station of the layer, ask `series_plan` whether
      the series at hand still are what is wanted. The settings are part of `Derivation`, so they
      are not.
-  5. On the pool, `derive_series` applies them: `view::adjusted` to each column of the file, with
+  5. On the pool, `derive_series` applies them: `core::adjusted` to each column of the file, with
      its note (`layer_words::series_note`) and its digits (`view::adjusted_digits`).
   6. `worded` makes the chart's content, of which the views draw the line. `app::full_label` adds
      the note to the series' name in the legend and the readout.

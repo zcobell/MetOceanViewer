@@ -30,6 +30,7 @@
 #include "mov/core/datum.hpp"
 #include "mov/core/meta.hpp"
 #include "mov/core/overloaded.hpp"
+#include "mov/core/series_settings.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/to_vector.hpp"
@@ -39,7 +40,6 @@
 #include "mov/view/layer_id.hpp"
 #include "mov/view/project_summary.hpp"
 #include "mov/view/series_display.hpp"
-#include "mov/view/series_settings.hpp"
 #include "mov/view/shift_example.hpp"
 #include "mov/view/station_settings.hpp"
 
@@ -71,20 +71,20 @@ constexpr double ms_per_hour = 3'600'000.0;
 }
 
 /// The amount a shift adds, in `unit` for a height and as it is otherwise.
-[[nodiscard]] double amount_of(const view::ColumnShift& shift,
+[[nodiscard]] double amount_of(const core::ColumnShift& shift,
                                core::LengthUnit unit) {
   return std::visit(
       core::Overloaded{
-          [unit](const view::Raise& raise) { return raise.by.as(unit); },
-          [unit](const view::Rebase& rebase) { return rebase.by.as(unit); },
-          [](const view::PlainOffset& offset) { return offset.by; }},
+          [unit](const core::Raise& raise) { return raise.by.as(unit); },
+          [unit](const core::Rebase& rebase) { return rebase.by.as(unit); },
+          [](const core::PlainOffset& offset) { return offset.by; }},
       shift);
 }
 
 /// The amount of a height's shift, exactly; nullopt for any other.
 [[nodiscard]] std::optional<core::Length> length_of(
-    const view::ColumnShift& shift) {
-  return std::visit(core::Overloaded{[](const view::PlainOffset&) {
+    const core::ColumnShift& shift) {
+  return std::visit(core::Overloaded{[](const core::PlainOffset&) {
                                        return std::optional<core::Length>{};
                                      },
                                      [](const auto& height) {
@@ -129,17 +129,17 @@ const ShiftForm::Draft* ShiftForm::draft() const {
 
 core::SeriesMeta ShiftForm::meta_of(const StationLayer& stations,
                                     std::size_t column) {
-  return view::stated_meta(
+  return core::stated_meta(
       stations.data()->table->schema()[column],
       stations.set().series.column(core::ColumnIndex{column}).stated);
 }
 
 ShiftForm::Draft ShiftForm::draft_of(const StationLayer& stations,
                                      std::size_t column) const {
-  const std::optional<view::ColumnShift>& shift =
+  const std::optional<core::ColumnShift>& shift =
       stations.set().series.column(core::ColumnIndex{column}).shift;
   const auto* const rebase =
-      shift ? std::get_if<view::Rebase>(&*shift) : nullptr;
+      shift ? std::get_if<core::Rebase>(&*shift) : nullptr;
   return Draft{
       .amount =
           shift ? amount_text(amount_of(*shift, core::units_of(units_).length))
@@ -188,9 +188,9 @@ void ShiftForm::removeShift() {
   if (edited == nullptr) {
     return;
   }
-  view::SeriesSettings::Fields fields = edited->set().series.fields();
+  core::SeriesSettings::Fields fields = edited->set().series.fields();
   fields.later = {};
-  std::ranges::for_each(fields.columns, [](view::ColumnSettings& column) {
+  std::ranges::for_each(fields.columns, [](core::ColumnSettings& column) {
     column.shift.reset();
   });
   // Without a shift nothing of it can be wrong.
@@ -224,7 +224,7 @@ QString ShiftForm::columnLine() const {
 bool ShiftForm::isHeight() const {
   const StationLayer* const edited = stations();
   return edited != nullptr and draft() != nullptr and
-         view::is_height(meta_of(*edited, edited_.column()));
+         core::is_height(meta_of(*edited, edited_.column()));
 }
 
 QString ShiftForm::amount() const {
@@ -245,7 +245,7 @@ QString ShiftForm::amountUnit() const {
     return {};
   }
   const core::SeriesMeta meta = meta_of(*edited, edited_.column());
-  if (view::is_height(meta)) {
+  if (core::is_height(meta)) {
     return to_qstring(core::symbol(core::units_of(units_).length));
   }
   return meta.unit() ? to_qstring(core::symbol(*meta.unit())) : QString{};
@@ -273,11 +273,11 @@ QString ShiftForm::datumObstacle() const {
   }
   const auto datum = meta_of(*stations(), edited_.column()).datum();
   if (not datum) {
-    return layer_words::fault(view::SettingsFault::no_datum_to_leave);
+    return layer_words::fault(core::SettingsFault::no_datum_to_leave);
   }
   return core::comparable_across_stations(*datum)
              ? QString{}
-             : layer_words::fault(view::SettingsFault::leaves_station_datum);
+             : layer_words::fault(core::SettingsFault::leaves_station_datum);
 }
 
 bool ShiftForm::onAnotherDatum() const {
@@ -334,11 +334,11 @@ void ShiftForm::setDatumIndex(int index) {
 
 // ---- What they come to ----
 
-std::expected<std::optional<view::ColumnShift>, QString> ShiftForm::shift_of(
+std::expected<std::optional<core::ColumnShift>, QString> ShiftForm::shift_of(
     const StationLayer& stations, std::size_t column) const {
   const Draft& typed = drafts_[column];
   const core::SeriesMeta meta = meta_of(stations, column);
-  const bool rebases = typed.another and view::is_height(meta);
+  const bool rebases = typed.another and core::is_height(meta);
   if (rebases and not typed.onto) {
     return std::unexpected{
         QStringLiteral("Choose the datum the heights are then on.")};
@@ -349,7 +349,7 @@ std::expected<std::optional<view::ColumnShift>, QString> ShiftForm::shift_of(
         "Enter what is added to every height. Enter 0 if the two datums are at "
         "the same height.")};
   }
-  const std::optional<view::ColumnShift>& has =
+  const std::optional<core::ColumnShift>& has =
       stations.set().series.column(core::ColumnIndex{column}).shift;
   const core::LengthUnit unit = core::units_of(units_).length;
   // Text that was not edited stands for the amount it was made from, of which
@@ -363,19 +363,19 @@ std::expected<std::optional<view::ColumnShift>, QString> ShiftForm::shift_of(
     return std::unexpected{
         QStringLiteral("Enter a number, such as 0.12 or -0.12.")};
   }
-  if (not view::is_height(meta)) {
-    return view::PlainOffset{.by = *amount, .unit = meta.unit()};
+  if (not core::is_height(meta)) {
+    return core::PlainOffset{.by = *amount, .unit = meta.unit()};
   }
   const core::Length by = (untouched ? length_of(*has) : std::nullopt)
                               .value_or(core::Length::in(*amount, unit));
   if (not rebases) {
-    return view::Raise{by};
+    return core::Raise{by};
   }
   if (not meta.datum()) {
     return std::unexpected{
-        layer_words::fault(view::SettingsFault::no_datum_to_leave)};
+        layer_words::fault(core::SettingsFault::no_datum_to_leave)};
   }
-  return view::Rebase{.from = *meta.datum(), .by = by, .onto = *typed.onto};
+  return core::Rebase{.from = *meta.datum(), .by = by, .onto = *typed.onto};
 }
 
 std::expected<std::chrono::milliseconds, QString> ShiftForm::later_of(
@@ -393,7 +393,7 @@ std::expected<std::chrono::milliseconds, QString> ShiftForm::later_of(
   constexpr auto most = static_cast<double>(core::max_abs_time_ms);
   if (std::abs(ms) > most) {
     return std::unexpected{
-        layer_words::fault(view::SettingsFault::time_out_of_range)};
+        layer_words::fault(core::SettingsFault::time_out_of_range)};
   }
   return std::chrono::milliseconds{std::llround(ms)};
 }
@@ -403,7 +403,7 @@ ShiftForm::Entered ShiftForm::entered() const {
   if (edited == nullptr) {
     return std::unexpected{QString{}};
   }
-  view::SeriesSettings::Fields fields = edited->set().series.fields();
+  core::SeriesSettings::Fields fields = edited->set().series.fields();
   // A loop: it ends at the first entry at fault.
   for (std::size_t k = 0; k < fields.columns.size(); ++k) {
     auto shift = shift_of(*edited, k);
@@ -417,9 +417,9 @@ ShiftForm::Entered ShiftForm::entered() const {
     return std::unexpected{later.error()};
   }
   fields.later = *later;
-  return view::SeriesSettings::make(edited->data()->table->schema(),
+  return core::SeriesSettings::make(edited->data()->table->schema(),
                                     std::move(fields))
-      .transform_error([&](const view::SettingsError& error) {
+      .transform_error([&](const core::SettingsError& error) {
         return edited_.named(error, layer_words::fault(error.fault));
       });
 }
@@ -461,7 +461,7 @@ bool ShiftForm::shifted() const {
   return edited != nullptr and
          (edited->set().series.later() != std::chrono::milliseconds{0} or
           std::ranges::any_of(edited->set().series.columns(),
-                              [](const view::ColumnSettings& column) {
+                              [](const core::ColumnSettings& column) {
                                 return column.shift.has_value();
                               }));
 }

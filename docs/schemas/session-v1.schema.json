@@ -699,22 +699,6 @@
             }
           }
         },
-        "scale": {
-          "type": "object",
-          "required": [
-            "factor",
-            "offset"
-          ],
-          "additionalProperties": false,
-          "properties": {
-            "factor": {
-              "type": "number"
-            },
-            "offset": {
-              "type": "number"
-            }
-          }
-        },
         "shift": {
           "oneOf": [
             {
@@ -733,12 +717,16 @@
               "type": "object",
               "required": [
                 "rebase_m",
+                "from",
                 "onto"
               ],
               "additionalProperties": false,
               "properties": {
                 "rebase_m": {
                   "type": "number"
+                },
+                "from": {
+                  "$ref": "#/$defs/datum"
                 },
                 "onto": {
                   "$ref": "#/$defs/datum"

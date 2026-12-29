@@ -13,8 +13,8 @@
 
 #include "mov/app/edited_series.hpp"
 #include "mov/core/meta.hpp"
+#include "mov/core/series_settings.hpp"
 #include "mov/core/units.hpp"
-#include "mov/view/series_settings.hpp"
 
 namespace mov::app {
 
@@ -85,7 +85,7 @@ class UnitsForm : public QObject {
   Q_INVOKABLE void close();
   Q_INVOKABLE bool apply();
   /// States a row of the field's choices. Another quantity or unit keeps what
-  /// goes with it, and clears the rest (view::without_misfits).
+  /// goes with it, and clears the rest (core::without_misfits).
   Q_INVOKABLE void chooseQuantity(int row);
   Q_INVOKABLE void chooseUnit(int row);
   Q_INVOKABLE void chooseDatum(int row);
@@ -110,30 +110,30 @@ class UnitsForm : public QObject {
 
  private:
   /// The entries as settings, or why they are none.
-  using Entered = std::expected<view::SeriesSettings, QString>;
+  using Entered = std::expected<core::SeriesSettings, QString>;
 
   [[nodiscard]] const StationLayer* stations() const {
     return edited_.stations();
   }
   /// The edited column's statement, and what the file says of it; null without
   /// a layer.
-  [[nodiscard]] view::ColumnStatement* stated();
-  [[nodiscard]] const view::ColumnStatement* stated() const;
+  [[nodiscard]] core::ColumnStatement* stated();
+  [[nodiscard]] const core::ColumnStatement* stated() const;
   [[nodiscard]] const core::SeriesMeta* file() const { return edited_.file(); }
   /// What the file says and leaves open of the edited column, given its
   /// statement. Precondition: active.
-  [[nodiscard]] view::ColumnFields fields() const;
+  [[nodiscard]] core::ColumnFields fields() const;
   /// The units that can be stated. Precondition: active.
   [[nodiscard]] std::vector<core::Unit> units() const;
   /// Makes `next` the edited column's statement, but for what does not go with
   /// the rest of it.
-  void state(const view::ColumnStatement& next);
+  void state(const core::ColumnStatement& next);
   [[nodiscard]] Entered entered() const;
 
   ProjectLayerListModel& layers_;
   EditedSeries edited_;
   /// One for each column of the layer; empty without one.
-  std::vector<view::ColumnStatement> stated_;
+  std::vector<core::ColumnStatement> stated_;
 };
 
 }  // namespace mov::app

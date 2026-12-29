@@ -70,7 +70,7 @@ Decoded<std::vector<LayerPart>> Reader::layers_of(
       if (not read) {
         return std::unexpected{std::move(read).error()};
       }
-      draft = *std::move(read);
+      draft = (*std::move(read)).value_or(std::nullopt);
     }
     if (not draft) {
       warnings.push_back({.code = WarningCode::session_layer_dropped,

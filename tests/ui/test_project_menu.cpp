@@ -28,12 +28,12 @@
 #include "mov/app/shift_form.hpp"
 #include "mov/app/side_panel_state.hpp"
 #include "mov/app/units_form.hpp"
+#include "mov/core/series_settings.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/core/units.hpp"
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/quick_harness.hpp"
 #include "mov/test/scratch_dir.hpp"
-#include "mov/view/series_settings.hpp"
 #include "mov/view/station_settings.hpp"
 #include "shell_rig.hpp"
 

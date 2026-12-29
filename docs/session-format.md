@@ -87,8 +87,7 @@ before it unpacks the next.
 | | `standard_name`? | the CF standard name of a quantity that is not in the registry. With a token of the registry it says nothing (§7) |
 | | `label`?, `unit`?, `datum`? | as the file had them. The series are in this unit and on this datum |
 | | `stated`? | what the user said of the column: `quantity`?, `unit`?, `datum`? |
-| | `scale`? | `factor` and `offset`: value × factor + offset. Absent: 1 and 0 |
-| | `shift`? | `{"raise_m":n}`: every height raised. `{"rebase_m":n,"onto":datum}`: put on another datum, `n` being the height of theirs above it. `{"add":n}`: a number in the column's unit |
+| | `shift`? | `{"raise_m":n}`: every height raised. `{"rebase_m":n,"from":datum,"onto":datum}`: put on another datum, `n` being the height of `from`, the one they are on, above `onto`. `{"add":n}`: a number in the column's unit, to what is no height |
 | `marks` | `unit` | `m` or `ft`, for showing; the marks are in meters |
 | | `breaks_m` | the 7 limits of the error classes, increasing |
 | | `plot` | `intercept` (`free`, `through_zero`) and `band` (1, 2 or 3 standard deviations, or `null`) |
@@ -99,8 +98,20 @@ before it unpacks the next.
 | | `measure` | `{"of":…}`: `observed`, `predicted` or `residual`; `model` or `model_minus_observed` with `layer`, a layer of stations |
 | | `members` | 1 to 6: `slot` (0 to 5, each once), `shown`, `station` (§3.4; none twice, whatever is asked of it) |
 
-The settings of a column are applied by whoever draws it, in the order `stated`, `scale`, `shift`;
-the series are always as the file had them.
+The settings of a column are applied by whoever draws it, in the order `stated`, `shift`; the series
+are always as the file had them. They fit the layer's columns:
+
+- `stated` says only what the column does not: a `quantity` where the column's is `value`, and none
+  that another column has or is stated to be; a `unit` that measures the quantity; a `datum` where
+  the quantity can have one, but never `STND`, which is another height at each station. What has a
+  datum then has no unit but one of length.
+- A height is what can have a datum and is in a unit of length. Heights are raised or put on another
+  datum: `from` is the one they are on, stated or not, and `onto` is not the same; neither is `STND`.
+  Anything else is added to. To raise by 0 or to add 0 is no shift.
+
+Settings that do not fit are no damage, in any version: the registry grows (§7), and what one version
+calls a height can be none in the next. The reader leaves out the whole layer, as §7 says of a word
+that it does not know.
 
 ### 3.2 `view`
 
@@ -323,7 +334,7 @@ A run with one station and its marks, compared with a CO-OPS station. The text, 
 <!-- worked-example:begin -->
 ```json
 {"format":"metoceanviewer-session","version":"1.0","requires":[]}
-{"application":"5.0.0","saved":"2026-10-01T00:00:00Z","display":{"units":"metric","zone":"utc"},"work":{"layers":[{"name":"Ike, run 3","source":"fort.61.nc","shown":true,"stations":{"kind":"adcirc_netcdf","role":"model","color":{"slot":2},"time_shift_ms":0,"columns":[{"quantity":"water_level","unit":"m","datum":"MSL","shift":{"rebase_m":0.11,"onto":"NAVD88"}}],"station":[{"id":"8761724","name":"Grand Isle","lon":-90.25,"lat":29.5}]}},{"name":"Marks","source":"marks.csv","shown":true,"marks":{"unit":"m","breaks_m":[-1.5,-1,-0.5,0,0.5,1,1.5],"plot":{"intercept":"free","band":null}}}],"types":{"ndbc":false},"pairing":{"tolerance_m":1000,"manual":[{"layer":0,"station":0,"with":{"network":"noaa_coops","id":"8761724"}}]},"compare":{"range":{"from":1790812800000,"to":1790813520000},"at":{"from":1790812800000,"to":1790813520000},"measure":{"of":"model_minus_observed","layer":0},"members":[{"slot":0,"shown":true,"station":{"network":"noaa_coops","id":"8761724","product":"water_level","interval":"6m","datum":"NAVD88","datum_by":"run"}}]}},"view":{"camera":{"lat":29.5,"lon":-90,"zoom":7.5},"range":{"latest_ms":259200000},"comparing":true},"answers":1}
+{"application":"5.0.0","saved":"2026-10-01T00:00:00Z","display":{"units":"metric","zone":"utc"},"work":{"layers":[{"name":"Ike, run 3","source":"fort.61.nc","shown":true,"stations":{"kind":"adcirc_netcdf","role":"model","color":{"slot":2},"time_shift_ms":0,"columns":[{"quantity":"water_level","unit":"m","datum":"MSL","shift":{"rebase_m":0.11,"from":"MSL","onto":"NAVD88"}}],"station":[{"id":"8761724","name":"Grand Isle","lon":-90.25,"lat":29.5}]}},{"name":"Marks","source":"marks.csv","shown":true,"marks":{"unit":"m","breaks_m":[-1.5,-1,-0.5,0,0.5,1,1.5],"plot":{"intercept":"free","band":null}}}],"types":{"ndbc":false},"pairing":{"tolerance_m":1000,"manual":[{"layer":0,"station":0,"with":{"network":"noaa_coops","id":"8761724"}}]},"compare":{"range":{"from":1790812800000,"to":1790813520000},"at":{"from":1790812800000,"to":1790813520000},"measure":{"of":"model_minus_observed","layer":0},"members":[{"slot":0,"shown":true,"station":{"network":"noaa_coops","id":"8761724","product":"water_level","interval":"6m","datum":"NAVD88","datum_by":"run"}}]}},"view":{"camera":{"lat":29.5,"lon":-90,"zoom":7.5},"range":{"latest_ms":259200000},"comparing":true},"answers":1}
 {"answer":{"range":{"from":1790812800000,"to":1790813520000},"station":{"network":"noaa_coops","id":"8761724","product":"water_level","interval":"6m","datum":"NAVD88","datum_by":"run"},"at":{"from":1790812800000,"to":1790813520000},"fetched":1790814000000,"name":"Grand Isle","lon":-89.9567,"lat":29.2633,"columns":[{"role":"observed","quantity":"water_level","unit":"m","datum":"NAVD88"}]}}
 {"axis":[[1790812800000,360000,3]]}
 {"series":{"layer":0,"station":0,"column":0,"axis":0,"value":[null,0.25,0.5],"dry":[[0,1]]}}

@@ -114,11 +114,6 @@ template <std::ranges::input_range R, class Check>
   return require(std::isfinite(value), FormatErrc::bad_option, subject);
 }
 
-[[nodiscard]] Checked check_length(core::Length length,
-                                   std::string_view subject) {
-  return check_number(length.as(LengthUnit::meter), subject);
-}
-
 // A quantity that is not in the registry must be read back as itself.
 [[nodiscard]] Checked check_quantity(const core::QuantityId& quantity) {
   const auto* const generic = std::get_if<core::GenericQuantity>(&quantity);
@@ -167,17 +162,22 @@ template <std::ranges::input_range R, class Check>
 
 // ---- layers --------------------------------------------------------------
 
-[[nodiscard]] Checked check_column(const SessionColumn& column) {
-  return check_unit(column.stated.unit).and_then([&column] {
-    if (not column.shift) {
-      return Checked{};
-    }
-    return std::visit(
-        core::Overloaded{
-            [](const RaisedBy& s) { return check_length(s.by, "shift"); },
-            [](const RebasedBy& s) { return check_length(s.by, "shift"); },
-            [](const AddedTo& s) { return check_number(s.amount, "shift"); }},
-        *column.shift);
+// Whether the settings are those of a layer with this table: a reader makes
+// them for the table that it read.
+[[nodiscard]] Checked check_settings(const SessionStations& layer) {
+  const auto unit_of = [](const core::ColumnSettings& column) {
+    return check_unit(column.stated.unit);
+  };
+  return each(layer.settings.columns(), unit_of).and_then([&layer] {
+    return core::SeriesSettings::make(layer.table->schema(),
+                                      layer.settings.fields())
+        .transform([](const core::SeriesSettings& /*as they are*/) {})
+        .transform_error([](const core::SettingsError& error) {
+          return FormatError{
+              .code = FormatErrc::bad_option,
+              .subject = "settings",
+              .index = error.column.transform(&core::ColumnIndex::value)};
+        });
   });
 }
 
@@ -211,17 +211,11 @@ template <std::ranges::input_range R, class Check>
         return within(table.schema().size(), limits::columns, "columns");
       })
       .and_then([&] {
-        return require(not table.schema().empty() and
-                           layer.columns.size() == table.schema().size(),
-                       FormatErrc::bad_option, "columns");
-      })
-      .and_then([&layer] {
-        return require(layer.time_shift >= -limits::time_shift and
-                           layer.time_shift <= limits::time_shift,
-                       FormatErrc::time_out_of_range, "time shift");
+        return require(not table.schema().empty(), FormatErrc::bad_option,
+                       "columns");
       })
       .and_then([&table] { return each(table.schema(), check_meta); })
-      .and_then([&layer] { return each(layer.columns, check_column); })
+      .and_then([&layer] { return check_settings(layer); })
       .and_then([&table] {
         return each(table.stations(), [&table](core::StationIndex i) {
           return check_station(table.station(i));

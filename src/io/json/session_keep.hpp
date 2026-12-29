@@ -88,14 +88,11 @@ inline constexpr std::array stated_fields{
     Field{.name = "unit", .keep = &leaf},
     Field{.name = "datum", .keep = &leaf}};
 inline constexpr Keep stated_keep = object(stated_fields);
-inline constexpr std::array scale_fields{
-    Field{.name = "factor", .keep = &leaf},
-    Field{.name = "offset", .keep = &leaf}};
-inline constexpr Keep scale_keep = object(scale_fields);
 inline constexpr std::array shift_fields{
     Field{.name = "raise_m", .keep = &leaf},
     Field{.name = "rebase_m", .keep = &leaf},
-    Field{.name = "onto", .keep = &leaf}, Field{.name = "add", .keep = &leaf}};
+    Field{.name = "from", .keep = &leaf}, Field{.name = "onto", .keep = &leaf},
+    Field{.name = "add", .keep = &leaf}};
 inline constexpr Keep shift_keep = object(shift_fields);
 inline constexpr std::array column_fields{
     Field{.name = "quantity", .keep = &leaf},
@@ -104,7 +101,6 @@ inline constexpr std::array column_fields{
     Field{.name = "unit", .keep = &leaf},
     Field{.name = "datum", .keep = &leaf},
     Field{.name = "stated", .keep = &stated_keep},
-    Field{.name = "scale", .keep = &scale_keep},
     Field{.name = "shift", .keep = &shift_keep}};
 inline constexpr Keep column_keep = object(column_fields);
 inline constexpr Keep columns_keep{.element = &column_keep,

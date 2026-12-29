@@ -35,6 +35,7 @@
 #include "mov/core/provider/coops.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/sample.hpp"
+#include "mov/core/series_settings.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/core/stop_token.hpp"
@@ -87,6 +88,18 @@ io::SessionCompare& compare_in(SessionFile& session) {
   return *compare;
 }
 
+// The full session without its first layer and all that refers to it: the
+// others keep their data and get their new places.
+[[nodiscard]] SessionFile without_its_run() {
+  SessionFile session = make::full();
+  session.work.layers.erase(session.work.layers.begin());
+  session.work.pairing.manual = {{make::place(0, 0), std::nullopt}};
+  compare_in(session).measure = io::SeriesMeasure::observed;
+  compare_in(session).members.at(4) =
+      io::ComparedStation{.station = make::place(0, 1), .shown = true};
+  return session;
+}
+
 }  // namespace
 
 // ---- round trips ---------------------------------------------------------
@@ -134,7 +147,6 @@ TEST_CASE("a value keeps its bits, and a missing one its reason",
   CHECK(levels[2].is_dry());
   CHECK(levels[3].is_missing());
   CHECK_FALSE(levels[3].is_dry());
-  CHECK(std::signbit(layer.columns.at(0).scale.offset()));
 }
 
 TEST_CASE("a file of a session is packed, and is one to detect_file",
@@ -438,8 +450,8 @@ TEST_CASE("a member that is not known", "[io][session]") {
       R"({"application")", R"({"units":"english")", R"({"layers":[)",
       R"({"name":"Ike, run 3")", R"({"kind":"adcirc_netcdf")", R"({"slot":2})",
       R"({"rgb":[)", R"({"quantity":"salt")",
-      R"({"quantity":"water_level","unit":"ft")", R"({"factor")",
-      R"({"rebase_m")", R"({"id":"8761724","name":"Gr)", R"({"x":500000.25)",
+      R"({"quantity":"water_level_prediction","unit":"ft")", R"({"rebase_m")",
+      R"({"id":"8761724","name":"Gr)", R"({"x":500000.25)",
       R"({"unit":"ft","breaks_m")", R"({"intercept")", R"({"tolerance_m")",
       R"({"layer":0,"station":0,"with")",
       R"({"range":{"latest_ms":3600000},"at":)",
@@ -480,12 +492,62 @@ TEST_CASE("a line that is not known", "[io][session]") {
   CHECK(has(read->warnings, WarningCode::newer_content_ignored, "notes"));
 }
 
+// Every word is known, and they do not go together: a height would be wrong.
+TEST_CASE("a layer whose settings do not fit its columns is left out",
+          "[io][session]") {
+  constexpr std::string_view rebased =
+      R"({"rebase_m":0.11,"from":"NAVD88","onto":"MSL"})";
+  constexpr std::string_view stated =
+      R"({"quantity":"water_level_prediction","unit":"ft","datum":"MSL"})";
+  struct Case {
+    std::string_view what;
+    std::string_view is;
+    std::string_view becomes;
+  };
+  const Case c = GENERATE_COPY(
+      Case{"the heights are on another datum", R"("from":"NAVD88")",
+           R"("from":"MLLW")"},
+      Case{"onto where they are", R"("onto":"MSL")", R"("onto":"NAVD88")"},
+      Case{"a height is raised, not added to", rebased, R"({"add":1})"},
+      Case{"what is no height is not raised", R"({"add":273.15})",
+           R"({"raise_m":1})"},
+      Case{"the file says the unit", R"("datum":"NAVD88","shift":{"rebase_m")",
+           R"("datum":"NAVD88","stated":{"unit":"ft"},"shift":{"rebase_m")"},
+      Case{"another column is that", stated, R"({"quantity":"water_level"})"},
+      Case{"a unit of something else", stated,
+           R"({"quantity":"water_level_prediction","unit":"kt"})"},
+      Case{"no finite number of feet", R"({"raise_m":-0.5})",
+           R"({"raise_m":1.7e308})"});
+  CAPTURE(c.what);
+  const std::string_view version = GENERATE("1.0", "1.1");
+  const auto read =
+      parse(as_version(with(written(make::full()), c.is, c.becomes), version));
+  REQUIRE(read.has_value());
+  CHECK(read->value == without_its_run());
+  CHECK(has(read->warnings, WarningCode::session_layer_dropped, "Ike, run 3"));
+  CHECK(has(read->warnings, WarningCode::session_measure_replaced,
+            "model_minus_observed"));
+}
+
+// Zero is no shift, whoever wrote it.
+TEST_CASE("a layer raised by nothing is not raised", "[io][session]") {
+  const auto read = parse(
+      with(written(make::full()), R"({"raise_m":-0.5})", R"({"raise_m":0})"));
+  REQUIRE(read.has_value());
+  CHECK(read->warnings.empty());
+  const auto& settings =
+      std::get<io::SessionStations>(read->value.work.layers.at(0).data)
+          .settings;
+  CHECK_FALSE(settings.column(core::ColumnIndex{2}).shift.has_value());
+}
+
 TEST_CASE("a layer with a word that is not known is left out",
           "[io][session]") {
   const auto change =
       GENERATE(std::pair{R"("role":"model")", R"("role":"ensemble")"},
-               std::pair{R"("onto":"NAVD88")", R"("onto":"Mars")"},
-               std::pair{R"("stated":{"quantity":"water_level")",
+               std::pair{R"("onto":"MSL")", R"("onto":"Mars")"},
+               std::pair{R"("from":"NAVD88")", R"("from":"Mars")"},
+               std::pair{R"("stated":{"quantity":"water_level_prediction")",
                          R"("stated":{"quantity":"later")"});
   const std::string text =
       with(written(make::full()), change.first, change.second);
@@ -498,14 +560,7 @@ TEST_CASE("a layer with a word that is not known is left out",
   CHECK(has(read->warnings, WarningCode::session_layer_dropped, "Ike, run 3"));
   CHECK(has(read->warnings, WarningCode::session_measure_replaced,
             "model_minus_observed"));
-  // With all that refers to it, and the others keep their data and get their
-  // new places.
-  SessionFile expected = make::full();
-  expected.work.layers.erase(expected.work.layers.begin());
-  expected.work.pairing.manual = {{make::place(0, 0), std::nullopt}};
-  compare_in(expected).measure = io::SeriesMeasure::observed;
-  compare_in(expected).members.at(4) =
-      io::ComparedStation{.station = make::place(0, 1), .shown = true};
+  const SessionFile expected = without_its_run();
   CHECK(read->value.work.pairing == expected.work.pairing);
   CHECK(read->value.work.compare == expected.work.compare);
   CHECK(read->value == expected);
@@ -848,6 +903,12 @@ TEST_CASE("a value that no session has", "[io][session]") {
       Case{R"("zoom":7.5)", R"("zoom":NaN)", not_json},
       Case{R"("zoom":7.5)", R"("zoom":"7.5")", bad_member},
       Case{R"("camera":{"lat":29.5)", R"("camera":{"lat":91)", out_of_range},
+      // A shift has all of its members, and none of another.
+      Case{R"("from":"NAVD88","onto":"MSL")", R"("onto":"MSL")", bad_member},
+      Case{R"("from":"NAVD88","onto":"MSL")", R"("from":"NAVD88")", bad_member},
+      Case{R"({"raise_m":-0.5})", R"({"raise_m":-0.5,"from":"MSL"})",
+           bad_member},
+      Case{R"({"add":273.15})", R"({"add":273.15,"from":"MSL"})", bad_member},
       Case{R"("time_shift_ms":-21600000)", R"("time_shift_ms":1e3)",
            bad_member},
       Case{R"("time_shift_ms":-21600000)",
@@ -1020,7 +1081,7 @@ TEST_CASE("a member that must be there", "[io][session]") {
                R"("types":{"noaa_coops":false,"some_later_one":true},)",
                R"("role":"observations",)", R"("tolerance_m":1000,)",
                R"("comparing":true)", R"("intercept":"through_zero",)",
-               R"(,"answers":3)", R"(,"onto":"NAVD88")", R"(,"offset":-0.0)",
+               R"(,"answers":3)", R"(,"onto":"MSL")", R"("from":"NAVD88",)",
                R"("fetched":1790816460000,)");
   CAPTURE(member);
   // Without it, and without a comma that is left over.
@@ -1255,27 +1316,39 @@ TEST_CASE("what no reader gives is not written", "[io][session]") {
                  io::FileType::hwm_csv;
            },
            bad_option},
-      Case{"columns",
+      Case{"settings",
            [](SessionFile& s) {
-             std::get<io::SessionStations>(s.work.layers.at(0).data)
-                 .columns.pop_back();
+             auto& data =
+                 std::get<io::SessionStations>(s.work.layers.at(0).data);
+             data.settings =
+                 core::SeriesSettings::as_read(data.table->schema().first(1));
+           },
+           bad_option},
+      Case{"settings",
+           [](SessionFile& s) {
+             // Of a table with other columns.
+             auto& data =
+                 std::get<io::SessionStations>(s.work.layers.at(0).data);
+             std::vector schema(data.table->schema().begin(),
+                                data.table->schema().end());
+             std::ranges::reverse(schema);
+             core::SeriesSettings::Fields fields = data.settings.fields();
+             std::ranges::reverse(fields.columns);
+             data.settings =
+                 core::SeriesSettings::make(schema, std::move(fields)).value();
            },
            bad_option},
       Case{"unit",
            [](SessionFile& s) {
-             std::get<io::SessionStations>(s.work.layers.at(0).data)
-                 .columns.at(0)
-                 .stated.unit =
-                 core::parse_unit(std::string(limits::string_bytes + 1, 'u'));
+             auto& data =
+                 std::get<io::SessionStations>(s.work.layers.at(0).data);
+             core::ColumnSettings stated{
+                 .stated = {.unit = core::parse_unit(
+                                std::string(limits::string_bytes + 1, 'u'))}};
+             data.settings = make::settings_of(
+                 *data.table, {.columns = {{}, {}, std::move(stated)}});
            },
            over_limit},
-      Case{"shift",
-           [](SessionFile& s) {
-             std::get<io::SessionStations>(s.work.layers.at(0).data)
-                 .columns.at(0)
-                 .shift = io::AddedTo{.amount = nan};
-           },
-           bad_option},
       Case{"station",
            [](SessionFile& s) {
              s.work.pairing.manual.emplace(make::place(0, 2), std::nullopt);
@@ -1352,14 +1425,7 @@ TEST_CASE("what no reader gives is not written", "[io][session]") {
            time_out_of_range},
       Case{"saved",
            [](SessionFile& s) { s.saved += std::chrono::years{10'000}; },
-           time_out_of_range},
-      Case{
-          "time shift",
-          [](SessionFile& s) {
-            std::get<io::SessionStations>(s.work.layers.at(0).data).time_shift =
-                std::chrono::milliseconds::max();
-          },
-          time_out_of_range});
+           time_out_of_range});
   CAPTURE(c.what);
   SessionFile session = make::full();
   c.change(session);

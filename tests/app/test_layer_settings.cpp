@@ -27,6 +27,7 @@
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/core/hwm.hpp"
 #include "mov/core/provider/station_type.hpp"
+#include "mov/core/series_settings.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/core/unit_system.hpp"
 #include "mov/core/units.hpp"
@@ -35,7 +36,6 @@
 #include "mov/test/qt_drive.hpp"
 #include "mov/view/layer_id.hpp"
 #include "mov/view/mark_content.hpp"
-#include "mov/view/series_settings.hpp"
 #include "mov/view/station_ref.hpp"
 #include "project_layer_fixtures.hpp"
 
@@ -228,9 +228,9 @@ TEST_CASE("only settings that fit the file make a layer",
   const auto refused = mov::app::StationLayer::make(
       layer.data(), view::LayerRole::model, layer.set().color, {});
   REQUIRE_FALSE(refused);
-  CHECK(refused.error().fault == view::SettingsFault::column_count);
+  CHECK(refused.error().fault == core::SettingsFault::column_count);
   const Told told{projects};
-  const view::SeriesSettings before = layer.set().series;
+  const core::SeriesSettings before = layer.set().series;
   CHECK_FALSE(projects.set_series(layer.id(), {}));
   CHECK(layer.set().series == before);
   CHECK(told.settings.empty());

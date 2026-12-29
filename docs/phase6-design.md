@@ -155,12 +155,13 @@ struct ColumnSettings { ColumnStatement stated;                    // quantity, 
                         std::optional<std::variant<Raise, Rebase, PlainOffset>> shift; };
 ```
 
-- `StationSettings` (`view`) has the role, the color (`variant<PaletteSlot, OwnColor>`), the time
-  shift and a `ColumnSettings` per column. `SeriesSettings::make(schema, …)` checks the last two once
+- `StationSettings` (`view`) has the role, the color (`variant<PaletteSlot, OwnColor>`) and the
+  `SeriesSettings` (`core`): the time shift and a `ColumnSettings` per column.
+  `SeriesSettings::make(schema, …)` checks them once
   and names the column at fault: a statement must not contradict what the file says, a height shift
   needs a length, `Rebase` leaves the datum that the heights are on, and one that is the same at
   every station.
-- `view::adjusted(TimeSeries, SeriesSettings, column)` applies the statement, the shift and the
+- `core::adjusted(TimeSeries, SeriesSettings, column)` applies the statement, the shift and the
   time, in that order, on the pool; only a time out of range is left to fail. The
   table is shared, never copied. `Rebase` needs `core::rebase(series, by, onto)`, since only `core`
   may change a datum that is set (`meta.hpp:89`).
@@ -240,8 +241,8 @@ struct LayerPlan { ReadRequest read; std::optional<core::VerticalDatum> datum; L
 - **A computed speed or direction** (§2.4) comes from the file's own components in the unit that is
   stated for them, and moves in time with the layer. A shift of a component does not reach it: it is
   no height, and to add to one component alone says nothing of the wind.
-- **A scale** (§7) comes with P16, which gives it its words in the row and the legend; the settings of
-  the scatter plot come with P13.
+- **A scale** (§7) comes with P16, which gives it its words in the row and the legend, and its place in
+  `core::ColumnSettings` and so in a session; the settings of the scatter plot come with P13.
 - **What nesting costs**, on the GUI thread, once per change of the layers: 5.1 ms for the rings and
   24 ms for the points of three layers of 20,000 stations each, all at the same places
   (`tests/view/bench_view.cpp`, hidden; release preset, dev container, Xeon E5-2696 v4).
@@ -744,10 +745,12 @@ with its own answer; Refresh, its failure, and the way back; a product that is g
   - a pair by hand whose partner is in a model layer is left out: a layer that is made a run loses the
     pairs that others have with it;
   - an empty tray is no `SessionCompare`, whatever its range and measure are;
-  - `SeriesSettings`, `Stated` and the shifts are in `view` twice as many as needed: they move into
-    `core`, shared with `io::SessionColumn` (review of P3, 13). Until then `to_file` and `from_file`
-    turn one into the other, and a layer whose settings a table does not take is dropped as a newer
-    file's is (`session_layer_dropped`);
+  - a layer's `core::SeriesSettings` are the same in the application and in a session, made for the
+    table that was read. A layer whose settings do not fit its columns is dropped
+    (`session_layer_dropped`), whatever the version of the file. The role and the color have a type on
+    each side: `to_file` and `from_file` of `tests/app/test_session_layer.cpp` are for P14 to take,
+    with the round trip of every setting. A session has two things that the application does not
+    keep: `source`, the file's name beside the one the user gave, and a `kind` that may be absent;
   - `io::remove_abandoned_writes` takes away what a crash during a save left beside the file.
 - **Saving** shows the toast with Cancel after a second, like an export; the done toast gives the
   file's size.
@@ -794,7 +797,7 @@ told "the lines are in the wrong order", not "damaged".
 | `work` | `layers`, `types` (token to bool, unknown ones kept), `pairing`, `compare`? |
 | a layer | `name`, `source` (file name only), `shown`, and either `stations` or `marks` |
 | `stations` | `kind`? (`io::FileType` token, for information), `role` (`model`, `observations`), `color` (`{"slot"}` or `{"rgb"}`), `time_shift_ms`, `columns`, `station`: a list of `{id, name, lon, lat, native?, network?}` (`native`: `{x, y, epsg}`, which a station netCDF export writes) |
-| a column | `quantity`, `standard_name`? (of a quantity that is not in the registry), `label`?, `unit`?, `datum`? as in the file; `stated`?: `{quantity?, unit?, datum?}`; `scale`?: `{factor, offset}`; `shift`?: `{"raise_m"}`, `{"rebase_m", "onto"}` or `{"add"}` |
+| a column | `quantity`, `standard_name`? (of a quantity that is not in the registry), `label`?, `unit`?, `datum`? as in the file; `stated`?: `{quantity?, unit?, datum?}`; `shift`?: `{"raise_m"}`, `{"rebase_m", "from", "onto"}` or `{"add"}` |
 | `marks` | `unit` (`m`, `ft`), `breaks_m` (7), `plot`: `{intercept: "free" or "through_zero", band: 1, 2, 3 or null}` |
 | `pairing` | `tolerance_m`, `manual`: a list of `{layer, station, with: a station or null}` |
 | `compare` | `range`, `at`?, `measure` (`{"of": "observed", …}`, with `layer` for a model's), `members`: a list of 1 to 6 `{slot, shown, station}`, no station twice |
@@ -824,7 +827,8 @@ told "the lines are in the wrong order", not "damaged".
   As a column's `quantity` it is none: a token that is not known is the file's own there, and one that
   the registry knows by now wins over the `standard_name` beside it.
 - **What is dropped, whole.** An unknown token in a layer's columns drops that layer, never the one
-  member: a height without its new datum would be a wrong height. An unknown network drops that
+  member: a height without its new datum would be a wrong height. So do settings that do not fit the
+  columns. An unknown network drops that
   compared station or answer. Words that only inform (a layer's `kind`, `units`) read as nothing.
   Indices are resolved before anything is dropped. Each has its warning.
 - When anything was dropped, or the file's minor version is newer, the open file is `Partial`: the
@@ -1063,6 +1067,10 @@ one leads.
   Decide which: another unit of the file means to read it again.
 - **For P14:** `StationLayer`, `MarkLayer` and `ProjectLayer` have no `==`, which "changed" (§6.5)
   needs. A scale that is imported (P16) has to be told in the row and the legend, "× 1.05" (§7).
+- **For P16:** the draft of the session format had a `scale` in a column, which nothing could apply;
+  it is gone. When a scale comes back while the format is a draft, it is a member of the column, between
+  `stated` and `shift`. Afterwards it is a new minor version that names it in `requires`, since an
+  older reader would draw other numbers.
 - **To cut first:** P19, then P18.
 
 **The approved drawings** (D143) are outside the repository (D79): Add data's pane; Details in the light

@@ -114,12 +114,12 @@ else()
     message(STATUS "Python >= 3.11 not found: hwm_golden_is_current and skill_golden_is_current are not registered")
 endif()
 
-# Series operations and the datum shift. A separate executable only because
+# Series operations, the datum shift and the settings of series. A separate executable only because
 # it was added as a pure append to this file; it can be folded into
 # mov_core_tests above.
 mov_add_test(
     mov_core_ops_tests
-    SOURCES test_series_ops.cpp test_datum_shift.cpp test_unit_system.cpp
+    SOURCES test_series_ops.cpp test_datum_shift.cpp test_series_settings.cpp test_unit_system.cpp
     CONSTEXPR_SOURCES test_series_ops_constexpr.cpp test_unit_system_constexpr.cpp
     LIBRARIES mov::core
 )

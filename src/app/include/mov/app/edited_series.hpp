@@ -9,8 +9,8 @@
 #include <optional>
 
 #include "mov/core/meta.hpp"
+#include "mov/core/series_settings.hpp"
 #include "mov/view/layer_id.hpp"
-#include "mov/view/series_settings.hpp"
 
 namespace mov::app {
 
@@ -53,7 +53,7 @@ class EditedSeries {
   /// that is not the one shown.
   [[nodiscard]] QString named(std::size_t column, const QString& words) const;
   /// `words` of `error`, likewise; those of the layer as they are.
-  [[nodiscard]] QString named(const view::SettingsError& error,
+  [[nodiscard]] QString named(const core::SettingsError& error,
                               const QString& words) const;
 
  private:

@@ -5,8 +5,8 @@
 
 #include <cstdint>
 
+#include "mov/core/series_settings.hpp"
 #include "mov/view/layer_color.hpp"
-#include "mov/view/series_settings.hpp"
 
 namespace mov::view {
 
@@ -23,7 +23,7 @@ enum class LayerRole : std::uint8_t { model, observations };
 struct StationSettings {
   LayerRole role;
   LayerColor color;
-  SeriesSettings series;
+  core::SeriesSettings series;
   friend bool operator==(const StationSettings&,
                          const StationSettings&) = default;
 };

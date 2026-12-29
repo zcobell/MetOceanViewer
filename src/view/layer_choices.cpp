@@ -15,8 +15,8 @@
 
 #include "mov/core/filter_map.hpp"
 #include "mov/core/quantity.hpp"
+#include "mov/core/series_settings.hpp"
 #include "mov/core/units.hpp"
-#include "mov/view/series_settings.hpp"
 
 namespace mov::view {
 
@@ -60,7 +60,7 @@ std::vector<core::Unit> unit_choices(const core::QuantityId& quantity) {
   return core::filter_map(
       unit_names, [&](std::string_view name) -> std::optional<core::Unit> {
         const std::optional<core::Unit> unit = core::parse_unit(name);
-        return unit and unit_fits(quantity, *unit) and
+        return unit and core::unit_fits(quantity, *unit) and
                        (far or not is_distance(*unit))
                    ? unit
                    : std::nullopt;

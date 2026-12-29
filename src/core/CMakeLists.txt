@@ -26,6 +26,10 @@ target_sources(mov_core PRIVATE hwm_stats.cpp skill.cpp)
 # Series operations, the datum shift and unit systems.
 target_sources(mov_core PRIVATE series_ops.cpp datum_shift.cpp unit_system.cpp)
 
+# What the user states of a file's series, and how they are moved
+# (docs/phase6-design.md section 2.2).
+target_sources(mov_core PRIVATE series_settings.cpp)
+
 # Provider request vocabulary (docs/providers-design.md section 3) and the
 # daily series.
 target_sources(mov_core PRIVATE daily_series.cpp provider_usgs.cpp)

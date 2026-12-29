@@ -14,8 +14,8 @@
 
 #include "mov/app/edited_series.hpp"
 #include "mov/core/datum.hpp"
+#include "mov/core/series_settings.hpp"
 #include "mov/core/unit_system.hpp"
-#include "mov/view/series_settings.hpp"
 
 namespace mov::app {
 
@@ -129,7 +129,7 @@ class ShiftForm : public QObject {
     std::optional<core::VerticalDatum> onto;
   };
   /// The entries as settings, or why they are none.
-  using Entered = std::expected<view::SeriesSettings, QString>;
+  using Entered = std::expected<core::SeriesSettings, QString>;
 
   [[nodiscard]] const StationLayer* stations() const {
     return edited_.stations();
@@ -146,7 +146,7 @@ class ShiftForm : public QObject {
   [[nodiscard]] static QString hours_of(const StationLayer& stations);
   [[nodiscard]] std::vector<core::VerticalDatum> datums() const;
   /// The shift that column `column`'s draft asks for.
-  [[nodiscard]] std::expected<std::optional<view::ColumnShift>, QString>
+  [[nodiscard]] std::expected<std::optional<core::ColumnShift>, QString>
   shift_of(const StationLayer& stations, std::size_t column) const;
   [[nodiscard]] std::expected<std::chrono::milliseconds, QString> later_of(
       const StationLayer& stations) const;

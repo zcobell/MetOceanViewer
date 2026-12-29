@@ -16,6 +16,7 @@
 #include "mov/app/chart_content.hpp"
 #include "mov/app/project_layer.hpp"
 #include "mov/app/selection_fetch.hpp"
+#include "mov/core/series_settings.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/unit_system.hpp"
 #include "mov/view/display.hpp"
@@ -23,7 +24,6 @@
 #include "mov/view/query_state.hpp"
 #include "mov/view/saved_answer.hpp"
 #include "mov/view/series_display.hpp"
-#include "mov/view/series_settings.hpp"
 #include "mov/view/station_ref.hpp"
 
 namespace mov::app {
@@ -122,7 +122,7 @@ struct ProjectSeries {
   std::shared_ptr<const StationContent> layer;
   std::uint32_t station;
   /// They fit `layer`'s schema.
-  view::SeriesSettings settings;
+  core::SeriesSettings settings;
   friend bool operator==(const ProjectSeries&, const ProjectSeries&) = default;
 };
 
@@ -216,7 +216,7 @@ using SeriesFrom = std::variant<ShareSeries, Derivation>;
 /// - A saved answer: as the fetch that it was.
 /// - A project station: each column of its table, a water level as observed
 ///   and its prediction as predicted (so a pair gets its residual), the
-///   others as they are; each with its layer's settings (view::adjusted),
+///   others as they are; each with its layer's settings (core::adjusted),
 ///   which its label names (layer_words::legend_note).
 [[nodiscard]] std::shared_ptr<const view::DisplayedSeries> derive_series(
     const Derivation& of);

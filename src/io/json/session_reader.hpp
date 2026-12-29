@@ -36,7 +36,7 @@
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/sample.hpp"
-#include "mov/core/series_ops.hpp"
+#include "mov/core/series_settings.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
@@ -339,21 +339,26 @@ class Reader : public json::Decoder {
   // ---- layers ----
 
   [[nodiscard]] Decoded<SessionColor> color_of(const Value& v);
-  [[nodiscard]] Decoded<ColumnStated> stated_of(const Value& v);
-  [[nodiscard]] Decoded<core::Calibration> scale_of(const Value& v);
-  [[nodiscard]] Decoded<std::variant<RaisedBy, RebasedBy, AddedTo>> shift_of(
-      const Value& v);
+  [[nodiscard]] Decoded<core::ColumnStatement> stated_of(const Value& v);
+  // The file does not say the unit of `add`: column_of does.
+  [[nodiscard]] Decoded<core::ColumnShift> shift_of(const Value& v);
+  // A column of a layer: as the file had it, and its settings.
+  struct ColumnDraft {
+    core::SeriesMeta meta;
+    core::ColumnSettings settings;
+  };
   [[nodiscard]] Decoded<ColumnDraft> column_of(const Value& v,
                                                std::vector<Warning>& warnings);
   [[nodiscard]] Decoded<core::NativePoint> native_of(const Value& v);
   [[nodiscard]] Decoded<std::optional<core::DataSource>> source_of(
       const Value& v);
   [[nodiscard]] Decoded<core::FileStation> file_station_of(const Value& v);
-  [[nodiscard]] Decoded<StationsDraft> stations_of(
+  // A layer whose settings do not fit its columns is left out: nullopt.
+  [[nodiscard]] Decoded<std::optional<StationsDraft>> stations_of(
       const Value& v, std::vector<Warning>& warnings);
   [[nodiscard]] Decoded<MarksDraft> marks_of(const Value& v);
-  [[nodiscard]] Decoded<LayerDraft> layer_of(const Value& v,
-                                             std::vector<Warning>& warnings);
+  [[nodiscard]] Decoded<std::optional<LayerDraft>> layer_of(
+      const Value& v, std::vector<Warning>& warnings);
   [[nodiscard]] Decoded<LayerLines> lines_of(const Value& layer) const;
 
   // ---- line 2 ----

@@ -7,11 +7,11 @@
 
 #include "mov/core/datum.hpp"
 #include "mov/core/meta.hpp"
+#include "mov/core/series_settings.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/core/unit_system.hpp"
 #include "mov/core/units.hpp"
 #include "mov/view/project_summary.hpp"
-#include "mov/view/series_settings.hpp"
 
 /// What a shift comes to, by the example of one value (docs/phase6-design.md
 /// section 2.1): the dialog shows it before the shift is applied.
@@ -39,6 +39,6 @@ struct ShiftExample {
 /// highest. Precondition: SeriesSettings::make took `settings` for it.
 [[nodiscard]] std::optional<ShiftExample> shift_example(
     const ColumnExtremes& extremes, const core::SeriesMeta& meta,
-    const ColumnSettings& settings, core::UnitSystem units);
+    const core::ColumnSettings& settings, core::UnitSystem units);
 
 }  // namespace mov::view

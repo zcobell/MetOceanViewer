@@ -510,7 +510,7 @@ TEST_CASE("an export says what the user did to its series", "[app][export]") {
   auto fields = layer.set().series.fields();
   fields.later = std::chrono::hours{1};
   fields.columns[0].shift =
-      view::Raise{core::Length::in(0.12, core::LengthUnit::meter)};
+      core::Raise{core::Length::in(0.12, core::LengthUnit::meter)};
   fields.columns[2].stated.unit = core::SpeedUnit::knot;
   REQUIRE(rig.projects.set_series(id, fields));
   const app::Displayed shown = app::derive_display(

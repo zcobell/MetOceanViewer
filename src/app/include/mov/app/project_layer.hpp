@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "mov/core/hwm.hpp"
+#include "mov/core/series_settings.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/fetch/thrown.hpp"
 #include "mov/io/file_type.hpp"
@@ -21,7 +22,6 @@
 #include "mov/view/project_payload.hpp"
 #include "mov/view/project_summary.hpp"
 #include "mov/view/search.hpp"
-#include "mov/view/series_settings.hpp"
 #include "mov/view/station_settings.hpp"
 
 namespace mov::app {
@@ -52,9 +52,9 @@ struct StationContent {
 class StationLayer {
  public:
   /// Precondition: `data` is not null.
-  [[nodiscard]] static std::expected<StationLayer, view::SettingsError> make(
+  [[nodiscard]] static std::expected<StationLayer, core::SettingsError> make(
       std::shared_ptr<const StationContent> data, view::LayerRole role,
-      view::LayerColor color, view::SeriesSettings::Fields series);
+      view::LayerColor color, core::SeriesSettings::Fields series);
 
   [[nodiscard]] view::LayerId id() const noexcept { return data_->id; }
   /// Never null.
@@ -72,8 +72,8 @@ class StationLayer {
   void set_role(view::LayerRole role) noexcept { set_.role = role; }
   void set_color(view::LayerColor color) noexcept { set_.color = color; }
   /// Changes nothing when `series` does not fit the file.
-  [[nodiscard]] std::expected<void, view::SettingsError> set_series(
-      view::SeriesSettings::Fields series);
+  [[nodiscard]] std::expected<void, core::SettingsError> set_series(
+      core::SeriesSettings::Fields series);
 
  private:
   StationLayer(std::shared_ptr<const StationContent> data,

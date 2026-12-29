@@ -33,6 +33,7 @@
 #include "mov/app/to_list.hpp"
 #include "mov/app/to_qstring.hpp"
 #include "mov/core/filter_map.hpp"
+#include "mov/core/series_settings.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/core/unit_system.hpp"
@@ -43,7 +44,6 @@
 #include "mov/view/project_payload.hpp"
 #include "mov/view/project_summary.hpp"
 #include "mov/view/ring_step.hpp"
-#include "mov/view/series_settings.hpp"
 #include "mov/view/station_settings.hpp"
 
 namespace mov::app {
@@ -171,8 +171,8 @@ void ProjectLayerListModel::add(view::LayerId id, QString name,
 
 void ProjectLayerListModel::add(QString name,
                                 std::shared_ptr<const StationContent> data) {
-  view::SeriesSettings::Fields as_read =
-      view::SeriesSettings::as_read(data->table->schema()).fields();
+  core::SeriesSettings::Fields as_read =
+      core::SeriesSettings::as_read(data->table->schema()).fields();
   add(std::move(name),
       StationLayer::make(std::move(data), view::LayerRole::observations,
                          next_color(), std::move(as_read))
@@ -264,14 +264,14 @@ void ProjectLayerListModel::setModel(int row, bool model) {
   Q_EMIT settingsChanged(stations->id());
 }
 
-std::expected<void, view::SettingsError> ProjectLayerListModel::set_series(
-    view::LayerId layer, view::SeriesSettings::Fields series) {
+std::expected<void, core::SettingsError> ProjectLayerListModel::set_series(
+    view::LayerId layer, core::SeriesSettings::Fields series) {
   const int row = row_of(layer);
   StationLayer* const stations = stations_at(row);
   if (stations == nullptr) {
     return {};
   }
-  const view::SeriesSettings before = stations->set().series;
+  const core::SeriesSettings before = stations->set().series;
   auto done = stations->set_series(std::move(series));
   if (done and stations->set().series != before) {
     tell_row(row, {DetailRole, FactsRole, SpokenRole, ShiftRole});

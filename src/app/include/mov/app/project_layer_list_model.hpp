@@ -21,13 +21,13 @@
 #include "mov/app/geo_point.hpp"
 #include "mov/app/layer_key.hpp"
 #include "mov/app/project_layer.hpp"
+#include "mov/core/series_settings.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/unit_system.hpp"
 #include "mov/view/layer_color.hpp"
 #include "mov/view/layer_id.hpp"
 #include "mov/view/palette.hpp"
 #include "mov/view/ring_step.hpp"
-#include "mov/view/series_settings.hpp"
 #include "mov/view/station_ref.hpp"
 #include "mov/view/station_settings.hpp"
 
@@ -147,8 +147,8 @@ class ProjectLayerListModel : public QAbstractListModel {
   /// Sets what the user says of `layer`'s series, and how they are shifted.
   /// Nothing changes, and it says why, when they do not fit its file. Nothing
   /// to do, and no error, without such a layer of stations.
-  [[nodiscard]] std::expected<void, view::SettingsError> set_series(
-      view::LayerId layer, view::SeriesSettings::Fields series);
+  [[nodiscard]] std::expected<void, core::SettingsError> set_series(
+      view::LayerId layer, core::SeriesSettings::Fields series);
   /// The units the rows' texts are in.
   void set_units(core::UnitSystem units);
 

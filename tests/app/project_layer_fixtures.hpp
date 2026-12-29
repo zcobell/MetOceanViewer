@@ -27,6 +27,7 @@
 #include "mov/core/meta.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/sample.hpp"
+#include "mov/core/series_settings.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/core/time.hpp"
@@ -36,7 +37,6 @@
 #include "mov/io/read_limits.hpp"
 #include "mov/test/fixture.hpp"
 #include "mov/view/layer_id.hpp"
-#include "mov/view/series_settings.hpp"
 
 namespace mov::test::app {
 
@@ -53,8 +53,8 @@ namespace mov::test::app {
 [[nodiscard]] inline mov::app::ProjectSeries series_as_read(
     std::shared_ptr<const mov::app::StationContent> content,
     std::uint32_t station) {
-  view::SeriesSettings settings =
-      view::SeriesSettings::as_read(content->table->schema());
+  core::SeriesSettings settings =
+      core::SeriesSettings::as_read(content->table->schema());
   return {.layer = std::move(content),
           .station = station,
           .settings = std::move(settings)};
@@ -186,8 +186,8 @@ inline void shift(mov::app::ProjectLayerListModel& projects,
   auto fields = of.set().series.fields();
   fields.columns[0].shift =
       metres == 0.0
-          ? std::optional<view::ColumnShift>{}
-          : view::Raise{core::Length::in(metres, core::LengthUnit::meter)};
+          ? std::optional<core::ColumnShift>{}
+          : core::Raise{core::Length::in(metres, core::LengthUnit::meter)};
   fields.later = later;
   const auto accepted = projects.set_series(layer, std::move(fields));
   REQUIRE(accepted);

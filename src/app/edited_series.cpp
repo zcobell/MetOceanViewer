@@ -16,9 +16,9 @@
 #include "mov/app/to_list.hpp"
 #include "mov/app/to_qstring.hpp"
 #include "mov/core/meta.hpp"
+#include "mov/core/series_settings.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/view/series_display.hpp"
-#include "mov/view/series_settings.hpp"
 
 namespace mov::app {
 
@@ -73,7 +73,7 @@ QStringList EditedSeries::names() const {
     return {};
   }
   return to_list(
-      view::stated_schema(of->data()->table->schema(), of->set().series) |
+      core::stated_schema(of->data()->table->schema(), of->set().series) |
       std::views::transform([](const core::SeriesMeta& meta) {
         return to_qstring(view::quantity_title(meta));
       }));
@@ -86,7 +86,7 @@ QString EditedSeries::named(std::size_t column, const QString& words) const {
                    names().value(static_cast<qsizetype>(column)), words);
 }
 
-QString EditedSeries::named(const view::SettingsError& error,
+QString EditedSeries::named(const core::SettingsError& error,
                             const QString& words) const {
   return error.column ? named(error.column->value(), words) : words;
 }

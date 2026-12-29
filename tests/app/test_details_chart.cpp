@@ -45,6 +45,7 @@
 #include "mov/core/provider/query.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/sample.hpp"
+#include "mov/core/series_settings.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
 #include "mov/core/unit_system.hpp"
@@ -60,7 +61,6 @@
 #include "mov/view/ndbc_column_menu.hpp"
 #include "mov/view/query_state.hpp"
 #include "mov/view/series_display.hpp"
-#include "mov/view/series_settings.hpp"
 #include "mov/view/station_ref.hpp"
 #include "project_layer_fixtures.hpp"
 
@@ -219,7 +219,7 @@ TEST_CASE("chart_subject: the station, its parameter and the range",
               mov::app::ProjectArrival{
                   .raw = {.layer = nullptr,
                           .station = ref.station,
-                          .settings = view::SeriesSettings::as_read({})},
+                          .settings = core::SeriesSettings::as_read({})},
                   .station = ref},
               nothing) ==
           ChartSubject{.station = ref, .parameter = {}, .range = std::nullopt});

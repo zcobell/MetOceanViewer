@@ -26,7 +26,7 @@
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/sample.hpp"
-#include "mov/core/series_ops.hpp"
+#include "mov/core/series_settings.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/core/time.hpp"
@@ -128,13 +128,15 @@ template <core::Provider P>
                                   Column{}}},
               core::Variable{
                   .meta = meta(must(core::GenericQuantity::parse(
-                      {.token = "salt", .standard_name = "sea_water_salt"}))),
+                                   {.token = "salt",
+                                    .standard_name = "sea_water_salt"})),
+                               "", "1"),
                   .per_station =
                       {Column{finite_or_missing(0.1),
                               finite_or_missing(1.7976931348623157e308),
                               finite_or_missing(-3.0), finite_or_missing(1e21)},
                        Column{}}},
-              core::Variable{.meta = meta(core::QuantityId{}, "", "1"),
+              core::Variable{.meta = meta(core::QuantityId{}),
                              .per_station = {Column(4), Column{}}}},
              {{at(0), at(6), at(12), at(60)}, {}},
              {core::StationRow{.station = std::move(first), .axis = 0},
@@ -153,9 +155,15 @@ template <core::Provider P>
                               .modeled = core::Dry{}}};
 }
 
+/// `fields` as the settings of a layer with `table`, which they fit.
+[[nodiscard]] inline core::SeriesSettings settings_of(
+    const core::StationTable& table, core::SeriesSettings::Fields fields) {
+  return core::SeriesSettings::make(table.schema(), std::move(fields)).value();
+}
+
 [[nodiscard]] inline io::SessionLayer station_layer(std::string_view name,
                                                     core::StationTable data) {
-  std::vector<io::SessionColumn> columns(data.schema().size());
+  core::SeriesSettings settings = core::SeriesSettings::as_read(data.schema());
   return io::SessionLayer{
       .name = text(name),
       .source = text("fort.61.nc"),
@@ -164,8 +172,7 @@ template <core::Provider P>
           .kind = io::FileType::adcirc_netcdf,
           .role = io::SessionRole::model,
           .color = io::PaletteColor{.slot = 2},
-          .time_shift = milliseconds{0},
-          .columns = std::move(columns),
+          .settings = std::move(settings),
           .table = core::Shared<core::StationTable>{std::move(data)}}};
 }
 [[nodiscard]] inline io::SessionLayer mark_layer(std::string_view name) {
@@ -205,17 +212,19 @@ template <core::Provider P>
   auto run = station_layer("Ike, run 3", table());
   {
     auto& data = std::get<io::SessionStations>(run.data);
-    data.time_shift = -std::chrono::hours{6};
-    data.columns[0] = {
-        .stated = {.quantity = core::Quantity::water_level,
-                   .unit = core::parse_unit("ft"),
-                   .datum = core::VerticalDatum::msl},
-        .scale =
-            must(core::Calibration::make({.scale = 0.3048, .offset = -0.0})),
-        .shift = io::RebasedBy{.by = meters(0.11),
-                               .onto = core::VerticalDatum::navd88}};
-    data.columns[1].shift = io::RaisedBy{.by = meters(-0.5)};
-    data.columns[2].shift = io::AddedTo{.amount = 273.15};
+    data.settings = settings_of(
+        *data.table,
+        {.later = -std::chrono::hours{6},
+         .columns = {
+             {.shift = core::Rebase{.from = core::VerticalDatum::navd88,
+                                    .by = meters(0.11),
+                                    .onto = core::VerticalDatum::msl}},
+             {.shift = core::PlainOffset{.by = 273.15,
+                                         .unit = core::parse_unit("1")}},
+             {.stated = {.quantity = core::Quantity::water_level_prediction,
+                         .unit = core::parse_unit("ft"),
+                         .datum = core::VerticalDatum::msl},
+              .shift = core::Raise{.by = meters(-0.5)}}}});
   }
   auto observed = station_layer("Gauges", table());
   observed.source = text("gauges.imeds");
@@ -358,8 +367,14 @@ template <core::Provider P>
           {core::StationRow{.station = file_station("8761724", "Grand Isle"),
                             .axis = 0}})
           .value());
-  std::get<io::SessionStations>(run.data).columns.at(0).shift =
-      io::RebasedBy{.by = meters(0.11), .onto = core::VerticalDatum::navd88};
+  {
+    auto& data = std::get<io::SessionStations>(run.data);
+    data.settings = settings_of(
+        *data.table, {.columns = {{.shift = core::Rebase{
+                                       .from = core::VerticalDatum::msl,
+                                       .by = meters(0.11),
+                                       .onto = core::VerticalDatum::navd88}}}});
+  }
 
   const io::CoopsStation grand_isle{
       .id = id<Coops>("8761724"),

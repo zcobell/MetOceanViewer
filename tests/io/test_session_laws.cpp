@@ -27,11 +27,13 @@
 #include "mov/core/enum_table.hpp"
 #include "mov/core/hwm.hpp"
 #include "mov/core/joined.hpp"
+#include "mov/core/meta.hpp"
 #include "mov/core/provider/coops.hpp"
 #include "mov/core/provider/query.hpp"
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/sample.hpp"
+#include "mov/core/series_settings.hpp"
 #include "mov/core/shared.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/station_table.hpp"
@@ -157,6 +159,8 @@ class Maker {
                            core::Enumerators<core::VerticalDatum>::values);
                      })
                                  : std::nullopt)
+           : column == known.size() and chance()
+               ? make::meta(core::QuantityId{})
                : make::meta(must(core::GenericQuantity::parse(
                      {.token = std::format("own_{}", column),
                       .standard_name = chance() ? "sea_ice_area" : ""})));
@@ -186,26 +190,61 @@ class Maker {
         }));
     return core::StationTable::make(variables, axes, rows).value();
   }
-  io::SessionColumn settings() {
-    io::SessionColumn column;
-    column.stated = {
-        .quantity = maybe([this] {
-          return pick(std::array{core::Quantity::water_level,
-                                 core::Quantity::difference});
-        }),
-        .unit = maybe([] { return must(core::parse_unit("knot")); }),
-        .datum = maybe([this] {
-          return pick(core::Enumerators<core::VerticalDatum>::values);
-        })};
-    using Shift = std::variant<io::RaisedBy, io::RebasedBy, io::AddedTo>;
-    column.shift = maybe([this] {
-      return pick(
-          std::array{Shift{io::RaisedBy{.by = make::meters(small_number())}},
-                     Shift{io::RebasedBy{.by = make::meters(small_number()),
-                                         .onto = core::VerticalDatum::msl}},
-                     Shift{io::AddedTo{.amount = number()}}});
-    });
-    return column;
+  // What the user can state of a column: only what the file does not say.
+  core::ColumnStatement statement(const core::SeriesMeta& meta) {
+    const core::ColumnFields fields = core::fields_of(meta, {});
+    const auto open = [this](core::FileSays says, auto made) {
+      return says == core::FileSays::open ? maybe(made) : std::nullopt;
+    };
+    return core::without_misfits(
+        meta, {.quantity = open(fields.quantity,
+                                [this] {
+                                  return pick(std::array{
+                                      core::Quantity::water_level_prediction,
+                                      core::Quantity::difference});
+                                }),
+               .unit = open(fields.unit,
+                            [this] {
+                              return must(core::parse_unit(
+                                  pick(std::array{"m", "ft", "knot", "K"})));
+                            }),
+               .datum = open(fields.datum, [this] { return datum(); })});
+  }
+  // One that is the same at every station.
+  core::VerticalDatum datum() {
+    return pick(std::array{core::VerticalDatum::navd88,
+                           core::VerticalDatum::msl,
+                           core::VerticalDatum::mllw});
+  }
+  // How a series of `meta`, once stated, can be moved.
+  core::ColumnShift shift(const core::SeriesMeta& meta) {
+    if (not core::is_height(meta)) {
+      return core::PlainOffset{.by = number(), .unit = meta.unit()};
+    }
+    const core::Length by = make::meters(small_number());
+    const core::VerticalDatum onto = datum();
+    const auto from = meta.datum();
+    if (from and *from != onto and core::comparable_across_stations(*from) and
+        chance()) {
+      return core::Rebase{.from = *from, .by = by, .onto = onto};
+    }
+    return core::Raise{.by = by};
+  }
+  core::SeriesSettings settings(std::span<const core::SeriesMeta> schema) {
+    return core::SeriesSettings::make(
+               schema,
+               {.later = std::chrono::milliseconds{up_to(9000)},
+                .columns = core::to_vector(
+                    schema |
+                    std::views::transform([this](const core::SeriesMeta& meta) {
+                      const core::ColumnStatement stated = statement(meta);
+                      return core::ColumnSettings{
+                          .stated = stated,
+                          .shift = maybe([&] {
+                            return shift(core::stated_meta(meta, stated));
+                          })};
+                    }))})
+        .value();
   }
   io::SessionLayer layer() {
     if (up_to(3) == 0) {
@@ -225,8 +264,7 @@ class Maker {
     });
     data.role =
         pick(std::array{io::SessionRole::model, io::SessionRole::observations});
-    data.time_shift = std::chrono::milliseconds{up_to(9000)};
-    std::ranges::generate(data.columns, [this] { return settings(); });
+    data.settings = settings(data.table->schema());
     return made;
   }
 

@@ -9,11 +9,16 @@
 #include <cstddef>
 #include <limits>
 #include <optional>
+#include <utility>
 #include <variant>
 
+#include "mov/core/meta.hpp"
+#include "mov/core/overloaded.hpp"
 #include "mov/core/sample.hpp"
 #include "mov/core/series_ops.hpp"
+#include "mov/core/series_settings.hpp"
 #include "mov/core/timeseries.hpp"
+#include "mov/core/units.hpp"
 #include "mov/view/value_axis.hpp"
 
 namespace mov::view {
@@ -156,6 +161,37 @@ LabelNotation notation_of(ValueDigits digits,
     return FixedNotation{.decimals = digits.decimals};
   }
   return refined(over, FixedNotation{.decimals = digits.decimals});
+}
+
+ValueDigits adjusted_digits(ValueDigits as_read, const core::SeriesMeta& meta,
+                            const core::ColumnSettings& settings) {
+  if (not settings.shift) {
+    return as_read;
+  }
+  const auto digits_in = [](core::Length by, core::LengthUnit entered,
+                            core::LengthUnit shown) {
+    return scaled(digits_of(by.as(entered)),
+                  core::conversion(entered, shown).scale);
+  };
+  const auto of_length = [&](core::Length by) {
+    const core::SeriesMeta stated = core::stated_meta(meta, settings.stated);
+    // A height has a unit of length (is_height).
+    const core::LengthUnit shown = std::get<core::LengthUnit>(*stated.unit());
+    return std::ranges::min(
+        digits_in(by, core::LengthUnit::meter, shown),
+        digits_in(by, core::LengthUnit::foot, shown), {},
+        [](ValueDigits d) { return std::pair{d.computed, d.decimals}; });
+  };
+  return finer(
+      as_read,
+      std::visit(
+          core::Overloaded{
+              [&](const core::Raise& raise) { return of_length(raise.by); },
+              [&](const core::Rebase& rebase) { return of_length(rebase.by); },
+              [](const core::PlainOffset& offset) {
+                return digits_of(offset.by);
+              }},
+          *settings.shift));
 }
 
 }  // namespace mov::view

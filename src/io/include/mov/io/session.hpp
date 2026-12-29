@@ -27,7 +27,7 @@
 #include "mov/core/provider/query.hpp"
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/quantity.hpp"
-#include "mov/core/series_ops.hpp"
+#include "mov/core/series_settings.hpp"
 #include "mov/core/shared.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/station_table.hpp"
@@ -189,52 +189,16 @@ struct RgbColor {
 };
 using SessionColor = std::variant<PaletteColor, RgbColor>;
 
-/// What the user states of a column where the file does not.
-struct ColumnStated {
-  std::optional<core::Quantity> quantity{};
-  std::optional<core::Unit> unit{};
-  std::optional<core::VerticalDatum> datum{};
-  friend bool operator==(const ColumnStated&, const ColumnStated&) = default;
-};
-
-/// Every height is raised; the datum stays.
-struct RaisedBy {
-  core::Length by;
-  friend constexpr bool operator==(const RaisedBy&, const RaisedBy&) = default;
-};
-/// The heights are put on another datum: `by` is the height of theirs above
-/// `onto`.
-struct RebasedBy {
-  core::Length by;
-  core::VerticalDatum onto;
-  friend constexpr bool operator==(const RebasedBy&,
-                                   const RebasedBy&) = default;
-};
-/// A number in the column's own unit is added.
-struct AddedTo {
-  double amount;
-  friend constexpr bool operator==(const AddedTo&, const AddedTo&) = default;
-};
-
-/// The settings of one column of a layer.
-struct SessionColumn {
-  ColumnStated stated{};
-  core::Calibration scale{};
-  std::optional<std::variant<RaisedBy, RebasedBy, AddedTo>> shift{};
-  friend bool operator==(const SessionColumn&, const SessionColumn&) = default;
-};
-
 struct SessionStations {
   /// What the file was that it came from: a kind of station file. For
   /// information; nullopt for one that this version does not know.
   std::optional<FileType> kind{};
   SessionRole role;
   SessionColor color;
-  /// How much later every time is shown.
-  std::chrono::milliseconds time_shift;
-  /// One for each column of the table, of which there is at least one.
-  std::vector<SessionColumn> columns;
-  /// As the file had them, without the settings.
+  /// What the user states of the series, and how they are moved. They are made
+  /// for `table`: check_session refuses those of another.
+  core::SeriesSettings settings;
+  /// As the file had them, without the settings; it has a column at least.
   core::Shared<core::StationTable> table;
   friend bool operator==(const SessionStations&,
                          const SessionStations&) = default;
