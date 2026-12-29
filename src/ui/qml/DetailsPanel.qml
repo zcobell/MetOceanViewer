@@ -14,10 +14,11 @@ import MetOceanViewer.Design
 //   places;
 // - Ready: the stat tiles, the chart's title and the series (each a chip
 //   that shows or hides it), the chart and the footer (count,
-//   interval, fetch age);
+//   interval, fetch age). While newer data are fetched all this stays, and
+//   the footer has the progress and Cancel in its place; when none come, a line
+//   on top says why;
 // - any other kind: its message, with Retry after a failure, a stall or a
-//   cancel, and the way back to the data of an open session, when newer ones
-//   were asked for in their place.
+//   cancel.
 // The parts are shown and hidden in one column, not stacked, so the panel
 // is as tall as the part it shows.
 //
@@ -221,17 +222,35 @@ ColumnLayout {
             text: qsTr("Retry")
             onClicked: panel.details.retry()
         }
-
-        Button {
-            objectName: "detailsShowSavedButton"
-            visible: panel.details.canShowSaved
-            variant: Button.Quiet
-            text: qsTr("Show the saved data")
-            onClicked: panel.details.showSaved()
-        }
     }
 
     // ---- Ready -------------------------------------------------------------
+
+    // On top, where a small window shows it without a scroll.
+    RowLayout {
+        visible: panel.ready && panel.details.notRefreshed !== ""
+        Layout.fillWidth: true
+        spacing: Tokens.space2
+
+        SeverityIcon {
+            Layout.alignment: Qt.AlignTop
+            severity: panel.details.severity
+            size: Tokens.iconSize - 4
+        }
+
+        TextLabel {
+            objectName: "detailsNotRefreshed"
+            Layout.fillWidth: true
+            text: panel.details.notRefreshed
+            color: Tokens.textSecondary
+            font.pixelSize: Tokens.captionSize
+            wrapMode: Text.WordWrap
+            onTextChanged: {
+                if (text !== "")
+                    panel.Accessible.announce(text);
+            }
+        }
+    }
 
     RowLayout {
         objectName: "detailsStats"
@@ -351,6 +370,7 @@ ColumnLayout {
         wrapMode: Text.WordWrap
     }
 
+    // The divider, with a refresh's progress on it.
     Rectangle {
         visible: panel.ready
         Layout.fillWidth: true
@@ -358,6 +378,17 @@ ColumnLayout {
         color: Tokens.divider
         transform: LagsBehind {
             lag: panel.lag
+        }
+
+        ProgressBar {
+            objectName: "detailsRefreshProgress"
+            visible: panel.details.refreshing
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            indeterminate: !panel.details.progressKnown
+            value: panel.details.progressFraction
+            label: panel.details.progressText
         }
     }
 
@@ -370,35 +401,38 @@ ColumnLayout {
         }
 
         Icon {
-            glyph: Icons.check_circle
-            filled: true
+            glyph: panel.details.refreshing ? Icons.refresh : Icons.check_circle
+            filled: !panel.details.refreshing
             size: Tokens.iconSize - 4
-            color: Tokens.positive
+            color: panel.details.refreshing ? Tokens.textSecondary : Tokens.positive
         }
 
         NumberLabel {
             objectName: "detailsSummary"
             Layout.fillWidth: true
-            text: panel.details.summary
+            text: panel.details.refreshing ? qsTr("Refreshing · %1").arg(panel.details.progressText) : panel.details.summary
             color: Tokens.textSecondary
             font.pixelSize: Tokens.captionSize
         }
 
         TextLabel {
             objectName: "detailsFetchAge"
+            visible: !panel.details.refreshing
             text: panel.details.fetchAge
             color: Tokens.textTertiary
             font.pixelSize: Tokens.captionSize
         }
 
-        // Of saved data that newer ones were to replace, and did not.
         Button {
-            objectName: "detailsAskAgainButton"
-            visible: panel.details.canRetry
+            objectName: "detailsCancelRefreshButton"
+            visible: panel.details.refreshing
+            // The row stays as high as its text: the card does not move.
+            Layout.topMargin: -Tokens.space2
+            Layout.bottomMargin: -Tokens.space2
             variant: Button.Quiet
-            glyph: Icons.refresh
-            text: qsTr("Retry")
-            onClicked: panel.details.retry()
+            text: qsTr("Cancel")
+            Accessible.name: qsTr("Cancel refresh")
+            onClicked: panel.details.cancel()
         }
     }
 }

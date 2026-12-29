@@ -457,8 +457,12 @@ TEST_CASE("an opened session names the rows, and says how old its data are",
   CHECK(rig.panel.savedText().startsWith("Saved Oct 1"));
   CHECK(rig.column(ComparePanel::NoteRole) == Lines{""});
   // Asked for newer ones in vain: nobody lists it.
-  rig.compare->refresh();
-  CHECK(rig.panel.savedText().isEmpty());
+  CHECK(rig.panel.refreshNote().isEmpty());
+  rig.panel.refresh();
+  CHECK(rig.panel.savedText().startsWith("Saved Oct 1"));
+  CHECK(rig.panel.loadedText() == "Refreshing 1 station");
+  CHECK_FALSE(rig.panel.allLoaded());
+  CHECK(rig.panel.refreshNote() == "Data are on their way");
   rig.turn();
   REQUIRE(rig.land());
   CHECK(rig.panel.savedText().startsWith("Saved Oct 1"));
@@ -787,15 +791,31 @@ TEST_CASE("a row that was refreshed in vain can be asked again",
   CHECK(rig.action(0) == RowAction::NoAction);
   rig.time.advance(std::chrono::hours{5});
   rig.compare->refresh();
-  const auto went_back = [&rig] {
-    rig.turn();
-    return rig.kind(0) == RowKind::Drawn;
-  };
-  REQUIRE(mov::test::drive_until(went_back, 10s));
-  CHECK(rig.action(0) == RowAction::Retry);
-  rig.panel.retry(0);
-  CHECK(rig.kind(0) == RowKind::Loading);
+  CHECK(rig.kind(0) == RowKind::Drawn);
   CHECK(rig.action(0) == RowAction::Cancel);
+  rig.turn();
+  REQUIRE(rig.land());
+  CHECK(rig.action(0) == RowAction::Retry);
+  CHECK(rig.panel.loadedText() == "1 of 1 station loaded");
+  rig.panel.retry(0);
+  CHECK(rig.kind(0) == RowKind::Drawn);
+  CHECK(rig.action(0) == RowAction::Cancel);
+}
+
+TEST_CASE("Refresh says why it is off", "[app][compare_panel]") {
+  Rig rig;
+  CHECK(rig.panel.refreshNote() == "Add a station to compare first");
+  rig.add(mov::test::app::project_station(rig));
+  rig.turn();
+  REQUIRE(rig.land());
+  CHECK(rig.panel.refreshNote() == "The data come from a file");
+  const Count words{rig.panel, &ComparePanel::wordsChanged};
+  rig.add(buoy(1));
+  CHECK(rig.panel.refreshNote() == "Data are on their way");
+  rig.turn();
+  REQUIRE(rig.land());
+  CHECK(rig.panel.refreshNote().isEmpty());
+  CHECK(words.times() > 0);
 }
 
 TEST_CASE("a row that failed says why, beside one without data",

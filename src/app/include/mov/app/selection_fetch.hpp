@@ -81,11 +81,15 @@ enum class AskFirst : std::uint8_t {
 /// - **retry()** asks the network, whatever the session has, and goes on doing
 ///   so while the question stays the same: also when the site's series come
 ///   first, or a catalog lands before the request can be made. Newer data are
-///   told of (SavedAnswers::newer_came). Another question, a selection,
-///   cancel() and show_saved() end that.
+///   told of (SavedAnswers::newer_came). Another question, a selection and
+///   cancel() end that.
+/// - **Asked again.** A fetch that asks the question which the data that came
+///   last answer (a refresh, "Fetch range", a new catalog) says so
+///   (asks_again): who shows those data keeps them until better ones come.
 /// - cancel() stops the fetch in flight or the restart due this turn. With a
 ///   saved answer to the question it ends Restored: the user is where they were
-///   before they asked for newer data.
+///   before they asked for newer data. So does a fetch in vain of what was not
+///   shown.
 /// - The signals, generation(), loading() and stale_dropped() are the
 ///   StationFetch's.
 ///
@@ -118,18 +122,13 @@ class SelectionFetch : public QObject {
   /// Cancelled, or Restored; nothing when neither is there.
   void cancel();
   /// Fetches the current selection and query again, now, from the network,
-  /// whatever is shown: also in place of a saved answer, so that a "Refresh" of
-  /// the shown data needs no more than this.
+  /// whatever is shown, also in place of a saved answer. The request goes
+  /// through the providers' gates and cache as any other does.
   void retry();
 
-  /// Whether the session has an answer to the query's question, for
-  /// show_saved().
-  [[nodiscard]] bool has_saved() const;
-  /// Ends Restored with that answer, now; nothing without one.
-  void show_saved();
-  /// Whether it ended Restored in place of newer data, which were asked for and
-  /// did not come: retry() may bring them yet.
-  [[nodiscard]] bool not_refreshed() const noexcept { return not_refreshed_; }
+  /// Whether the fetch under way, or in an outcome the one that ended, asks the
+  /// question that the data which came last for this selection answer.
+  [[nodiscard]] bool asks_again() const { return shown_ and shown_ == asked_; }
 
   [[nodiscard]] FetchGeneration generation() const noexcept {
     return station_.generation();
@@ -171,19 +170,14 @@ class SelectionFetch : public QObject {
   /// Stops the fetch now and restarts it on the zero-delay timer.
   void schedule_restart();
   void restart();
-  /// The query's question; of a USGS site whose series are not known yet the
-  /// one it has with the session's, if it has them.
-  [[nodiscard]] std::optional<view::Question> question() const;
   /// Has the query adopt the session's series of a USGS site that waits for
   /// them.
   void adopt_saved_series();
   /// Stops the fetch and ends Restored with the session's answer to the query's
-  /// question; false, and nothing done, without one. `in_vain`:
-  /// not_refreshed(). Nothing may follow a true: a slot of the outcome may have
-  /// started another fetch.
-  [[nodiscard]] bool give_saved(bool in_vain);
-  /// The same once the network is not asked any more, if it was.
-  [[nodiscard]] bool go_back_to_saved();
+  /// question; false, and nothing done, without one. Nothing may follow a true:
+  /// a slot of the outcome may have started another fetch.
+  [[nodiscard]] bool give_saved();
+  void on_outcome(FetchGeneration generation, const FetchOutcome& result);
   /// The sink of station_: adopts `series` into the query and returns the
   /// query's request at `now`.
   [[nodiscard]] view::EditedRequest adopt(
@@ -200,12 +194,13 @@ class SelectionFetch : public QObject {
   /// What the last restart asked, with a USGS site's series once they are here;
   /// nullopt with nothing selected.
   std::optional<view::Question> asked_;
+  /// What the data that came last answer; nullopt once another question was
+  /// asked, or another station selected.
+  std::optional<view::Question> shown_;
   /// The last fetch ended in data.
   bool fetched_ = false;
   /// The answer that the last one ended in, Restored; else null.
   SharedAnswer restored_;
-  /// not_refreshed().
-  bool not_refreshed_ = false;
 };
 
 }  // namespace mov::app

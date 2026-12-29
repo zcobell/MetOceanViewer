@@ -32,6 +32,7 @@
 #include "mov/app/compare_undo.hpp"
 #include "mov/app/compare_words.hpp"
 #include "mov/app/data_state.hpp"
+#include "mov/app/details_words.hpp"
 #include "mov/app/display_setting.hpp"
 #include "mov/app/list_row.hpp"
 #include "mov/app/query.hpp"
@@ -73,15 +74,15 @@ namespace {
       row);
 }
 
-/// `retried`: CompareData::takes_retry().
-[[nodiscard]] ComparePanel::RowAction action_of(const MemberState& state,
-                                                const MemberStanding& row,
-                                                bool retried) {
+/// What can be done for member `id` of `data`, whose row says `row`.
+[[nodiscard]] ComparePanel::RowAction action_of(const CompareData& data,
+                                                MemberId id,
+                                                const MemberStanding& row) {
   using enum ComparePanel::RowAction;
-  if (retried) {
+  if (data.takes_retry(id)) {
     return Retry;
   }
-  if (can_cancel(state)) {
+  if (data.takes_cancel(id)) {
     return Cancel;
   }
   return std::holds_alternative<Elsewhere>(row) ? ShowRange : NoAction;
@@ -193,9 +194,6 @@ QVariant ComparePanel::data(const QModelIndex& index, int role) const {
 
 QVariant ComparePanel::member_data(const Row& row, const Member& member,
                                    int role) const {
-  // Never null, as `member` is in the set: CompareData::state gives Waiting
-  // for one that it has not heard of yet.
-  const MemberState& state = *data_->state(member.id);
   const bool highlighted = set_->highlighted() == member.id;
   switch (role) {
     case ShownRole:
@@ -207,8 +205,7 @@ QVariant ComparePanel::member_data(const Row& row, const Member& member,
     case SeverityRole:
       return QVariant::fromValue(severity_of(standing_of(row)));
     case ActionRole:
-      return QVariant::fromValue(
-          action_of(state, standing_of(row), data_->takes_retry(row.id)));
+      return QVariant::fromValue(action_of(*data_, row.id, standing_of(row)));
     case DetailRole:
       return compare_words::second_line(text_of(row, member));
     case PeakRole:
@@ -241,6 +238,7 @@ compare_words::RowText ComparePanel::text_of(const Row& row,
   const std::optional<core::TimeRange> covered = data_->covered();
   const QTimeZone zone = display_->time_zone();
   const core::Time now = clock_->now();
+  const OnItsWay* const newer = data_->refreshing(row.id);
   const Unanswered* const in_vain = data_->not_refreshed(row.id);
   return compare_words::row_text(
       {.standing = standing_of(row),
@@ -251,6 +249,7 @@ compare_words::RowText ComparePanel::text_of(const Row& row,
        .cut_at_today =
            covered and view::cut_at_today(choice, day_in(zone, covered->end()),
                                           day_in(zone, now)),
+       .refreshing = newer != nullptr ? std::optional{*newer} : std::nullopt,
        .not_refreshed =
            in_vain != nullptr ? std::optional{*in_vain} : std::nullopt,
        .gone = member.gone},
@@ -260,8 +259,15 @@ compare_words::RowText ComparePanel::text_of(const Row& row,
 QString ComparePanel::problem_text(MemberId id) const {
   const auto row = std::ranges::find(rows_, id, &Row::id);
   const Member* const member = set_->find(id);
-  if (row == rows_.end() or member == nullptr or
-      kind_of(standing_of(*row)) != RowKind::Problem) {
+  if (row == rows_.end() or member == nullptr) {
+    return {};
+  }
+  if (const Unanswered* const in_vain = data_->not_refreshed(id)) {
+    return std::holds_alternative<Cancelled>(*in_vain)
+               ? QString{}
+               : text_of(*row, *member).note;
+  }
+  if (kind_of(standing_of(*row)) != RowKind::Problem) {
     return {};
   }
   return text_of(*row, *member).state;
@@ -317,6 +323,8 @@ void ComparePanel::setShown(int row, bool shown) {
     set_->set_shown(asked->id, shown);
   }
 }
+
+void ComparePanel::refresh() { data_->refresh(); }
 
 void ComparePanel::retry(int row) {
   if (const Row* const asked = at(row)) {
@@ -544,7 +552,24 @@ std::size_t ComparePanel::answered() const {
   return count_of({RowKind::Drawn, RowKind::NoLine});
 }
 
+std::size_t ComparePanel::refreshing() const {
+  return static_cast<std::size_t>(std::ranges::count_if(
+      rows_,
+      [this](const Row& row) { return data_->refreshing(row.id) != nullptr; }));
+}
+
+QString ComparePanel::refreshNote() const {
+  if (data_->can_refresh()) {
+    return {};
+  }
+  const QString range = range_.rangeNote();
+  return range.isEmpty() ? data_on_their_way() : range;
+}
+
 QString ComparePanel::loadedText() const {
+  if (const std::size_t waiting = refreshing(); waiting > 0) {
+    return compare_words::refreshing(waiting);
+  }
   return compare_words::loaded(answered(), rows_.size());
 }
 
@@ -566,7 +591,9 @@ QString ComparePanel::savedText() const {
                                     display_->time_zone(), clock_->now());
 }
 
-bool ComparePanel::allLoaded() const { return answered() == rows_.size(); }
+bool ComparePanel::allLoaded() const {
+  return answered() == rows_.size() and refreshing() == 0;
+}
 
 bool ComparePanel::hasChart() const {
   return not feed_->chart()->content().series().empty();

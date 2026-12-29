@@ -19,6 +19,7 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
@@ -714,8 +715,9 @@ TEST_CASE("Cancel shows the last data again when they are the query's",
   SECTION("the same station and query: the data again, as they were") {
     rig.details.series()->setVisible(2, true);  // the residual
     rig.details.retry();
-    CHECK(rig.details.kind() == Details::Kind::Loading);
+    CHECK(rig.details.refreshing());
     rig.details.cancel();
+    CHECK_FALSE(rig.details.refreshing());
     REQUIRE(rig.details.kind() == Details::Kind::Ready);
     CHECK(std::get<Ready>(rig.details.state()).shown == shown);
     const mov::app::SeriesListModel& series = *rig.details.series();
@@ -740,6 +742,150 @@ TEST_CASE("Cancel shows the last data again when they are the query's",
     rig.details.cancel();
     CHECK(rig.details.kind() == Details::Kind::Cancelled);
   }
+}
+
+// ---- Refresh ----
+
+TEST_CASE("a refresh keeps the data until newer ones are here",
+          "[app][details][refresh]") {
+  bool hang = false;
+  Rig rig{[&hang](const HttpRequest& r) {
+    return hang ? FakeResponse{.when = Hang{}} : answer(r);
+  }};
+  CHECK(rig.details.refreshNote() == "No data are shown");
+  rig.select(pensacola());
+  CHECK(rig.details.refreshNote() == "Data are on their way");
+  REQUIRE(rig.settle());
+  CHECK(rig.details.refreshNote().isEmpty());
+  const auto shown = std::get<Ready>(rig.details.state()).shown;
+  const std::size_t sent = rig.sent();
+  const auto requested = [&rig] {
+    return requested_of(std::get<Ready>(rig.details.state()).arrival);
+  };
+  const auto before = requested();
+  bool stayed = true;
+  QObject::connect(&rig.details, &Details::stateChanged, [&] {
+    stayed = stayed and rig.details.kind() == Details::Kind::Ready;
+  });
+  hang = true;
+  rig.time.advance(1h);
+
+  rig.details.refresh();
+  CHECK(rig.details.refreshing());
+  CHECK(std::get<Ready>(rig.details.state()).shown == shown);
+  CHECK(rig.details.progressText() == "Starting");
+  CHECK(rig.details.refreshNote() == "Data are on their way");
+  REQUIRE(
+      mov::test::drive_until([&] { return rig.details.progressKnown(); }, 10s));
+  // Again, as a double click would: there is one fetch.
+  const auto generation = rig.fetch.generation();
+  rig.details.refresh();
+  CHECK(rig.fetch.generation() == generation);
+  REQUIRE(mov::test::drive_until(
+      [&] {
+        std::ignore = rig.fake.transport->complete_all(answer);
+        return not rig.details.refreshing();
+      },
+      30s));
+  CHECK(stayed);
+  CHECK(rig.sent() == 2 * sent);
+  CHECK(std::get<Ready>(rig.details.state()).shown != shown);
+  // "The latest 3 days" are those until now.
+  CHECK(before != requested());
+  CHECK(requested() ==
+        core::range_at(rig.query.request().range, rig.time.now()));
+  CHECK(rig.details.progressText().isEmpty());
+  CHECK(rig.details.notRefreshed().isEmpty());
+}
+
+TEST_CASE("a refresh in vain keeps the data and says why",
+          "[app][details][refresh]") {
+  enum class Then : std::uint8_t { answers, refuses, hangs };
+  Then then = Then::answers;
+  Rig rig{[&then](const HttpRequest& r) {
+    switch (then) {
+      case Then::refuses:
+        return json(bytes_of("io/coops/error_datum_not_at_station.json"), 400);
+      case Then::hangs:
+        return FakeResponse{.when = Hang{}};
+      case Then::answers:
+        break;
+    }
+    return answer(r);
+  }};
+  rig.select(pensacola());
+  REQUIRE(rig.settle());
+  const auto shown = std::get<Ready>(rig.details.state()).shown;
+  SECTION("it is refused") {
+    then = Then::refuses;
+    rig.details.refresh();
+    REQUIRE(rig.settle());
+    CHECK(rig.details.notRefreshed() ==
+          "Not refreshed: NOAA CO-OPS couldn't provide this data.");
+    CHECK(rig.details.severity() == mov::app::Severity::Level::Failure);
+    CHECK_FALSE(rig.details.canRetry());  // Refresh is there
+  }
+  SECTION("nothing comes") {
+    then = Then::hangs;
+    rig.details.refresh();
+    REQUIRE(mov::test::drive_until(
+        [&] { return rig.fake.transport->hanging() > 0; }, 10s));
+    rig.time.advance(mov::app::SelectionFetch::stall_timeout);
+    REQUIRE(rig.settle());
+    CHECK(rig.details.notRefreshed() ==
+          "Not refreshed: NOAA CO-OPS stopped sending data.");
+  }
+  REQUIRE(rig.details.kind() == Details::Kind::Ready);
+  CHECK(std::get<Ready>(rig.details.state()).shown == shown);
+  CHECK(rig.details.refreshNote().isEmpty());
+  // It is said still of the same data in other units, and no more of others.
+  rig.display.chooseUnits(1);
+  REQUIRE(mov::test::drive_until(
+      [&] { return rig.series_role(0, Role::UnitRole) == "ft"; }, 10s));
+  CHECK_FALSE(rig.details.notRefreshed().isEmpty());
+  then = Then::answers;
+  rig.select(buoy());
+  CHECK(rig.details.notRefreshed().isEmpty());
+}
+
+TEST_CASE("units changed during a refresh are of both displays",
+          "[app][details][refresh]") {
+  bool hang = false;
+  Rig rig{[&hang](const HttpRequest& r) {
+    return hang ? FakeResponse{.when = Hang{}} : answer(r);
+  }};
+  rig.select(pensacola());
+  REQUIRE(rig.settle());
+  hang = true;
+  rig.details.refresh();
+  rig.display.chooseUnits(1);
+  const auto unit = [&rig] { return rig.series_role(0, Role::UnitRole); };
+  REQUIRE(mov::test::drive_until([&] { return unit() == "ft"; }, 10s));
+  CHECK(rig.details.refreshing());
+  // And once more while the newer ones are displayed.
+  QObject::connect(&rig.fetch, &mov::app::SelectionFetch::outcome,
+                   [&] { rig.display.chooseUnits(0); });
+  REQUIRE(mov::test::drive_until(
+      [&] {
+        std::ignore = rig.fake.transport->complete_all(answer);
+        return not rig.details.refreshing();
+      },
+      30s));
+  CHECK(unit() == "m");
+}
+
+TEST_CASE("a file's data are not refreshed", "[app][details][refresh]") {
+  Rig rig{answer};
+  const view::LayerId id = mov::test::app::add_project(
+      rig.projects, "io/imeds/msl_small.imeds", QStringLiteral("gauges.imeds"));
+  rig.select(view::ProjectStationRef{.layer = id, .station = 1});
+  REQUIRE(rig.settle());
+  CHECK(rig.details.refreshNote() == "The data come from a file");
+  int told = 0;
+  QObject::connect(&rig.details, &Details::stateChanged, [&] { ++told; });
+  rig.details.refresh();
+  rig.time.advance(0ms);
+  CHECK(told == 0);
 }
 
 TEST_CASE("a new selection never shows the previous station's data",

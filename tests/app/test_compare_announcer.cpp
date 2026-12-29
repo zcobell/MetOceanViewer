@@ -91,8 +91,7 @@ struct Rig : mov::test::app::AppStateRig {
     return mov::test::drive_until(
         [this] {
           return std::ranges::none_of(set.members(), [this](const auto& m) {
-            return m and
-                   mov::app::can_cancel(*state->compare().data().state(m->id));
+            return m and state->compare().data().takes_cancel(m->id);
           });
         },
         30s);
@@ -190,6 +189,35 @@ TEST_CASE("a whole set's data are one message, when the last has settled",
     REQUIRE(rig.land());
     CHECK(rig.said ==
           Lines{"42001 removed from compare", "5 of 5 stations loaded"});
+  }
+}
+
+TEST_CASE("a refresh is told of when it is over", "[app][compare_announcer]") {
+  Rig rig;
+  rig.panel.setComparing(true);
+  rig.set.add(buoy(1));
+  rig.set.add(buoy(3));
+  REQUIRE(rig.land());
+  rig.said.clear();
+  rig.panel.refresh();
+  rig.time.advance(0ms);
+  CHECK(rig.said.empty());
+  SECTION("all of it") {
+    REQUIRE(rig.land());
+    CHECK(rig.said == Lines{"2 of 2 stations loaded"});
+  }
+  SECTION("given up for one, which the user knows") {
+    rig.panel.cancel(0);
+    CHECK(rig.said.empty());
+    REQUIRE(rig.land());
+    CHECK(rig.said == Lines{"2 of 2 stations loaded"});
+  }
+  SECTION("in vain for both, which stall") {
+    rig.time.advance(mov::app::StationFetch::stall_timeout);
+    REQUIRE(rig.land());
+    REQUIRE(rig.said.size() == 2);  // and nothing of "2 of 2 loaded"
+    CHECK(rig.said.front().starts_with("42001: Not refreshed: "));
+    CHECK(rig.said.back().starts_with("42003: Not refreshed: "));
   }
 }
 

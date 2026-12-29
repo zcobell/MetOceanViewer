@@ -21,6 +21,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <chrono>
+#include <cstdint>
 #include <memory>
 #include <utility>
 #include <variant>
@@ -459,20 +460,31 @@ TEST_CASE("The focus goes with the parts of Details", "[ui][details]") {
   }
 }
 
-TEST_CASE("Details of an open session: its data, newer ones, and back",
-          "[ui][details]") {
-  bool refused = false;
-  Rig rig{[&refused](const HttpRequest& r) {
-    return refused ? FakeResponse{.what =
-                                      mov::test::providers::FakeAnswer{
-                                          .status = 400, .body = "{}"}}
-                   : mov::test::providers::answer(r);
+TEST_CASE("Details keep their data while newer ones are fetched",
+          "[ui][details][refresh]") {
+  enum class Then : std::uint8_t { answers, hangs, refuses };
+  Then then = Then::answers;
+  Rig rig{[&then](const HttpRequest& r) {
+    switch (then) {
+      case Then::hangs:
+        return FakeResponse{.when = Hang{}};
+      case Then::refuses:
+        return FakeResponse{.what = mov::test::providers::FakeAnswer{
+                                .status = 400, .body = "{}"}};
+      case Then::answers:
+        break;
+    }
+    return mov::test::providers::answer(r);
   }};
   QuickHarness harness;
   load(harness, rig);
   const auto lands = [&] {
     return mov::test::drive_until(
-        [&] { return rig.details.kind() != Details::Kind::Loading; }, 30s);
+        [&] {
+          return rig.details.kind() != Details::Kind::Loading and
+                 not rig.details.refreshing();
+        },
+        30s);
   };
   rig.select_pensacola();
   REQUIRE(lands());
@@ -484,26 +496,56 @@ TEST_CASE("Details of an open session: its data, newer ones, and back",
   rig.time.advance(0ms);
   REQUIRE(lands());
   CHECK(text_of(harness, "detailsFetchAge").startsWith(u"Saved "));
-  CHECK_FALSE(shown(harness, "detailsShowSavedButton"));
-  CHECK_FALSE(shown(harness, "detailsAskAgainButton"));
+  CHECK_FALSE(shown(harness, "detailsRefreshProgress"));
+  CHECK_FALSE(shown(harness, "detailsCancelRefreshButton"));
+  CHECK_FALSE(shown(harness, "detailsNotRefreshed"));
+  const auto height = [&harness] {
+    REQUIRE_FALSE(harness.window().grabWindow().isNull());
+    return mov::test::item_named(harness, "detailsPanel")->implicitHeight();
+  };
+  const double before = height();
+  const mov::test::Announcements announcements;
 
-  refused = true;
-  rig.details.retry();
-  REQUIRE(lands());
-  REQUIRE(shown(harness, "detailsRetryButton"));
-  REQUIRE(shown(harness, "detailsShowSavedButton"));
-  harness.click(*mov::test::item_named(harness, "detailsShowSavedButton"));
-  REQUIRE(lands());
-  CHECK(rig.details.kind() == Details::Kind::Ready);
-  CHECK(text_of(harness, "detailsFetchAge").startsWith(u"Saved "));
-  CHECK_FALSE(shown(harness, "detailsShowSavedButton"));
-  // Newer data may come yet.
-  REQUIRE(shown(harness, "detailsAskAgainButton"));
-  refused = false;
-  harness.click(*mov::test::item_named(harness, "detailsAskAgainButton"));
-  REQUIRE(lands());
-  CHECK(text_of(harness, "detailsFetchAge").startsWith(u"Updated "));
-  CHECK_FALSE(shown(harness, "detailsAskAgainButton"));
+  then = Then::hangs;
+  rig.details.refresh();
+  CHECK(shown(harness, "detailsChart"));
+  CHECK_FALSE(shown(harness, "detailsLoading"));
+  CHECK(shown(harness, "detailsRefreshProgress"));
+  CHECK_FALSE(shown(harness, "detailsFetchAge"));
+  CHECK(text_of(harness, "detailsSummary") ==
+        QStringLiteral("Refreshing · Starting"));
+  CHECK(height() == before);  // nothing moves
+  SECTION("Cancel leaves them") {
+    harness.click(
+        *mov::test::item_named(harness, "detailsCancelRefreshButton"));
+    CHECK_FALSE(rig.details.refreshing());
+    CHECK(text_of(harness, "detailsFetchAge").startsWith(u"Saved "));
+    CHECK_FALSE(shown(harness, "detailsNotRefreshed"));
+    CHECK(announcements.heard().empty());
+  }
+  SECTION("a failure is said under the chart, and aloud") {
+    REQUIRE(mov::test::drive_until(
+        [&] { return rig.fake.transport->hanging() > 0; }, 30s));
+    then = Then::refuses;
+    REQUIRE(rig.fake.transport->complete_all([](const HttpRequest&) {
+      return FakeResponse{.what = mov::test::providers::FakeAnswer{
+                              .status = 400, .body = "{}"}};
+    }));
+    REQUIRE(lands());
+    CHECK(shown(harness, "detailsChart"));
+    CHECK(shown(harness, "detailsNotRefreshed"));
+    const QString why = text_of(harness, "detailsNotRefreshed");
+    CHECK(why.startsWith(u"Not refreshed: "));
+    CHECK(text_of(harness, "detailsFetchAge").startsWith(u"Saved "));
+    CHECK_FALSE(shown(harness, "detailsRetryButton"));  // Refresh is above
+    REQUIRE(announcements.heard().size() == 1);
+    CHECK(announcements.heard().front().message == why);
+    then = Then::answers;
+    rig.details.refresh();
+    CHECK_FALSE(shown(harness, "detailsNotRefreshed"));
+    REQUIRE(lands());
+    CHECK(text_of(harness, "detailsFetchAge").startsWith(u"Updated "));
+  }
 }
 
 TEST_CASE("Details' messages: a station without a list offers no Retry",

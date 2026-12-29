@@ -19,4 +19,9 @@ CardShown {
     chartName: qsTr("%1 chart, %2").arg(shown.details.seriesTitle).arg(shown.details.stationName)
     chart: shown.details.chart
     hasChart: shown.details.hasChart
+    refreshNote: shown.details.refreshNote
+
+    function refresh() {
+        shown.details.refresh();
+    }
 }

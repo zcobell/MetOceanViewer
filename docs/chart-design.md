@@ -1562,9 +1562,8 @@ fetch again. The sink adopts (it never returns `SeriesFirst`) and does not throw
   set's instants, and sends nothing. `restore_range(asked, at)` settles the set at the instants it was
   saved with. Asked for again later, the same range has those instants again, as long as a member
   has a given answer of them. A first member with an answer brings the answer's instants. `refresh()`
-  and `retry(id)` ask the network. A member that gets nothing takes its answer again, and
-  `not_refreshed(id)` says why; after a refresh of a Latest range the whole set goes back, and only
-  when no member got data.
+  and `retry(id)` ask the network. What a member showed stays meanwhile, and when nothing comes
+  (`not_refreshed(id)` says why); one that showed nothing takes its answer over the set's instants.
 - `SelectionFetch` is the `Selection`/`Query` adapter over one `StationFetch`; its sink calls
   `Query::adopt`.
 - `CompareData`'s sink calls `CompareSet::adopt`.
@@ -1586,10 +1585,11 @@ Cancel, and reads `state(id)` and `range()`.
   `set_range`, `refresh`, `retry` or `cancel`, since these emit (asserted).
 - **State before signals.** A change to several members is made for all of them before the first
   signal. So at every signal the data of each `Ready` fetched member are of the range that `range()`
-  gives. **Fetched members** are all but the project stations (`view::is_fetched`, a fact of the
+  gives, but for one that waits for newer ones or got none (`refreshing(id)`, `not_refreshed(id)`).
+  **Fetched members** are all but the project stations (`view::is_fetched`, a fact of the
   member's choice; `CompareSet::any_fetched` for the set).
 - **Range.** The set has a range of its own. It is resolved from the Query's range when the first
-  member's fetch starts, and again only by `set_range` and `refresh`. A Retry and a later member
+  member's fetch starts, again by `set_range`, and by the first data that a `refresh` brings. A Retry and a later member
   reuse the instants. An empty set has no range, and the Range field is disabled then. Zooming the
   compare chart fetches nothing (D119). `CompareRange` is `SettlingRange{asked, shown}` or
   `SettledRange{asked, at}`. `shown` is the range that the fetched members have data of until then.
@@ -1600,7 +1600,8 @@ Cancel, and reads `state(id)` and `range()`.
   shares Details' `Displayed`; else it makes a display of its own, which counts toward the two at a
   time (below). It goes `Waiting`, `Displaying`, `Ready`, never `Fetching`. Its data are the whole
   file's, whatever the set's range (its `Arrival` is a `ProjectArrival`). So a new range starts it
-  again only if it failed, and a refresh only if it failed or was cancelled. A project station is
+  again only if it failed, and a refresh only if it failed or was cancelled (a set of files alone has
+  no refresh). A project station is
   therefore still `Ready` when `rangeChanged` comes, and a listener may not take that signal for an
   empty chart.
 - **A removed layer** is let go in these steps, all but the last in one call. Steps 2 and 3 do not
@@ -1620,8 +1621,12 @@ Cancel, and reads `state(id)` and `range()`.
   joins meanwhile waits for the range to settle.
 - **What a settled range starts again:** every fetched member, when the range's instants changed.
   In any case it starts the members that failed or stalled, and those whose range was not over when
-  they were fetched. `refresh` does the same at once, resolves a Latest range at the new now, and
-  starts cancelled members too.
+  they were fetched.
+- **A refresh** starts every fetched member, and the others that failed or were cancelled, over a
+  Latest range at the new now. A member with a line stays `Ready` with it (`refreshing(id)` says how
+  far the newer data are), and `range()` moves when the first newer data are shown. A second refresh
+  does nothing until all have ended (`can_refresh`). Whatever else asks again for what is shown, a
+  Retry after a refresh in vain or the same range asked for again, keeps the line in the same way.
 - **A range past now** (D121) is offered when at least one member's parameter includes
   predictions. The others keep the range, show what they have, and say "No data after today"
   in their row.
@@ -1675,10 +1680,10 @@ Cancel, and reads `state(id)` and `range()`.
   comparison covers; it holds the time that its values do cover. `standing_of(id, measure)` is a
   member's standing now, over `covered()`. The feed and the list both ask that.
 - **Cancel** ends the work for a member in each of the first three states (`can_cancel`), and
-  `stateChanged` tells it. A cancelled member is fetched again only by its Retry or by `refresh`,
+  `stateChanged` tells it. One that is refreshing keeps its line (`takes_cancel`). A cancelled member is fetched again only by its Retry or by `refresh`,
   not by a new range or a new catalog. **Retry** goes by the same rule as in Details
   (`takes_retry`): `Failed` (which includes a station without data), `Stalled`, `Cancelled`, and a
-  member that was refreshed in vain and shows its saved answer again. On any other `Ready` member it
+  member that was refreshed in vain and shows its older data. On any other `Ready` member it
   is refused: `refresh` is the way to newer data, for the whole set.
 - **Politeness.** `CompareData` has no limit of its own: every request passes the request gate,
   which lets one at a time through to NDBC and two to CO-OPS, whoever asks. The selected station
@@ -1737,7 +1742,7 @@ in slot order, in its slot's color, named after its station.
   state and the range that state was for: the range as it was asked for, and its instants. The same
   range gives `Restore`, and so do the same instants under another name. So a zoomed window stays,
   clamped, when a member lands or leaves, with another measure, other units or another zone, and
-  over a refresh, which clears the chart until the first member lands. A range over other instants,
+  over a refresh. A range over other instants,
   a change between a range and files' data, and an emptied set give the whole span (`Reset`), as in
   Details (§6.2). It makes no difference which lines were cleared in between: a project station
   keeps its line over a new range.
@@ -2558,15 +2563,15 @@ The layout is A2's (§0.4).
     Export, with the member count as its badge. It costs no row in either mode. It is there
     with an empty set too, so Compare can be found: Compare mode then shows the selected station
     as the candidate row, with Add. That is Details' "Add to compare".
-    - It fits. The header's row is 480 px: the 40 px badge, 12, the title, 12, and five buttons of
-      34. The title keeps 246 px; the ID and position line needs about 200. A longer station
+    - It fits. The header's row is 480 px: the 40 px badge, 12, the title, 12, and six buttons of
+      34. The title keeps 212 px; the ID and position line needs about 200. A longer station
       name elides and has a tooltip.
     - Checked, the button's tooltip reads "Back to <station>", or "Leave compare" when no station is
       selected. The star hides in Compare mode.
   - **Remove all (D152)** is an `IconButton` in the star's place, `compareClearButton`: "Remove all
     5 stations from compare". It shows from two stations on. At one the row's cross does the same,
     and at none there is nothing to remove. It is the leftmost, so the others do not move when it
-    comes or goes, and the row stays at five buttons. It asks nothing, and has no shortcut and no
+    comes or goes, and the row stays at six buttons. It asks nothing, and has no shortcut and no
     menu command. The expanded chart does not have it.
     - The rows go at once, without their fade.
     - The emptied card has, in the list's place over the hint, "5 stations removed from compare" and
@@ -2574,6 +2579,11 @@ The layout is A2's (§0.4).
       was closed and opened again. It is no toast, which leaves after 6 s.
     - The focus goes to Undo, and from there to the list's current row, with its ring when the
       keyboard pressed the button.
+  - **Refresh (D158)** is the button of `docs/gui-design.md` §4.7, for all stations at once. Each line
+    stays until its newer one is here. The rows say how far each is, with Cancel, beside the peak of
+    the line that is drawn, and the footer "Refreshing 3 stations". A row that got nothing keeps its
+    line, its note says "Not refreshed: …", and Retry asks for that station alone. Refresh is off
+    while anything is on its way.
     - A `Station | Compare 3` segmented control is 216 px. It fits in the bar only when Parameter
       and Datum are gone, that is in Compare mode, so Station mode would have no way in.
   - **In Compare mode** the header reads "Compare · 3 of 6 stations", the measure or quantity, and

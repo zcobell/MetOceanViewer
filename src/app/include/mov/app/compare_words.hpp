@@ -39,8 +39,11 @@ struct RowSubject {
   /// Whether the set's range goes on after today, where this station has no
   /// data (decision 121).
   bool cut_at_today;
-  /// How the network was asked for newer data in vain, when its saved ones are
-  /// shown (CompareData::not_refreshed).
+  /// How far newer data are, while the ones from before are shown
+  /// (CompareData::refreshing).
+  std::optional<OnItsWay> refreshing;
+  /// How the network was asked for newer data in vain, when the ones from
+  /// before are shown (CompareData::not_refreshed).
   std::optional<Unanswered> not_refreshed;
   /// What its station no longer offers (Member::gone).
   std::optional<view::NoLongerOffered> gone;
@@ -49,8 +52,8 @@ struct RowSubject {
 /// What a row says besides its letter and name.
 struct RowText {
   /// The second line, part by part: the source, and of a drawn line the datum
-  /// and the interval, else `state`. A state that names the source stands for
-  /// it.
+  /// and the interval, or how far newer data are; else `state`. A state that
+  /// names the source stands for it.
   QStringList parts;
   /// The highest value, or a residual's largest, with the digits of its series;
   /// when (time_text); and which of the two it is ("peak", "largest"). Empty
@@ -107,6 +110,9 @@ struct RowText {
 
 /// "3 of 4 stations loaded": of `members`, those that answered.
 [[nodiscard]] QString loaded(std::size_t answered, std::size_t members);
+
+/// "Refreshing 2 stations": newer data of so many are on their way.
+[[nodiscard]] QString refreshing(std::size_t stations);
 
 /// What stands in the chart's place while no member has a line.
 [[nodiscard]] QString no_chart(bool loading);

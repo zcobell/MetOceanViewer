@@ -110,10 +110,6 @@ class SavedAnswers : public QObject {
  Q_SIGNALS:
   /// The answers are another session's.
   void replaced();
-  /// newer_came() took an answer from someone, so find() may give less than
-  /// before. It comes from the middle of the asker's work: connect to it
-  /// queued.
-  void newerCame();
 
  private:
   [[nodiscard]] const view::UsgsAnswer* site_of(

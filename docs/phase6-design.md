@@ -649,9 +649,8 @@ Open, is given to the three that fetch. Each asks it at the one place where it w
   and when none has it any more.
 - **USGS** menus are made from `site`, so the parameter can be changed; another parameter fetches.
 
-**When it ends.** Refresh and Retry ask the network, whatever the table has. When they bring nothing,
-Details shows the error as always, with "Show the saved data"; Compare shows the saved answer again,
-and the row says why. Another question (another station, product, datum or range) fetches as usual,
+**When it ends.** Refresh and Retry ask the network, whatever the table has. The saved answer is shown
+until something better is here. When nothing comes it stays, and Details and the row say why. Another question (another station, product, datum or range) fetches as usual,
 and coming back to the first gives the saved answer again. When a new catalog no longer offers the
 saved product or datum, the choice falls to the default as today; that is another question, so it is
 fetched, and a note says which product is gone, in Details and in the compared station's row. It is
@@ -692,16 +691,14 @@ with its own answer; Refresh, its failure, and the way back; a product that is g
   ones, the Range field shows those days instead of the preset's name, and the footer says "Saved
   …", the time of the oldest answer shown. "Fetch range" over the same range asks again for the
   members whose answer stopped short of it, as in Details.
-- **A Refresh of Compare** over a Latest range asks for the instants of now. If no station gets
-  data, by failure or Cancel, the set goes back to the session's instants and every station to its
-  answer, if one of them has one. Once one station has its data the set stays at now: a station that
-  failed shows its error, since its answer is over other instants and would be drawn beside data of
-  another time. Over a fixed range, and after a Retry, each station goes back for itself. "No data"
-  counts as nothing.
-- **What was asked for in vain can be asked for again.** A station that went back to its answer offers
-  Retry in its row, and Details beside "Saved …", after "Show the saved data" or a Cancel.
-- **The seam for a Refresh button** is `SelectionFetch::retry()` and `CompareData::refresh()`. Both are
-  complete and tested; whether there is a button, and where, is the owner's to decide.
+- **A Refresh of Compare** over a Latest range asks for the instants of now. The set's instants, and
+  so the chart's span, move with the first data that come; when none do, nothing moves. Every line
+  stays until its newer one is here. A station that gets nothing keeps its line, of the older instants
+  beside the newer ones of the others, and its row says "Not refreshed: …" with Retry. (Until D158 it
+  lost the line and showed the error.) A station that joins during a refresh starts over the set's
+  instants, and again when these move.
+- **The Refresh button** (D158) is `Details::refresh()` and `CompareData::refresh()`: `docs/gui-design.md`
+  §4.7. It took the place of Details' "Show the saved data" and of the Retry beside "Saved …".
 - **What does not count** in a question, besides the NDBC column: who chose the datum, and the datum
   of a product that takes none. Neither changes a request.
 - **Several answers to one question** may differ in their instants (Details' and Compare's of one

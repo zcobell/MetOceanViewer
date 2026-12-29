@@ -40,6 +40,9 @@ Menu {
         command: menu.actions.compareStations
     }
     CommandRow {
+        command: menu.actions.refresh
+    }
+    CommandRow {
         command: menu.actions.exportData
     }
     MenuSeparator {}

@@ -484,10 +484,10 @@ inline void open_popup(QObject& popup) {
 }
 
 /// Opens `popup` from the keyboard: Tab until `opener` has the focus (at
-/// most ten times), then Space, which opens it; waits until it is open.
+/// most twelve times), then Space, which opens it; waits until it is open.
 inline void open_from_keyboard(QuickHarness& harness, const QQuickItem& opener,
                                const QObject& popup) {
-  for (int tabs = 0; tabs < 10 and not opener.hasActiveFocus(); ++tabs) {
+  for (int tabs = 0; tabs < 12 and not opener.hasActiveFocus(); ++tabs) {
     tab(harness);
   }
   REQUIRE(opener.hasActiveFocus());

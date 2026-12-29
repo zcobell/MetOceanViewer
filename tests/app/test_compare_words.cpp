@@ -7,6 +7,7 @@
 
 #include <QLocale>
 #include <QString>
+#include <QStringList>
 #include <QTimeZone>
 #include <catch2/catch_test_macros.hpp>
 #include <optional>
@@ -56,6 +57,7 @@ namespace view = mov::view;
                    .source = QStringLiteral("NOAA CO-OPS"),
                    .published = published,
                    .cut_at_today = cut_at_today,
+                   .refreshing = std::nullopt,
                    .not_refreshed = std::nullopt,
                    .gone = std::nullopt},
                   QLocale::c(), QTimeZone::utc(), chart::t0);
@@ -152,6 +154,7 @@ TEST_CASE("a row notes what was asked for in vain", "[app][compare_words]") {
       .source = QStringLiteral("NOAA CO-OPS"),
       .published = view::Published::at_once,
       .cut_at_today = false,
+      .refreshing = std::nullopt,
       .not_refreshed = app::Unanswered{app::Cancelled{}},
       .gone = std::nullopt};
   const auto note = [&subject] {
@@ -168,6 +171,33 @@ TEST_CASE("a row notes what was asked for in vain", "[app][compare_words]") {
   subject.not_refreshed.reset();
   subject.gone = core::coops::Datum::navd88;
   CHECK(note() == "No longer offers NAVD88 · Predicted only");
+}
+
+TEST_CASE("a row whose newer data are on their way says how far they are",
+          "[app][compare_words]") {
+  app::compare_words::RowSubject subject{
+      .standing = app::Drawn{.series = chart::shown(chart::gauge_specs()[0])},
+      .range = std::nullopt,
+      .measure = Measure::observed,
+      .source = QStringLiteral("NOAA CO-OPS"),
+      .published = view::Published::at_once,
+      .cut_at_today = false,
+      .refreshing = std::nullopt,
+      .not_refreshed = std::nullopt,
+      .gone = std::nullopt};
+  const auto text = [&subject] {
+    return row_text(subject, QLocale::c(), QTimeZone::utc(), chart::t0);
+  };
+  const RowText before = text();
+  subject.refreshing = app::OnItsWay{app::Waiting{}};
+  CHECK(text().parts ==
+        QStringList{QStringLiteral("NOAA CO-OPS"), said(app::Waiting{}).state});
+  // The value and its time are the line's, which stays.
+  CHECK(text().peak == before.peak);
+  CHECK(text().peak_time == before.peak_time);
+  CHECK(text().state == before.state);
+  CHECK(app::compare_words::refreshing(1) == "Refreshing 1 station");
+  CHECK(app::compare_words::refreshing(3) == "Refreshing 3 stations");
 }
 
 TEST_CASE("the oldest saved data name the comparison's age",
@@ -199,6 +229,7 @@ TEST_CASE("the peak is of the set's range", "[app][compare_words]") {
                      .source = QStringLiteral("NOAA CO-OPS"),
                      .published = view::Published::at_once,
                      .cut_at_today = false,
+                     .refreshing = std::nullopt,
                      .not_refreshed = std::nullopt,
                      .gone = std::nullopt},
                     QLocale::c(), QTimeZone::utc(), now);

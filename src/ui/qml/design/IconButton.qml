@@ -23,6 +23,16 @@ import QtQuick.Templates as T
 //
 //     IconButton { glyph: Icons.star; checkable: true; fillsWhenChecked: true
 //                  filledColor: Tokens.warning; text: qsTr("Favorite") }
+//
+// A click or a key asks for what the button does (`requested`). With an
+// `unavailableReason` it is drawn disabled but keeps its tab stop and the
+// focus, as a FieldButton does: its tooltip says the reason, on a press too,
+// and screen readers hear it as its description. For a button that is off for a
+// while under its own press, or whose reason is not to be seen beside it.
+//
+//     IconButton { glyph: Icons.refresh; text: qsTr("Refresh")
+//                  unavailableReason: details.refreshNote
+//                  onRequested: details.refresh() }
 T.AbstractButton {
     id: control
 
@@ -32,6 +42,12 @@ T.AbstractButton {
     property color filledColor: Tokens.textAccent
     // A count shown at the icon's corner; none when 0.
     property int badge: 0
+    // Why the button does nothing now; empty while it does.
+    property string unavailableReason: ""
+    readonly property bool available: control.unavailableReason === ""
+
+    // The button was pressed while it is available.
+    signal requested
 
     // Hovered or focused from the keyboard: the tooltip opens, after its
     // delay. Escape closes it until this turns false and true again.
@@ -40,7 +56,7 @@ T.AbstractButton {
     implicitWidth: Tokens.controlHeight
     implicitHeight: Tokens.controlHeight
     padding: 0
-    opacity: control.enabled ? 1 : Tokens.disabledOpacity
+    opacity: control.enabled && control.available ? 1 : Tokens.disabledOpacity
     // Click focus on every platform: Qt gives buttons Qt.TabFocus on macOS,
     // where a click would not focus one, and FocusReturn would have
     // nothing to give back to (the checklist of gui-design §6.4).
@@ -48,7 +64,17 @@ T.AbstractButton {
 
     // Qt names a checkable button a check box.
     Accessible.role: Accessible.Button
+    Accessible.description: control.unavailableReason
 
+    onClicked: {
+        if (control.available) {
+            // Its text may be about to change under the pointer.
+            toolTip.close();
+            control.requested();
+        } else {
+            toolTip.visible = true;
+        }
+    }
     // Set, not bound, so that Escape can close it.
     onToolTipWantedChanged: toolTip.visible = control.toolTipWanted
 
@@ -116,6 +142,6 @@ T.AbstractButton {
     ToolTip {
         id: toolTip
 
-        text: control.text
+        text: control.available ? control.text : control.unavailableReason
     }
 }

@@ -621,11 +621,184 @@ TEST_CASE("a refresh moves a Latest range on, and leaves a fixed one",
   rig.time.advance(CompareData::range_settle);
   REQUIRE(rig.land());
   const std::size_t before = rig.sent();
+  const CompareRange fixed = rig.range();
   rig.time.advance(1h);
   rig.compare->refresh();
   rig.turn();
   CHECK(rig.shows<Drawn>(id));
-  CHECK(rig.sent() == before);
+  REQUIRE(rig.land());
+  CHECK(rig.sent() == before);  // days long over: the cache has them
+  CHECK(rig.fetched(id).fetched == rig.time.now());
+  CHECK(rig.range() == fixed);
+}
+
+namespace {
+
+/// What `id` shows.
+[[nodiscard]] std::shared_ptr<const mov::app::Displayed> shown_by(
+    const Rig& rig, MemberId id) {
+  return rig.ready(id).shown;
+}
+
+/// Answers every request that waits until `done`.
+[[nodiscard]] bool answer_until(Rig& rig, const auto& done) {
+  return mov::test::drive_until(
+      [&] {
+        std::ignore = rig.fake.transport->complete_all(answer);
+        rig.turn();  // a member may start again
+        return done();
+      },
+      30s);
+}
+
+}  // namespace
+
+TEST_CASE("the lines stay until a refresh brings the newer ones",
+          "[app][compare_data][refresh]") {
+  bool late = false;
+  Rig rig{[&late](const HttpRequest& r) { return late ? hang(r) : answer(r); }};
+  const MemberId gauge = rig.landed(pensacola());
+  const MemberId site = rig.landed(river());
+  const auto shown = shown_by(rig, gauge);
+  const auto of_site = shown_by(rig, site);
+  const CompareRange before = rig.range();
+  const std::size_t sent = rig.sent();
+  CHECK(rig.compare->can_refresh());
+  // The range moves with the first of the newer data, not before.
+  bool alone = false;
+  QObject::connect(rig.compare.get(), &CompareData::rangeChanged, &rig.context,
+                   [&] {
+                     alone = alone or (shown_by(rig, gauge) == shown and
+                                       shown_by(rig, site) == of_site);
+                   });
+  late = true;
+  rig.time.advance(1h);
+  rig.compare->refresh();
+  CHECK(rig.refreshes<Waiting>(gauge));
+  CHECK_FALSE(rig.compare->can_refresh());
+  rig.compare->refresh();  // a double click
+  rig.turn();
+  CHECK(rig.refreshes<Fetching>(gauge));
+  CHECK(rig.refreshes<Fetching>(site));
+  CHECK(shown_by(rig, gauge) == shown);
+  CHECK(rig.range() == before);
+
+  SECTION("both") {
+    REQUIRE(answer_until(rig, [&] {
+      return not rig.on_its_way(gauge) and not rig.on_its_way(site);
+    }));
+    CHECK(shown_by(rig, site) != of_site);
+    // One fetch for each; the site's list of series is in the cache.
+    CHECK(rig.sent() == 2 * sent - 1);
+  }
+  SECTION("one that joins meanwhile is of the newer ones too") {
+    const MemberId joined = rig.add(panama_city());
+    rig.turn();
+    CHECK(rig.shows<Fetching>(joined));
+    REQUIRE(answer_until(rig, [&] {
+      return not rig.on_its_way(gauge) and not rig.on_its_way(site) and
+             not rig.on_its_way(joined);
+    }));
+    CHECK(rig.fetched(joined).requested ==
+          core::range_at(rig.query.request().range, rig.time.now()));
+  }
+  SECTION("other units meanwhile, for the lines from before as well") {
+    rig.display.chooseUnits(1);
+    REQUIRE(mov::test::drive_until(
+        [&] { return rig.ready(gauge).inputs == rig.inputs(); }, 30s));
+    CHECK(rig.refreshes<Fetching>(gauge));
+    REQUIRE(answer_until(rig, [&] { return not rig.on_its_way(gauge); }));
+    CHECK(rig.ready(gauge).inputs == rig.inputs());
+  }
+  CHECK(shown_by(rig, gauge) != shown);
+  CHECK(instants_of(rig.range()) ==
+        core::range_at(rig.query.request().range, rig.time.now()));
+  CHECK(rig.compare->not_refreshed(gauge) == nullptr);
+  CHECK_FALSE(alone);
+}
+
+TEST_CASE("a refresh in vain keeps the lines and says why",
+          "[app][compare_data][refresh]") {
+  bool broken = false;
+  Rig rig{[&broken](const HttpRequest& r) {
+    return broken ? json("no", 403) : answer(r);
+  }};
+  const MemberId id = rig.landed(pensacola());
+  const auto shown = shown_by(rig, id);
+  const CompareRange before = rig.range();
+  broken = true;
+  rig.time.advance(1h);
+  rig.compare->refresh();
+  rig.turn();
+  REQUIRE(rig.land());
+  CHECK(shown_by(rig, id) == shown);
+  CHECK(rig.range() == before);
+  const mov::app::Unanswered* const why = rig.compare->not_refreshed(id);
+  REQUIRE(why != nullptr);
+  CHECK(std::holds_alternative<Failed>(*why));
+  // Its own Retry asks for the days until now as well.
+  broken = false;
+  REQUIRE(rig.compare->takes_retry(id));
+  rig.compare->retry(id);
+  CHECK(rig.compare->not_refreshed(id) == nullptr);
+  rig.turn();
+  REQUIRE(rig.land());
+  CHECK(rig.fetched(id).requested ==
+        core::range_at(rig.query.request().range, rig.time.now()));
+  CHECK(instants_of(rig.range()) == rig.fetched(id).requested);
+}
+
+TEST_CASE("what else is asked during a refresh ends it",
+          "[app][compare_data][refresh]") {
+  bool late = false;
+  Rig rig{[&late](const HttpRequest& r) { return late ? hang(r) : answer(r); }};
+  const MemberId id = rig.landed(pensacola());
+  const auto shown = shown_by(rig, id);
+  const CompareRange before = rig.range();
+  late = true;
+  rig.time.advance(1h);
+  rig.compare->refresh();
+  rig.turn();
+  REQUIRE(rig.refreshes<Fetching>(id));
+  SECTION("Cancel: the line is left as it was") {
+    rig.compare->cancel(id);
+    CHECK_FALSE(rig.on_its_way(id));
+    CHECK(shown_by(rig, id) == shown);
+    CHECK(rig.range() == before);
+    CHECK(rig.compare->can_refresh());
+  }
+  SECTION("another range: the line is of no use") {
+    rig.compare->set_range(settled_range());
+    CHECK(shown_by(rig, id) == shown);
+    rig.time.advance(CompareData::range_settle);
+    CHECK(rig.shows<Fetching>(id));
+    REQUIRE(answer_until(rig, [&] { return not rig.on_its_way(id); }));
+    CHECK(rig.fetched(id).requested == settled_range().range);
+  }
+  SECTION("another datum: so it is") {
+    install_pensacola(rig, R"({"observed": ["six_minute"],
+      "datums_offered": ["MLLW"], "datums": {"MLLW": -0.188}})");
+    rig.turn();
+    CHECK(rig.shows<Fetching>(id));
+    REQUIRE(answer_until(rig, [&] { return not rig.on_its_way(id); }));
+    CHECK(shown_by(rig, id) != shown);
+  }
+  SECTION("it leaves") {
+    rig.set.remove(id);
+    CHECK(rig.compare->range() == nullptr);
+    CHECK(rig.idle());
+  }
+}
+
+TEST_CASE("files alone are not refreshed", "[app][compare_data][refresh]") {
+  Rig rig{answer};
+  CHECK_FALSE(rig.compare->can_refresh());
+  const MemberId id = rig.landed(project_station(rig));
+  CHECK_FALSE(rig.compare->can_refresh());
+  const int changes = rig.changes[id];
+  rig.compare->refresh();
+  rig.turn();
+  CHECK(rig.changes[id] == changes);
 }
 
 TEST_CASE("a refresh asks again for what is missing or went on",
@@ -662,8 +835,10 @@ TEST_CASE("a refresh asks again for what is missing or went on",
     REQUIRE(rig.land());
     CHECK(rig.shows<Drawn>(gauge));
     CHECK(rig.fetched(gauge).requested == settled_range().range);
-    CHECK(rig.changes[site] == site_changes);
-    CHECK(rig.sent() == before + 2);  // observed and predicted
+    // What is there is asked for again by the user's word alone.
+    CHECK((rig.changes[site] == site_changes) == not by_refresh);
+    // Observed and predicted; the site's are in the cache.
+    CHECK(rig.sent() == before + 2);
   }
   SECTION("a range that went on after they were fetched") {
     broken = false;
@@ -1717,15 +1892,22 @@ class OldOverNewer {
   /// The state of `member` changed to `state`. False: the answer it shows is
   /// older than data that were shown before it was taken.
   [[nodiscard]] bool observe(const Member& member, const MemberState& state) {
+    if (const auto* const newer = rig_->compare->refreshing(member.id)) {
+      // What is shown was judged when it came.
+      if (std::holds_alternative<Displaying>(*newer)) {
+        coming_.try_emplace(member.id, now());
+      } else {
+        coming_.erase(member.id);
+      }
+      return true;
+    }
+    const auto coming = coming_.extract(member.id);
     if (std::holds_alternative<Waiting>(state) or
         std::holds_alternative<Fetching>(state)) {
       taken_.erase(member.id);
       return true;
     }
-    const Taken& taken =
-        taken_
-            .try_emplace(member.id, Taken{.newer = newer_, .session = session_})
-            .first->second;
+    Taken& taken = taken_.try_emplace(member.id, now()).first->second;
     const auto* const ready = std::get_if<Ready>(&state);
     if (ready == nullptr) {
       return true;
@@ -1733,6 +1915,13 @@ class OldOverNewer {
     const auto* const f =
         std::get_if<mov::app::FetchedArrival>(&ready->arrival);
     const SharedAnswer saved = f != nullptr ? mov::app::saved_in(*f) : nullptr;
+    const Source source{
+        .saved = saved.get(),
+        .fetched = f != nullptr ? std::optional{f->fetched} : std::nullopt};
+    if (taken.source and *taken.source != source) {
+      taken = coming.empty() ? now() : coming.mapped();
+    }
+    taken.source = source;
     const bool holds =
         saved == nullptr or
         not std::ranges::contains(
@@ -1743,15 +1932,27 @@ class OldOverNewer {
 
   /// Whether what member `id` shows was taken in the session that is open.
   [[nodiscard]] bool of_this_session(MemberId id) const {
-    return taken_.at(id).session == session_;
+    const auto taken = taken_.find(id);
+    return taken != taken_.end() and taken->second.session == session_;
   }
 
  private:
   using Newer = std::vector<std::pair<view::Question, core::TimeRange>>;
+  /// Tells the data of a member from those that take their place.
+  struct Source {
+    const void* saved;
+    std::optional<core::Time> fetched;
+    friend bool operator==(const Source&, const Source&) = default;
+  };
   struct Taken {
     Newer newer;
     int session;
+    std::optional<Source> source = std::nullopt;
   };
+
+  [[nodiscard]] Taken now() const {
+    return {.newer = newer_, .session = session_};
+  }
 
   /// `came_in`: the session that was open when `arrival` came.
   void note(const mov::app::Arrival& arrival, const view::SavedChoice& choice,
@@ -1768,7 +1969,9 @@ class OldOverNewer {
   Newer newer_;
   int session_ = 0;
   int details_session_ = 0;
+  /// Of what a member shows, and of the newer data that wait for a display.
   std::map<MemberId, Taken> taken_;
+  std::map<MemberId, Taken> coming_;
 };
 
 [[nodiscard]] unsigned stress_seed() {
@@ -2037,7 +2240,10 @@ TEST_CASE("compared stations come and go at random points",
       if (const auto* const ready = std::get_if<Ready>(state)) {
         expect(station_of(ready->arrival) == view::station_of(member->choice),
                "another station's data");
-        expect(range != nullptr and
+        expect(range != nullptr, "data without a range");
+        expect(rig.compare->refreshing(member->id) != nullptr or
+                   rig.compare->not_refreshed(member->id) != nullptr or
+                   range == nullptr or
                    requested_of(ready->arrival) ==
                        (view::is_fetched(member->choice) ? instants_of(*range)
                                                          : std::nullopt),
@@ -2064,7 +2270,9 @@ TEST_CASE("compared stations come and go at random points",
         expect(old_over_newer.observe(*member, *state),
                "a saved answer over newer data");
         if (const auto* const ready = std::get_if<Ready>(state)) {
-          ++landed;
+          if (rig.compare->refreshing(id) == nullptr) {
+            ++landed;
+          }
           const auto* const f =
               std::get_if<mov::app::FetchedArrival>(&ready->arrival);
           const SharedAnswer saved =
@@ -2075,9 +2283,12 @@ TEST_CASE("compared stations come and go at random points",
               not is_of_session(f->asked, f->requested)) {
             past.push_back(f->asked);
           }
-          expect(ready->inputs == mov::app::display_inputs(
-                                      rig.display.choice(),
-                                      view::station_choice(member->choice)),
+          // What waits for newer data is told of before it has other units.
+          expect(rig.compare->refreshing(id) != nullptr or
+                     rig.compare->not_refreshed(id) != nullptr or
+                     ready->inputs == mov::app::display_inputs(
+                                          rig.display.choice(),
+                                          view::station_choice(member->choice)),
                  "a display of other inputs");
         }
         // One in six acts from here, but not without end.
@@ -2118,6 +2329,13 @@ TEST_CASE("compared stations come and go at random points",
   rig.time.advance(CompareData::range_settle);
   CHECK(rig.land());
   rig.compare->refresh();
+  // Of files alone each is asked for itself.
+  std::ranges::for_each(CompareSet::Members{rig.set.members()},
+                        [&rig](const auto& member) {
+                          if (member) {
+                            rig.compare->retry(member->id);
+                          }
+                        });
   rig.turn();
   REQUIRE(rig.land());
   REQUIRE(mov::test::drive_until(

@@ -806,7 +806,8 @@ void stress(Rig& rig, int count, unsigned delay_seed = 0,
                                           : answers);
         break;
       case 4:
-        rig.fetch->show_saved();
+        rig.fetch->retry();
+        rig.fetch->cancel();
         break;
       default:
         rig.selection.select(stations[which(rng)]);
@@ -938,7 +939,7 @@ TEST_CASE("a saved answer ends a fetch at every point of it",
     rig.select(pensacola());
     rig.fetch->retry();
     CHECK(rig.fetch->loading());
-    CHECK(rig.fetch->has_saved());
+    CHECK(rig.fetch->asks_again());
     rig.fetch->cancel();
     CHECK(rig.record.outcomes.size() == 2);
     CHECK(restored() == level);
@@ -1029,9 +1030,48 @@ TEST_CASE("a slot of Restored goes on at once",
     give();
     rig.turn();
     CHECK(rig.fetch->loading());
-    CHECK_FALSE(rig.fetch->has_saved());
     rig.fetch->cancel();
     CHECK(rig.record.last<Cancelled>() != nullptr);
+  }
+  check_clean(rig);
+}
+
+TEST_CASE("which fetch asks for what is shown again",
+          "[app][selection_fetch][saved_answers]") {
+  const SharedAnswer level = empty_answer(pensacola());
+  bool refused = false;
+  Rig rig{[&refused](const HttpRequest& r) {
+    return refused ? json("no", 403) : answer(r);
+  }};
+  rig.select(pensacola());
+  CHECK_FALSE(rig.fetch->asks_again());
+  REQUIRE(rig.settle());
+  rig.fetch->retry();
+  CHECK(rig.fetch->asks_again());
+  REQUIRE(rig.settle());
+  SECTION("not another datum, nor the first one after it") {
+    rig.query.chooseDatum(0);
+    rig.turn();
+    CHECK_FALSE(rig.fetch->asks_again());
+    rig.query.start_with(view::from_saved(level->asked().choice));
+    rig.turn();
+    CHECK_FALSE(rig.fetch->asks_again());
+  }
+  SECTION("not another selection") {
+    rig.select(buoy());
+    CHECK_FALSE(rig.fetch->asks_again());
+  }
+  SECTION("a fetch in vain of what is not shown gives the saved answer") {
+    rig.select(buoy());
+    REQUIRE(rig.settle());
+    refused = true;
+    rig.saved.replace({level});
+    rig.selection.select(pensacola());
+    rig.fetch->retry();  // in the same turn: the answer was not given yet
+    REQUIRE(rig.settle());
+    const auto* const r = rig.record.last<Restored>();
+    REQUIRE(r != nullptr);
+    CHECK(r->answer == level);
   }
   check_clean(rig);
 }
@@ -1044,16 +1084,17 @@ TEST_CASE("a catalog that lands during a retry",
   rig.select(pensacola());
   REQUIRE(rig.record.last<Restored>() != nullptr);
   rig.fetch->retry();
-  // Without a list nobody can be asked; the answer is there to show.
+  // Without a list nobody can be asked: it is said, and the answer that is
+  // shown stays.
   CHECK(rig.record.last<Unlisted>() != nullptr);
-  CHECK(rig.fetch->has_saved());
+  CHECK(rig.fetch->asks_again());
   // The user still waits for newer data: the list does not bring the old ones.
   rig.layers.install<Coops>(layer_of<Coops>(coops_stations()));
   rig.turn();
   CHECK(rig.fetch->loading());
   REQUIRE(rig.settle());
   CHECK(rig.record.last<Fetched>() != nullptr);
-  CHECK_FALSE(rig.fetch->has_saved());
+  CHECK(rig.saved.find(level->asked()) == nullptr);
   check_clean(rig);
 }
 
@@ -1090,7 +1131,7 @@ TEST_CASE("Fetch asks for what a saved answer did not reach",
   SECTION("past the time it was fetched") {
     ask(rig, over(test_now() - 24h, test_now() + 24h));
     CHECK(rig.fetch->loading());
-    CHECK(rig.fetch->has_saved());
+    CHECK(rig.fetch->asks_again());
     rig.fetch->cancel();
     CHECK(rig.record.last<Restored>() != nullptr);
   }

@@ -44,6 +44,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <initializer_list>
@@ -1999,6 +2000,83 @@ TEST_CASE("Screenshots of the compared stations",
   rig.shoot("compare-cleared-selected.png", cards_quiet);
   state.selection()->clear();
   shoot_all("compare-cleared");
+}
+
+// Saves, as above, a Refresh in Details and in Compare mode, each also at
+// 960 × 600 with "-small", {light,dark}:
+// - refresh-details, refresh-compare: under way, over the data from before;
+// - refresh-details-vain, refresh-compare-vain: it brought nothing.
+TEST_CASE("Screenshots of a refresh", "[screenshot][chart_window][compare]") {
+  enum class Then : std::uint8_t { answers, hangs, refuses };
+  auto then = std::make_shared<Then>(Then::answers);
+  PictureRig rig{[then, recorded = ComparedAnswers{}](
+                     const mov::test::providers::HttpRequest& r) {
+                   switch (*then) {
+                     case Then::hangs:
+                       return mov::test::providers::hang(r);
+                     case Then::refuses:
+                       return mov::test::providers::json("no", 403);
+                     case Then::answers:
+                       break;
+                   }
+                   return recorded(r);
+                 },
+                 mov::test::ui::gauge_time};
+  mov::app::AppState& state = rig.state();
+  using Theme = mov::app::Appearance::Theme;
+  const auto shoot_all = [&](const std::string& name) {
+    const auto shot = [&](const std::string& file) {
+      rig.shoot((file + ".png").c_str(), cards_quiet);
+    };
+    rig.window().resize(1280, 800);
+    shot(name + "-light");
+    rig.window().resize(960, 600);
+    shot(name + "-small-light");
+    rig.set_theme(Theme::Dark);
+    shot(name + "-small-dark");
+    rig.window().resize(1280, 800);
+    shot(name + "-dark");
+    rig.set_theme(Theme::Light);
+  };
+  const auto until = [](const auto& done) {
+    REQUIRE(mov::test::drive_until(done, 30s));
+  };
+  state.query()->chooseRange(last_3_days);
+  rig.select(coops("8729840"));
+  mov::app::Details& details = *state.details();
+
+  *then = Then::hangs;
+  details.refresh();
+  until([&] { return details.progressKnown(); });
+  shoot_all("refresh-details");
+  details.cancel();
+  *then = Then::refuses;
+  details.refresh();
+  until([&] { return not details.notRefreshed().isEmpty(); });
+  shoot_all("refresh-details-vain");
+
+  *then = Then::answers;
+  mov::app::ComparePanel& panel = *state.comparePanel();
+  for (const char* const station : {"8729840", "8735180", "8729108"}) {
+    state.compare().set().add(coops(station));
+  }
+  panel.setComparing(true);
+  until([&] { return panel.allLoaded() and panel.hasChart(); });
+  *then = Then::hangs;
+  panel.refresh();
+  until([&] {
+    return panel.data(panel.index(0), mov::app::ComparePanel::DetailRole)
+        .toString()
+        .contains(u"requests");
+  });
+  shoot_all("refresh-compare");
+  for (int row = 0; row < panel.count(); ++row) {
+    panel.cancel(row);
+  }
+  *then = Then::refuses;
+  panel.refresh();
+  until([&] { return panel.allLoaded(); });
+  shoot_all("refresh-compare-vain");
 }
 
 // Saves, as above, the comparison over the window (docs/chart-design.md §7.2,
