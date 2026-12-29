@@ -146,8 +146,8 @@ TEST_CASE("stations_here: a smaller marker inside a larger one is on it",
                           buoy("41002", screen.location(5, 0))});
   const std::array stations{screen.location(7.4, 0), screen.location(7.6, 0)};
   const auto files = view::build_project_payload(view::LayerId{1}, stations);
-  const std::array layers{ndbc_layer(p),
-                          view::PickLayer{view::ProjectPickLayer{files}}};
+  const std::array layers{
+      ndbc_layer(p), view::PickLayer{view::ProjectPickLayer{.payload = files}}};
   // The project's stations are drawn over the catalogs'.
   CHECK(view::stations_here(layers, buoy_ref("41001"), screen.point(0, 0),
                             scale) ==
@@ -175,8 +175,8 @@ TEST_CASE("stations_here: only what is drawn, but always the station itself",
                                    scale)) == Ids{"41001"});
   const std::array files_at{screen.location(1, 0)};
   const auto files = view::build_project_payload(view::LayerId{1}, files_at);
-  const std::array layers{hidden[0],
-                          view::PickLayer{view::ProjectPickLayer{files}}};
+  const std::array layers{
+      hidden[0], view::PickLayer{view::ProjectPickLayer{.payload = files}}};
   CHECK(ids_of(view::stations_here(layers, buoy_ref("41001"),
                                    screen.point(0, 0), scale)) ==
         Ids{"41001", "project 0"});
@@ -234,8 +234,9 @@ TEST_CASE("stations_here is what the rule says of every station",
     }
     const auto p = payload(entries);
     const auto files = view::build_project_payload(view::LayerId{1}, stations);
-    const std::array layers{ndbc_layer(p),
-                            view::PickLayer{view::ProjectPickLayer{files}}};
+    const std::array layers{
+        ndbc_layer(p),
+        view::PickLayer{view::ProjectPickLayer{.payload = files}}};
     std::size_t together = 0;
     for (const Placed& w : placed) {
       const Ids expected = core::filter_map(
