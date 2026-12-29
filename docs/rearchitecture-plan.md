@@ -1254,8 +1254,8 @@ style A). The mockups are not in the repository.
      line too dense for its pattern is drawn solid, as a predicted one is. Marker shapes are not a
      choice: a shape says what a station is.
 157. **A gauge on a datum of the run goes before a nearer one without (decided 2026-12-29,
-     owner),** among the gauges within the tolerance and in the same step of the rule (D131). Without
-     a common datum there are no statistics (D135).
+     owner),** among the gauges within the tolerance and in the same step of the pairing rule
+     (`docs/phase6-design.md` §3.4). Without a common datum there are no statistics (D135).
 158. **Details and Compare have a Refresh button (decided 2026-12-29, owner),** which fetches again
      what is shown. A reopened session shows its saved answers, and needs it.
 159. **A reopened session keeps the picked CO-OPS datum (decided 2026-12-29, owner)** for the
