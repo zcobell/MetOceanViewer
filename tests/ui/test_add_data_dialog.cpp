@@ -156,8 +156,9 @@ TEST_CASE("Add data's dialog by keys and to a screen reader",
   harness.press_key(Qt::Key_Left);
   CHECK(rig.add().marks()->unitIndex() == 0);
   CHECK(tab_through(harness, 5) ==
-        QStringList{QStringLiteral("More"), QStringLiteral("Add more…"), QStringLiteral("Close"),
-                    QStringLiteral("Add all"), QStringLiteral("Add")});
+        QStringList{QStringLiteral("More"), QStringLiteral("Add more…"),
+                    QStringLiteral("Close"), QStringLiteral("Add all"),
+                    QStringLiteral("Add")});
   harness.press_key(Qt::Key_Return);
   // The next one's options are complete: Add keeps the focus.
   CHECK(rig.add().selected()->row() == 2);

@@ -336,7 +336,8 @@ TEST_CASE("the classes are edited in the unit of the file",
   CHECK(rig.form.limits()->unit() == QStringLiteral("ft"));
   const core::ErrorClasses defaults =
       core::ErrorClasses::defaults(core::MarkUnit::foot);
-  REQUIRE(std::cmp_equal(rig.form.limits()->texts().size(), defaults.breaks().size()));
+  REQUIRE(std::cmp_equal(rig.form.limits()->texts().size(),
+                         defaults.breaks().size()));
   CHECK(rig.form.limits()->problemAt() == -1);
   CHECK(rig.form.limits()->classAt(0).ramp() == 0);
   CHECK(rig.form.limits()->classAt(7).ramp() == 7);

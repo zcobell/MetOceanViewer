@@ -41,8 +41,7 @@ TEST_CASE("marks start with the user's classes for new layers in their unit",
         core::ErrorClasses::meters_default());
 }
 
-TEST_CASE("a form of marks is complete with its classes",
-          "[view][add_form]") {
+TEST_CASE("a form of marks is complete with its classes", "[view][add_form]") {
   view::MarksForm form{.unit = core::MarkUnit::foot,
                        .classes = core::ErrorClasses::feet_default()};
   const auto plan = view::complete(form);

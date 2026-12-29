@@ -143,8 +143,7 @@ struct Rig {
   mov::app::ProjectLayerListModel projects;
   mov::app::NotificationListModel toasts{time};
   Display display{time};
-  AddData add{queue, projects, toasts, time, display.setting,
-              display.settings};
+  AddData add{queue, projects, toasts, time, display.setting, display.settings};
 
   [[nodiscard]] const std::vector<mov::app::AddFile>& files() {
     return add.files()->files();
@@ -403,8 +402,8 @@ TEST_CASE("destroying Add data with files under way stops them",
   const auto holding = queue.read(spinner.reader());
   REQUIRE(mov::test::drive_until([&] { return spinner.started->load(); }, 30s));
   {
-    AddData add{queue, projects, toasts, time, display.setting,
-              display.settings};
+    AddData add{queue, projects,        toasts,
+                time,  display.setting, display.settings};
     add.addFiles({fixture_url("io/imeds/msl_small.imeds")});
   }
   *spinner.released = true;
@@ -557,8 +556,8 @@ TEST_CASE("destroying Add data with a read or a build in flight",
     pool.hold(2);
     REQUIRE(mov::test::drive_until([&] { return pool.holding() == 2; }, 30s));
     {
-      AddData add{queue, projects, toasts, time, display.setting,
-              display.settings};
+      AddData add{queue, projects,        toasts,
+                  time,  display.setting, display.settings};
       add.addFiles({fixture_url("io/imeds/msl_small.imeds")});
       REQUIRE(mov::test::drive_until(
           [&] { return add.files()->files()[0].status == AddStatus::reading; },
@@ -568,8 +567,8 @@ TEST_CASE("destroying Add data with a read or a build in flight",
   SECTION("a build") {
     GlobalPool pool{1};
     {
-      AddData add{queue, projects, toasts, time, display.setting,
-              display.settings};
+      AddData add{queue, projects,        toasts,
+                  time,  display.setting, display.settings};
       QObject::connect(&add, &AddData::filesChanged, &add, [&] {
         if (pool.holding() == 0 and not add.files()->files().empty() and
             add.files()->files()[0].status == AddStatus::reading) {

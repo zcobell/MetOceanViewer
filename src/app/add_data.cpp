@@ -762,25 +762,25 @@ void AddData::on_read(std::uint64_t key, QueuedRead<FileRead> read) {
   AddFile* const file = files_.find(key);
   file->warnings = read->warnings.size();
   file->message = warnings_text(read->warnings);
-  std::visit(
-      core::Overloaded{
-          [&](std::shared_ptr<const core::StationTable> table) {
-            build(key, [id = file->layer, kind = file->kind.value(),
-                        table = std::move(table)]() mutable noexcept {
-              return build_station_content(id, kind, std::move(table));
-            });
-          },
-          [&](std::vector<core::HighWaterMark> marks) {
-            const auto& plan = std::get<view::MarksPlan>(file->plan.value());
-            build(key, [id = file->layer, classes = plan.classes,
-                        content = view::MarkContent{
-                            .file = file->name.toStdString(),
-                            .marks = std::move(marks),
-                            .unit = plan.unit}]() mutable noexcept {
-              return MarkLayer::make(id, std::move(content), classes);
-            });
-          }},
-      std::move(read->content));
+  std::visit(core::Overloaded{
+                 [&](std::shared_ptr<const core::StationTable> table) {
+                   build(key, [id = file->layer, kind = file->kind.value(),
+                               table = std::move(table)]() mutable noexcept {
+                     return build_station_content(id, kind, std::move(table));
+                   });
+                 },
+                 [&](std::vector<core::HighWaterMark> marks) {
+                   const auto& plan =
+                       std::get<view::MarksPlan>(file->plan.value());
+                   build(key, [id = file->layer, classes = plan.classes,
+                               content = view::MarkContent{
+                                   .file = file->name.toStdString(),
+                                   .marks = std::move(marks),
+                                   .unit = plan.unit}]() mutable noexcept {
+                     return MarkLayer::make(id, std::move(content), classes);
+                   });
+                 }},
+             std::move(read->content));
 }
 
 template <class Make>
@@ -792,7 +792,8 @@ void AddData::build(std::uint64_t key, Make make) {
   const QFuture<Build> build =
       QtConcurrent::run(QThreadPool::globalInstance(), std::move(make));
   file->watcher = watch(
-      *this, build, [] {}, [this, key, stage](QFuture<Build> future) {
+      *this, build, [] {},
+      [this, key, stage](QFuture<Build> future) {
         AddFile* const f = files_.find(key);
         if (f == nullptr or f->stage != stage or not view::pending(f->status)) {
           return;  // cancelled while it was built: not added
@@ -835,8 +836,9 @@ void AddData::commit_in_order() {
     const std::size_t warnings = file->warnings;
     // The file ends first: the layer's signals find it added.
     end(key, AddStatus::added, std::move(message), warnings);
-    std::visit([&](auto layer) { projects_.add(std::move(name), std::move(layer)); },
-               std::move(built));
+    std::visit(
+        [&](auto layer) { projects_.add(std::move(name), std::move(layer)); },
+        std::move(built));
   }
 }
 

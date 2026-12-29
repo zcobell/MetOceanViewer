@@ -18,8 +18,8 @@ class SelectedFile;
 class SettingsStore;
 
 /// What Add data's pane asks of a file of high-water marks
-/// (docs/phase6-design.md §2.1): view::MarksForm, for QML. The limits are kept as
-/// they are typed; the form has the classes they make.
+/// (docs/phase6-design.md §2.1): view::MarksForm, for QML. The limits are kept
+/// as they are typed; the form has the classes they make.
 ///
 /// Registered for QML by ui as the uncreatable type `MarksOptions`. GUI thread.
 /// Not final: QML's registration derives from it.

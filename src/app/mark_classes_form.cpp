@@ -137,8 +137,7 @@ void MarkClassesForm::on_classified(view::LayerId layer,
 }
 
 QString MarkClassesForm::layerName() const {
-  const ProjectLayer* const layer =
-      edited_ ? layers_.find(*edited_) : nullptr;
+  const ProjectLayer* const layer = edited_ ? layers_.find(*edited_) : nullptr;
   return layer != nullptr ? layer->name : QString{};
 }
 
