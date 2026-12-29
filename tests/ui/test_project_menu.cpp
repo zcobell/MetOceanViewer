@@ -15,6 +15,8 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
+#include <cmath>
+#include <string>
 #include <utility>
 #include <variant>
 
@@ -111,6 +113,11 @@ struct MenuRig {
   ScratchDir dir;
   ShellRig shell;
 };
+
+/// The x of `item`'s right side in the window.
+[[nodiscard]] double right_end(const QQuickItem& item) {
+  return item.mapToScene({item.width(), 0}).x();
+}
 
 }  // namespace
 
@@ -285,6 +292,7 @@ TEST_CASE("What a file leaves out is stated", "[ui][project_menu]") {
   CHECK_FALSE(in(dialog, "applyButton").isVisible());
   CHECK(in(dialog, "cancelButton").property("text").toString() ==
         QStringLiteral("Close"));
+  const double end_of_buttons = right_end(in(dialog, "cancelButton"));
   // The series that the file only calls a value.
   auto& series = in(dialog, "columnField");
   REQUIRE(QMetaObject::invokeMethod(&series, "activated", Q_ARG(int, 2)));
@@ -298,15 +306,11 @@ TEST_CASE("What a file leaves out is stated", "[ui][project_menu]") {
   REQUIRE(feet > 0);
   REQUIRE(QMetaObject::invokeMethod(unit, "activated",
                                     Q_ARG(int, static_cast<int>(feet))));
-  // The button has just come: it gets its place beside the other.
+  // The button has just come: it takes the place at the right end, where
+  // Close was.
   const QQuickItem& apply = in(dialog, "applyButton");
-  const QQuickItem& cancel = in(dialog, "cancelButton");
   REQUIRE(drive_until(
-      [&] {
-        return apply.mapToScene({}).x() >=
-               cancel.mapToScene({cancel.width(), 0}).x();
-      },
-      5s));
+      [&] { return std::abs(right_end(apply) - end_of_buttons) < 1; }, 5s));
   harness.click(apply);
   CHECK(wait_until_closed(dialog));
   CHECK(rig.settings().series.column(mov::core::ColumnIndex{2}).stated.unit ==
