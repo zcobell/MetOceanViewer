@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <string>
 #include <variant>
 
 #include "mov/core/geo.hpp"
@@ -143,6 +144,16 @@ class Projector {
 /// The kind of `crs` (EPSG:4326 without building anything; another code builds
 /// a Projector). Errors are Projector::make's.
 [[nodiscard]] std::expected<CrsKind, ProjectionError> crs_kind(core::Epsg crs);
+
+/// What a CRS is called and what its coordinates are.
+struct CrsInfo {
+  /// As the EPSG has it: "WGS 84", "NAD83 / UTM zone 16N".
+  std::string name;
+  CrsKind kind;
+  friend bool operator==(const CrsInfo&, const CrsInfo&) = default;
+};
+/// EPSG:4326 without PROJ. Errors: `unknown_crs`, `database_unavailable`.
+[[nodiscard]] std::expected<CrsInfo, ProjectionError> crs_info(core::Epsg crs);
 
 /// The WGS84 Location of a point in its own CRS. EPSG:4326 takes a fast path
 /// that never builds a Projector; any other code builds one for this call (a

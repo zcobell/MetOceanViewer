@@ -32,9 +32,11 @@
 #include "mov/core/units.hpp"
 #include "mov/core/vector_series.hpp"
 #include "mov/io/adcirc_ascii.hpp"
+#include "mov/io/detail/adcirc_schema.hpp"
 #include "mov/io/error.hpp"
 #include "mov/io/read_limits.hpp"
 #include "mov/io/warning.hpp"
+#include "mov/test/must.hpp"
 
 namespace {
 
@@ -1071,4 +1073,100 @@ TEST_CASE("read_adcirc_ascii: a station file of another count",
       mov::test::fixture("io/adcirc/stations_names.csv"), Epsg::wgs84(),
       request(AdcircKind::elevation, StationSelection::all(4)), ReadContext{});
   CHECK(format_error_of(bad).code == FormatErrc::station_count_mismatch);
+}
+
+// ---- the outlines ----
+
+namespace {
+
+using mov::io::AdcircSteps;
+using mov::io::parse_adcirc_ascii_outline;
+using mov::io::parse_adcirc_station_outline;
+
+AdcircSteps steps_of(std::string_view text) {
+  const auto outline = parse_adcirc_ascii_outline(text);
+  REQUIRE(outline.has_value());
+  return outline->steps;
+}
+
+}  // namespace
+
+TEST_CASE("the outline of an output says when its records are",
+          "[io][adcirc][outline]") {
+  using namespace std::chrono_literals;
+  // 144 records from 600 s on, one every 600 s.
+  const auto legacy = mov::io::read_adcirc_ascii_outline(
+      mov::test::fixture("io/adcirc/legacy/fort.61"));
+  REQUIRE(legacy.has_value());
+  CHECK(legacy->header.stations == 3);
+  CHECK(legacy->steps ==
+        AdcircSteps{.count = 144, .first = 600s, .last = 86400s});
+  const std::string_view head = "run\n 3 1 0.6E+03 600 1\n";
+  CHECK(steps_of(std::string{head} + " 0.12E+04 1200\n 1 0.5\n") ==
+        AdcircSteps{.count = 3, .first = 1200s, .last = 2400s});
+  // One record is the first and the last, whatever DT says.
+  CHECK(steps_of("run\n 1 1 0.0 600 1\n 600.0 1\n") ==
+        AdcircSteps{.count = 1, .first = 600s, .last = 600s});
+}
+
+TEST_CASE("the outline leaves out the times that a file does not have",
+          "[io][adcirc][outline]") {
+  using namespace std::chrono_literals;
+  CHECK(steps_of("run\n 3 1 600. 600 1\n") == AdcircSteps{.count = 3});
+  CHECK(steps_of("run\n 3 1 600. 600 1\n\n") == AdcircSteps{.count = 3});
+  CHECK(steps_of("run\n 3 1 600. 600 1\n NaN 1\n") == AdcircSteps{.count = 3});
+  CHECK(steps_of("run\n 3 1 **** 600 1\n 600. 1\n") ==
+        AdcircSteps{.count = 3, .first = 600s});
+  CHECK(steps_of("run\n 3 1 0.0 600 1\n 600. 1\n") ==
+        AdcircSteps{.count = 3, .first = 600s});
+  CHECK(steps_of("run\n 0 1 600. 600 1\n 600. 1\n") ==
+        AdcircSteps{.count = 0, .first = 600s});
+  // The last is no time a file can have.
+  CHECK(steps_of("run\n 900000000 1 1.0E+12 600 1\n 600. 1\n") ==
+        AdcircSteps{.count = 900000000, .first = 600s});
+  CHECK(parse_adcirc_ascii_outline("run\n").error().code() ==
+        ParseErrc::missing_header);
+}
+
+TEST_CASE("the outline of a station file needs no coordinate system",
+          "[io][adcirc][outline]") {
+  using mov::io::AdcircStationOutline;
+  const auto utm = mov::io::read_adcirc_station_outline(
+      mov::test::fixture("io/adcirc/stations_utm15n.csv"));
+  REQUIRE(utm.has_value());
+  CHECK(utm->stations > 0);
+  const mov::core::Xy first = mov::test::must(utm->first);
+  CHECK(first.x > 100000.0);
+  CHECK(first.y > 1000000.0);
+  CHECK(parse_adcirc_station_outline("\n-2\n\n 1.0D0, 2 name\n") ==
+        AdcircStationOutline{.stations = 2,
+                             .first = mov::core::Xy{.x = 1.0, .y = 2.0}});
+  CHECK(parse_adcirc_station_outline("2\n one two\n") ==
+        AdcircStationOutline{.stations = 2});
+  CHECK(parse_adcirc_station_outline("2\n 1.0\n") ==
+        AdcircStationOutline{.stations = 2});
+  CHECK(parse_adcirc_station_outline("0\n 1.0 2.0\n") ==
+        AdcircStationOutline{.stations = 0});
+  CHECK(parse_adcirc_station_outline("").error().code() ==
+        ParseErrc::empty_input);
+  CHECK(parse_adcirc_station_outline("two\n").error().code() ==
+        ParseErrc::bad_integer);
+  CHECK_FALSE(mov::io::read_adcirc_station_outline("no/such/file"));
+  CHECK_FALSE(mov::io::read_adcirc_ascii_outline("no/such/file"));
+}
+
+TEST_CASE("the unit of heights can be left for the user to state",
+          "[io][adcirc]") {
+  using mov::io::HeightUnit;
+  const auto unit = [](AdcircKind kind, HeightUnit heights) {
+    return mov::io::detail::adcirc_schema(kind, mov::io::CrsKind::geographic,
+                                          {.heights = heights})
+        .front()
+        .unit();
+  };
+  using enum AdcircKind;
+  CHECK(unit(elevation, HeightUnit::meters).has_value());
+  CHECK_FALSE(unit(elevation, HeightUnit::not_stated));
+  CHECK_FALSE(unit(water_level_correction, HeightUnit::not_stated));
+  CHECK(unit(pressure, HeightUnit::not_stated).has_value());
 }

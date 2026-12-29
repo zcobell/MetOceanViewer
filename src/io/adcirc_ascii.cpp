@@ -60,6 +60,7 @@ ParseError whole_line(ParseErrc code, const Line& line) {
 // The header, and the text after it.
 struct HeaderAndRest {
   AdcircAsciiHeader header;
+  std::string_view interval;  // DT, not checked
   detail::LineCursor rest;
 };
 
@@ -93,7 +94,36 @@ std::expected<HeaderAndRest, ParseError> read_header(std::string_view text) {
   return HeaderAndRest{.header = {.snapshots = *snapshots,
                                   .stations = *stations,
                                   .columns = *columns},
+                       .interval = fields[2],
                        .rest = cursor};
+}
+
+// Three lines, of which the first is ADCIRC's text on the run, and more than
+// they need.
+constexpr std::size_t outline_bytes = 4096;
+
+// A number of seconds after the cold start; nullopt for what is no time.
+std::optional<std::chrono::milliseconds> seconds_of(std::string_view token) {
+  const auto number = detail::parse_model_number(token);
+  const double* const seconds =
+      number ? std::get_if<double>(&*number) : nullptr;
+  if (seconds == nullptr) {
+    return std::nullopt;
+  }
+  return core::checked_time(*seconds, std::chrono::milliseconds{1000},
+                            core::Time{})
+      .transform(&core::Time::time_since_epoch);
+}
+
+// The time of the last of `count` records, one every `interval`.
+std::optional<std::chrono::milliseconds> last_step(
+    std::chrono::milliseconds first, std::chrono::milliseconds interval,
+    std::size_t count) {
+  if (count == 1 or interval.count() < 1) {
+    return count == 1 ? std::optional{first} : std::nullopt;
+  }
+  return core::checked_time(count - 1, interval, core::Time{first})
+      .transform(&core::Time::time_since_epoch);
 }
 
 // The grid the output is on, which only the station file says: its CRS, as the
@@ -441,7 +471,8 @@ class AsciiReader {
         warnings(ended, complete_records, order.report);
 
     std::vector<core::Variable> variables = detail::variables_of(
-        detail::adcirc_schema(request_.kind, grid_of(stations_)),
+        detail::adcirc_schema(request_.kind, grid_of(stations_),
+                              {.heights = request_.heights}),
         std::move(columns_));
     auto rows = core::to_vector(
         request_.stations.indices() |
@@ -485,6 +516,35 @@ std::expected<AdcircAsciiHeader, ParseError> parse_adcirc_ascii_header(
     std::string_view text) {
   return read_header(text).transform(
       [](const HeaderAndRest& parsed) { return parsed.header; });
+}
+
+std::expected<AdcircAsciiOutline, ParseError> parse_adcirc_ascii_outline(
+    std::string_view text) {
+  return read_header(text).transform([](HeaderAndRest parsed) {
+    AdcircAsciiOutline out{.header = parsed.header,
+                           .steps = {.count = parsed.header.snapshots}};
+    const auto record = parsed.rest.next();
+    std::array<std::string_view, 1> time{};
+    if (not record or detail::split_ws_into(record->text, time) == 0) {
+      return out;
+    }
+    out.steps.first = seconds_of(time[0]);
+    const auto interval = seconds_of(parsed.interval);
+    if (out.steps.first and interval and out.steps.count > 0) {
+      out.steps.last = last_step(*out.steps.first, *interval, out.steps.count);
+    }
+    return out;
+  });
+}
+
+std::expected<AdcircAsciiOutline, Error> read_adcirc_ascii_outline(
+    const std::filesystem::path& path) {
+  return read_file_prefix(path, outline_bytes)
+      .transform_error(lift<Error>)
+      .and_then([](const FilePrefix& start) {
+        return parse_adcirc_ascii_outline(start.bytes)
+            .transform_error(lift<Error>);
+      });
 }
 
 std::expected<Read<core::StationTable>, Error> parse_adcirc_ascii(

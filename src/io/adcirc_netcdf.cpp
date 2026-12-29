@@ -348,6 +348,16 @@ std::expected<UnitsOfTime, Error> read_units(const nc::File& file,
                                                                     : units;
 }
 
+// `units` as a caller is told of it; none without a text.
+std::optional<TimeUnitsAttr> units_attr(const UnitsOfTime& units) {
+  return units.text.transform([&units](const std::string& text) {
+    return TimeUnitsAttr{
+        .text = text,
+        .parsed = units.parsed.transform(
+            [](const Read<CfTimeUnits>& read) { return read.value; })};
+  });
+}
+
 // ADCIRC counts seconds from its cold start. A given one wins; the epoch of
 // `units` is then only checked against it.
 std::expected<Read<CfClock>, Error> clock_from_cold_start(
@@ -589,6 +599,97 @@ std::expected<Setup, Error> set_up(const nc::File& file,
   return Setup{.structure = *std::move(structure), .vars = *std::move(vars)};
 }
 
+// ---- outline
+// ---------------------------------------------------------------------
+
+// The value of `time` at `index`, after the start of the run; nullopt for one
+// that is no time.
+std::expected<std::optional<std::chrono::milliseconds>, Error> step_at(
+    const nc::File& file, const nc::VarInfo& time, CfTimeUnit unit,
+    std::size_t index, const StopToken& stop) {
+  return file
+      .read<double>(time.name, {nc::DimRange{.start = index, .count = 1}}, stop)
+      .transform([unit](const std::vector<double>& value) {
+        return core::checked_time(value.front(),
+                                  std::chrono::milliseconds{unit_ms(unit)},
+                                  core::Time{})
+            .transform(&core::Time::time_since_epoch);
+      });
+}
+
+std::expected<AdcircSteps, Error> steps_of(const nc::File& file,
+                                           const Structure& structure,
+                                           CfTimeUnit unit,
+                                           const StopToken& stop) {
+  AdcircSteps steps{.count = structure.time_dim.length};
+  if (steps.count == 0) {
+    return steps;
+  }
+  const auto first = step_at(file, structure.time_var, unit, 0, stop);
+  if (not first) {
+    return std::unexpected{first.error()};
+  }
+  const auto last =
+      step_at(file, structure.time_var, unit, steps.count - 1, stop);
+  if (not last) {
+    return std::unexpected{last.error()};
+  }
+  steps.first = *first;
+  steps.last = *last;
+  return steps;
+}
+
+std::expected<AdcircNcOutline, Error> outline_file(const nc::File& file,
+                                                   const StopToken& stop) {
+  const auto structure = structure_of(file);
+  if (not structure) {
+    return std::unexpected{structure.error()};
+  }
+  const auto kind = detect_kind(file);
+  if (not kind) {
+    return std::unexpected{kind.error()};
+  }
+  if (const auto vars = data_variables(file, *structure, *kind); not vars) {
+    return std::unexpected{vars.error()};
+  }
+  if (const auto size =
+          detail::check_station_count(file, structure->station_dim);
+      not size) {
+    return std::unexpected{size.error()};
+  }
+  const auto units = read_units(file, structure->time_var);
+  if (not units) {
+    return std::unexpected{units.error()};
+  }
+  const auto steps = steps_of(
+      file, *structure,
+      units->parsed ? units->parsed->value.unit : CfTimeUnit::second, stop);
+  if (not steps) {
+    return std::unexpected{steps.error()};
+  }
+  const detail::StationVariables stations =
+      station_variables(structure->station_dim, false);
+  const auto x = detail::coordinate_values(file, stations, stations.x, stop);
+  if (not x) {
+    return std::unexpected{x.error()};
+  }
+  const auto y = detail::coordinate_values(file, stations, stations.y, stop);
+  if (not y) {
+    return std::unexpected{y.error()};
+  }
+  const auto is_latitude = [](double value) { return std::abs(value) <= 90.0; };
+  return AdcircNcOutline{
+      .kind = *kind,
+      .stations = structure->station_dim.length,
+      .steps = *steps,
+      .time_units = units_attr(*units),
+      .first = x->empty()
+                   ? std::nullopt
+                   : std::optional{core::Xy{.x = x->front(), .y = y->front()}},
+      .either_order = std::ranges::all_of(*x, is_latitude) and
+                      std::ranges::all_of(*y, is_latitude)};
+}
+
 // ---- inspect
 // ---------------------------------------------------------------------
 
@@ -642,14 +743,9 @@ std::expected<Read<AdcircNcCatalog>, Error> inspect_file(
   std::vector<Warning> warnings = std::move(stations->warnings);
   append(warnings, std::move(variables->warnings));
   append(warnings, crs_warnings(*run, crs, *grid));
-  if (units->text) {
-    catalog.time_units = TimeUnitsAttr{
-        .text = *units->text,
-        .parsed =
-            units->parsed ? std::optional{units->parsed->value} : std::nullopt};
-    if (units->parsed) {
-      append(warnings, std::move(units->parsed->warnings));
-    }
+  catalog.time_units = units_attr(*units);
+  if (units->parsed) {
+    append(warnings, std::move(units->parsed->warnings));
   }
   return Read<AdcircNcCatalog>{.value = std::move(catalog),
                                .warnings = std::move(warnings)};
@@ -731,6 +827,13 @@ std::vector<std::string> adcirc_variables(AdcircKind kind) {
                          std::views::transform([](nc::NcNameRef name) {
                            return std::string{name.view()};
                          }));
+}
+
+std::expected<AdcircNcOutline, Error> outline_adcirc_netcdf(
+    const std::filesystem::path& path, const ReadContext& ctx) {
+  return detail::with_file(path, ctx.limits, [&](const nc::File& file) {
+    return outline_file(file, ctx.stop);
+  });
 }
 
 std::expected<Read<AdcircNcCatalog>, Error> inspect_adcirc_netcdf(

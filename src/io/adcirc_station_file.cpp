@@ -87,11 +87,40 @@ std::expected<double, ParseError> coordinate_at(const Line& line,
   return detail::double_at(line, token);
 }
 
+// The position on a station's line; nullopt when it has none.
+std::optional<core::Xy> coordinates_of(const Line& line) {
+  const auto fields = split_station_line(line);
+  if (not fields) {
+    return std::nullopt;
+  }
+  const auto x = coordinate_at(line, fields->x);
+  const auto y = coordinate_at(line, fields->y);
+  return x and y ? std::optional{core::Xy{.x = *x, .y = *y}} : std::nullopt;
+}
+
 // The digits of a count that may be negative: ADCIRC takes its magnitude.
 std::string_view magnitude(std::string_view token) {
   const bool negative = token.size() > 1 and token.front() == '-' and
                         core::ascii::is_digit(token[1]);
   return negative ? token.substr(1) : token;
+}
+
+// The first field of a line that has the count, and what it says.
+struct CountField {
+  std::string_view token;
+  std::expected<std::size_t, ParseError> count;
+};
+CountField count_field(const Line& line) {
+  std::string_view rest = line.text;
+  // A non-blank line has a first field (a line of commas has none).
+  const std::string_view token =
+      detail::next_word(rest, is_separator).value_or(rest);
+  return {.token = token,
+          .count = detail::int_at<std::size_t>(line, magnitude(token))};
+}
+
+ParseError nothing_in_it() {
+  return ParseError::make(ParseErrc::empty_input, {.line = 1}, "");
 }
 
 class StationFileReader {
@@ -139,14 +168,9 @@ class StationFileReader {
   std::expected<std::size_t, ParseError> read_count() {
     const auto line = cursor_.next_nonblank();
     if (not line) {
-      return std::unexpected{
-          ParseError::make(ParseErrc::empty_input, {.line = 1}, "")};
+      return std::unexpected{nothing_in_it()};
     }
-    std::string_view rest = line->text;
-    // A non-blank line has a first field (a line of commas has none).
-    const std::string_view token =
-        detail::next_word(rest, is_separator).value_or(rest);
-    const auto count = detail::int_at<std::size_t>(*line, magnitude(token));
+    const auto [token, count] = count_field(*line);
     if (count and *count > ctx_.limits.max_elements) {
       return std::unexpected{detail::at(*line, token, ParseErrc::too_large)};
     }
@@ -243,6 +267,34 @@ class StationFileReader {
 };
 
 }  // namespace
+
+std::expected<AdcircStationOutline, ParseError> parse_adcirc_station_outline(
+    std::string_view text) {
+  detail::LineCursor cursor{text};
+  const auto line = cursor.next_nonblank();
+  if (not line) {
+    return std::unexpected{nothing_in_it()};
+  }
+  return count_field(*line).count.transform([&cursor](std::size_t count) {
+    AdcircStationOutline out{.stations = count};
+    if (const auto station = cursor.next_nonblank(); count > 0 and station) {
+      out.first = coordinates_of(*station);
+    }
+    return out;
+  });
+}
+
+std::expected<AdcircStationOutline, Error> read_adcirc_station_outline(
+    const std::filesystem::path& path) {
+  // The count and one station.
+  constexpr std::size_t outline_bytes = 4096;
+  return read_file_prefix(path, outline_bytes)
+      .transform_error(lift<Error>)
+      .and_then([](const FilePrefix& start) {
+        return parse_adcirc_station_outline(start.bytes)
+            .transform_error(lift<Error>);
+      });
+}
 
 std::expected<Read<std::vector<core::FileStation>>, Error>
 parse_adcirc_station_file(std::string_view text, core::Epsg crs,

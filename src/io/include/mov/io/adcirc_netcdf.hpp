@@ -71,6 +71,26 @@ struct AdcircNcCatalog {
                          const AdcircNcCatalog&) = default;
 };
 
+/// What a station output file says of itself, whatever the CRS of its stations.
+struct AdcircNcOutline {
+  AdcircKind kind;
+  std::size_t stations;
+  AdcircSteps steps;
+  /// As in AdcircNcCatalog.
+  std::optional<TimeUnitsAttr> time_units{};
+  /// `x` and `y` of the first station, as written.
+  std::optional<core::Xy> first{};
+  /// In degrees, `x` and `y` could both be the latitudes: every one of them is
+  /// within 90 of 0. Otherwise only one order is possible.
+  bool either_order = false;
+  friend bool operator==(const AdcircNcOutline&,
+                         const AdcircNcOutline&) = default;
+};
+/// Errors: those of inspect_adcirc_netcdf that are not of the CRS or of a
+/// position. Every coordinate is read, and two of the times.
+[[nodiscard]] std::expected<AdcircNcOutline, Error> outline_adcirc_netcdf(
+    const std::filesystem::path& path, const ReadContext& ctx);
+
 /// Which of the variables `x` and `y` holds which coordinate. Serial runs of
 /// ADCIRC in longitude and latitude write the latitudes in `x` and the
 /// longitudes in `y`, and nothing in the file says so

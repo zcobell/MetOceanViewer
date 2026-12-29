@@ -345,7 +345,7 @@ constexpr std::array warning_codes{
                      "which does not tell: they were read as written, check "
                      "the positions"},
     Row<WarningCode>{WarningCode::wind_unit_ignored,
-                     "the wind speeds are labelled in feet, but ADCIRC writes "
+                     "the wind speeds are labelled in ft, but ADCIRC writes "
                      "them in m s-1: read as m s-1"},
     Row<WarningCode>{WarningCode::extra_station_lines,
                      "lines after the last station of the count were not "

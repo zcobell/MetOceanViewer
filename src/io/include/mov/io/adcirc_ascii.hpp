@@ -3,10 +3,12 @@
 
 #pragma once
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -68,6 +70,49 @@ struct AdcircAsciiHeader {
 [[nodiscard]] std::expected<AdcircAsciiHeader, ParseError>
 parse_adcirc_ascii_header(std::string_view text);
 
+/// How many records a run's output has, and when: after the run's cold start,
+/// which the file need not say. Without a value where the file has none, or one
+/// that is no time.
+struct AdcircSteps {
+  std::size_t count;
+  std::optional<std::chrono::milliseconds> first{};
+  std::optional<std::chrono::milliseconds> last{};
+  friend constexpr bool operator==(const AdcircSteps&,
+                                   const AdcircSteps&) = default;
+};
+
+/// What the first lines of an output file say of all of it.
+struct AdcircAsciiOutline {
+  AdcircAsciiHeader header;
+  /// The first record's time is read; the last one's is the header's plan: one
+  /// record every DT (which ADCIRC writes as the time between two records).
+  AdcircSteps steps;
+  friend constexpr bool operator==(const AdcircAsciiOutline&,
+                                   const AdcircAsciiOutline&) = default;
+};
+/// Needs the first three lines of the file only. Errors: those of
+/// parse_adcirc_ascii_header. A probe, as that is.
+[[nodiscard]] std::expected<AdcircAsciiOutline, ParseError>
+parse_adcirc_ascii_outline(std::string_view text);
+/// parse_adcirc_ascii_outline on the start of a file, however long it is.
+[[nodiscard]] std::expected<AdcircAsciiOutline, Error>
+read_adcirc_ascii_outline(const std::filesystem::path& path);
+
+/// What the first lines of a station file say, without a CRS.
+struct AdcircStationOutline {
+  /// The count that the file states.
+  std::size_t stations;
+  /// The first station as written, x then y; none when there is none to read.
+  std::optional<core::Xy> first{};
+  friend constexpr bool operator==(const AdcircStationOutline&,
+                                   const AdcircStationOutline&) = default;
+};
+/// Errors: `empty_input`, `bad_integer`, `out_of_range`, of the count.
+[[nodiscard]] std::expected<AdcircStationOutline, ParseError>
+parse_adcirc_station_outline(std::string_view text);
+[[nodiscard]] std::expected<AdcircStationOutline, Error>
+read_adcirc_station_outline(const std::filesystem::path& path);
+
 /// The station file (elev_stat.151, or the station lines cut from a fort.15):
 /// the number of stations, then one line per station, `lon[,| ]lat[ name...]`
 /// (longitude first), read as ADCIRC reads it. The magnitude of the count
@@ -106,6 +151,14 @@ parse_adcirc_station_file(std::string_view text, core::Epsg crs,
 read_adcirc_station_file(const std::filesystem::path& path, core::Epsg crs,
                          const ReadContext& ctx);
 
+/// What the table says of the unit of heights (elevation and
+/// water_level_correction). The file says nothing of it, and a run in English
+/// units writes feet.
+enum class HeightUnit : std::uint8_t {
+  meters,      ///< Those of a run in metric units, the usual one.
+  not_stated,  ///< None, for a caller whose user states it.
+};
+
 /// What to read from an output file. `stations` is required (never an
 /// implicit "all"); its station count must be the file's, and the table's
 /// stations follow its order.
@@ -117,6 +170,7 @@ struct AdcircAsciiRequest {
   /// epoch (core::max_abs_time_ms), the bound a file time keeps (SN 7).
   core::Time cold_start;
   core::StationSelection stations;
+  HeightUnit heights{HeightUnit::meters};
   friend bool operator==(const AdcircAsciiRequest&,
                          const AdcircAsciiRequest&) = default;
 };

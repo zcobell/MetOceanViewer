@@ -27,6 +27,8 @@ enum class AdcircWind : std::uint8_t { velocity, stress };
 struct AdcircColumns {
   AdcircUnits units{AdcircUnits::metric};
   AdcircWind wind{AdcircWind::velocity};
+  /// not_stated: heights have no unit, whatever `units`.
+  HeightUnit heights{HeightUnit::meters};
   friend constexpr bool operator==(const AdcircColumns&,
                                    const AdcircColumns&) = default;
 };

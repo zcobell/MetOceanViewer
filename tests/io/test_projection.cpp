@@ -511,3 +511,15 @@ TEST_CASE("MOV_PROJ_DATA overrides the directory the application set",
   const ScopedEnv blank{"MOV_PROJ_DATA", std::string{}};
   CHECK(Projector::make(epsg(26915)).has_value());
 }
+
+TEST_CASE("a CRS has a name", "[io][projection]") {
+  configure_test_database();
+  using mov::io::CrsInfo;
+  using mov::io::CrsKind;
+  const auto info = [](int code) { return mov::io::crs_info(epsg(code)); };
+  CHECK(info(4326) == CrsInfo{.name = "WGS 84", .kind = CrsKind::geographic});
+  CHECK(info(26916) ==
+        CrsInfo{.name = "NAD83 / UTM zone 16N", .kind = CrsKind::projected});
+  CHECK(info(5703).error().code == ProjectionErrc::unknown_crs);  // vertical
+  CHECK(info(99999).error().code == ProjectionErrc::unknown_crs);
+}

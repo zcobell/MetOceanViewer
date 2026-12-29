@@ -44,6 +44,7 @@
 #include "mov/io/projection.hpp"
 #include "mov/io/read_limits.hpp"
 #include "mov/io/warning.hpp"
+#include "mov/test/must.hpp"
 
 namespace {
 
@@ -2032,5 +2033,64 @@ TEST_CASE("ice concentration and the water level correction",
     const auto samples = samples_of(read.value, 2, 0);
     CHECK(samples[0] == sample(0.5));
     CHECK(samples[1] == Sample{});  // -99999 is no value; nothing is dry here
+  }
+}
+
+// ---- the outline ----
+
+TEST_CASE("the outline of a netCDF output needs no coordinate system",
+          "[io][adcirc][netcdf][outline]") {
+  using namespace std::chrono_literals;
+  using mov::io::outline_adcirc_netcdf;
+  const mov::test::ScratchDir dir;
+  // Of a file that is as usual but for `change`.
+  const auto outline = [&](auto change) {
+    AdcircNc spec;
+    change(spec);
+    make_adcirc_nc(dir / "fort.nc", spec);
+    auto found = outline_adcirc_netcdf(dir / "fort.nc", {});
+    REQUIRE(found.has_value());
+    return *std::move(found);
+  };
+  SECTION("degrees that only fit one way") {
+    const auto found = outline([](AdcircNc& f) {
+      f.x = {-90.5, -91.0, -91.5};
+      f.y = {29.0, 28.0, 27.0};
+    });
+    CHECK(found.kind == mov::io::AdcircKind::elevation);
+    CHECK(found.stations == 3);
+    CHECK(found.steps ==
+          mov::io::AdcircSteps{.count = 5, .first = 600s, .last = 3000s});
+    CHECK(mov::test::must(found.time_units).parsed.has_value());
+    CHECK(found.first == mov::core::Xy{.x = -90.5, .y = 29.0});
+    CHECK_FALSE(found.either_order);
+  }
+  SECTION("degrees that fit both ways, and a grid that fits neither") {
+    CHECK(outline([](AdcircNc& f) {
+            f.x = {-76.0, -76.5, -77.0};
+            f.y = {36.0, 36.1, 36.2};
+          }).either_order);
+    CHECK_FALSE(outline([](AdcircNc& f) {
+                  f.x = {4.0e5, 4.1e5, 4.2e5};
+                  f.y = {3.3e6, 3.3e6, 3.3e6};
+                }).either_order);
+  }
+  SECTION("another unit of time, and none") {
+    const auto hours = outline([](AdcircNc& f) {
+      f.times = {1.0, 2.0, 3.0, 4.0, 5.0};
+      f.time_units = "hours since 2010-01-01";
+    });
+    CHECK(hours.steps.last == std::chrono::milliseconds{5h});
+    CHECK_FALSE(outline([](AdcircNc& f) { f.time_units.reset(); }).time_units);
+  }
+  SECTION("no records yet") {
+    const auto empty = outline([](AdcircNc& f) { f.steps = 0; });
+    CHECK(empty.steps == mov::io::AdcircSteps{.count = 0});
+  }
+  SECTION("what is no ADCIRC file") {
+    AdcircNc other;
+    other.model = "SCHISM";
+    make_adcirc_nc(dir / "other.nc", other);
+    CHECK_FALSE(outline_adcirc_netcdf(dir / "other.nc", {}));
   }
 }
