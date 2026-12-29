@@ -13,10 +13,11 @@
 #include <filesystem>
 #include <fstream>
 #include <ios>
-#include <iterator>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "nc_build.hpp"
@@ -226,7 +227,9 @@ void make_damaged_session_nc(const std::filesystem::path& path) {
   }
   const auto pattern = std::bit_cast<std::array<char, sizeof(double)>>(hours);
   std::fstream file{path, std::ios::in | std::ios::out | std::ios::binary};
-  const std::string bytes{std::istreambuf_iterator<char>{file}, {}};
+  std::ostringstream content;
+  content << file.rdbuf();
+  const std::string bytes = std::move(content).str();
   const std::size_t at =
       bytes.find(std::string_view{pattern.data(), pattern.size()});
   if (at == std::string::npos) {
