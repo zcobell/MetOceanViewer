@@ -74,13 +74,21 @@ std::optional<ComparisonErrc> datum_fault(const SeriesMeta& observed,
                       : std::optional{ComparisonErrc::datums_differ};
 }
 
+// A quantity is compared with itself, and a modeled water level with the
+// predicted tide too: that is a water level, without the weather.
+bool same_kind(const QuantityId& observed, const QuantityId& modeled) {
+  return token(observed) == token(modeled) or
+         (observed == QuantityId{Quantity::water_level_prediction} and
+          modeled == QuantityId{Quantity::water_level});
+}
+
 }  // namespace
 
 // ---- the pair ----
 
 std::expected<void, ComparisonErrc> comparable(const SeriesMeta& observed,
                                                const SeriesMeta& modeled) {
-  if (token(observed.quantity()) != token(modeled.quantity())) {
+  if (not same_kind(observed.quantity(), modeled.quantity())) {
     return std::unexpected{ComparisonErrc::quantities_differ};
   }
   if (is_direction(observed) or is_direction(modeled)) {

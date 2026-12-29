@@ -49,8 +49,9 @@ enum class ComparisonErrc : std::uint8_t {
 };
 
 /// Whether an observed and a modeled series with this metadata can be
-/// compared. It needs no samples, so a caller that would copy or fetch a
-/// series to compare it asks first.
+/// compared: of one quantity, or a modeled water level with the predicted tide
+/// in the observed one's place (plan decision 160). It needs no samples, so a
+/// caller that would copy or fetch a series to compare it asks first.
 [[nodiscard]] std::expected<void, ComparisonErrc> comparable(
     const SeriesMeta& observed, const SeriesMeta& modeled);
 
