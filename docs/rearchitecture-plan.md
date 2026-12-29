@@ -1286,6 +1286,9 @@ style A). The mockups are not in the repository.
 165. **The packages are not signed (decided 2026-12-29, owner; replaces the signing of 1 and §4).**
      No Apple Developer or Azure account. Release notes, README and the DMG's window tell users how
      to open the application the first time (`docs/release-plan.md` §4).
+166. **Windows gets one installer, into the user's own space (decided 2026-12-29, owner; amends
+     §4).** It installs under the user's `AppData\Local\Programs`, never asks for administrator
+     rights, and offers no choice of installing for all users. The portable zip goes.
 
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 

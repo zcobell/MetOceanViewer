@@ -13,7 +13,7 @@ smoke-tests every package, then a draft GitHub Release is made that holds:
 | File | For | State |
 |---|---|---|
 | `MetOceanViewer-<v>-macos-arm64.dmg` | macOS 14+, Apple Silicon | built by hand on a Mac; never on GitHub |
-| `MetOceanViewer-<v>-windows-x64.exe`, `...-portable.zip` | Windows 10 22H2+ and 11 | never built on a real Windows |
+| `MetOceanViewer-<v>-windows-x64.exe`, an installer that needs no administrator (decision 166) | Windows 10 22H2+ and 11 | never built on a real Windows |
 | `MetOceanViewer-<v>-linux-x86_64.AppImage` | Linux with glibc 2.35+ | built, and tested on Ubuntu 22.04, 24.04 and Fedora; not since Phase 6 began |
 | `...-sources.tar.xz`, `...ubuntu-sources.md` | the GPL's corresponding source | script written |
 | `SHA256SUMS.txt` | checking a download | written by the workflow |
