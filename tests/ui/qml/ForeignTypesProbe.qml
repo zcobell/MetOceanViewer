@@ -78,6 +78,8 @@ Item {
     readonly property AddFileListModel addFiles: probe.addData.files
     readonly property bool addDataOpen: probe.addData.dialogOpen
     readonly property int addedStatus: AddFileListModel.Added
+    readonly property SelectedFile selectedFile: probe.addData.selected
+    readonly property bool asksForMarks: (probe.addData.marks as MarksOptions).active
     readonly property Appearance appearance: probe.appState.appearance
     readonly property bool dark: probe.appearance.dark
     readonly property bool followsSystem: probe.appearance.theme === Appearance.System

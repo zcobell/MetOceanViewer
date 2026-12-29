@@ -200,6 +200,8 @@ QtObject {
     // ui::body_font_pixel_size, the application font's size (a test pins
     // the two equal).
     readonly property int bodySize: 13
+    // What the pane of a dialog is about.
+    readonly property int paneTitleSize: 15
     readonly property int titleSize: 17
     readonly property int headlineSize: 22
     readonly property int weightRegular: Font.Normal // 400
@@ -304,6 +306,11 @@ QtObject {
     readonly property int firstRunCardWidth: 560
     // The fields of a dialog that is a form.
     readonly property int formWidth: 432
+    // The Add data dialog: its body, the list of files at its left, a row of it.
+    readonly property int addDataWidth: 900
+    readonly property int addDataHeight: 484
+    readonly property int fileListWidth: 312
+    readonly property int fileRowHeight: 52
     // A provider's color dot in the Data tab.
     readonly property int providerDotSize: 12
     // The largest class of high-water marks in a legend, and a legend's row.

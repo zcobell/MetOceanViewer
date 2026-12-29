@@ -26,6 +26,8 @@ qt_add_qml_module(
         AboutDialog.qml
         AddDataDialog.qml
         AddDataDropArea.qml
+        AddDataPane.qml
+        AddFileList.qml
         AlsoHereRow.qml
         AmountField.qml
         BrandMenu.qml
@@ -68,6 +70,7 @@ qt_add_qml_module(
         MarkPanel.qml
         MarkSwatch.qml
         MarksMenu.qml
+        MarksFields.qml
         NetworkTree.qml
         NetworkTreeRow.qml
         OwnColorDialog.qml

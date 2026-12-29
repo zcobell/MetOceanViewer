@@ -15,9 +15,6 @@
 #include <QAccessibleInterface>
 #include <QByteArray>
 #include <QColor>
-#include <QDir>
-#include <QElapsedTimer>
-#include <QImage>
 #include <QModelIndex>
 #include <QObject>
 #include <QQuickItem>
@@ -44,6 +41,7 @@
 #include "mov/test/quick_harness.hpp"
 #include "mov/view/country.hpp"
 #include "mov/view/network_tree.hpp"
+#include "save_frame.hpp"
 
 namespace {
 
@@ -234,28 +232,6 @@ QString row_name(const QuickHarness& harness, int index) {
   return node->text(QAccessible::Name);
 }
 
-/// Saves the window's frame once it is still (the switches' knobs and the
-/// colors animate): two grabs alike, the animations' time past.
-void save(QuickHarness& harness, const char* name) {
-  QImage frame;
-  QElapsedTimer since;
-  since.start();
-  REQUIRE(mov::test::drive_until(
-      [&] {
-        QImage next = harness.window().grabWindow();
-        const bool still =
-            not next.isNull() and next == frame and since.elapsed() > 500;
-        frame = std::move(next);
-        return still;
-      },
-      10s));
-  const QDir dir(QStringLiteral(MOV_SCREENSHOT_DIR));
-  REQUIRE(dir.mkpath(QStringLiteral(".")));
-  const QString path = dir.filePath(QString::fromUtf8(name));
-  REQUIRE(frame.save(path));
-  WARN("Screenshot: " << path.toStdString());
-}
-
 }  // namespace
 
 TEST_CASE("The country tree's rows", "[ui][tree]") {
@@ -336,7 +312,7 @@ TEST_CASE("Screenshots of the network tree", "[ui][tree][screenshot]") {
     rows.setExpanded(ndbc, false);
     CHECK(row_item(harness, ndbc)->property("caption").toString() ==
           QStringLiteral("Fixed stations off"));
-    save(harness, "network-tree-us.png");
+    mov::test::save_frame(harness, "network-tree-us.png");
   }
 
   SECTION("the country tree, light and dark, and filtered") {
@@ -357,9 +333,9 @@ TEST_CASE("Screenshots of the network tree", "[ui][tree][screenshot]") {
     rig.model.setShown(rig.row("NOAA NWPS"), false);
     rig.model.setExpanded(rig.row("Canada"), true);
     rig.model.setShown(rig.row("Germany"), true);
-    save(harness, "network-tree-countries.png");
+    mov::test::save_frame(harness, "network-tree-countries.png");
     set_token_input(harness, "dark", true);
-    save(harness, "network-tree-countries-dark.png");
+    mov::test::save_frame(harness, "network-tree-countries-dark.png");
 
     QQuickItem* const filter = item_named(harness, "networkFilter");
     filter->forceActiveFocus(Qt::TabFocusReason);
@@ -369,7 +345,7 @@ TEST_CASE("Screenshots of the network tree", "[ui][tree][screenshot]") {
     }
     harness.press_key(Qt::Key_Down);
     REQUIRE(item_named(harness, "networkTree")->hasActiveFocus());
-    save(harness, "network-tree-filter-dark.png");
+    mov::test::save_frame(harness, "network-tree-filter-dark.png");
   }
 }
 

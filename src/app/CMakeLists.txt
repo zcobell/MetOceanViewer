@@ -83,6 +83,7 @@ mov_add_module(
         map_pointer.cpp
         map_scale.cpp
         map_settings.cpp
+        marks_options.cpp
         mapbox_setting.cpp
         mapbox_token.cpp
         mapbox_token_check.cpp
@@ -106,6 +107,7 @@ mov_add_module(
         saved_answers.cpp
         saved_stations.cpp
         search_fold.cpp
+        selected_file.cpp
         secret_store.cpp
         secret_words.cpp
         selection.cpp
@@ -175,6 +177,7 @@ mov_add_module(
         include/mov/app/map_scale.hpp
         include/mov/app/map_settings.hpp
         include/mov/app/mapbox_setting.hpp
+        include/mov/app/marks_options.hpp
         include/mov/app/menu_list_model.hpp
         include/mov/app/network_tree_list_model.hpp
         include/mov/app/notification_list_model.hpp
@@ -187,6 +190,7 @@ mov_add_module(
         include/mov/app/release_check.hpp
         include/mov/app/saved_answers.hpp
         include/mov/app/saved_stations.hpp
+        include/mov/app/selected_file.hpp
         include/mov/app/selection.hpp
         include/mov/app/selection_fetch.hpp
         include/mov/app/series_list_model.hpp
