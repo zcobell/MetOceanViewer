@@ -1268,6 +1268,9 @@ style A). The mockups are not in the repository.
      154).** The fly-out, `OverlapTrial` and the "Trial" settings go. As before, the first click
      selects the topmost station, and a second click, or a click on the label's "+2", lists them
      all. "Also here" in Details and the selected station's marker on top stay.
+162. **Mapbox Satellite is one map style with a "Labels" checkbox (decided 2026-12-29, owner;
+     amends 148),** though Mapbox has a style for each. The checkbox is remembered while another
+     style is shown.
 
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 
