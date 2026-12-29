@@ -193,15 +193,6 @@ void open_drawer(mov::test::ShellRig& rig) {
   lay_out(rig.harness);
 }
 
-/// Closes Details and waits until the card, a few frames later, is back to its
-/// empty height: the next opening does not start with this station's.
-void close_details(ShellRig& rig) {
-  const QQuickItem* const frame = item_named(rig.harness, "detailsFrame");
-  rig.state().selection()->clear();
-  REQUIRE(drive_until([&] { return frame->implicitHeight() < short_card; },
-                      std::chrono::seconds{5}));
-}
-
 }  // namespace
 
 TEST_CASE("Tab goes through the shell in reading order", "[ui][shell]") {
@@ -376,10 +367,9 @@ TEST_CASE("The drawer opens on its tab and closes", "[ui][shell][drawer]") {
     CHECK(level("hidePanelButton"));
   }
 
-  SECTION("open, it runs the full height, whatever its groups do") {
+  SECTION("open, it ends above the map's controls, whatever its groups do") {
     harness.click(*data);
-    const double bottom = rig.shell().property("height").toDouble() -
-                          token(harness, "space4").toDouble();
+    const double bottom = layout_number(rig, "aboveControls");
     const QQuickItem* const add = item_named(harness, "addDataButton");
     REQUIRE(drive_until([&] { return scene_rect(*drawer).bottom() == bottom; },
                         std::chrono::seconds{5}));
@@ -948,10 +938,6 @@ TEST_CASE("The Details frame shows while a station is selected",
   REQUIRE(frame->isVisible());
   // Its content slot holds what the Shell put in it.
   CHECK(item_named(harness, "detailsPanel")->isVisible());
-  // Its height leaves the map controls free (§5.6).
-  CHECK(frame->y() + frame->height() <=
-        rig.shell().property("height").toDouble() -
-            token(harness, "detailsBottomClearance").toDouble());
   const mov::app::Selection& selection = *rig.state().selection();
   QQuickItem* const close = item_named(harness, "detailsCloseButton");
 
@@ -1073,10 +1059,10 @@ TEST_CASE("The first-run card waits while Details has its place",
   CHECK(card->isVisible());
 }
 
-// docs/chart-design.md §7.1, at the least window: the card takes the
-// controls' corner and ends above the attribution, so that the chart's
-// time axis, 459 px below the card's top, is in its viewport.
-TEST_CASE("A tall Details card takes the map controls' corner", "[ui][shell]") {
+// docs/chart-design.md §7.1, at the least window: the card ends just above
+// the attribution, so that the chart's time axis, 459 px below the card's top,
+// is in its viewport.
+TEST_CASE("A tall Details card ends above the attribution", "[ui][shell]") {
   const ScratchDir dir;
   ShellRig rig{dir.path(), ShellWindow::narrowest};
   QuickHarness& harness = rig.harness;
@@ -1099,25 +1085,6 @@ TEST_CASE("A tall Details card takes the map controls' corner", "[ui][shell]") {
       },
       std::chrono::seconds{5}));
   CHECK(scene_rect(*content).bottom() - card.top() > 459);
-  CHECK(layout_number(rig, "controlsLeft") <
-        card.left() - token(harness, "mapControlsWidth").toDouble());
-}
-
-// The controls beside the card move at most once per opening: with real
-// data the card grows from its loading part to the chart, and nothing asks
-// for more than it ends with.
-TEST_CASE("With real data the controls move once per opening", "[ui][shell]") {
-  const ScratchDir dir;
-  ShellRig rig{dir.path(), ShellWindow::narrowest,
-               mov::test::providers::answer};
-  rig.state().stationLayers()->install<Coops>(four_coops_layer());
-  for (int opening = 1; opening <= 2; ++opening) {
-    INFO("opening " << opening);
-    open_chart(rig, "8729840");
-    CHECK(rig.counter("asideMoves") == (2 * opening) - 1);
-    close_details(rig);
-    CHECK(rig.counter("asideMoves") == 2 * opening);
-  }
 }
 
 // docs/chart-design.md §7.1: the card without scrolling, with the real chart.
@@ -1247,51 +1214,8 @@ TEST_CASE("Over the chart the card still scrolls, and a drag across pans",
   CHECK(start() == panned);
 }
 
-// In a window with room for the card with one pane over the controls, but not
-// with two.
-TEST_CASE("Residual moves the map's controls once", "[ui][shell]") {
-  const ScratchDir dir;
-  ShellRig rig{dir.path(), ShellWindow::usual, mov::test::providers::answer};
-  REQUIRE(rig.shell().setProperty("height", 900));
-  rig.state().stationLayers()->install<Coops>(four_coops_layer(
-      R"({"id":"8729840","name":"Pensacola","lon":-87.2112,"lat":30.4044,"coops":{"observed":["six_minute"],"predictions":"any_interval"}},
-{"id":"8729108","name":"Panama City","lon":-85.6669,"lat":30.1523,"coops":{"predictions":"any_interval"}})"));
-  open_chart(rig, "8729840");
-  const QQuickItem* const frame = item_named(rig.harness, "detailsFrame");
-  const double one_pane = frame->implicitHeight();
-  CHECK(rig.counter("asideMoves") == 0);
-
-  mov::app::SeriesListModel& series = *rig.state().details()->series();
-  REQUIRE(series.rowCount({}) == 3);
-  const auto show_residual = [&](bool shown) {
-    series.setVisible(2, shown);
-    REQUIRE(drive_until(
-        [&] { return (frame->implicitHeight() > one_pane) == shown; },
-        std::chrono::seconds{5}));
-  };
-  show_residual(true);
-  const double two_panes = frame->implicitHeight();
-  CHECK(rig.counter("asideMoves") == 1);
-  const double controls = layout_number(rig, "controlsLeft");
-  show_residual(false);
-  show_residual(true);
-  CHECK(frame->implicitHeight() == two_panes);
-  CHECK(layout_number(rig, "neededHeight") == two_panes);
-  CHECK(layout_number(rig, "controlsLeft") == controls);
-  CHECK(rig.counter("asideMoves") == 1);
-
-  // The next station's card does not start with this one's two panes.
-  close_details(rig);
-  CHECK(rig.counter("asideMoves") == 2);
-  open_chart(rig, "8729108");
-  CHECK(layout_number(rig, "neededHeight") <= one_pane);
-  CHECK(rig.counter("asideMoves") == 2);
-}
-
-// The controls stay aside after the card has shrunk under them: the
-// first-run card has no room there, which it had while they were in the
-// corner. In a wide window it also keeps clear of the scale bar.
-TEST_CASE("The first-run card waits for the controls beside Details",
+// It shows beside Details or under a short one, and hides where they would meet.
+TEST_CASE("The first-run card shows where Details leaves it room",
           "[ui][shell]") {
   const ScratchDir dir;
   ShellRig rig{dir.path()};
@@ -1299,26 +1223,14 @@ TEST_CASE("The first-run card waits for the controls beside Details",
   QQuickItem* const frame = item_named(rig.harness, "detailsFrame");
   REQUIRE(frame->setProperty("implicitHeight", short_card));
   select_a_station(rig);
-  SECTION("under a short Details") {
-    REQUIRE(scene_rect(*card).top() >= scene_rect(*frame).bottom());
-    CHECK(card->isVisible());
-    REQUIRE(frame->setProperty("implicitHeight", two_pane_card));
-    REQUIRE(frame->setProperty("implicitHeight", short_card));
-    REQUIRE(scene_rect(*card).top() >= scene_rect(*frame).bottom());
-    CHECK_FALSE(card->isVisible());
-  }
-  SECTION("left of a tall one") {
-    REQUIRE(frame->setProperty("implicitHeight", two_pane_card));
-    // Clear of Details at 1264, but not of the scale bar at 1046.
-    REQUIRE(rig.shell().setProperty("width", 1800));
-    REQUIRE(scene_rect(*card).right() == 1180);
-    CHECK_FALSE(card->isVisible());
-    // Details at 1564, the scale bar at 1346.
-    REQUIRE(rig.shell().setProperty("width", 2100));
-    REQUIRE(scene_rect(*card).right() == 1330);
-    CHECK(card->isVisible());
-  }
-  rig.state().selection()->clear();
+  REQUIRE(scene_rect(*card).right() > scene_rect(*frame).left());
+  REQUIRE(scene_rect(*card).top() >= scene_rect(*frame).bottom());
+  CHECK(card->isVisible());
+  REQUIRE(frame->setProperty("implicitHeight", two_pane_card));
+  CHECK_FALSE(card->isVisible());
+  // Clear of Details at 1264.
+  REQUIRE(rig.shell().setProperty("width", 1800));
+  REQUIRE(scene_rect(*card).right() == 1180);
   CHECK(card->isVisible());
 }
 
@@ -1510,8 +1422,8 @@ TEST_CASE("A fetch takes the focus to Cancel, and its landing to the chart",
   CHECK(has_focus("detailsChart"));
 }
 
-// Beside the controls aside, a toast has the room left of them: clear of
-// the card, and every part of it readable there.
+// Beside Details a toast has the room the card leaves: clear of it, and every
+// part of the toast readable there.
 TEST_CASE("A toast beside a tall Details card is clear of it", "[ui][shell]") {
   const ScratchDir dir;
   ShellRig rig{dir.path(), ShellWindow::narrowest};
@@ -1529,29 +1441,27 @@ TEST_CASE("A toast beside a tall Details card is clear of it", "[ui][shell]") {
   });
   REQUIRE(toast != children.end());
   const QQuickItem* const close = item_in(**toast, "closeButton");
-  const double controls = layout_number(rig, "controlsLeft");
-  CHECK(controls < scene_rect(*frame).left());
-  const double bottom = rig.shell().property("height").toDouble() -
-                        rig.shell().property("mapBottomInset").toDouble();
+  const double card = scene_rect(*frame).left();
+  const double bottom = layout_number(rig, "aboveControls");
   REQUIRE(drive_until(
       [&] {
         const QRectF box = scene_rect(**toast);
         return box.width() > 0 and box.bottom() <= bottom;
       },
       std::chrono::seconds{5}));
-  CHECK(scene_rect(**toast).left() >= 0);
-  CHECK(scene_rect(**toast).right() < controls);
-  CHECK(scene_rect(*close).right() < controls);
+  CHECK(scene_rect(**toast).left() >=
+        scene_rect(*item_named(harness, "drawer")).right());
+  CHECK(scene_rect(**toast).right() < card);
+  CHECK(scene_rect(*close).right() < card);
   const QQuickItem* const title =
       text_item(**toast, QStringLiteral("The station list is not new"));
   CHECK_FALSE(title->property("truncated").toBool());
-  CHECK(scene_rect(*title).right() < controls);
+  CHECK(scene_rect(*title).right() < card);
 }
 
 // Decision 100: in the narrowest window the shell's cards stay inside it,
-// and the widest toast stays clear of the map's corner (its controls'
-// column, the scale bar and the attribution under them) with its Close
-// button showing.
+// and the widest toast stays clear of Details and of the map's controls, with
+// its Close button showing.
 TEST_CASE("The shell in the narrowest window", "[ui][shell]") {
   const ScratchDir dir;
   ShellRig rig{dir.path(), ShellWindow::narrowest};
@@ -1593,20 +1503,15 @@ TEST_CASE("The shell in the narrowest window", "[ui][shell]") {
       children,
       [](const QQuickItem* item) { return item->property("title").isValid(); });
   REQUIRE(toasts != children.end());
-  const double bottom_limit =
-      height - rig.shell().property("mapBottomInset").toDouble();
+  const double bottom_limit = layout_number(rig, "aboveControls");
   // The area lays its toast out at the next polish.
   CHECK(
       drive_until([&] { return scene_rect(**toasts).bottom() <= bottom_limit; },
                   std::chrono::seconds{5}));
   const QRectF toast = scene_rect(**toasts);
-  // Clear of the controls and the scale bar beside them.
-  const double corner = token(harness, "space4").toDouble() +
-                        token(harness, "mapControlsWidth").toDouble() +
-                        token(harness, "space3").toDouble() +
-                        token(harness, "mapScaleWidth").toDouble();
   INFO("toast " << toast.left() << " to " << toast.right());
-  CHECK(toast.right() <= width - corner);
+  CHECK(toast.right() <
+        scene_rect(*item_named(harness, "detailsFrame")).left());
   CHECK(toast.bottom() <= bottom_limit);
   const QRectF close = scene_rect(*item_in(*area, "closeButton"));
   CHECK(close.right() <= toast.right());

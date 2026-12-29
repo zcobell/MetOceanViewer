@@ -294,18 +294,14 @@ Basic.ApplicationWindow {
         }
     }
 
-    // The map's controls and scale bar (§5.6), over the shell, above the
-    // attribution: at the bottom right, or beside Details (MapLayout). They
-    // jump there, with no motion: the way leads through the card.
+    // The map's controls (§5.6), over the shell: at the bottom left for good
+    // (decision 163).
     MapControls {
         id: mapControls
 
         objectName: "mapControls"
-        x: shell.mapLayout.controlsLeft
-        anchors.bottom: attribution.top
-        anchors.bottomMargin: Tokens.space2
-        visible: shell.mapLayout.controlsFit
-        focusFallback: window.mapView
+        x: Tokens.space4
+        y: shell.mapLayout.controlsTop
         mapSettings: window.appState.mapSettings
         canZoomIn: window.mapView ? window.mapView.map.zoomLevel < window.mapView.map.maximumZoomLevel : false
         canZoomOut: window.mapView ? window.mapView.map.zoomLevel > window.mapView.map.minimumZoomLevel : false
@@ -314,17 +310,18 @@ Basic.ApplicationWindow {
         onZoomOutRequested: window.mapView?.zoomBy(-1)
     }
 
+    // Beside the attribution, under Details.
     ScaleBar {
         id: scaleBar
 
         objectName: "scaleBar"
-        anchors.right: mapControls.left
+        anchors.right: attribution.left
         anchors.rightMargin: Tokens.space3
-        anchors.bottom: mapControls.bottom
+        anchors.bottom: attribution.bottom
         mapScale: window.appState.mapScale
-        hasPlace: shell.mapLayout.scaleBarHasPlace
         overImagery: window.appState.mapSettings.imagery
-        // Measured again when the bar moves (a resized window, Details).
+        // Measured again when the bar moves (a resized window, another
+        // service's attribution).
         onXChanged: window.mapView?.measureScale()
         onYChanged: window.mapView?.measureScale()
     }

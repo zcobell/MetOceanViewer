@@ -30,17 +30,17 @@ import MetOceanViewer.Design
 //   has the Details bar (QueryBar: Parameter, Datum, Range) pinned under its
 //   header, and the DetailsPanel; in Compare mode, which its header's Compare
 //   button and the Compare stations command enter, the CompareBar (measure,
-//   Range) and the CompareContent. Close leaves both. MapLayout caps its height
-//   and says what moves aside for it. The units line of the chart opens a quick
-//   menu of units and zones; its "All time zones…" opens Settings at Units &
-//   time.
-// - Bottom center: the toasts (ToastArea), each capped clear of the map's
-//   bottom-right corner, its controls and scale bar (decision 100), or
-//   beside those when they stand aside for Details; and above them the
-//   first-run card (FirstRunCard) until it is dismissed; Help's "Show
-//   welcome card" shows it again. It stays clear of the side panel, of
-//   Details and of the controls aside: while those leave it no room, it
-//   hides (it is not dismissed) until Details closes.
+//   Range) and the CompareContent. Close leaves both. MapLayout caps its height.
+//   The units line of the chart opens a quick menu of units and zones; its "All
+//   time zones…" opens Settings at Units & time.
+// - Bottom left: the map's controls, which Main.qml puts over the shell. The
+//   open drawer and the toasts end above them (MapLayout, decision 163).
+// - Bottom center: the toasts (ToastArea), each capped to the room MapLayout
+//   gives them (decision 100): beside Details while it is open; and above them
+//   the first-run card (FirstRunCard) until it is dismissed; Help's "Show
+//   welcome card" shows it again. It stays clear of the drawer and of Details:
+//   while that leaves it no room, it hides (it is not dismissed) until Details
+//   closes.
 // - Add data (§4.9): the window's drop target (AddDataDropArea), the
 //   dialog with the file list (AddDataDialog); the Add data command and
 //   "Add more…" ask Main.qml for the file chooser (addFilesRequested).
@@ -104,8 +104,8 @@ Item {
     readonly property bool panelOpen: shell.appState.sidePanel.open
     // Help asked for the first-run card after it was dismissed.
     property bool firstRunCardRequested: false
-    // The height the map keeps at the bottom right for its own items (the
-    // attribution): Main.qml measures it. The toasts sit above it.
+    // The height the map keeps at the bottom right for the attribution:
+    // Main.qml measures it. Details ends above it.
     property real mapBottomInset: 0
     // Who stands where beside Details: here, in Main.qml and on the map.
     readonly property MapLayout mapLayout: MapLayout {
@@ -113,14 +113,13 @@ Item {
         windowHeight: shell.height
         topRowBottom: topRow.y + topRow.height
         // Where the drawer is going, not where it is on the way.
-        railRight: drawer.x + drawer.closedSize.width
+        closedDrawerRight: drawer.x + drawer.closedSize.width
         drawerRight: drawer.x + (shell.panelOpen ? drawer.openSize : drawer.closedSize).width
         bottomInset: shell.mapBottomInset
         detailsOpen: details.visible
         detailsX: details.x
         detailsY: details.y
         detailsImplicitHeight: details.implicitHeight
-        toastShown: toasts.count > 0
     }
     // The popups' overlay of the shell's window, for the drop target: the
     // shell's own attached property, which follows the shell into its
@@ -320,7 +319,7 @@ Item {
         anchors.top: topRow.bottom
         anchors.topMargin: Tokens.space2
         readonly property size closedSize: Qt.size(Tokens.railWidth, rail.height + 2 * rail.y)
-        readonly property size openSize: Qt.size(Tokens.railWidth + Tokens.sidePanelWidth, shell.height - drawer.y - Tokens.space4)
+        readonly property size openSize: Qt.size(Tokens.railWidth + Tokens.sidePanelWidth, shell.mapLayout.aboveControls - drawer.y)
         readonly property DrawerMotion motion: DrawerMotion {
             open: shell.panelOpen
         }
@@ -553,11 +552,10 @@ Item {
         width: Math.min(firstRunCard.implicitWidth, shell.width - shell.mapLayout.drawerRight - 2 * Tokens.space4)
         anchors.bottom: toasts.top
         anchors.bottomMargin: Tokens.space3
-        // Not over Details, nor over the controls and scale bar beside it:
-        // where they would meet, the card waits. Under a short Details it
-        // has room only while the controls are not beside that.
-        readonly property bool clearOfDetailsGroup: !details.visible || firstRunCard.x + firstRunCard.width <= shell.mapLayout.detailsGroupLeft || (!shell.mapLayout.toastsAside && firstRunCard.y >= details.y + details.height)
-        visible: (shell.appState.firstRun.shown || shell.firstRunCardRequested) && firstRunCard.clearOfDetailsGroup
+        // Beside Details or under a short one. Where they would meet, the card
+        // waits.
+        readonly property bool clearOfDetails: !details.visible || firstRunCard.x + firstRunCard.width <= details.x || firstRunCard.y >= details.y + details.height
+        visible: (shell.appState.firstRun.shown || shell.firstRunCardRequested) && firstRunCard.clearOfDetails
         updateCheckOn: shell.appState.firstRun.updateCheckOn
         searchKeys: shell.actions.search.keysText
         // The focus was on the Dismiss button: it goes to the map. A card
@@ -574,11 +572,9 @@ Item {
         id: toasts
 
         objectName: "toastArea"
-        // Clear of the map controls' column and the scale bar beside it
-        // (Main.qml), wherever those stand.
         x: shell.mapLayout.toastsCenter - toasts.width / 2
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: shell.mapBottomInset + Tokens.space2
+        anchors.bottomMargin: shell.height - shell.mapLayout.aboveControls
         maximumToastWidth: shell.mapLayout.toastsMaximumWidth
         notifications: shell.appState.notifications
         focusFallback: shell.focusFallback

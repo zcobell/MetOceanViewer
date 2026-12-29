@@ -384,8 +384,7 @@ TEST_CASE("The drawer grows from its tab and folds back", "[ui][motion]") {
     REQUIRE(clock.pass_until(
         [&] { return drawer->width() == open and panel->opacity() == 1.0; }));
     CHECK(drawer->y() + drawer->height() ==
-          rig.shell().property("height").toDouble() -
-              token(harness, "space4").toDouble());
+          layout.property("aboveControls").toDouble());
     CHECK(panel->x() == token(harness, "railWidth").toDouble());
     state.setOpen(false);
     CHECK(layout.property("drawerRight").toDouble() == drawer->x() + closed);

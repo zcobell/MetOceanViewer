@@ -2524,29 +2524,29 @@ every change, so the first frame has a view (and counts) without a pan.
 ### 5.6 Controls and keyboard
 
 - **Bearing and tilt stay 0** (`maximumTilt: 0`, no rotation), so there is no compass.
-- **Controls** sit at the bottom right, top to bottom: the map's style (the basemap picker),
-  reset view, zoom in, zoom out.
-  - The scale bar sits to their left. Its length comes from two `toCoordinate` points and
-    `distanceTo`, rounded to 1, 2 or 5 × 10ⁿ in km, or in mi for English units.
-  - The attribution sits below.
-  - When the Details card needs their corner, they stand left of the card, and hide where there
-    is no room for them (`MapLayout.qml`; `docs/chart-design.md` §7.1).
+- **Controls** are a row at the bottom left, from left to right: the map's style (the basemap
+  picker), reset view, zoom in, zoom out. They never move, hide or lie under anything, whatever is
+  open (decision 163); the drawer ends above them.
+  - The attribution sits at the bottom right, and the scale bar to its left. The bar's length comes
+    from two `toCoordinate` points and `distanceTo`, rounded to 1, 2 or 5 × 10ⁿ in km, or in mi for
+    English units.
 - **Keyboard.** The map takes focus: the arrows pan by a quarter of the view, + and − zoom,
   and Home resets the view.
 - **Accessibility.** The map's role is `Graphic`, its name "Map", and its description gives
   the counts in view and the selection. Every map action also has a keyboard path through
   search and the panels.
 - **As built (G7c).**
-  - **Controls.** `MapControls.qml`, in `Main.qml` over the shell: three cards, the picker,
-    Reset view (`recenter`), and Zoom in and out on one card. The column is
-    `Tokens.mapControlsWidth` (`controlHeight` + 2 × `space1` = 42 px) wide, and sits
-    `space2` above the attribution. The picker's button is a folded map, "Map style", as
-    Settings › Map calls the same choice; the layers glyph it had before reads as data layers, and
+  - **Controls.** `MapControls.qml`, in `Main.qml` over the shell: one card, `space4` from the
+    window's left and bottom, `Tokens.mapControlsHeight` (`controlHeight` + 2 × `space1` = 42 px)
+    high: the picker, a divider, Reset view (`recenter`), Zoom in and Zoom out. In the Tab order they
+    follow the shell's toasts. The picker's button is a folded map, "Map style", as
+    Settings › Map calls the same choice; a layers glyph would read as data layers, and
     "Basemap" is a word of the trade. A zoom button is disabled at the map's zoom limit.
-  - **The style menu** (`MapStyleMenu.qml`) opens to the button's left: "Follow the theme", then
-    `MapSettings.basemapNames`, with a separator before each service's (`serviceRows`), checking
-    `chosenIndex` (−1 follows the theme) and choosing through `chooseIndex`; under Satellite, its
-    "Labels" (§5.1). It scrolls where the window is too low for its rows.
+  - **The style menu** (`MapStyleMenu.qml`) opens above the card, over the open drawer, in line with
+    its left edge: "Follow the theme", then `MapSettings.basemapNames`, with a separator before
+    each service's (`serviceRows`), checking `chosenIndex` (−1 follows the theme) and choosing
+    through `chooseIndex`; under Satellite, its "Labels" (§5.1). All its rows show in the least
+    window.
   - **It stays open on a pick (D162),** alone among the app's menus: the map changes behind it, the
     check mark moves, and one can try one style after the other. A press outside it, Esc and its
     button close it. With the keys, Enter and Space pick and the focus stays on the row; Down goes
@@ -2557,8 +2557,8 @@ every change, so the first frame has a view (and counts) without a pan.
     bar's room (144 px) and the units. Below 1 km (1 mi) it reads in m (ft), not in
     fractions of a km, and it shows no bar below 1 m (1 ft). `app::MapScale` keeps the
     last measure and follows `Query`'s units. `Main.qml` measures on every view change
-    and when the bar moves: `toCoordinate` at both ends of the room, on the bar's row,
-    then `distanceTo`, or NaN when an end is off the map. `ScaleBar.qml` draws the bar
+    and when the bar moves (a resized window, another attribution): `toCoordinate` at both
+    ends of the room, on the bar's row, then `distanceTo`, or NaN when an end is off the map. `ScaleBar.qml` draws the bar
     right-aligned on the attribution's backdrop, with the distance above it.
   - **Keys** are handled on the `MapView`. Tab gives it the focus (`focusPolicy:
     Qt.TabFocus`), and so does a press on it, through a passive `PointHandler` (an Item's
@@ -2587,9 +2587,8 @@ every change, so the first frame has a view (and counts) without a pan.
     `StationLayers::drawn_in_view`, the sum of the providers' `drawn` counts, nullopt
     until one is known. The plural is spelled out in C++: `qsTr`'s `%n` plural needs a
     loaded translation, and the app ships none.
-  - **Toasts** are capped clear of the controls and the scale bar on both sides
-    (`Tokens.mapScaleWidth`, the bar's 144 px room padded by `space1`). While the controls stand
-    beside Details, a toast has the room left of them, and the scale bar hides while it shows.
+  - **Toasts** stand above the controls' row and clear of the open style menu, or beside Details
+    (`docs/chart-design.md` §7.1).
 
 ---
 
@@ -3295,15 +3294,13 @@ tests `tests/ui/test_shell.cpp`, `test_shell_commands.cpp`, `test_toast_area.cpp
   `state/firstRunDismissed` (§4.10) and does nothing once dismissed; `updateCheckOn`
   follows the update setting, and the update note shows only while the check is on (D76).
   Its "Update settings" button opens Settings at `updates`. It sits right of the side panel,
-  narrower in a narrow window. While Details, or the map's controls beside Details, leave it no
-  room, it hides without being dismissed, and it returns when Details closes.
+  narrower in a narrow window. While Details leaves it no room, it hides
+  without being dismissed, and it returns when Details closes.
 - **Toast area.** A `Column` over a `Repeater`, not a `ListView`: a row that comes or goes
   never remakes the delegates on screen, so no toast is announced for being moved. Each `Toast` binds
   its row's roles as `required` properties and dismisses and acts through
-  `NotificationListModel`. The Shell caps each toast clear of the map's controls column
-  (`Tokens.mapControlsWidth`) on both sides, or centers it left of the controls beside Details
-  (`MapLayout`), and keeps the area above the attribution (`mapBottomInset`, measured by
-  `Main.qml`).
+  `NotificationListModel`. `MapLayout` says how wide each may be and where the area is
+  centered, in the window or beside Details, and keeps it above the map's controls.
 - **Focus** (one rule, stated in `Shell.qml`; `FocusReturn`). When the toast that holds
   the focus leaves (dismissed, acted on, expired or withdrawn), the focus goes back to the
   last item outside the area that had it, or, if that item is destroyed or hidden, to the
@@ -3358,7 +3355,7 @@ card's data come while it still slides in, the card slides and grows at the same
 **Instant, on purpose:**
 - in the data panel: the rail tab's look, the tree's rows, chevrons and Collapse all, the eyes;
 - on input: typing, the filter's marks and the search panel, hover, press and the focus ring;
-- on the map: its controls going aside, its rings and labels;
+- on the map: its rings and labels;
 - on a chart: its datum, units and zone, a refresh that appends, the crosshair, a series' chip, the
   overview's window;
 - the theme.
@@ -3384,7 +3381,7 @@ taken. Qt 6.11 cannot tell what the platform's own reduced-motion setting is.
   `visible`. So do toasts, in `ToastArea`, whose rows go when the model's do. Details is emptied as
   it hides, so what fades is an empty card of its last size.
 - **The drawer** (`DrawerMotion`) grows its card; the page has its final size from the start and is
-  clipped. `MapLayout` uses the drawer's final size, so the map's controls move once.
+  clipped. `MapLayout` uses the drawer's final size, so what stands beside it moves once.
 - **Rows** (`RowMotion`) are the one thing that waits: a removed row leaves its model after its
   fade. A second Remove meanwhile takes it out at once.
 - Animations have `to` and no `from`, so when the user changes their mind a motion turns round from

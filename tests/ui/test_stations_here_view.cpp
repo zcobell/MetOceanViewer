@@ -105,14 +105,13 @@ Item {
         windowWidth: root.width
         windowHeight: root.height
         topRowBottom: 66
-        railRight: 80
+        closedDrawerRight: 80
         drawerRight: 80
         bottomInset: 32
         detailsOpen: root.detailsOpen
         detailsX: root.detailsX
         detailsY: 74
         detailsImplicitHeight: 400
-        toastShown: false
     }
     Item {
         id: mapItem

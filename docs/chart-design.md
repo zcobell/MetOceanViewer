@@ -115,7 +115,7 @@ overlays, dialogs and the painter.
 | K19 | One owner each | `Chart` owns the visibility of its series, and Details' chips read and write it there. In compare the member owns it, since a member can have no line; the feed passes it to its `Chart` (§6.3). `Chart::set_content(content, ContentPolicy)` decides whether the window and the visibility are reset or restored; Details and the compare feed choose the policy (§6.1). |
 | K20 | Now | When now lies inside the window, a thin vertical line marks it. Observed and Residual end at the last observation; Predicted goes on (§7.1). Decided (Q32). |
 | K21 | Missing under the cursor | The readout says what the line does. Where the line is unbroken it shows the line's nearest value, and that value's time when it is not the sample under the crosshair ("1.25 m at 12:40"). It says "Missing" only where the line is broken. So an outage never reads as a neighbor's value, unless D127 draws the line through it (§5.7). |
-| K22 | The card and the map controls | When the open Details card needs the height, the map controls and the scale bar stand to its left and the card runs down to the attribution. The rule cannot flicker: it uses the tallest the card has asked to be since Details opened (§7.1). Decided (Q30, N1). |
+| K22 | The card and the map's controls | They never meet: the controls have the window's bottom left corner, and the card runs down to the attribution (§7.1; decisions 163 and 164, in place of Q30 and N1). |
 | K23 | Free space at the top | The y range leaves free pixels at the top of the first pane while the zoom pill (34) or the "Now" label (16) stands there, so neither covers a line (§5.6, §7.1). |
 
 ### 0.4 Facts taken from the mockups
@@ -2335,72 +2335,49 @@ range to next week, Observed stops at the last observation and Predicted runs to
   the now of its fetch. The time axis therefore takes its end from the range (K8), and only
   the line at now from the clock.
 
-**The card and the map controls (K22; Q30, N1).** The map controls and the scale bar stand below
-the card while it can end 240 px above the window's bottom (`Tokens.detailsBottomClearance`). A
-card with a chart often cannot. These are its heights, with its top at y = 74:
+**The card, the drawer and the map's controls (K22; decisions 163 and 164).** The map's controls
+have the window's bottom left corner to themselves, so nothing about Details concerns them; the scale
+bar stands beside the attribution. `MapLayout.qml` has the numbers: the controls' place, the card's
+height, the toasts' room and the free map. The Shell makes it; the Shell and `Main.qml` place their
+items by it, and `StationMap.qml` moves the map by it.
 
-| Card | Height | Ends at y | Controls can stay below it from a window of |
-|---|---|---|---|
-| one pane | 533 | 607 | 847 |
-| two panes (with Residual) | 663 | 737 | 977 |
-
-At 1280 × 800 the residual pane and the time axis would be out of view.
-
-`MapLayout.qml` decides who stands aside, every horizontal place, the card's height and the free
-map. The Shell makes it; the Shell and `Main.qml` place their items by it, and `StationMap.qml`
-moves the map by it.
-
-- **Rule.** `neededHeight` is the tallest `implicitHeight` the card has had since
-  Details opened. The controls stand **aside** while Details is open and
-  `card top + neededHeight > window height − detailsBottomClearance`.
-- **Why it cannot flicker.** `neededHeight` only grows while Details is open. A pane switched off, a
-  new fetch or another station therefore never moves the controls back, and they move aside at
-  most once. Neither side of the test depends on where the controls are. Closing Details resets
-  it. Resizing the window can move them either way, at one height.
-- **Aside** means: the controls 12 px left of the card, the scale bar 12 px left of them, and the
-  card free to end 8 px above the room the attribution takes (38 to 40 px above the bottom, by the
-  font). At 1280 × 800 the whole card shows, both panes and the footer. At 960 × 600 the card is
-  486 px tall: the first pane and its time axis end at y = 533, inside the viewport's 540. The
-  residual pane and the footer scroll.
-  - The controls jump aside without motion, because the way there leads through the card. The Tab
-    order does not change (controls after the toasts), and a focused button keeps the focus. When
-    the controls hide, the focus goes to the map and the basemap menu closes.
-- **Too little room beside the card.** The scale bar hides first, below 230 px between the side
-  panel and the card, then the controls below 66 px. At 960 px with the side panel open both are
-  hidden until one of the two closes; the map's keys, wheel and pinch still work.
-- **Toasts.** They stand centered at the bottom, where the moved scale bar would meet them. While
-  the controls are aside, a toast is centered in the space left of the controls and the scale bar
-  hides while it shows. Where the controls are hidden, toasts stay centered in the window.
-  Beside the controls a toast has 342 px at 960 × 600, too little for a title and four buttons on
-  one line, so `Toast` is stacked when its text does not fit on one line. With the side panel open
-  it stands between the panel and the controls if that leaves `Tokens.toastRoomMinWidth` (330),
-  else over the panel.
-- **The first-run card** waits for Details to close, also where it would only meet the controls or
-  the scale bar in their place aside.
+- **Controls.** 16 px from the window's left and bottom, 42 px high. Their place depends on the
+  window's height alone. The open drawer and the toasts end 8 px above them.
+- **The card** is as tall as its content asks, but ends 8 px above the room the attribution takes (38
+  to 40 px above the bottom, by the font), which leaves the scale bar its place under it. With its top
+  at y = 74 it is 533 px tall with one pane and 663 with two. At 1280 × 800 the whole card
+  shows. At 960 × 600 it is 486 px: the first pane and its time axis end at y = 533, inside the
+  viewport's 540. The residual pane and the footer scroll.
+- **Toasts** stand centered at the bottom, above the controls' row.
+  - While Details is closed they stand in the window's middle, 230 px clear of both sides
+    (`Tokens.toastSideRoom`), so that they do not meet the map's style menu while that is open.
+  - While Details is open they stand between the drawer and the card, where that leaves
+    `Tokens.toastRoomMinWidth` (330), else over the open drawer's foot. At 960 × 600 a toast has 330
+    px, too little for a title and four buttons on one line, so `Toast` is stacked when its text does
+    not fit on one line.
+- **The first-run card** waits for Details to close where the two would meet.
 - **Flying to a station.** The window's center is under the card at 960 px. A flight therefore
-  puts the station in the center of the **free map**: right of the side panel (else the rail),
-  left of the controls' aside place, below the top row and above the attribution.
-  - The aside place counts whenever Details is open or opening, even before the controls move, so
-    a card that grows later cannot cover the station.
-  - At 960 × 600 that is about (225, 317), as drawn.
-  - If the free map is under 120 px wide (960 px with the side panel open), the side panel is
-    ignored: the station is then under the panel, not under the card.
+  puts the station in the center of the **free map**: right of the drawer, left of the card, below the
+  top row and above the attribution.
+  - The card's place counts also while Details is closed: the station a flight goes to opens it.
+  - At 960 × 600 that is about (252, 317).
+  - If the free map is under 120 px wide (960 px with the drawer open), the open drawer is
+    ignored: the station is then under the drawer, not under the card.
   - `view::center_for` (flights) and `view::nearest_center_for` (clicks, below) are the pure parts,
     and `MapCamera` hands them to QML. Near a pole the center stops at the world's edge.
-- **A click on a station** moves the map only when the card or the aside place covers the station,
-  and then by the least that brings it into the free map.
+- **A click on a station** moves the map only when the card covers the station, and then by the least
+  that brings it into the free map.
   - "Covers" is judged with the station's whole mark (`Tokens.mapMarkRadius`, 24 px: a compared
-    one's letter reaches that far), against the card as tall as it is, and the controls' place aside
-    whether they are there or not.
+    one's letter reaches that far), against the card as tall as it is.
   - It is judged in the frame after the click, when the card has its new height, and again as the
     card grows with its data. A station lower down is thus uncovered when the card reaches it, not
     in advance: a tall window whose card never does keeps still.
   - The map pans once per click. Once the user has moved the map, or another station is selected,
     the growing card moves nothing. A click on a station stops a flight or a glide under way.
 - Tests: `tests/view/test_camera_view.cpp`, `tests/ui/test_map_layout.cpp` (every number here),
-  `test_shell.cpp` (with the real chart: its time axis inside the card's viewport at 960 × 600,
-  and that Residual switched on a second time moves nothing), and on a map `test_map_keys.cpp`
-  and `test_map_layers.cpp` ("[aside]").
+  `test_shell.cpp` (with the real chart: its time axis inside the card's viewport at 960 × 600), and on
+  a map `test_map_keys.cpp` (the controls' places and pixels in four window sizes, whatever opens, and
+  in every frame of the drawer's motion) and `test_map_layers.cpp` ("[uncover]").
 
 **What moves (decisions 144 and 147).** Motion shows where something comes from or goes to; nothing
 else in a chart moves. The times are `Tokens.durationShort` (120 ms), `durationMedium` (200) and
@@ -3019,7 +2996,7 @@ page recommended.
 | Q27 | K3's trigger is judged on GH1 hardware: will the owner run the bench with GH1, for its `drawing` stage? | Yes; until then the dev-host numbers are the guide, and decimation stays on the GUI thread unless the dev host already exceeds 2 ms. It does (§2.3), but C-P would leave more than half of that frame on the GUI thread, so GH1 decides (§11.2) |
 | Q28 | Start while G13 and G16 are open? | Overtaken by events |
 | Q29 | IMEDS of a compare set: an IMEDS file has one datum and unit line, so several tables cannot share one | One table per file; a compare IMEDS export with two datum tokens is refused, worded as Q23 ("IMEDS holds one datum; export CSV, or compare stations on one datum"); one file per datum is the alternative |
-| Q30 | At 960 × 600 the chart is scrolled out of Details. What gives way? | The map controls and scale bar move to the left of the open card, and the card grows from 286 to 486 px, which shows the chart (§7.1). With the side panel open too, they hide. The owner decided on a limit of 780 px of window height; the drawings showed it is too low, and N1 replaces it |
+| Q30 | At 960 × 600 the chart is scrolled out of Details. What gives way? | The map controls and scale bar move to the left of the open card, and the card grows from 286 to 486 px, which shows the chart (§7.1). With the side panel open too, they hide. The owner decided on a limit of 780 px of window height; the drawings showed it is too low, and N1 replaces it. Decision 163 replaces both: the controls stay at the bottom left |
 | Q31 | Should time spent waiting at the request gate count toward a compare member's stall? | Only while the host is silent: the clock starts again when the host answers anyone, and stands still in a pause the server asked for (a clock that ran in the queue ended one of six buoys and four of seven gauges `Stalled` falsely; §6.3) |
 | Q32 | A range that runs past now (D121): how does the chart show it? | A thin "Now" line. Observed and Residual end at the last observation; the residual is never zero or held. An empty residual pane says "No observations yet" (§7.1) |
 | Q33 | Which fields does the pinned bar show in Compare mode? | Of the three, Range only, for the whole set; Parameter and Datum come back in Station mode. N3 adds the measure beside it |
@@ -3040,7 +3017,7 @@ The owner approved these, and the drawings (§7.0) with them, on 2026-12-23 (D12
 
 | # | Question | Decided |
 |---|---|---|
-| N1 | When do the map controls move beside the card? | Whenever the card needs the height, not below 780 px. At 1280 × 800 that means for nearly every CO-OPS station; they return when Details closes |
+| N1 | When do the map controls move beside the card? | Whenever the card needs the height, not below 780 px. At 1280 × 800 that means for nearly every CO-OPS station; they return when Details closes. Decision 163 replaces this: they never move |
 | N2 | How does one enter and leave Compare? | A Compare button with a count in the card's header, always there. The drawing has a "Station, Compare" switch in the bar, which has no room in Station mode |
 | N3 | Where does the measure go in Compare? | In the pinned bar beside Range, not in a row of its own as drawn; the chart gains 46 px |
 | N4 | What does a custom Range show in the bar? | Dates only; times in the tooltip, the accessible name and the popover |

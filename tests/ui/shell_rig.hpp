@@ -43,8 +43,7 @@ namespace mov::test {
 /// `saveFileRequests`), for the triggers of the commands not built yet
 /// (`disabledTriggers`) and of Search (`searchTriggers`); `fallback` stands in
 /// for the map. `withMenuBar` adds the macOS menu bar, as Main.qml does on
-/// macOS. `asideMoves` counts how often the map's controls went beside Details
-/// or back. The map keeps `mapBottomInset` at the bottom for its attribution.
+/// macOS. The map keeps `mapBottomInset` at the bottom for its attribution.
 /// `narrowest` makes the window the narrowest the app allows. The export's save
 /// dialog, wired as in Main.qml, opens only `withSaveDialog`. `strangerDialog`
 /// is one that the Shell does not have.
@@ -60,7 +59,6 @@ Shell {
     property url lastLink
     property int disabledTriggers: 0
     property int searchTriggers: 0
-    property int asideMoves: 0
     property int saveFileRequests: 0
     property url lastSaveFile
     property string lastSaveFilter
@@ -94,12 +92,6 @@ Shell {
         for (const name of ["newSession", "openSession", "saveSession", "saveSessionAs"])
             shell.actions[name].triggered.connect(() => shell.disabledTriggers += 1);
         shell.actions.search.triggered.connect(() => shell.searchTriggers += 1);
-    }
-    Connections {
-        target: shell.mapLayout
-        function onControlsAsideChanged() {
-            shell.asideMoves += 1;
-        }
     }
     Item {
         id: fallback

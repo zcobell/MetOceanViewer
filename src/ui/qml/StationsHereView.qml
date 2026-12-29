@@ -25,13 +25,13 @@ Item {
     // Has the map's keys: the focus goes back there.
     required property Item mapItem
 
-    // The part of the map for the list: between the drawer, or the rail where
-    // the open panel leaves too little, and the open card.
+    // The part of the map for the list: between the drawer, or the closed one's
+    // place where the open one leaves too little, and the open card.
     readonly property rect room: {
         const layout = view.mapLayout;
         const right = (layout.detailsOpen ? layout.detailsX : layout.windowWidth) - Tokens.space2;
         const roomy = right - layout.drawerRight - Tokens.space2 >= Tokens.stationListWidth;
-        const left = (roomy ? layout.drawerRight : layout.railRight) + Tokens.space2;
+        const left = (roomy ? layout.drawerRight : layout.closedDrawerRight) + Tokens.space2;
         const top = layout.topRowBottom + Tokens.space2;
         return Qt.rect(left, top, Math.max(0, right - left), Math.max(0, layout.windowHeight - layout.bottomInset - Tokens.space2 - top));
     }

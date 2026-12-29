@@ -763,7 +763,7 @@ class PictureRig {
     return made;
   }
 
-  // The mean over the window's lower left, which no card covers.
+  // The mean over the window's lower left, most of it map while Data is closed.
   [[nodiscard]] float map_lightness() {
     const QImage frame = window_->grabWindow();
     const QRect map{0, frame.height() / 2, frame.width() / 4,
