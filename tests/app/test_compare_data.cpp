@@ -1680,6 +1680,97 @@ TEST_CASE("the selected station behind silent compared ones is told in time",
 
 namespace {
 
+/// Whether `rig`'s comparison ever shows a saved answer over newer data of the
+/// same question and instants: once such data have been shown, no saved answer
+/// to it is taken afterwards. A member takes its data when it leaves Waiting or
+/// Fetching. Its observe() goes into a slot of CompareData::stateChanged; it
+/// hears Details by itself.
+///
+/// Newer than a session's answers are the data that come while it is open. It
+/// is opened to be seen as it was saved, whatever was fetched before; and those
+/// data may be shown again after, in other units for one.
+class OldOverNewer {
+ public:
+  explicit OldOverNewer(Rig& rig) : rig_{&rig} {
+    QObject::connect(&rig.saved, &mov::app::SavedAnswers::replaced,
+                     &rig.context, [this] {
+                       newer_.clear();
+                       ++session_;
+                     });
+    QObject::connect(&rig.fetch, &mov::app::SelectionFetch::outcome,
+                     &rig.context,
+                     [this](mov::app::FetchGeneration, const auto& outcome) {
+                       if (std::holds_alternative<mov::app::Fetched>(outcome)) {
+                         details_session_ = session_;
+                       }
+                     });
+    QObject::connect(
+        &rig.details, &mov::app::Details::stateChanged, &rig.context, [this] {
+          const auto* const ready = std::get_if<Ready>(&rig_->details.state());
+          const auto asked = view::question_of(rig_->query.request());
+          if (ready != nullptr and asked) {
+            note(ready->arrival, asked->choice, details_session_);
+          }
+        });
+  }
+
+  /// The state of `member` changed to `state`. False: the answer it shows is
+  /// older than data that were shown before it was taken.
+  [[nodiscard]] bool observe(const Member& member, const MemberState& state) {
+    if (std::holds_alternative<Waiting>(state) or
+        std::holds_alternative<Fetching>(state)) {
+      taken_.erase(member.id);
+      return true;
+    }
+    const Taken& taken =
+        taken_
+            .try_emplace(member.id, Taken{.newer = newer_, .session = session_})
+            .first->second;
+    const auto* const ready = std::get_if<Ready>(&state);
+    if (ready == nullptr) {
+      return true;
+    }
+    const auto* const f =
+        std::get_if<mov::app::FetchedArrival>(&ready->arrival);
+    const SharedAnswer saved = f != nullptr ? mov::app::saved_in(*f) : nullptr;
+    const bool holds =
+        saved == nullptr or
+        not std::ranges::contains(
+            taken.newer, std::pair{saved->asked(), saved->parts().range.at()});
+    note(ready->arrival, view::saved_choice(member.choice), taken.session);
+    return holds;
+  }
+
+  /// Whether what member `id` shows was taken in the session that is open.
+  [[nodiscard]] bool of_this_session(MemberId id) const {
+    return taken_.at(id).session == session_;
+  }
+
+ private:
+  using Newer = std::vector<std::pair<view::Question, core::TimeRange>>;
+  struct Taken {
+    Newer newer;
+    int session;
+  };
+
+  /// `came_in`: the session that was open when `arrival` came.
+  void note(const mov::app::Arrival& arrival, const view::SavedChoice& choice,
+            int came_in) {
+    const auto* const f = std::get_if<mov::app::FetchedArrival>(&arrival);
+    if (f != nullptr and mov::app::saved_in(*f) == nullptr and
+        came_in == session_) {
+      newer_.emplace_back(view::Question{.range = f->asked, .choice = choice},
+                          f->requested);
+    }
+  }
+
+  Rig* rig_;
+  Newer newer_;
+  int session_ = 0;
+  int details_session_ = 0;
+  std::map<MemberId, Taken> taken_;
+};
+
 [[nodiscard]] unsigned stress_seed() {
   if (const auto text = mov::test::env("MOV_STRESS_SEED")) {
     return static_cast<unsigned>(std::stoul(*text));
@@ -1688,6 +1779,56 @@ namespace {
 }
 
 }  // namespace
+
+TEST_CASE("a session opened over newer data is shown as it was saved",
+          "[app][compare_data][saved_answers]") {
+  const SharedAnswer kept = answered(saved_river(), settled_range());
+  Rig rig{answer};
+  OldOverNewer old_over_newer{rig};
+  bool holds = true;
+  QObject::connect(
+      rig.compare.get(), &CompareData::stateChanged, &rig.context,
+      [&](MemberId id) {
+        holds =
+            old_over_newer.observe(*rig.set.find(id), rig.state(id)) and holds;
+      });
+  const auto compare_over = [&rig](const core::QueryRange& range) {
+    rig.compare->set_range(range);
+    rig.time.advance(CompareData::range_settle);
+    REQUIRE(rig.land());
+  };
+  const auto shows_saved = [&rig](MemberId id) {
+    return mov::app::saved_in(rig.fetched(id)) != nullptr;
+  };
+  const MemberId id = rig.landed(river());
+  compare_over(settled_range());
+  REQUIRE_FALSE(shows_saved(id));
+
+  // The data fetched before are told of again: in other units, or as their
+  // display lands only now.
+  rig.saved.replace({kept});
+  rig.display.chooseUnits(1);
+  REQUIRE(mov::test::drive_until(
+      [&] { return rig.ready(id).inputs == rig.inputs(); }, 30s));
+  CHECK_FALSE(shows_saved(id));
+  compare_over(view::default_range);
+  compare_over(settled_range());
+  CHECK(shows_saved(id));
+  CHECK(holds);
+
+  // What comes while the session is open is newer, whoever asked for it.
+  rig.select(river());
+  mov::test::app::choose_range(rig, settled_range());
+  rig.turn();
+  rig.details.retry();
+  REQUIRE(rig.settle());
+  REQUIRE(rig.details.kind() == mov::app::Details::Kind::Ready);
+  rig.display.chooseUnits(0);
+  compare_over(view::default_range);
+  compare_over(settled_range());
+  CHECK_FALSE(shows_saved(id));
+  CHECK(holds);
+}
 
 TEST_CASE("compared stations come and go at random points",
           "[.][stress][app][compare_data]") {
@@ -1756,49 +1897,19 @@ TEST_CASE("compared stations come and go at random points",
                         : std::optional{here[static_cast<std::size_t>(
                               pick(static_cast<int>(here.size())))]};
   };
-  // Once newer data for a question and its instants have been shown, no saved
-  // answer to it is taken afterwards. A member takes its data when it leaves
-  // Waiting or Fetching; `taken` is what was newer then.
-  using Newer = std::vector<std::pair<view::Question, core::TimeRange>>;
-  Newer newer;
+  OldOverNewer old_over_newer{rig};
   // Once data of a "Latest" range came that are of other instants than the
   // session's, the comparison never stands at the session's again.
   std::vector<core::QueryRange> past;
   std::vector<SharedAnswer> session;
-  int sessions = 0;
-  struct Taken {
-    Newer newer;
-    int session;
-  };
-  std::map<MemberId, Taken> taken;
   QObject::connect(&rig.saved, &mov::app::SavedAnswers::replaced, &rig.context,
-                   [&] {
-                     newer.clear();
-                     past.clear();
-                     ++sessions;
-                   });
+                   [&] { past.clear(); });
   const auto is_of_session = [&session](const core::QueryRange& range,
                                         const core::TimeRange& at) {
     return std::ranges::any_of(session, [&](const SharedAnswer& a) {
       return a->parts().range.range() == range and a->parts().range.at() == at;
     });
   };
-  const auto note_newer = [&newer](const mov::app::Arrival& arrival,
-                                   const view::SavedChoice& choice) {
-    const auto* const f = std::get_if<mov::app::FetchedArrival>(&arrival);
-    if (f != nullptr and mov::app::saved_in(*f) == nullptr) {
-      newer.emplace_back(view::Question{.range = f->asked, .choice = choice},
-                         f->requested);
-    }
-  };
-  QObject::connect(
-      &rig.details, &mov::app::Details::stateChanged, &rig.context, [&] {
-        const auto* const ready = std::get_if<Ready>(&rig.details.state());
-        const auto asked = view::question_of(rig.query.request());
-        if (ready != nullptr and asked) {
-          note_newer(ready->arrival, asked->choice);
-        }
-      });
   std::size_t landed = 0;
   std::set<MemberId> gone;
   std::vector<std::string> violations;
@@ -1950,26 +2061,16 @@ TEST_CASE("compared stations come and go at random points",
           return;
         }
         check_all();
-        if (std::holds_alternative<Waiting>(*state) or
-            std::holds_alternative<Fetching>(*state)) {
-          taken.erase(id);
-        } else {
-          taken.try_emplace(id, Taken{.newer = newer, .session = sessions});
-        }
+        expect(old_over_newer.observe(*member, *state),
+               "a saved answer over newer data");
         if (const auto* const ready = std::get_if<Ready>(state)) {
           ++landed;
           const auto* const f =
               std::get_if<mov::app::FetchedArrival>(&ready->arrival);
           const SharedAnswer saved =
               f != nullptr ? mov::app::saved_in(*f) : nullptr;
-          expect(saved == nullptr or
-                     not std::ranges::contains(
-                         taken.at(id).newer,
-                         std::pair{saved->asked(), saved->parts().range.at()}),
-                 "a saved answer over newer data");
-          note_newer(ready->arrival, view::saved_choice(member->choice));
           if (f != nullptr and saved == nullptr and
-              taken.at(id).session == sessions and
+              old_over_newer.of_this_session(id) and
               std::holds_alternative<core::Latest>(f->asked) and
               not is_of_session(f->asked, f->requested)) {
             past.push_back(f->asked);

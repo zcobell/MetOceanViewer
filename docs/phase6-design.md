@@ -679,6 +679,8 @@ with its own answer; Refresh, its failure, and the way back; a product that is g
   for that fetch alone and does not look into the table, not even when a USGS site's series come or
   a catalog lands. Whoever gets nothing looks again. So Details and Compare cannot put back what the
   other one asked for.
+- **Newer than the session** are the data that come while it is open. What was fetched before a session
+  is opened does not count: the session is shown as it was saved.
 - **Coming back to a station.** A station of the session that is selected, or added to Compare,
   starts at its saved choice, the one over the query's range if it has several, and a USGS site with
   its saved series. That holds for as long as the session is open, also after newer data came. A datum
