@@ -1276,6 +1276,13 @@ style A). The mockups are not in the repository.
      does not move or hide when a station is selected, when Details grows, or when Data opens or
      closes: the open Data panel leaves the strip below its tab free for them, and nothing of the
      panel covers them. The scale bar goes to the bottom right, beside the attribution.
+164. **The Data panel has no strip (decided 2026-12-29, owner; amends 50, 104, 146 and 163).** The
+     strip was for switching between two tabs, and 120 left it one. The Data card unfolds into the
+     panel, its icon and name become the panel's header, and the open panel is 64 px narrower. The
+     map's buttons of 163 are a row at the bottom left, and the panel ends above them, so that
+     they still never move, hide or lie under anything when Data or Details opens. A second click
+     on the header's icon and name closes the panel, as on the card. Add data stays pinned at the
+     panel's foot.
 
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 
