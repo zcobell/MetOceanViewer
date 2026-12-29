@@ -3,11 +3,10 @@
 
 import QtQuick
 
-// A field for a date and time typed as text (docs/gui-design.md §6.4): a
-// TextField with a calendar mark at its end. Its user parses what is typed
-// and sets `invalid` with `errorText` when it is not a time; the outline
-// then takes the danger color, and screen readers hear the error as the
-// field's description. `selected` marks, with the accent outline, the
+// A field for a date, a time or both, typed as text (docs/gui-design.md §6.4):
+// a TextField with a calendar at its end, or, for a time alone, another
+// `glyph`. Its user parses what is typed and sets `invalid` with `errorText`
+// when it is not a time. `selected` marks, with the accent outline, the
 // field a calendar beside it edits.
 //
 //     DateField {
@@ -18,15 +17,11 @@ import QtQuick
 TextField {
     id: control
 
-    // What is typed is not a date and time.
-    property bool invalid: false
-    // Why, said to screen readers and shown by the field's user.
-    property string errorText: ""
+    property string glyph: Icons.calendar_today
     // The field a calendar beside it edits.
     property bool selected: false
 
     rightPadding: mark.width + 2 * Tokens.space2
-    Accessible.description: control.invalid ? control.errorText : ""
 
     Icon {
         id: mark
@@ -34,20 +29,20 @@ TextField {
         anchors.right: parent.right
         anchors.rightMargin: Tokens.space2
         anchors.verticalCenter: parent.verticalCenter
-        glyph: Icons.calendar_today
+        glyph: control.glyph
         size: Tokens.iconSize - 2
         color: control.selected ? Tokens.textAccent : Tokens.textSecondary
         Accessible.ignored: true
     }
 
-    // Drawn over the field's own outline: the error's, else the accent's.
+    // Drawn over the field's own outline; an error's goes before it.
     Rectangle {
         objectName: "dateFieldOutline"
         anchors.fill: parent
-        visible: control.invalid || control.selected
+        visible: control.selected && !control.invalid
         radius: Tokens.radiusMedium
         color: "transparent"
-        border.color: control.invalid ? Tokens.danger : Tokens.accent
+        border.color: Tokens.accent
         border.width: Tokens.outlineWidth
     }
 }

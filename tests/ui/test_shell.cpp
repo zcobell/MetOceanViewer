@@ -274,7 +274,7 @@ TEST_CASE("The shell's accessibility tree", "[ui][shell]") {
           "    Button \"Hide panel\"\n"
           "    Heading \"Projects\"\n"
           "    StaticText \"Bring your own data\"\n"
-          "    StaticText \"Station netCDF and IMEDS files. Drop them here or "
+          "    StaticText \"Observations or model output. Drop files here or "
           "anywhere on the map.\"\n"
           "    Heading \"Observation networks\"\n"
           "    StaticText \"3 networks\"\n"
@@ -302,7 +302,7 @@ TEST_CASE("The shell's accessibility tree", "[ui][shell]") {
           search_keys +
           ". Its data loads in the Details panel.\"\n"
           "    StaticText \"Add your data\"\n"
-          "    StaticText \"Station netCDF and IMEDS files. Drop them on the "
+          "    StaticText \"Observations or model output. Drop files on the "
           "map, or use Add data in the Data tab.\"\n"
           "    StaticText \"" +
           app +

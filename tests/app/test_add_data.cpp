@@ -252,16 +252,15 @@ TEST_CASE("each kind of file ends in its status", "[app][add_data]") {
   CHECK(files[1].status == AddStatus::added);
   CHECK(files[1].warnings == 1);
   CHECK_FALSE(files[1].message.isEmpty());
-  // Marks do not say the unit of their heights: the user is asked.
-  CHECK(files[3].status == AddStatus::needs_options);
-  CHECK(rig.status_text(3) == QStringLiteral("Needs options"));
-  CHECK(rig.add.askingCount() == 1);
-  // The kinds of a later version, with the reason.
-  for (const std::size_t later : {2U, 4U}) {
-    CAPTURE(later);
-    CHECK(files[later].status == AddStatus::later);
-    CHECK_FALSE(files[later].message.isEmpty());
+  // Marks do not say the unit of their heights, nor outputs of ADCIRC their
+  // datum: the user is asked.
+  for (const std::size_t asking : {2U, 3U, 4U}) {
+    CAPTURE(asking);
+    CHECK(files[asking].status == AddStatus::needs_options);
+    CHECK(rig.status_text(static_cast<int>(asking)) ==
+          QStringLiteral("Needs options"));
   }
+  CHECK(rig.add.askingCount() == 3);
   CHECK(files[2].kind == io::FileType::adcirc_ascii);
   CHECK(files[3].kind == io::FileType::hwm_csv);
   CHECK(files[4].kind == io::FileType::adcirc_netcdf);
@@ -274,14 +273,14 @@ TEST_CASE("each kind of file ends in its status", "[app][add_data]") {
   }
   CHECK(rig.projects.count() == 2);
   CHECK(rig.add.addedCount() == 2);
-  CHECK(rig.add.problemCount() == 7);
+  CHECK(rig.add.problemCount() == 5);
   // No toast: the dialog says it.
   CHECK(rig.toasts.rowCount({}) == 0);
 
   // The model's rows say the same.
   const AddFileListModel& model = *rig.add.files();
   CHECK(model.data(model.index(2), AddFileListModel::StatusRole).toInt() ==
-        static_cast<int>(AddFileListModel::Status::Later));
+        static_cast<int>(AddFileListModel::Status::NeedsOptions));
   CHECK(model.data(model.index(0), AddFileListModel::KindRole).toString() ==
         QStringLiteral("IMEDS"));
   CHECK(model.data(model.index(0), AddFileListModel::PendingRole) == false);
@@ -722,7 +721,7 @@ TEST_CASE("the file chooser's filters come from the kinds table",
           "[app][add_data]") {
   CHECK(AddData::nameFilters() ==
         QStringList{QStringLiteral("Station files (*.nc *.nc4 *.imeds *.txt "
-                                   "*.dat *.csv)"),
+                                   "*.dat *.61 *.62 *.71 *.72 *.91 *.csv)"),
                     QStringLiteral("All files (*)")});
 }
 

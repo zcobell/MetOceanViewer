@@ -60,6 +60,7 @@
 #include "mov/app/quit_guard.hpp"
 #include "mov/app/range_field.hpp"
 #include "mov/app/release_check.hpp"
+#include "mov/app/run_options.hpp"
 #include "mov/app/saved_stations.hpp"
 #include "mov/app/selected_file.hpp"
 #include "mov/app/selection.hpp"
@@ -476,6 +477,13 @@ struct MarksOptionsForeign {
   Q_GADGET
   QML_FOREIGN(mov::app::MarksOptions)
   QML_NAMED_ELEMENT(MarksOptions)
+  QML_UNCREATABLE("Created by the composition")
+};
+/// What it asks of an output of ADCIRC.
+struct RunOptionsForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::RunOptions)
+  QML_NAMED_ELEMENT(RunOptions)
   QML_UNCREATABLE("Created by the composition")
 };
 

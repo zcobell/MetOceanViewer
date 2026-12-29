@@ -132,6 +132,8 @@ Item {
     // Add data's file chooser: Main.qml opens the platform's, whose files
     // go to AppState.addData.
     signal addFilesRequested
+    // The same for the station file of a run, which goes to addData.run.
+    signal stationFileRequested
     // The export's save dialog, on `file` and with `nameFilter`: Main.qml opens
     // the platform's (ExportFileDialog).
     signal saveFileRequested(file: url, nameFilter: string)
@@ -589,6 +591,7 @@ Item {
 
         addData: shell.appState.addData
         onAddMoreRequested: shell.addFilesRequested()
+        onStationFileRequested: shell.stationFileRequested()
     }
 
     // Drops land anywhere, over any card or dialog: in the popups' overlay.

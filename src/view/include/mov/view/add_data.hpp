@@ -35,6 +35,11 @@ enum class AddRoute : std::uint8_t {
   /// Read on the pool as a layer of marks, once the user has said the unit of
   /// its heights (MarksForm).
   read_marks,
+  /// Looked into on the netCDF queue, and on the pool, before it is read: an
+  /// output of ADCIRC, which leaves out some of what its layer needs
+  /// (RunForm).
+  inspect_netcdf,
+  inspect_text,
   /// A kind of ours that Add data does not take yet: listed as arriving in a
   /// later version, with the row's reason.
   later,
@@ -48,7 +53,7 @@ enum class AddRoute : std::uint8_t {
 }
 /// Whether a file on this route becomes a project layer.
 [[nodiscard]] constexpr bool is_read(AddRoute route) noexcept {
-  return reads_at_once(route) or route == AddRoute::read_marks;
+  return route != AddRoute::later and route != AddRoute::unreadable;
 }
 
 /// A kind of file as Add data lists it.
@@ -83,17 +88,14 @@ inline constexpr std::array file_kind_table{
                  .reason = {},
                  .patterns = "*.nc *.nc4"},
     FileKindInfo{.type = io::FileType::adcirc_netcdf,
-                 .route = AddRoute::later,
+                 .route = AddRoute::inspect_netcdf,
                  .label = "ADCIRC netCDF",
-                 .reason = "ADCIRC output arrives in a later version: it needs "
-                           "options this version does not ask for yet.",
-                 .patterns = {}},
+                 .reason = {},
+                 .patterns = "*.nc *.nc4"},
     FileKindInfo{.type = io::FileType::dflow_netcdf,
                  .route = AddRoute::later,
                  .label = "D-Flow FM history",
-                 .reason =
-                     "D-Flow FM output arrives in a later version: it needs "
-                     "options this version does not ask for yet.",
+                 .reason = "D-Flow FM files cannot be read yet.",
                  .patterns = {}},
     FileKindInfo{.type = io::FileType::imeds,
                  .route = AddRoute::read_text,
@@ -101,13 +103,10 @@ inline constexpr std::array file_kind_table{
                  .reason = {},
                  .patterns = "*.imeds *.txt *.dat"},
     FileKindInfo{.type = io::FileType::adcirc_ascii,
-                 .route = AddRoute::later,
+                 .route = AddRoute::inspect_text,
                  .label = "ADCIRC ASCII",
-                 .reason =
-                     "ADCIRC output arrives in a later version: it needs the "
-                     "run's station file, which this version does not ask "
-                     "for yet.",
-                 .patterns = {}},
+                 .reason = {},
+                 .patterns = "*.61 *.62 *.71 *.72 *.91"},
     FileKindInfo{.type = io::FileType::hwm_csv,
                  .route = AddRoute::read_marks,
                  .label = "High-water marks",

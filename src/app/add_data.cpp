@@ -10,6 +10,7 @@
 #include <QFutureWatcher>
 #include <QHash>
 #include <QList>
+#include <QLocale>
 #include <QModelIndex>
 #include <QObject>
 #include <QString>
@@ -27,6 +28,7 @@
 #include <memory>
 #include <optional>
 #include <ranges>
+#include <type_traits>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -35,11 +37,13 @@
 #include "mov/app/list_row.hpp"
 #include "mov/app/marks_options.hpp"
 #include "mov/app/message.hpp"
+#include "mov/app/model_inspection.hpp"
 #include "mov/app/netcdf_queue.hpp"
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/project_layer.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/read_error.hpp"
+#include "mov/app/run_options.hpp"
 #include "mov/app/selected_file.hpp"
 #include "mov/app/timer.hpp"
 #include "mov/app/to_list.hpp"
@@ -53,6 +57,8 @@
 #include "mov/core/to_vector.hpp"
 #include "mov/fetch/describe.hpp"
 #include "mov/fetch/thrown.hpp"
+#include "mov/io/adcirc_ascii.hpp"
+#include "mov/io/adcirc_netcdf.hpp"
 #include "mov/io/error.hpp"
 #include "mov/io/file_type.hpp"
 #include "mov/io/hwm_file.hpp"
@@ -66,8 +72,10 @@
 #include "mov/providers/take_finished.hpp"
 #include "mov/view/add_data.hpp"
 #include "mov/view/add_form.hpp"
+#include "mov/view/layer_color.hpp"
 #include "mov/view/layer_id.hpp"
 #include "mov/view/mark_content.hpp"
+#include "mov/view/run_form.hpp"
 
 namespace mov::app {
 
@@ -133,19 +141,81 @@ static_assert(std::ranges::all_of(view::file_kind_table,
                                            (reader_of(kind.type) != nullptr);
                                   }));
 
+/// Stops `look`, wherever it is.
+void stop(const PlaceLook& look) {
+  look.queued_stop.cancel();
+  if (look.pool_stop) {
+    look.pool_stop->store(true);
+  }
+}
+
+/// An answer to what `file` asks does not go with it.
+[[nodiscard]] bool is_wrong(const AddFile& file) {
+  return file.status == AddStatus::needs_options and file.form and
+         view::state_of(*file.form) == view::FormState::wrong;
+}
+
 /// The status line of a file whose stage runs.
 [[nodiscard]] QString running_text(const AddFile& file) {
   if (file.not_responding) {
     return QStringLiteral("Not responding");
   }
   if (file.status == AddStatus::detecting) {
-    return QStringLiteral("Detecting the format…");
+    return file.kind ? QStringLiteral("Looking at its stations…")
+                     : QStringLiteral("Detecting the format…");
   }
   if (file.built) {
     return QStringLiteral("Waiting for the files before it");
   }
   return file.building ? QStringLiteral("Preparing the layer…")
                        : QStringLiteral("Reading…");
+}
+
+/// The layer of a run: a model, with what the user stated.
+[[nodiscard]] StationLayer model_layer(
+    std::shared_ptr<const StationContent> data, const view::LayerPlan& plan,
+    view::LayerColor color) {
+  core::SeriesSettings::Fields series =
+      view::settings_of(plan, data->table->schema()).fields();
+  return StationLayer::make(std::move(data), view::LayerRole::model, color,
+                            std::move(series))
+      .value();
+}
+
+/// Reads the output of ADCIRC at `path`.
+[[nodiscard]] StationsRead read_run(const view::RunPlan& plan,
+                                    const std::filesystem::path& path,
+                                    const io::ReadContext& ctx) {
+  return std::visit(
+      core::Overloaded{[&](const view::AsciiRead& ascii) {
+                         return io::read_adcirc_ascii(path, ascii.station_file,
+                                                      ascii.crs, ascii.request,
+                                                      ctx);
+                       },
+                       [&](const io::AdcircNcRequest& netcdf) {
+                         return io::read_adcirc_netcdf(path, netcdf, ctx);
+                       }},
+      plan.read);
+}
+
+/// Whether `error` is that the file has more than can be read.
+[[nodiscard]] bool is_too_large(const io::Error& error) {
+  if (const auto* const parse = std::get_if<io::ParseError>(&error)) {
+    return parse->code() == io::ParseErrc::too_large;
+  }
+  const auto* const netcdf = std::get_if<io::NcError>(&error);
+  const auto* const fault = netcdf != nullptr
+                                ? std::get_if<io::WrapperFault>(&netcdf->status)
+                                : nullptr;
+  return fault != nullptr and *fault == io::WrapperFault::too_large;
+}
+/// "It has 1,200 stations and 87,600 times."
+[[nodiscard]] QString size_text(const view::RunForm& run) {
+  const QLocale locale;
+  return QStringLiteral("It has %1 stations and %2 times.")
+      .arg(
+          locale.toString(static_cast<qulonglong>(view::station_count_of(run))),
+          locale.toString(static_cast<qulonglong>(view::steps_of(run).count)));
 }
 
 /// The status line of a file added with `warnings` warnings.
@@ -170,7 +240,8 @@ static_assert(std::ranges::all_of(view::file_kind_table,
     case AddStatus::reading:
       return running_text(file);
     case AddStatus::needs_options:
-      return QStringLiteral("Needs options");
+      return is_wrong(file) ? QStringLiteral("Check the options")
+                            : QStringLiteral("Needs options");
     case AddStatus::added:
       return added_text(file.warnings);
     case AddStatus::later:
@@ -256,6 +327,28 @@ template <class T, class OnStart, class OnEnd>
   return watcher;
 }
 
+/// `work` (io::ReadContext -> expected<V, io::Error>) on the pool: its error or
+/// throw as a ReadError. `stop` stops it.
+template <class Work>
+[[nodiscard]] auto start_on_global_pool(
+    Work work, std::shared_ptr<std::atomic<bool>> stop) {
+  using V =
+      typename std::invoke_result_t<Work&, const io::ReadContext&>::value_type;
+  using Result = QueuedRead<V>;
+  return providers::run_guarded(
+      *QThreadPool::globalInstance(),
+      [work = std::move(work), stop = std::move(stop)]() mutable -> Result {
+        const io::ReadContext ctx{.limits = {}, .stop = core::StopToken{[stop] {
+                                                  return stop->load();
+                                                }}};
+        return work(ctx).transform_error(
+            [](io::Error error) { return ReadError{std::move(error)}; });
+      },
+      [](fetch::Thrown thrown) noexcept -> Result {
+        return std::unexpected{ReadError{thrown}};
+      });
+}
+
 }  // namespace
 
 // ---- AddFileListModel ----
@@ -292,6 +385,8 @@ QVariant AddFileListModel::data(const QModelIndex& index, int role) const {
     case RunningRole:
       return file.status == AddStatus::detecting or
              file.status == AddStatus::reading;
+    case WrongRole:
+      return is_wrong(file);
     default:
       return {};
   }
@@ -301,7 +396,7 @@ QHash<int, QByteArray> AddFileListModel::roleNames() const {
   return {{NameRole, "name"},       {KindRole, "kind"},
           {StatusRole, "status"},   {StatusTextRole, "statusText"},
           {MessageRole, "message"}, {PendingRole, "pending"},
-          {RunningRole, "running"}};
+          {RunningRole, "running"}, {WrongRole, "wrong"}};
 }
 
 AddFile* AddFileListModel::find(std::uint64_t key) noexcept {
@@ -385,15 +480,21 @@ AddData::AddData(NetcdfQueue& queue, ProjectLayerListModel& projects,
       display_{display},
       selected_{files_},
       marks_{selected_},
+      run_{files_, selected_},
       progress_timer_{timers.make_timer([this] {
         if (pendingCount() > 0 and not dialog_open_) {
           progress_shown_ = true;
           toasts_.post(progress_toast());
         }
       })} {
-  // An entry in the pane can make a file ready to be added.
-  QObject::connect(&selected_, &SelectedFile::changed, this,
-                   &AddData::filesChanged);
+  // An entry in the pane can make a file ready to be added, or move its
+  // stations; so can one that goes to the other files of the run.
+  const auto answered = [this] {
+    look_for_places();
+    Q_EMIT filesChanged();
+  };
+  QObject::connect(&selected_, &SelectedFile::changed, this, answered);
+  QObject::connect(&run_, &RunOptions::handedOver, this, answered);
 }
 
 AddData::~AddData() {
@@ -402,6 +503,7 @@ AddData::~AddData() {
     if (file.pool_stop) {
       file.pool_stop->store(true);
     }
+    stop(file.look);
   }
 }
 
@@ -465,16 +567,23 @@ void AddData::add(int row) {
     return;
   }
   const std::uint64_t key = file.key;
-  if (const auto plan = view::complete(*file.form)) {
-    // Before the read, whose first change moves the pane on.
-    if (row == selected_.row()) {
-      selected_.release();
-    }
-    read(key, *plan);
+  const auto plan = view::plan_of(*file.form);
+  if (not plan) {
+    return;
   }
+  if (const auto* const run = std::get_if<view::RunForm>(&*file.form)) {
+    answers_ = run->run;
+  }
+  // Before the read, whose first change moves the pane on.
+  if (row == selected_.row()) {
+    run_.hand_over();
+    selected_.release();
+  }
+  read(key, *plan);
 }
 
 void AddData::addAll() {
+  run_.hand_over();
   // By key: a signal of one's start can change the list.
   const auto asking = core::to_vector(
       files_.files() | std::views::filter([](const AddFile& file) {
@@ -502,8 +611,8 @@ void AddData::cancel(int row) {
   }
   // Back to the options the user gave, while there is a pane to show them.
   finish(file.key,
-         file.form and dialog_open_ ? AddStatus::needs_options
-                                    : AddStatus::cancelled,
+         file.asked and dialog_open_ ? AddStatus::needs_options
+                                     : AddStatus::cancelled,
          QString{});
 }
 
@@ -529,9 +638,11 @@ void AddData::closeDialog() {
     return;
   }
   // The files that ended go; those under way go on, as a batch.
+  std::ranges::for_each(files_.files(), &stop, &AddFile::look);
   files_.remove_if(
       [](const AddFile& file) { return not view::pending(file.status); });
   files_.update_each([](AddFile& file) { file.silent = true; });
+  run_.forget();
   set_dialog_open(false);
   if (pendingCount() > 0) {
     start_batch();
@@ -554,7 +665,7 @@ int AddData::readyCount() const {
   return static_cast<int>(
       std::ranges::count_if(files_.files(), [](const AddFile& file) {
         return file.status == AddStatus::needs_options and file.form and
-               view::complete(*file.form).has_value();
+               view::state_of(*file.form) == view::FormState::complete;
       }));
 }
 
@@ -578,20 +689,21 @@ int AddData::problemCount() const {
 // (set_status, finish): a signal can change the list, so no AddFile* is
 // held across one.
 
-void AddData::detect(std::uint64_t key) {
+template <class V, class OnValue>
+void AddData::follow_on_queue(std::uint64_t key,
+                              const providers::Posted<QueuedRead<V>>& posted,
+                              AddStatus running, OnValue on_value) {
   AddFile* const file = files_.find(key);
   const std::uint64_t stage = ++file->stage;
-  const providers::Posted<QueuedRead<io::FileDetection>> posted =
-      queue_.detect(to_path(file->path));
   file->queued_stop = posted.stop;
   file->queued_future = posted.result;
   file->on_queue = true;
+  retire(*this, file->watcher);
   file->watcher = watch(
       *this, posted.result,
-      [this, key, stage] {
-        started_on_queue(key, stage, AddStatus::detecting);
-      },
-      [this, key, stage](QFuture<QueuedRead<io::FileDetection>> future) {
+      [this, key, stage, running] { started_on_queue(key, stage, running); },
+      [this, key, stage,
+       on_value = std::move(on_value)](QFuture<QueuedRead<V>> future) {
         AddFile* const f = files_.find(key);
         if (f == nullptr or f->stage != stage or not view::pending(f->status)) {
           return;  // cancelled, or the list let it go
@@ -602,8 +714,36 @@ void AddData::detect(std::uint64_t key) {
           finish(key, AddStatus::cancelled, QString{});
           return;
         }
-        on_detected(key, providers::take_finished(future));
+        on_value(providers::take_finished(future));
       });
+  set_status(key, AddStatus::queued);
+}
+
+template <class Work, class OnValue>
+void AddData::run_on_pool(std::uint64_t key, Work work, OnValue on_value) {
+  AddFile* const file = files_.find(key);
+  const std::uint64_t stage = ++file->stage;
+  file->pool_stop = std::make_shared<std::atomic<bool>>(false);
+  const auto running = start_on_global_pool(std::move(work), file->pool_stop);
+  retire(*this, file->watcher);
+  file->watcher = watch(
+      *this, running, [] {},
+      [this, key, stage, on_value = std::move(on_value)](auto future) {
+        AddFile* const f = files_.find(key);
+        if (f == nullptr or f->stage != stage or not view::pending(f->status)) {
+          return;
+        }
+        retire(*this, f->watcher);
+        on_value(providers::take_finished(future));
+      });
+}
+
+void AddData::detect(std::uint64_t key) {
+  follow_on_queue(key, queue_.detect(to_path(files_.find(key)->path)),
+                  AddStatus::detecting,
+                  [this, key](const QueuedRead<io::FileDetection>& detected) {
+                    on_detected(key, detected);
+                  });
 }
 
 void AddData::on_detected(std::uint64_t key,
@@ -623,6 +763,10 @@ void AddData::on_detected(std::uint64_t key,
     case view::AddRoute::read_marks:
       ask(key, view::marks_form(display_.units()));
       return;
+    case view::AddRoute::inspect_netcdf:
+    case view::AddRoute::inspect_text:
+      inspect(key, info.route);
+      return;
     case view::AddRoute::later:
       finish(key, AddStatus::later, to_qstring(info.reason));
       return;
@@ -635,16 +779,22 @@ void AddData::on_detected(std::uint64_t key,
 std::expected<AddData::FileRead, io::Error> AddData::read_file(
     const view::LayerPlan& plan, const std::filesystem::path& path,
     const io::ReadContext& ctx) {
+  const auto stations_of = [](io::FileType kind) {
+    return [kind](io::Read<core::StationTable> read) {
+      return FileRead{
+          .content =
+              StationsOfKind{
+                  .table = std::make_shared<const core::StationTable>(
+                      std::move(read.value)),
+                  .kind = kind},
+          .warnings = std::move(read.warnings)};
+    };
+  };
   return std::visit(
       core::Overloaded{
           [&](const view::AsDetected& as) {
             return reader_of(as.kind)(path, ctx).transform(
-                [](io::Read<core::StationTable> read) {
-                  return FileRead{
-                      .content = std::make_shared<const core::StationTable>(
-                          std::move(read.value)),
-                      .warnings = std::move(read.warnings)};
-                });
+                stations_of(as.kind));
           },
           [&](const view::MarksPlan& marks) {
             return io::read_hwm_csv(path, marks.unit, ctx)
@@ -655,135 +805,254 @@ std::expected<AddData::FileRead, io::Error> AddData::read_file(
                               std::move(read.value), marks.unit),
                           .warnings = std::move(read.warnings)};
                     });
+          },
+          [&](const view::RunPlan& run) {
+            return read_run(run, path, ctx)
+                .transform(stations_of(
+                    std::holds_alternative<view::AsciiRead>(run.read)
+                        ? io::FileType::adcirc_ascii
+                        : io::FileType::adcirc_netcdf));
           }},
       plan);
 }
 
 void AddData::ask(std::uint64_t key, view::AddForm form) {
-  files_.find(key)->form = std::move(form);
+  AddFile* const file = files_.find(key);
+  file->form = std::move(form);
+  file->asked = true;
   finish(key, AddStatus::needs_options, QString{});
 }
 
-void AddData::read(std::uint64_t key, const view::LayerPlan& plan) {
-  files_.find(key)->plan = plan;
-  if (view::reads_netcdf(plan)) {
-    read_on_queue(key);
-  } else {
-    read_on_pool(key);
+// ---- An output of ADCIRC ----
+
+void AddData::inspect(std::uint64_t key, view::AddRoute route) {
+  const auto found = [this, key](QueuedRead<view::RunForm> form) {
+    on_inspected(key, std::move(form));
+  };
+  std::filesystem::path path = to_path(files_.find(key)->path);
+  if (route == view::AddRoute::inspect_netcdf) {
+    follow_on_queue(key,
+                    queue_.read([path = std::move(path), answers = answers_](
+                                    const io::ReadContext& ctx) {
+                      return inspect_netcdf_run(path, answers, ctx);
+                    }),
+                    AddStatus::detecting, found);
+    return;
+  }
+  run_on_pool(
+      key,
+      [path = std::move(path), answers = answers_](const io::ReadContext& ctx) {
+        return inspect_ascii_run(path, answers, ctx);
+      },
+      found);
+  set_status(key, AddStatus::detecting);
+}
+
+void AddData::on_inspected(std::uint64_t key, QueuedRead<view::RunForm> found) {
+  if (not found) {
+    on_failed(key, found.error());
+    return;
+  }
+  const auto plan = view::plan_of(view::AddForm{*found});
+  if (not plan or view::asks(*found)) {
+    ask(key, run_.shared_with(*std::move(found)));
+    look_for_places(key);
+    return;
+  }
+  files_.find(key)->form = *std::move(found);
+  read(key, *plan);
+}
+
+void AddData::look_for_places() {
+  const auto keys =
+      core::to_vector(files_.files() | std::views::transform(&AddFile::key));
+  std::ranges::for_each(keys,
+                        [this](std::uint64_t key) { look_for_places(key); });
+}
+
+void AddData::look_for_places(std::uint64_t key) {
+  AddFile* const file = files_.find(key);
+  if (file == nullptr or file->status != AddStatus::needs_options or
+      not file->form) {
+    return;
+  }
+  const auto* const run = std::get_if<view::RunForm>(&*file->form);
+  if (run == nullptr or view::places_of(*run) != nullptr) {
+    return;
+  }
+  const auto question = view::question_of(*run);
+  if (question == file->look.asked) {
+    return;  // it is looked at, or nothing can be
+  }
+  stop(file->look);
+  file->look = {.asked = question};
+  if (question) {
+    file->look.due = timers_.make_timer([this, key] { start_look(key); });
+    file->look.due->start(look_delay);
   }
 }
 
-void AddData::read_on_queue(std::uint64_t key) {
+void AddData::start_look(std::uint64_t key) {
   AddFile* const file = files_.find(key);
-  const std::uint64_t stage = ++file->stage;
-  const auto posted = queue_.read(
-      [path = to_path(file->path), plan = file->plan.value()](
-          const io::ReadContext& ctx) { return read_file(plan, path, ctx); });
-  file->queued_stop = posted.stop;
-  file->queued_future = posted.result;
-  file->on_queue = true;
-  file->watcher = watch(
-      *this, posted.result,
-      [this, key, stage] { started_on_queue(key, stage, AddStatus::reading); },
-      [this, key, stage](QFuture<QueuedRead<FileRead>> future) {
-        AddFile* const f = files_.find(key);
-        if (f == nullptr or f->stage != stage or not view::pending(f->status)) {
-          return;
-        }
-        retire(*this, f->watcher);
-        ended_on_queue(*f);
-        if (future.isCanceled()) {
-          finish(key, AddStatus::cancelled, QString{});
-          return;
-        }
-        on_read(key, providers::take_finished(future));
-      });
-  set_status(key, AddStatus::queued);
+  if (file == nullptr or not file->look.asked) {
+    return;
+  }
+  const view::PlaceQuestion question = *file->look.asked;
+  auto work = [path = to_path(file->path),
+               question](const io::ReadContext& ctx) {
+    return find_places(path, question, ctx);
+  };
+  const auto found = [this, key,
+                      question](QFuture<QueuedRead<view::PlaceAnswer>> future) {
+    if (not future.isCanceled()) {
+      on_places(key, question, providers::take_finished(future));
+    }
+  };
+  PlaceLook& look = file->look;
+  if (question.station_file) {
+    look.pool_stop = std::make_shared<std::atomic<bool>>(false);
+    look.watcher = watch(
+        *this, start_on_global_pool(std::move(work), look.pool_stop), [] {},
+        found);
+  } else {
+    const auto posted = queue_.read(std::move(work));
+    look.queued_stop = posted.stop;
+    look.watcher = watch(*this, posted.result, [] {}, found);
+  }
 }
 
-void AddData::read_on_pool(std::uint64_t key) {
+void AddData::on_places(std::uint64_t key, const view::PlaceQuestion& question,
+                        QueuedRead<view::PlaceAnswer> places) {
+  AddFile* const file = files_.find(key);
+  if (file == nullptr or file->look.asked != question) {
+    return;
+  }
+  retire(*this, file->look.watcher);
+  auto* const run =
+      file->form ? std::get_if<view::RunForm>(&*file->form) : nullptr;
+  if (run == nullptr) {
+    return;
+  }
+  if (not places) {
+    // Not of the answer, for which find_places has a value: it threw.
+    finish(key, AddStatus::unreadable, one_line(to_message(places.error())));
+    return;
+  }
+  run->places = *std::move(places);
+  files_.changed(key);
+  Q_EMIT filesChanged();
+}
+
+void AddData::read(std::uint64_t key, const view::LayerPlan& plan) {
+  if (view::reads_netcdf(plan)) {
+    read_on_queue(key, plan);
+  } else {
+    read_on_pool(key, plan);
+  }
+}
+
+void AddData::read_on_queue(std::uint64_t key, const view::LayerPlan& plan) {
+  const AddFile* const file = files_.find(key);
+  follow_on_queue(key,
+                  queue_.read([path = to_path(file->path),
+                               plan](const io::ReadContext& ctx) {
+                    return read_file(plan, path, ctx);
+                  }),
+                  AddStatus::reading,
+                  [this, key, plan](QueuedRead<FileRead> read) {
+                    on_read(key, plan, std::move(read));
+                  });
+}
+
+void AddData::read_on_pool(std::uint64_t key, const view::LayerPlan& plan) {
   if (running_reads_ >= text_read_limit()) {
-    waiting_reads_.push_back(key);
+    // One cancelled while it waited is here still, with its plan of then.
+    std::erase_if(waiting_reads_, [key](const WaitingRead& waiting) {
+      return waiting.key == key;
+    });
+    waiting_reads_.push_back({.key = key, .plan = plan});
     set_status(key, AddStatus::queued);
     return;
   }
-  start_on_pool(key);
+  start_on_pool(key, plan);
 }
 
-void AddData::start_on_pool(std::uint64_t key) {
+void AddData::start_on_pool(std::uint64_t key, const view::LayerPlan& plan) {
   AddFile* const file = files_.find(key);
-  const std::uint64_t stage = ++file->stage;
   ++running_reads_;
   file->holds_pool_slot = true;
-  file->pool_stop = std::make_shared<std::atomic<bool>>(false);
-  using Result = QueuedRead<FileRead>;
-  const QFuture<Result> reading = providers::run_guarded(
-      *QThreadPool::globalInstance(),
-      [path = to_path(file->path), stop = file->pool_stop,
-       plan = file->plan.value()]() -> Result {
-        const io::ReadContext ctx{.limits = {}, .stop = core::StopToken{[stop] {
-                                                  return stop->load();
-                                                }}};
-        return read_file(plan, path, ctx).transform_error([](io::Error error) {
-          return ReadError{std::move(error)};
-        });
+  run_on_pool(
+      key,
+      [path = to_path(file->path), plan](const io::ReadContext& ctx) {
+        return read_file(plan, path, ctx);
       },
-      [](fetch::Thrown thrown) noexcept -> Result {
-        return std::unexpected{ReadError{thrown}};
-      });
-  file->watcher = watch(
-      *this, reading, [] {},
-      [this, key, stage](QFuture<Result> future) {
-        AddFile* const f = files_.find(key);
-        if (f == nullptr or f->stage != stage or not view::pending(f->status)) {
-          return;
-        }
-        retire(*this, f->watcher);
-        on_read(key, providers::take_finished(future));
+      [this, key, plan](QueuedRead<FileRead> read) {
+        on_read(key, plan, std::move(read));
       });
   // Admitted: it runs now.
   set_status(key, AddStatus::reading);
 }
 
-void AddData::on_read(std::uint64_t key, QueuedRead<FileRead> read) {
-  if (not read) {
-    // A stop seen by the reader: the user's cancel, already shown.
-    const auto* error = std::get_if<io::Error>(&read.error());
-    if (error != nullptr and std::holds_alternative<io::Cancelled>(*error)) {
-      finish(key, AddStatus::cancelled, QString{});
+void AddData::on_failed(std::uint64_t key, const ReadError& error) {
+  const auto* const of_file = std::get_if<io::Error>(&error);
+  // A stop seen by the reader: the user's cancel, already shown.
+  if (of_file != nullptr and std::holds_alternative<io::Cancelled>(*of_file)) {
+    finish(key, AddStatus::cancelled, QString{});
+    return;
+  }
+  AddFile* const file = files_.find(key);
+  const auto* const run =
+      file->form ? std::get_if<view::RunForm>(&*file->form) : nullptr;
+  if (run != nullptr and of_file != nullptr) {
+    if (const auto option = view::option_at_fault(*of_file)) {
+      view::RunForm again = *run;
+      again.refused =
+          view::RunForm::Refusal{.option = *option, .error = *of_file};
+      ask(key, std::move(again));
       return;
     }
-    finish(key, AddStatus::unreadable, one_line(to_message(read.error())));
+  }
+  QString message = one_line(to_message(error));
+  if (run != nullptr and of_file != nullptr and is_too_large(*of_file)) {
+    message += u' ' + size_text(*run);
+  }
+  finish(key, AddStatus::unreadable, std::move(message));
+}
+
+void AddData::on_read(std::uint64_t key, const view::LayerPlan& plan,
+                      QueuedRead<FileRead> read) {
+  if (not read) {
+    on_failed(key, read.error());
     return;
   }
   AddFile* const file = files_.find(key);
   file->warnings = read->warnings.size();
   file->message = warnings_text(read->warnings);
-  std::visit(
-      core::Overloaded{[&](std::shared_ptr<const core::StationTable> table) {
-                         build(key, std::move(table));
-                       },
-                       // Nothing more is made of marks.
-                       [&](std::shared_ptr<const view::MarkContent> marks) {
-                         on_built(key, std::move(marks));
-                       }},
-      std::move(read->content));
+  std::visit(core::Overloaded{
+                 [&](StationsOfKind stations) {
+                   build(key, plan, std::move(stations));
+                 },
+                 // Nothing more is made of marks.
+                 [&](std::shared_ptr<const view::MarkContent> marks) {
+                   on_built(key, {.layer = std::move(marks), .plan = plan});
+                 }},
+             std::move(read->content));
 }
 
-void AddData::build(std::uint64_t key,
-                    std::shared_ptr<const core::StationTable> table) {
+void AddData::build(std::uint64_t key, const view::LayerPlan& plan,
+                    StationsOfKind stations) {
   AddFile* const file = files_.find(key);
   const std::uint64_t stage = ++file->stage;
   file->building = true;
   const QFuture<StationContentBuild> build = QtConcurrent::run(
       QThreadPool::globalInstance(),
-      [id = file->layer, kind = file->kind.value(),
-       table = std::move(table)]() mutable noexcept {
-        return build_station_content(id, kind, std::move(table));
+      [id = file->layer, stations = std::move(stations)]() mutable noexcept {
+        return build_station_content(id, stations.kind,
+                                     std::move(stations.table));
       });
   file->watcher = watch(
       *this, build, [] {},
-      [this, key, stage](QFuture<StationContentBuild> future) {
+      [this, key, stage, plan](QFuture<StationContentBuild> future) {
         AddFile* const f = files_.find(key);
         if (f == nullptr or f->stage != stage or not view::pending(f->status)) {
           return;  // cancelled while it was built: not added
@@ -795,16 +1064,16 @@ void AddData::build(std::uint64_t key,
                  one_line(to_message(ReadError{built.error()})));
           return;
         }
-        on_built(key, *std::move(built));
+        on_built(key, {.layer = *std::move(built), .plan = plan});
       });
   set_status(key, AddStatus::reading);
   files_.changed(key);  // "Preparing the layer…"
 }
 
-void AddData::on_built(std::uint64_t key, BuiltLayer layer) {
+void AddData::on_built(std::uint64_t key, BuiltFile built) {
   AddFile* const file = files_.find(key);
   file->building = false;
-  file->built = std::move(layer);
+  file->built = std::move(built);
   release_pool_slot(*file);
   files_.changed(key);
   after_end();
@@ -815,13 +1084,16 @@ void AddData::commit_in_order() {
     const std::vector<AddFile>& files = files_.files();
     const auto next = std::ranges::find_if(
         files, [](const AddFile& file) { return view::pending(file.status); });
-    if (next == files.end() or not next->built) {
-      return;  // the first file under way is not built yet
+    if (next == files.end()) {
+      return;
     }
     const std::uint64_t key = next->key;
     AddFile* const file = files_.find(key);
-    BuiltLayer built = *std::exchange(file->built, std::nullopt);
-    const view::LayerPlan plan = file->plan.value();
+    std::optional<BuiltFile> built = std::exchange(file->built, std::nullopt);
+    if (not built) {
+      return;  // the first file under way is not built yet
+    }
+    const view::LayerPlan plan = std::move(built->plan);
     const view::LayerId id = file->layer;
     QString name = file->name;
     QString message = file->message;
@@ -831,7 +1103,13 @@ void AddData::commit_in_order() {
     std::visit(
         core::Overloaded{
             [&](std::shared_ptr<const StationContent> stations) {
-              projects_.add(std::move(name), std::move(stations));
+              if (std::holds_alternative<view::RunPlan>(plan)) {
+                projects_.add(std::move(name),
+                              model_layer(std::move(stations), plan,
+                                          projects_.next_color()));
+              } else {
+                projects_.add(std::move(name), std::move(stations));
+              }
             },
             [&](std::shared_ptr<const view::MarkContent> marks) {
               projects_.add(
@@ -840,17 +1118,17 @@ void AddData::commit_in_order() {
                       .data = std::move(marks),
                       .classes = std::get<view::MarksPlan>(plan).classes});
             }},
-        std::move(built));
+        std::move(built->layer));
   }
 }
 
 void AddData::admit_waiting() {
   while (running_reads_ < text_read_limit() and not waiting_reads_.empty()) {
-    const std::uint64_t next = waiting_reads_.front();
+    const WaitingRead next = std::move(waiting_reads_.front());
     waiting_reads_.pop_front();
-    const AddFile* const file = files_.find(next);
+    const AddFile* const file = files_.find(next.key);
     if (file != nullptr and file->status == AddStatus::queued) {
-      start_on_pool(next);
+      start_on_pool(next.key, next.plan);
     }
   }
 }

@@ -4,18 +4,25 @@
 #pragma once
 
 #include <cstdint>
-#include <expected>
+#include <filesystem>
+#include <optional>
+#include <span>
 #include <variant>
-#include <vector>
 
+#include "mov/core/geo.hpp"
 #include "mov/core/hwm.hpp"
+#include "mov/core/series_settings.hpp"
+#include "mov/core/station_table.hpp"
 #include "mov/core/unit_system.hpp"
 #include "mov/core/units.hpp"
+#include "mov/io/adcirc_ascii.hpp"
+#include "mov/io/adcirc_netcdf.hpp"
 #include "mov/io/file_type.hpp"
+#include "mov/view/run_form.hpp"
 
 /// What Add data asks of a file that does not say it itself, and what is read
 /// once it is answered (docs/phase6-design.md section 2.3). A form is what the
-/// pane shows and changes; `complete` makes a LayerPlan of it, which is all the
+/// pane shows and changes; `plan_of` makes a LayerPlan of it, which is all the
 /// reader and the layer need. Only values: nothing here touches a file.
 namespace mov::view {
 
@@ -30,7 +37,18 @@ struct MarksForm {
 [[nodiscard]] MarksForm marks_form(core::UnitSystem units) noexcept;
 
 /// One alternative for each kind of file that asks something.
-using AddForm = std::variant<MarksForm>;
+using AddForm = std::variant<MarksForm, RunForm>;
+
+/// How far the user is with a form.
+enum class FormState : std::uint8_t {
+  /// Every question is answered: plan_of has a plan.
+  complete,
+  /// Something is not answered yet, or a worker still looks at an answer.
+  open,
+  /// An answer does not go with the file.
+  wrong,
+};
+[[nodiscard]] FormState state_of(const AddForm& form);
 
 // ---- What is read ----
 
@@ -45,24 +63,33 @@ struct MarksPlan {
   core::ErrorClasses classes;
   friend bool operator==(const MarksPlan&, const MarksPlan&) = default;
 };
+/// What io::read_adcirc_ascii is given besides the output itself.
+struct AsciiRead {
+  std::filesystem::path station_file;
+  core::Epsg crs;
+  io::AdcircAsciiRequest request;
+  friend bool operator==(const AsciiRead&, const AsciiRead&) = default;
+};
+/// An output of ADCIRC, and what is stated of its heights where the file does
+/// not say it.
+struct RunPlan {
+  std::variant<AsciiRead, io::AdcircNcRequest> read;
+  core::ColumnStatement heights{};
+  friend bool operator==(const RunPlan&, const RunPlan&) = default;
+};
 /// How a file is read, and what its layer is given besides.
-using LayerPlan = std::variant<AsDetected, MarksPlan>;
+using LayerPlan = std::variant<AsDetected, MarksPlan, RunPlan>;
 
 /// Whether `plan` is read on the netCDF queue, as every reader that calls
 /// netCDF-C is, and not on the pool.
-[[nodiscard]] bool reads_netcdf(const LayerPlan& plan) noexcept;
+[[nodiscard]] bool reads_netcdf(const LayerPlan& plan);
 
-/// What a form still lacks.
-enum class MissingOption : std::uint8_t {
-  station_file,
-  cold_start,
-  crs,
-  datum,
-};
+/// The settings of a layer read as `plan` says, whose table has `schema`: what
+/// was stated, of the series that leave it open.
+[[nodiscard]] core::SeriesSettings settings_of(
+    const LayerPlan& plan, std::span<const core::SeriesMeta> schema);
 
-/// The plan of a form whose questions are all answered; else those that are
-/// not, in the order the pane has them.
-[[nodiscard]] std::expected<LayerPlan, std::vector<MissingOption>> complete(
-    const AddForm& form);
+/// The plan of a form that is complete; none of another.
+[[nodiscard]] std::optional<LayerPlan> plan_of(const AddForm& form);
 
 }  // namespace mov::view

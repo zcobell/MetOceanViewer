@@ -210,8 +210,7 @@ TEST_CASE("A drop with the dialog open joins its list", "[ui][add_data]") {
         *item_in(*item_named(harness, row), "openFile"));
   };
   CHECK(row_says("addFile1") == QStringLiteral("IMEDS · Added"));
-  CHECK(row_says("addFile2") ==
-        QStringLiteral("ADCIRC ASCII · Arrives in a later version"));
+  CHECK(row_says("addFile2") == QStringLiteral("ADCIRC ASCII · Needs options"));
   CHECK(rig.state().projectLayers()->count() == 1);
 }
 

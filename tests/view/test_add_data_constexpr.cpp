@@ -29,9 +29,15 @@ TEST_CASE("each kind of file has its route", "[view][add_data]") {
   STATIC_REQUIRE(view::file_kind(FileType::hwm_csv).route ==
                  AddRoute::read_marks);
   STATIC_REQUIRE(view::is_read(AddRoute::read_marks));
+  STATIC_REQUIRE(view::file_kind(FileType::adcirc_netcdf).route ==
+                 AddRoute::inspect_netcdf);
+  STATIC_REQUIRE(view::file_kind(FileType::adcirc_ascii).route ==
+                 AddRoute::inspect_text);
+  STATIC_REQUIRE(view::is_read(AddRoute::inspect_text));
+  STATIC_REQUIRE_FALSE(view::reads_at_once(AddRoute::inspect_text));
+  STATIC_REQUIRE_FALSE(view::is_read(AddRoute::later));
   for (const FileType kind :
-       {FileType::adcirc_netcdf, FileType::dflow_netcdf, FileType::adcirc_ascii,
-        FileType::session, FileType::legacy_session}) {
+       {FileType::dflow_netcdf, FileType::session, FileType::legacy_session}) {
     CHECK(view::file_kind(kind).route == AddRoute::later);
     CHECK_FALSE(view::file_kind(kind).reason.empty());
   }

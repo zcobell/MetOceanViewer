@@ -131,7 +131,8 @@ const view::AddForm* SelectedFile::form() const {
 
 bool SelectedFile::complete() const {
   const view::AddForm* const asked = form();
-  return asked != nullptr and view::complete(*asked).has_value();
+  return asked != nullptr and
+         view::state_of(*asked) == view::FormState::complete;
 }
 
 void SelectedFile::change_form(view::AddForm form) {

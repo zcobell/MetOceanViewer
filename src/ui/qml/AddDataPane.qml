@@ -15,7 +15,11 @@ FocusScroller {
     required property AddData addData
     readonly property SelectedFile file: pane.addData.selected
 
+    // The run's station file is wanted: the Shell opens the file chooser.
+    signal stationFileRequested
+
     room: Tokens.space6
+    roomBelow: Tokens.space4
 
     TextLabel {
         objectName: "paneTitle"
@@ -31,7 +35,7 @@ FocusScroller {
         Layout.fillWidth: true
         Layout.topMargin: Tokens.space1
         visible: pane.file.kind !== ""
-        text: pane.file.kind
+        text: [pane.file.kind, pane.addData.run.facts].filter(said => said !== "").join(qsTr(" · "))
         color: Tokens.textSecondary
         font.pixelSize: Tokens.labelSize
         wrapMode: Text.Wrap
@@ -43,6 +47,15 @@ FocusScroller {
         Layout.topMargin: Tokens.space5
         visible: pane.addData.marks.active
         options: pane.addData.marks
+    }
+
+    RunFields {
+        objectName: "runFields"
+        Layout.fillWidth: true
+        Layout.topMargin: Tokens.space5
+        visible: pane.addData.run.active
+        options: pane.addData.run
+        onStationFileRequested: pane.stationFileRequested()
     }
 
     // Nothing is asked: how it goes with the file.

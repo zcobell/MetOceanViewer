@@ -28,6 +28,7 @@
 
 #include "mov/app/marks_options.hpp"
 #include "mov/app/read_error.hpp"
+#include "mov/app/run_options.hpp"
 #include "mov/app/selected_file.hpp"
 #include "mov/app/timer.hpp"
 #include "mov/app/toast.hpp"
@@ -41,6 +42,7 @@
 #include "mov/view/add_form.hpp"
 #include "mov/view/layer_id.hpp"
 #include "mov/view/mark_content.hpp"
+#include "mov/view/run_form.hpp"
 
 namespace mov::app {
 
@@ -53,6 +55,24 @@ struct StationContent;
 /// What a layer is made of, built off the GUI thread; never null.
 using BuiltLayer = std::variant<std::shared_ptr<const StationContent>,
                                 std::shared_ptr<const view::MarkContent>>;
+/// That, and the plan it was read with, which says how it is shown.
+struct BuiltFile {
+  BuiltLayer layer;
+  view::LayerPlan plan;
+};
+
+/// The look for the stations of an output of ADCIRC, which follows the user's
+/// answers (view::PlaceQuestion).
+struct PlaceLook {
+  /// What is looked at, or was last.
+  std::optional<view::PlaceQuestion> asked = std::nullopt;
+  /// Fires when the user has stopped typing.
+  std::unique_ptr<Timer> due = nullptr;
+  /// Stop it, on the netCDF queue or on the pool.
+  providers::TaskStop queued_stop = {};
+  std::shared_ptr<std::atomic<bool>> pool_stop = nullptr;
+  std::unique_ptr<QObject> watcher = nullptr;
+};
 
 /// A file of Add data's list, as AddData follows it.
 struct AddFile {
@@ -80,13 +100,14 @@ struct AddFile {
   /// given twice, so a gap is harmless.
   view::LayerId layer;
   /// What is asked of the user (AddStatus::needs_options), with the answers;
-  /// kept while the file is read, which can lead back to it. None for a file
+  /// kept while the file is read, which can lead back to it. None for a kind
   /// that nothing is asked of.
   std::optional<view::AddForm> form = std::nullopt;
-  /// How it is read, from when its read is due.
-  std::optional<view::LayerPlan> plan = std::nullopt;
+  /// The user was asked: a form can say all of itself.
+  bool asked = false;
+  PlaceLook look = {};
   /// Its layer, built and waiting for the files before it to end.
-  std::optional<BuiltLayer> built = std::nullopt;
+  std::optional<BuiltFile> built = std::nullopt;
   /// Its layer is being built (after the read): "Preparing the layer…".
   bool building = false;
   /// Its running stage is on the netCDF queue (detection or the read).
@@ -145,6 +166,8 @@ class AddFileListModel : public QAbstractListModel {
     PendingRole,
     /// It runs now (a running bar); a waiting file shows none.
     RunningRole,
+    /// One of its options does not go with it.
+    WrongRole,
   };
 
   explicit AddFileListModel(QObject* parent = nullptr);
@@ -214,12 +237,18 @@ class AddFileListModel : public QAbstractListModel {
 ///   are listed with the reason. A read becomes a layer on the pool
 ///   (build_station_content); the layers join ProjectLayerListModel in the
 ///   order their files came.
+/// - An output of ADCIRC is looked into before it is read (AddRoute::
+///   inspect_netcdf and inspect_text; mov/app/model_inspection.hpp). One that
+///   says all of itself is read at once.
 /// - A file that does not say all that its layer needs (docs/phase6-design.md
 ///   §2) stops at AddStatus::needs_options with a view::AddForm, which the
 ///   pane of the dialog shows for the file that is selected (SelectedFile, and
-///   an object for each kind of form: MarksOptions). add() reads it with the
-///   plan its form makes (view::complete). It holds nothing up meanwhile: its
-///   layer joins behind those that are added before the user answers.
+///   an object for each kind of form: MarksOptions, RunOptions). add() reads it
+///   with the plan its form makes (view::plan_of). It holds nothing up
+///   meanwhile: its layer joins behind those that are added before the user
+///   answers. Where an answer puts the stations of a run is looked at on a
+///   worker, look_delay after the last key. What a reader then refuses of the
+///   answers comes back to the pane.
 /// - Each file shows its own status: waiting, then running (detecting,
 ///   reading), then where it ended. cancel(row) stops it at once while it
 ///   waits, and at its reader's next stop poll while it is read; a file whose
@@ -249,6 +278,7 @@ class AddData : public ToastSource {
   /// The file the pane shows, and its form by kind.
   Q_PROPERTY(mov::app::SelectedFile* selected READ selected CONSTANT FINAL)
   Q_PROPERTY(mov::app::MarksOptions* marks READ marks CONSTANT FINAL)
+  Q_PROPERTY(mov::app::RunOptions* run READ run CONSTANT FINAL)
   /// The files under way.
   Q_PROPERTY(int pendingCount READ pendingCount NOTIFY filesChanged FINAL)
   /// The files that need options, and those of them that add() takes.
@@ -266,6 +296,8 @@ class AddData : public ToastSource {
   /// How long a stage on the netCDF queue runs before its file shows
   /// "Not responding".
   static constexpr std::chrono::seconds not_responding{30};
+  /// How long after an answer the stations are looked for.
+  static constexpr std::chrono::milliseconds look_delay{300};
   /// The toast's Cancel.
   static constexpr ActionId cancel_batch{1};
 
@@ -305,6 +337,7 @@ class AddData : public ToastSource {
   [[nodiscard]] AddFileListModel* files() noexcept { return &files_; }
   [[nodiscard]] SelectedFile* selected() noexcept { return &selected_; }
   [[nodiscard]] MarksOptions* marks() noexcept { return &marks_; }
+  [[nodiscard]] RunOptions* run() noexcept { return &run_; }
   [[nodiscard]] bool dialogOpen() const noexcept { return dialog_open_; }
   [[nodiscard]] int pendingCount() const;
   [[nodiscard]] int askingCount() const;
@@ -324,9 +357,12 @@ class AddData : public ToastSource {
  private:
   /// What a read gives, whatever the reader: stations or marks, never null,
   /// and the warnings.
+  struct StationsOfKind {
+    std::shared_ptr<const core::StationTable> table;
+    io::FileType kind;
+  };
   struct FileRead {
-    std::variant<std::shared_ptr<const core::StationTable>,
-                 std::shared_ptr<const view::MarkContent>>
+    std::variant<StationsOfKind, std::shared_ptr<const view::MarkContent>>
         content;
     std::vector<io::Warning> warnings;
   };
@@ -339,19 +375,43 @@ class AddData : public ToastSource {
   void detect(std::uint64_t key);
   void on_detected(std::uint64_t key,
                    const QueuedRead<io::FileDetection>& detected);
+  /// Looks into file `key`, an output of ADCIRC.
+  void inspect(std::uint64_t key, view::AddRoute route);
+  void on_inspected(std::uint64_t key, QueuedRead<view::RunForm> found);
+  /// Looks for the stations of every file whose answers ask it anew.
+  void look_for_places();
+  void look_for_places(std::uint64_t key);
+  void start_look(std::uint64_t key);
+  void on_places(std::uint64_t key, const view::PlaceQuestion& question,
+                 QueuedRead<view::PlaceAnswer> places);
+  /// Runs `work` (io::ReadContext -> expected<V, io::Error>) for file `key` on
+  /// the pool, and gives its QueuedRead<V> to `on_value` unless the file moved
+  /// on meanwhile.
+  template <class Work, class OnValue>
+  void run_on_pool(std::uint64_t key, Work work, OnValue on_value);
+  /// Follows `posted`, a task of file `key` on the netCDF queue, in the same
+  /// way: the file is `running` once it runs.
+  template <class V, class OnValue>
+  void follow_on_queue(std::uint64_t key,
+                       const providers::Posted<QueuedRead<V>>& posted,
+                       view::AddStatus running, OnValue on_value);
   /// File `key` waits for the user, who fills in `form`.
   void ask(std::uint64_t key, view::AddForm form);
   /// Reads file `key` as `plan` says, once it is its turn.
   void read(std::uint64_t key, const view::LayerPlan& plan);
-  void read_on_queue(std::uint64_t key);
+  void read_on_queue(std::uint64_t key, const view::LayerPlan& plan);
   /// With a slot of the pool's; without one, admit_waiting starts it.
-  void read_on_pool(std::uint64_t key);
-  void start_on_pool(std::uint64_t key);
-  void on_read(std::uint64_t key, QueuedRead<FileRead> read);
+  void read_on_pool(std::uint64_t key, const view::LayerPlan& plan);
+  void start_on_pool(std::uint64_t key, const view::LayerPlan& plan);
+  void on_read(std::uint64_t key, const view::LayerPlan& plan,
+               QueuedRead<FileRead> read);
+  /// File `key` has no value of a stage: it ends, or, for a fault of an answer,
+  /// asks again.
+  void on_failed(std::uint64_t key, const ReadError& error);
   /// Its stations are read: the layer is built of them on the pool.
-  void build(std::uint64_t key,
-             std::shared_ptr<const core::StationTable> table);
-  void on_built(std::uint64_t key, BuiltLayer layer);
+  void build(std::uint64_t key, const view::LayerPlan& plan,
+             StationsOfKind stations);
+  void on_built(std::uint64_t key, BuiltFile built);
   /// Adds the built layers whose files came before every file still under
   /// way, in the order the files came.
   void commit_in_order();
@@ -400,11 +460,18 @@ class AddData : public ToastSource {
   AddFileListModel files_;
   SelectedFile selected_;
   MarksOptions marks_;
+  RunOptions run_;
+  /// What the user answered last, for the next file of a run.
+  view::RunAnswers answers_ = view::first_answers();
   bool dialog_open_ = false;
   std::uint64_t next_key_ = 1;
   /// The files whose read waits for a slot of the pool's, in the order they
   /// came.
-  std::deque<std::uint64_t> waiting_reads_;
+  struct WaitingRead {
+    std::uint64_t key;
+    view::LayerPlan plan;
+  };
+  std::deque<WaitingRead> waiting_reads_;
   std::size_t running_reads_ = 0;
   /// The silent batch: its generation (the toast's request), whether its
   /// progress toast shows, and the timer that shows it.

@@ -80,6 +80,9 @@ mov_add_module(
         map_scale.cpp
         map_settings.cpp
         marks_options.cpp
+        model_inspection.cpp
+        place_words.cpp
+        run_options.cpp
         mapbox_setting.cpp
         mapbox_token.cpp
         mapbox_token_check.cpp
@@ -169,6 +172,7 @@ mov_add_module(
         include/mov/app/map_settings.hpp
         include/mov/app/mapbox_setting.hpp
         include/mov/app/marks_options.hpp
+        include/mov/app/run_options.hpp
         include/mov/app/menu_list_model.hpp
         include/mov/app/network_tree_list_model.hpp
         include/mov/app/notification_list_model.hpp

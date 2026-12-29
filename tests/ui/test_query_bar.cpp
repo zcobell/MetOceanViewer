@@ -262,13 +262,6 @@ QQuickItem* popover_content(const QuickHarness& harness) {
   return content;
 }
 
-void type(QuickHarness& harness, const QString& characters) {
-  for (const QChar character : characters) {
-    harness.press_key(static_cast<Qt::Key>(character.toUpper().unicode()),
-                      Qt::NoModifier, QString{character});
-  }
-}
-
 /// Chooses the CO-OPS parameter `label`, as its menu's row does, and runs
 /// the edit's fetch.
 void choose_parameter(Rig& rig, const char* label) {
@@ -290,7 +283,7 @@ void choose_parameter(Rig& rig, const char* label) {
 void retype(QuickHarness& harness, QQuickItem& item, const QString& text) {
   harness.click(item);
   harness.press_key(Qt::Key_A, Qt::ControlModifier);
-  type(harness, text);
+  type_text(harness, text);
 }
 
 }  // namespace
@@ -341,7 +334,7 @@ TEST_CASE("The Details bar at a CO-OPS station: Parameter, Datum, Range",
     INFO(tree.toStdString());
     CHECK(tree.contains(QStringLiteral("Heading \"Water level\"")));
     CHECK(tree.contains(QStringLiteral("Heading \"Meteorological\"")));
-    type(harness, QStringLiteral("wind"));
+    type_text(harness, QStringLiteral("wind"));
     CHECK(menu_list(harness, "parameterField")->property("count").toInt() == 1);
     harness.press_key(Qt::Key_Return);
     REQUIRE(mov::test::wait_until_closed(*popup));
@@ -450,12 +443,12 @@ TEST_CASE("The Details bar at an NDBC buoy: no datum, groups of columns",
     }
   };
   check_headings({"Wind", "Waves"});
-  type(harness, QStringLiteral("temp"));
+  type_text(harness, QStringLiteral("temp"));
   check_headings({"Air", "Water"});
   for (int i = 0; i < 4; ++i) {
     harness.press_key(Qt::Key_Backspace);
   }
-  type(harness, QStringLiteral("wave height"));
+  type_text(harness, QStringLiteral("wave height"));
   harness.press_key(Qt::Key_Return);
   REQUIRE(mov::test::wait_until_closed(*popup));
   CHECK(text_of(harness, "parameterField") == QStringLiteral("Wave height"));
@@ -942,7 +935,7 @@ TEST_CASE("Another station closes the Details bar's popups",
     QObject* const popup = menu_popup(harness, "parameterField");
     mov::test::open_from_keyboard(harness, *field(harness, "parameterField"),
                                   *popup);
-    type(harness, QStringLiteral("wind"));
+    type_text(harness, QStringLiteral("wind"));
     rig.select_buoy();
     CHECK(mov::test::wait_until_closed(*popup));
   }

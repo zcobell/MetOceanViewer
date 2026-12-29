@@ -10,7 +10,6 @@
 #include <QtCore/QtGlobal>
 #include <algorithm>
 #include <chrono>
-#include <cmath>
 #include <cstdint>
 #include <expected>
 #include <memory>
@@ -27,6 +26,7 @@
 #include "mov/app/displayed.hpp"
 #include "mov/app/layer_color.hpp"
 #include "mov/app/message.hpp"
+#include "mov/app/place_words.hpp"
 #include "mov/app/saved_answers.hpp"
 #include "mov/app/station_facts.hpp"
 #include "mov/core/geo.hpp"
@@ -41,15 +41,6 @@
 namespace mov::app {
 
 namespace {
-
-/// "30.404° N, 87.211° W".
-[[nodiscard]] QString position_text(const core::Location& at) {
-  return QStringLiteral("%1° %2, %3° %4")
-      .arg(std::abs(at.lat()), 0, 'f', 3)
-      .arg(at.lat() < 0 ? QLatin1Char('S') : QLatin1Char('N'))
-      .arg(std::abs(at.lon()), 0, 'f', 3)
-      .arg(at.lon() < 0 ? QLatin1Char('W') : QLatin1Char('E'));
-}
 
 /// How long ago data arrived, which is `age`: "Updated 3 min ago".
 [[nodiscard]] QString age_text(std::chrono::milliseconds age) {
@@ -544,7 +535,7 @@ QString Details::stationName() const { return header().name; }
 QString Details::stationId() const { return header().id; }
 QString Details::position() const {
   const std::optional<core::Location> at = header().at;
-  return at ? position_text(*at) : QString{};
+  return at ? place_words::position(*at) : QString{};
 }
 
 QString Details::seriesTitle() const {

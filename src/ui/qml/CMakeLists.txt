@@ -78,6 +78,7 @@ qt_add_qml_module(
         OutcomeLine.qml
         RenameDialog.qml
         RowMotion.qml
+        RunFields.qml
         ScaleBar.qml
         SearchPanel.qml
         SectionHeading.qml

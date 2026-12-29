@@ -80,8 +80,10 @@ TEST_CASE("A DateField's outlines: the calendar's field, a wrong time",
     CHECK(color_of(*icon_of(harness, *from, "calendar_today")) ==
           token_color(harness, "textAccent"));
     REQUIRE(from->setProperty("invalid", true));
-    CHECK(border_of(*outline(*from))->property("color").value<QColor>() ==
-          token_color(harness, "danger"));
+    CHECK_FALSE(outline(*from)->isVisible());
+    CHECK(border_of(*item_in(*from, "invalidOutline"))
+              ->property("color")
+              .value<QColor>() == token_color(harness, "danger"));
     CHECK(accessible_description(*from) ==
           QStringLiteral("Not a date and time"));
     REQUIRE(from->setProperty("invalid", false));
