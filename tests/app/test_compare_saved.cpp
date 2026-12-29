@@ -182,7 +182,7 @@ TEST_CASE("one gauge in Details and compared, on two datums",
   Rig rig{hang};
   rig.time.advance(48h);
   rig.saved.replace({above_navd, above_mhhw});
-  mov::test::app::restore_choice(rig, above_navd->asked().choice);
+  restore_choice(rig, above_navd->asked().choice);
   put_back(rig, {above_mhhw});
   rig.compare->restore_range(above_mhhw->parts().range);
   rig.turn();
@@ -202,7 +202,7 @@ TEST_CASE("the first station compared brings its saved instants",
   Rig rig{hang};
   rig.time.advance(48h);
   rig.saved.replace({level});
-  mov::test::app::restore_choice(rig, level->asked().choice);
+  restore_choice(rig, level->asked().choice);
   REQUIRE(rig.settle());
   const MemberId id = rig.add(pensacola());
   rig.turn();
@@ -426,8 +426,7 @@ TEST_CASE("a refresh that brings nothing costs no curve",
     rig.turn();
     return std::ranges::all_of(
         std::array{std::size_t{0}, std::size_t{1}}, [&](std::size_t i) {
-          const auto state = rig.state(member_at(rig, i));
-          return std::holds_alternative<Ready>(state) and
+          return std::holds_alternative<Ready>(rig.state(member_at(rig, i))) and
                  shown_answer(rig, member_at(rig, i)) == answers[i];
         });
   };
