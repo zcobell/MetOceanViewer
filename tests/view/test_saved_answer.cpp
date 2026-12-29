@@ -337,10 +337,9 @@ core::TimeRange last_days(int days, core::Time end = saved_at) {
 view::SavedAnswerParts parts_of(const core::QueryRange& range,
                                 const core::TimeRange& at) {
   return {
-      .range = range,
+      .range = made_of(core::ResolvedRange::make(range, at)),
       .choice = view::NdbcChoice{.station = buoy(),
                                  .column = view::NdbcColumn::wave_height},
-      .at = at,
       .fetched = saved_at,
       .name = made_of(core::StationText::make("Mobile South")),
       .location = made_of(core::Location::make({.lat = 29.2, .lon = -88.2})),
@@ -352,43 +351,23 @@ const core::QueryRange three_days =
 
 }  // namespace
 
-TEST_CASE("an answer's instants are its range's", "[view][saved]") {
-  const auto made = [](const core::QueryRange& range,
-                       const core::TimeRange& at) {
-    return view::SavedAnswer::make(parts_of(range, at));
-  };
-  constexpr auto other = view::SavedAnswerError::other_instants;
-  // The latest 3 days were any 3 days.
-  CHECK(made(three_days, last_days(3)).has_value());
-  CHECK(made(three_days, last_days(3, saved_at + std::chrono::days{90}))
-            .has_value());
-  CHECK(made(three_days, last_days(2)) == std::unexpected{other});
-  const core::QueryRange these = core::Between{.range = last_days(2)};
-  CHECK(made(these, last_days(2)).has_value());
-  CHECK(made(these, last_days(3)) == std::unexpected{other});
-  CHECK(made(these, last_days(2, saved_at + std::chrono::hours{1})) ==
-        std::unexpected{other});
-}
-
 TEST_CASE("an answer names its question, and is equal with all its parts",
           "[view][saved]") {
   const auto parts = parts_of(three_days, last_days(3));
-  const auto answer = view::SavedAnswer::make(parts);
-  REQUIRE(answer.has_value());
-  CHECK(answer->parts() == parts);
-  CHECK(answer->asked() ==
+  const view::SavedAnswer answer{parts};
+  CHECK(answer.parts() == parts);
+  CHECK(answer.asked() ==
         view::Question{.range = three_days,
                        .choice = view::NdbcChoice{.station = buoy(),
                                                   .column = std::nullopt}});
-  CHECK(view::SavedAnswer::make(parts) == answer);
+  CHECK(view::SavedAnswer{parts} == answer);
   auto shown_otherwise = parts;
   shown_otherwise.choice =
       view::NdbcChoice{.station = buoy(), .column = std::nullopt};
-  const auto other = view::SavedAnswer::make(shown_otherwise);
-  REQUIRE(other.has_value());
+  const view::SavedAnswer other{shown_otherwise};
   // The same question, and another answer.
-  CHECK(other->asked() == answer->asked());
-  CHECK(*other != *answer);
+  CHECK(other.asked() == answer.asked());
+  CHECK(other != answer);
 }
 
 TEST_CASE("only what a network can have answered is kept", "[view][saved]") {

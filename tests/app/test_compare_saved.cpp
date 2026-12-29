@@ -17,6 +17,8 @@
 #include <cstddef>
 #include <functional>
 #include <memory>
+#include <optional>
+#include <tuple>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -36,6 +38,7 @@
 #include "mov/core/provider/coops.hpp"
 #include "mov/core/provider/query.hpp"
 #include "mov/core/time.hpp"
+#include "mov/core/windows.hpp"
 #include "mov/fetch/retry.hpp"
 #include "mov/test/must.hpp"
 #include "mov/test/providers/fake_transport.hpp"
@@ -128,10 +131,10 @@ TEST_CASE("a restored comparison takes the session's answers",
   rig.saved.replace(answers);
   put_back(rig, answers);
   const view::SavedAnswer& any = *answers.front();
-  rig.compare->restore_range(any.parts().range, any.parts().at);
+  rig.compare->restore_range(any.parts().range);
   // As it was asked for, over the instants of then.
-  const CompareRange saved =
-      SettledRange{.asked = any.parts().range, .at = any.parts().at};
+  const CompareRange saved = SettledRange{.asked = any.parts().range.range(),
+                                          .at = any.parts().range.at()};
   CHECK(rig.range() == saved);
   rig.turn();
   REQUIRE(rig.land());
@@ -155,7 +158,7 @@ TEST_CASE("a restored comparison takes the session's answers",
     rig.compare->set_range(settled_range());
     rig.time.advance(CompareData::range_settle);
     REQUIRE(mov::test::drive_until([&] { return rig.sent() > 0; }, 10s));
-    rig.compare->set_range(any.parts().range);
+    rig.compare->set_range(any.parts().range.range());
     rig.time.advance(CompareData::range_settle);
     REQUIRE(rig.land());
     CHECK(rig.range() == saved);
@@ -181,7 +184,7 @@ TEST_CASE("one gauge in Details and compared, on two datums",
   rig.saved.replace({above_navd, above_mhhw});
   mov::test::app::restore_choice(rig, above_navd->asked().choice);
   put_back(rig, {above_mhhw});
-  rig.compare->restore_range(above_mhhw->parts().range, above_mhhw->parts().at);
+  rig.compare->restore_range(above_mhhw->parts().range);
   rig.turn();
   REQUIRE(rig.settle());
   REQUIRE(rig.land());
@@ -204,8 +207,9 @@ TEST_CASE("the first station compared brings its saved instants",
   const MemberId id = rig.add(pensacola());
   rig.turn();
   REQUIRE(rig.land());
-  CHECK(rig.range() == CompareRange{SettledRange{.asked = level->parts().range,
-                                                 .at = level->parts().at}});
+  CHECK(rig.range() ==
+        CompareRange{SettledRange{.asked = level->parts().range.range(),
+                                  .at = level->parts().range.at()}});
   CHECK(shown_answer(rig, id) == level);
   // Details' display, not one of its own.
   CHECK(rig.ready(id).shown == std::get<Ready>(rig.details.state()).shown);
@@ -221,7 +225,7 @@ TEST_CASE("a restored comparison asks the network when it is told to",
   rig.saved.replace(answers);
   put_back(rig, answers);
   const view::SavedAnswer& any = *answers.front();
-  rig.compare->restore_range(any.parts().range, any.parts().at);
+  rig.compare->restore_range(any.parts().range);
   const MemberId level = must(rig.set.members()[0]).id;
   const MemberId waves = must(rig.set.members()[1]).id;
 
@@ -235,7 +239,7 @@ TEST_CASE("a restored comparison asks the network when it is told to",
     CHECK(shown_answer(rig, level) == nullptr);
     CHECK(shown_answer(rig, waves) == nullptr);
     CHECK((instants_of(rig.range()) ==
-           core::range_at(any.parts().range, rig.time.now())));
+           core::range_at(any.parts().range.range(), rig.time.now())));
   }
   SECTION("Retry of one that was stopped: over the instants of all") {
     rig.compare->cancel(level);
@@ -248,7 +252,7 @@ TEST_CASE("a restored comparison asks the network when it is told to",
     REQUIRE(rig.land());
     CHECK(shown_answer(rig, level) == nullptr);
     CHECK(shown_answer(rig, waves) == answers[1]);
-    CHECK((instants_of(rig.range()) == any.parts().at));
+    CHECK((instants_of(rig.range()) == any.parts().range.at()));
   }
 }
 
@@ -278,7 +282,7 @@ namespace {
 void open_session(Rig& rig, const std::vector<SharedAnswer>& answers) {
   rig.time.advance(5h);
   rig.saved.replace(answers);
-  const core::QueryRange& range = answers.front()->parts().range;
+  const core::QueryRange& range = answers.front()->parts().range.range();
   // In one turn, as a restore is.
   const view::MemberChoice first =
       view::from_saved(answers.front()->asked().choice);
@@ -288,8 +292,7 @@ void open_session(Rig& rig, const std::vector<SharedAnswer>& answers) {
     mov::test::app::choose_range(rig, *fixed);
   }
   put_back(rig, answers);
-  rig.compare->restore_range(answers.front()->parts().range,
-                             answers.front()->parts().at);
+  rig.compare->restore_range(answers.front()->parts().range);
   rig.turn();
   REQUIRE(rig.settle());
   REQUIRE(rig.land());
@@ -321,7 +324,7 @@ TEST_CASE("Details gives back no answer that the comparison has newer data for",
   rig.compare->set_range(settled_range());
   rig.time.advance(CompareData::range_settle);
   REQUIRE(rig.land());
-  rig.compare->set_range(answers.front()->parts().range);
+  rig.compare->set_range(answers.front()->parts().range.range());
   rig.time.advance(CompareData::range_settle);
   REQUIRE(rig.land());
   CHECK(shown_answer(rig, member_at(rig, 0)) == nullptr);
@@ -360,7 +363,7 @@ TEST_CASE("a compared station's newer data stay, whatever Details puts back",
   rig.time.advance(CompareData::range_settle);
   REQUIRE(rig.land());
   // Over the session's instants still, and never back to the older data.
-  CHECK((instants_of(rig.range()) == answers.front()->parts().at));
+  CHECK((instants_of(rig.range()) == answers.front()->parts().range.at()));
   CHECK((shown_answer(rig, member_at(rig, 0)) == nullptr) == newer);
   CHECK(shown_answer(rig, member_at(rig, 1)) == answers[1]);
 }
@@ -376,8 +379,8 @@ TEST_CASE("newer data in Details leave the comparison its answer",
   const auto* const newer = std::get_if<Ready>(&rig.details.state());
   REQUIRE(newer != nullptr);
   // Of the hours until now: over other instants than the comparison's.
-  REQUIRE(
-      (mov::app::requested_of(newer->arrival) != answers.front()->parts().at));
+  REQUIRE((mov::app::requested_of(newer->arrival) !=
+           answers.front()->parts().range.at()));
   rig.set.remove(member_at(rig, 0));
   rig.add(pensacola());
   rig.turn();
@@ -491,7 +494,8 @@ TEST_CASE("a refresh that brings one its data leaves the session's instants",
     return gauges_work or not is_coops(r) ? answer(r) : refuse(r);
   }};
   open_session(rig, answers);
-  CHECK((rig.compare->session_instants() == answers.front()->parts().at));
+  CHECK(
+      (rig.compare->session_instants() == answers.front()->parts().range.at()));
   rig.compare->refresh();
   CHECK_FALSE(rig.compare->session_instants().has_value());
   rig.turn();
@@ -502,7 +506,7 @@ TEST_CASE("a refresh that brings one its data leaves the session's instants",
   CHECK(rig.shows<Failed>(member_at(rig, 0)));
   CHECK(shown_answer(rig, member_at(rig, 1)) == nullptr);
   const CompareRange now = rig.range();
-  CHECK((instants_of(now) != answers.front()->parts().at));
+  CHECK((instants_of(now) != answers.front()->parts().range.at()));
   gauges_work = true;
   rig.compare->retry(member_at(rig, 0));
   rig.turn();
@@ -510,6 +514,214 @@ TEST_CASE("a refresh that brings one its data leaves the session's instants",
   CHECK(shown_answer(rig, member_at(rig, 0)) == nullptr);
   CHECK(rig.compare->not_refreshed(member_at(rig, 0)) == nullptr);
   CHECK(rig.range() == now);
+}
+
+namespace {
+
+/// Asks `rig`'s comparison for `range` and lets it land.
+void compare_over(Rig& rig, const core::QueryRange& range) {
+  rig.compare->set_range(range);
+  rig.time.advance(CompareData::range_settle);
+  REQUIRE(rig.land());
+}
+
+/// The latest `hours`, as it was over the last ones before the tests' now.
+[[nodiscard]] core::ResolvedRange latest(std::chrono::hours hours) {
+  const core::QueryRange range =
+      core::Latest{.span = must(core::WindowSpan::make(hours))};
+  const auto at = core::range_at(range, test_now());
+  REQUIRE(at.has_value());
+  return mov::test::app::resolved(range, *at);
+}
+
+/// Where the clock puts `range` now.
+[[nodiscard]] std::optional<core::TimeRange> of_now(
+    const Rig& rig, const core::QueryRange& range) {
+  const auto at = core::range_at(range, rig.time.now());
+  return at ? std::optional{*at} : std::nullopt;
+}
+
+}  // namespace
+
+TEST_CASE("the session's instants do not follow newer ones of another station",
+          "[app][compare_data][saved_answers]") {
+  const std::vector<SharedAnswer> answers{
+      answered(saved_pensacola(hourly_observed)), answered(saved_buoy())};
+  const core::QueryRange latest_days = answers.front()->parts().range.range();
+  bool refused = false;
+  Rig rig{[&refused](const HttpRequest& r) {
+    return refused ? refuse(r) : answer(r);
+  }};
+  open_session(rig, answers);
+  std::ignore = rig.set.clear();
+  // Not of the session: the days until now, and its data come.
+  rig.landed(river());
+  REQUIRE((instants_of(rig.range()) == of_now(rig, latest_days)));
+  const MemberId level = rig.landed(pensacola());
+  CHECK(shown_answer(rig, level) == nullptr);
+
+  SECTION("another range and back") {
+    compare_over(rig, settled_range());
+    compare_over(rig, latest_days);
+    CHECK((instants_of(rig.range()) == of_now(rig, latest_days)));
+    CHECK(shown_answer(rig, level) == nullptr);
+    CHECK_FALSE(rig.compare->session_instants().has_value());
+  }
+  SECTION("a refresh in vain") {
+    refused = true;
+    rig.time.advance(1h);
+    rig.compare->refresh();
+    rig.turn();
+    REQUIRE(rig.land());
+    rig.turn();
+    REQUIRE(rig.land());
+    CHECK((instants_of(rig.range()) == of_now(rig, latest_days)));
+    CHECK(rig.shows<Failed>(level));
+  }
+  SECTION("all taken out, and another of the session's put in") {
+    std::ignore = rig.set.clear();
+    const MemberId waves = rig.landed(mov::test::app::buoy());
+    CHECK((instants_of(rig.range()) == of_now(rig, latest_days)));
+    CHECK(shown_answer(rig, waves) == nullptr);
+  }
+  SECTION("another session") {
+    std::ignore = rig.set.clear();
+    rig.saved.replace(answers);
+    const MemberId again = rig.landed(pensacola());
+    CHECK(shown_answer(rig, again) == answers.front());
+  }
+}
+
+TEST_CASE("each range has the session's instants for itself",
+          "[app][compare_data][saved_answers]") {
+  const SharedAnswer level = answered(saved_pensacola(hourly_observed));
+  const SharedAnswer waves = answered(saved_buoy());
+  const SharedAnswer level_day = mov::test::app::changed(
+      level, [](view::SavedAnswerParts& a) { a.range = latest(24h); });
+  const core::QueryRange days = level->parts().range.range();
+  const core::QueryRange day = level_day->parts().range.range();
+  Rig rig{answer};
+  rig.time.advance(5h);
+  rig.saved.replace({level, waves, level_day});
+  rig.select(pensacola());
+  rig.query.chooseRange(0);
+  REQUIRE(rig.query.request().range == day);
+  const MemberId of_day = rig.landed(pensacola());
+  CHECK(shown_answer(rig, of_day) == level_day);
+  // The days until now, for it stood at the day's instants.
+  compare_over(rig, days);
+  REQUIRE((instants_of(rig.range()) == of_now(rig, days)));
+  // Of the day nothing newer was shown.
+  compare_over(rig, day);
+  CHECK(shown_answer(rig, of_day) == level_day);
+  // Of the days it was, whoever is compared.
+  std::ignore = rig.set.clear();
+  rig.query.chooseRange(1);
+  REQUIRE(rig.query.request().range == days);
+  const MemberId of_days = rig.landed(mov::test::app::buoy());
+  CHECK((instants_of(rig.range()) == of_now(rig, days)));
+  CHECK(shown_answer(rig, of_days) == nullptr);
+}
+
+TEST_CASE("a set without the session's stations does not go back to its days",
+          "[app][compare_data][saved_answers]") {
+  const SharedAnswer level = answered(saved_pensacola(hourly_observed));
+  const core::QueryRange days = level->parts().range.range();
+  Rig rig{hang};
+  open_session(rig, {level});
+  const auto fails = [&rig](MemberId id) {
+    REQUIRE(mov::test::drive_until(
+        [&] {
+          static_cast<void>(rig.fake.transport->complete_all(refuse));
+          return rig.shows<Failed>(id);
+        },
+        10s));
+    rig.turn();
+  };
+  SECTION("all taken out while a refresh is under way") {
+    rig.compare->refresh();
+    rig.turn();
+    REQUIRE(rig.shows<Fetching>(member_at(rig, 0)));
+    std::ignore = rig.set.clear();
+    const MemberId other = rig.add(river());
+    rig.turn();
+    fails(other);
+    CHECK(rig.shows<Failed>(other));
+    CHECK((instants_of(rig.range()) == of_now(rig, days)));
+    // The refresh brought nothing: the session's days are there still.
+    std::ignore = rig.set.clear();
+    const MemberId again = rig.landed(pensacola());
+    CHECK(shown_answer(rig, again) == level);
+  }
+  SECTION("the session's taken out one by one") {
+    const MemberId other = rig.add(river());
+    rig.turn();
+    rig.compare->refresh();
+    rig.turn();
+    rig.set.remove(member_at(rig, 0));
+    fails(other);
+    CHECK(rig.shows<Failed>(other));
+    CHECK((instants_of(rig.range()) == of_now(rig, days)));
+  }
+}
+
+TEST_CASE("a member that was refreshed in vain takes another Retry",
+          "[app][compare_data][saved_answers]") {
+  const SharedAnswer level = answered(saved_pensacola(hourly_observed));
+  bool refused = true;
+  Rig rig{[&refused](const HttpRequest& r) {
+    return refused ? refuse(r) : answer(r);
+  }};
+  open_session(rig, {level});
+  const MemberId id = member_at(rig, 0);
+  CHECK_FALSE(rig.compare->takes_retry(id));
+  rig.compare->refresh();
+  const auto went_back = [&] {
+    rig.turn();
+    return std::holds_alternative<Ready>(rig.state(id)) and
+           rig.compare->not_refreshed(id) != nullptr;
+  };
+  // As often as it is asked.
+  for (int tries = 0; tries < 2; ++tries) {
+    REQUIRE(mov::test::drive_until(went_back, 10s));
+    CHECK(shown_answer(rig, id) == level);
+    CHECK(rig.compare->takes_retry(id));
+    const std::size_t sent = rig.sent();
+    rig.compare->retry(id);
+    CHECK_FALSE(std::holds_alternative<Ready>(rig.state(id)));
+    rig.turn();
+    REQUIRE(mov::test::drive_until([&] { return rig.sent() > sent; }, 10s));
+  }
+  REQUIRE(mov::test::drive_until(went_back, 10s));
+  refused = false;
+  rig.compare->retry(id);
+  rig.turn();
+  REQUIRE(rig.land());
+  CHECK(shown_answer(rig, id) == nullptr);
+  CHECK_FALSE(rig.compare->takes_retry(id));
+}
+
+TEST_CASE("Details hears that the comparison has newer data",
+          "[app][compare_data][saved_answers][details]") {
+  const SharedAnswer level = answered(saved_pensacola(hourly_observed));
+  bool refused = true;
+  Rig rig{[&refused](const HttpRequest& r) {
+    return refused ? refuse(r) : answer(r);
+  }};
+  open_session(rig, {level});
+  rig.details.retry();
+  REQUIRE(rig.settle());
+  REQUIRE(rig.details.canShowSaved());
+  std::vector<bool> told;
+  QObject::connect(&rig.details, &mov::app::Details::canShowSavedChanged,
+                   &rig.context,
+                   [&] { told.push_back(rig.details.canShowSaved()); });
+  refused = false;
+  rig.compare->refresh();
+  rig.turn();
+  REQUIRE(rig.land());
+  REQUIRE(mov::test::drive_until([&] { return not told.empty(); }, 10s));
+  CHECK_FALSE(told.back());
 }
 
 TEST_CASE("over the same instants each goes back for itself",

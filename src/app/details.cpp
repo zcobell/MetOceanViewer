@@ -107,7 +107,11 @@ Details::Details(DetailsSubject subject, SelectionFetch& fetch,
   if (sources_.answers != nullptr) {
     QObject::connect(sources_.answers, &SavedAnswers::replaced, this,
                      &Details::headerChanged);
+    QObject::connect(sources_.answers, &SavedAnswers::newerCame, this,
+                     &Details::canShowSavedChanged, Qt::QueuedConnection);
   }
+  QObject::connect(this, &Details::stateChanged, this,
+                   &Details::canShowSavedChanged);
 }
 
 Details::~Details() = default;
@@ -488,7 +492,9 @@ QString Details::messageDetails() const {
   return m ? m->details : QString{};
 }
 
-bool Details::canRetry() const { return can_retry(state_); }
+bool Details::canRetry() const {
+  return can_retry(state_) or (has_chart() and fetch_->not_refreshed());
+}
 
 bool Details::canShowSaved() const {
   return message().has_value() and fetch_->has_saved();

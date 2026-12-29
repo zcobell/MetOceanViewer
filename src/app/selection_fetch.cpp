@@ -6,6 +6,7 @@
 #include <QObject>
 #include <chrono>
 #include <optional>
+#include <tuple>
 #include <utility>
 #include <variant>
 
@@ -71,8 +72,7 @@ void SelectionFetch::cancel() {
     return;
   }
   restart_timer_->stop();
-  first_ = AskFirst::session;
-  if (give_saved()) {
+  if (go_back_to_saved()) {
     return;
   }
   if (station_.loading()) {
@@ -99,8 +99,8 @@ bool SelectionFetch::has_saved() const {
 
 void SelectionFetch::show_saved() {
   if (has_saved()) {
-    first_ = AskFirst::session;
-    restart();
+    restart_timer_->stop();
+    std::ignore = go_back_to_saved();
   }
 }
 
@@ -139,7 +139,7 @@ void SelectionFetch::on_fetch_asked() {
   if (restored_ != nullptr) {
     // As below: the range was over when the answer was fetched.
     const view::SavedAnswerParts& kept = restored_->parts();
-    if (kept.at.end() > kept.fetched) {
+    if (kept.range.at().end() > kept.fetched) {
       first_ = AskFirst::network;
       schedule_restart();
     }
@@ -160,6 +160,7 @@ bool SelectionFetch::reached_past(core::Time now) const {
 void SelectionFetch::schedule_restart() {
   fetched_ = false;
   restored_.reset();
+  not_refreshed_ = false;
   station_.stop();
   restart_timer_->start(0ms);
 }
@@ -168,7 +169,8 @@ void SelectionFetch::restart() {
   restart_timer_->stop();
   fetched_ = false;
   restored_.reset();
-  if (first_ == AskFirst::session and give_saved()) {
+  not_refreshed_ = false;
+  if (first_ == AskFirst::session and give_saved(false)) {
     return;
   }
   asked_ = view::question_of(query_->request());
@@ -193,7 +195,7 @@ void SelectionFetch::adopt_saved_series() {
   }
 }
 
-bool SelectionFetch::give_saved() {
+bool SelectionFetch::give_saved(bool in_vain) {
   adopt_saved_series();
   const auto asked = view::question_of(query_->request());
   SharedAnswer answer = asked ? saved_->find(*asked) : nullptr;
@@ -201,11 +203,19 @@ bool SelectionFetch::give_saved() {
     return false;
   }
   station_.stop();
+  restart_timer_->stop();  // the series adopted above may have started it
   asked_ = asked;
   fetched_ = false;
   restored_ = answer;
+  not_refreshed_ = in_vain;
   Q_EMIT outcome(station_.generation(), Restored{.answer = std::move(answer)});
   return true;
+}
+
+bool SelectionFetch::go_back_to_saved() {
+  const bool in_vain =
+      std::exchange(first_, AskFirst::session) == AskFirst::network;
+  return give_saved(in_vain);
 }
 
 view::EditedRequest SelectionFetch::adopt(

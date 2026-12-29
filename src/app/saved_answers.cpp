@@ -67,7 +67,8 @@ SharedAnswer SavedAnswers::find(const view::Question& asked,
                                 const core::TimeRange& at) const {
   return first_answer(entries_, [&](const Entry& entry) {
     return entry.newer != Newer::same_instants and
-           entry.answer->parts().at == at and entry.answer->asked() == asked;
+           entry.answer->parts().range.at() == at and
+           entry.answer->asked() == asked;
   });
 }
 
@@ -76,11 +77,17 @@ void SavedAnswers::newer_came(const view::Question& asked,
   auto answered = entries_ | std::views::filter([&asked](const Entry& entry) {
                     return entry.answer->asked() == asked;
                   });
-  std::ranges::for_each(answered, [&at](Entry& entry) {
-    entry.newer = std::max(entry.newer, entry.answer->parts().at == at
-                                            ? Newer::same_instants
-                                            : Newer::other_instants);
+  bool changed = false;
+  std::ranges::for_each(answered, [&](Entry& entry) {
+    const Newer came = entry.answer->parts().range.at() == at
+                           ? Newer::same_instants
+                           : Newer::other_instants;
+    changed = changed or came > entry.newer;
+    entry.newer = std::max(entry.newer, came);
   });
+  if (changed) {
+    Q_EMIT newerCame();
+  }
 }
 
 std::optional<SavedAnswers::Place> SavedAnswers::place_of(
@@ -98,7 +105,7 @@ std::optional<view::SavedChoice> SavedAnswers::choice_of(
     const view::StationRef& station, const core::QueryRange& range) const {
   const SharedAnswer over_range =
       first_answer(entries_, [&](const Entry& entry) {
-        return entry.answer->parts().range == range and
+        return entry.answer->parts().range.range() == range and
                is_of(*entry.answer, station);
       });
   const SharedAnswer found =

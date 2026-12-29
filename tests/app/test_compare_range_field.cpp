@@ -144,8 +144,8 @@ TEST_CASE("over a session's instants the field shows those",
           "[app][compare_range][saved_answers]") {
   const auto level =
       mov::test::app::answered(mov::test::app::saved_pensacola());
-  const core::QueryRange asked = level->parts().range;
-  const core::TimeRange at = level->parts().at;
+  const core::QueryRange asked = level->parts().range.range();
+  const core::TimeRange at = level->parts().range.at();
   Rig rig;
   const QString preset = rig.query.rangeText();
   rig.time.advance(std::chrono::days{90});

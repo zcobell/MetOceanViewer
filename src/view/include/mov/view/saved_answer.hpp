@@ -3,9 +3,8 @@
 
 #pragma once
 
-#include <cstdint>
-#include <expected>
 #include <optional>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -106,35 +105,29 @@ using AnsweredChoice = std::variant<CoopsAnswer, UsgsAnswer, NdbcChoice>;
 
 /// What a SavedAnswer is made of.
 struct SavedAnswerParts {
-  /// As it was asked for.
-  core::QueryRange range;
+  /// As it was asked for, with the instants that it was when it was fetched.
+  core::ResolvedRange range;
   AnsweredChoice choice;
-  /// The instants that `range` was when it was fetched.
-  core::TimeRange at;
   /// When the series arrived from the network.
   core::Time fetched;
   /// The station's name and place, for when no catalog has it.
   core::StationText name;
   core::Location location;
-  /// The series; of NDBC every column of the file, whichever is shown.
+  /// The series as the network sent them (SeriesOrigin::given); of NDBC every
+  /// column of the file, whichever is shown.
   std::vector<SeriesInput> inputs;
   friend bool operator==(const SavedAnswerParts&,
                          const SavedAnswerParts&) = default;
 };
 
-/// Why SavedAnswer::make made none.
-enum class SavedAnswerError : std::uint8_t {
-  /// `at` is no instants of `range`: another range than a Between, or not as
-  /// long as a Latest.
-  other_instants,
-};
-
-/// A station's data as a session keeps them. Its instants are its range's: only
-/// make builds one.
+/// A station's data as a session keeps them, with the question that they
+/// answer, which is made of them.
 class SavedAnswer {
  public:
-  [[nodiscard]] static std::expected<SavedAnswer, SavedAnswerError> make(
-      SavedAnswerParts parts);
+  explicit SavedAnswer(SavedAnswerParts parts)
+      : parts_{std::move(parts)},
+        asked_{.range = parts_.range.range(),
+               .choice = saved_choice(parts_.choice)} {}
 
   [[nodiscard]] const SavedAnswerParts& parts() const& noexcept {
     return parts_;
@@ -149,8 +142,6 @@ class SavedAnswer {
   }
 
  private:
-  explicit SavedAnswer(SavedAnswerParts parts);
-
   SavedAnswerParts parts_;
   Question asked_;
 };

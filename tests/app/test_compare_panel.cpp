@@ -776,6 +776,28 @@ TEST_CASE("a row that loads says how far, and can be cancelled and asked again",
   CHECK(told.size() > 1);
 }
 
+TEST_CASE("a row that was refreshed in vain can be asked again",
+          "[app][compare_panel][saved_answers]") {
+  const auto level =
+      mov::test::app::answered(mov::test::app::saved_pensacola());
+  Rig rig{[](const HttpRequest&) { return json("no", 403); }};
+  rig.saved.replace({level});
+  rig.landed(pensacola());
+  CHECK(rig.kind(0) == RowKind::Drawn);
+  CHECK(rig.action(0) == RowAction::NoAction);
+  rig.time.advance(std::chrono::hours{5});
+  rig.compare->refresh();
+  const auto went_back = [&rig] {
+    rig.turn();
+    return rig.kind(0) == RowKind::Drawn;
+  };
+  REQUIRE(mov::test::drive_until(went_back, 10s));
+  CHECK(rig.action(0) == RowAction::Retry);
+  rig.panel.retry(0);
+  CHECK(rig.kind(0) == RowKind::Loading);
+  CHECK(rig.action(0) == RowAction::Cancel);
+}
+
 TEST_CASE("a row that failed says why, beside one without data",
           "[app][compare_panel]") {
   Rig rig{[](const HttpRequest& r) {

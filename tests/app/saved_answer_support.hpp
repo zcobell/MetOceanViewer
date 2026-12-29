@@ -55,16 +55,21 @@ namespace mov::test::app {
   return kept;
 }
 
-/// `answer` with its parts changed by `change`, which must leave its instants
-/// its range's.
+/// `range` as it was over the instants `at`, which must be its.
+[[nodiscard]] inline core::ResolvedRange resolved(const core::QueryRange& range,
+                                                  const core::TimeRange& at) {
+  const auto made = core::ResolvedRange::make(range, at);
+  REQUIRE(made.has_value());
+  return *made;
+}
+
+/// `answer` with its parts changed by `change`.
 template <class Change>
 [[nodiscard]] mov::app::SharedAnswer changed(
     const mov::app::SharedAnswer& answer, Change change) {
   view::SavedAnswerParts parts = answer->parts();
   change(parts);
-  auto made = view::SavedAnswer::make(std::move(parts));
-  REQUIRE(made.has_value());
-  return std::make_shared<const view::SavedAnswer>(*std::move(made));
+  return std::make_shared<const view::SavedAnswer>(std::move(parts));
 }
 
 /// Selects the station of `choice` in `rig` as a restore does.

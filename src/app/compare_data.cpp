@@ -201,7 +201,8 @@ CompareData::CompareData(CompareDataSources sources, FetchProviders providers,
   // Another session's instants. What is shown stays until the set changes.
   QObject::connect(saved_, &SavedAnswers::replaced, this, [this] {
     session_range_.reset();
-    session_latest_ = SessionLatest::holds;
+    leaving_session_ = false;
+    past_session_.clear();
   });
   for (const auto& member : set_->members()) {
     if (member) {
@@ -246,17 +247,22 @@ const Unanswered* CompareData::not_refreshed(MemberId id) const {
                                                    : nullptr;
 }
 
+bool CompareData::takes_retry(MemberId id) const {
+  const MemberState* const s = state(id);
+  return s != nullptr and (can_retry(*s) or not_refreshed(id) != nullptr);
+}
+
 std::optional<core::TimeRange> CompareData::session_instants() const {
   const CompareRange* const now = range();
   if (now == nullptr or not session_range_ or
-      asked_of(*now) != session_range_->asked) {
+      asked_of(*now) != session_range_->range()) {
     return std::nullopt;
   }
   // One that settles yet has those that it will have.
   const bool theirs = settled() != nullptr
-                          ? instants_of(*now) == session_range_->at
-                          : session_at(session_range_->asked).has_value();
-  return theirs ? std::optional{session_range_->at} : std::nullopt;
+                          ? instants_of(*now) == session_range_->at()
+                          : session_at(session_range_->range()).has_value();
+  return theirs ? std::optional{session_range_->at()} : std::nullopt;
 }
 
 const CompareRange* CompareData::range() const {
@@ -309,6 +315,7 @@ void CompareData::on_removed(MemberId id) {
                          std::move(left.mapped().display)});
   if (entries_.empty()) {
     range_.reset();
+    leaving_session_ = false;  // nobody is left to bring anything
     turn_timer_->stop();
     settle_timer_->stop();
   } else {
@@ -339,15 +346,15 @@ void CompareData::set_range(const core::QueryRange& range) {
   }
 }
 
-void CompareData::restore_range(const core::QueryRange& asked,
-                                const core::TimeRange& at) {
+void CompareData::restore_range(const core::ResolvedRange& range) {
   Q_ASSERT(not set_->notifying());
   if (entries_.empty()) {
     return;
   }
-  session_range_ = SessionRange{.asked = asked, .at = at};
-  session_latest_ = SessionLatest::holds;
-  settle_at({.asked = asked, .at = at}, SettledBy::session);
+  session_range_ = range;
+  leaving_session_ = false;
+  std::erase(past_session_, range.range());
+  settle_at({.asked = range.range(), .at = range.at()}, SettledBy::session);
 }
 
 void CompareData::refresh() {
@@ -358,7 +365,7 @@ void CompareData::refresh() {
 void CompareData::retry(MemberId id) {
   Q_ASSERT(not set_->notifying());
   Entry* const member = entry(id);
-  if (member == nullptr or not can_retry(member->state)) {
+  if (member == nullptr or not takes_retry(id)) {
     return;
   }
   turn_timer_->start(0ms);
@@ -389,32 +396,36 @@ void CompareData::settle(SettledBy by) {
   }
   const SettledRange next{.asked = asked,
                           .at = core::range_at(asked, clock_->now())};
-  if (session_latest_ == SessionLatest::holds and session_range_ and
-      session_range_->asked == asked and next.at != session_range_->at) {
-    session_latest_ = SessionLatest::leaving;
+  const auto session = session_instants();
+  if (session and next.at != *session) {
+    leaving_session_ = true;
   }
   settle_at(next, by);
 }
 
 void CompareData::turn_for_saved(AskFirst ended) {
-  if (ended == AskFirst::network or session_latest_ == SessionLatest::leaving) {
+  if (ended == AskFirst::network or leaving_session_) {
     turn_timer_->start(0ms);
   }
 }
 
+bool CompareData::is_answered_by_session() const {
+  return session_range_ and
+         std::ranges::any_of(set_->members(), [this](const auto& member) {
+           return member and
+                  saved_->find(question_of(*member, session_range_->range()),
+                               session_range_->at()) != nullptr;
+         });
+}
+
 std::optional<core::TimeRange> CompareData::session_at(
     const core::QueryRange& asked) const {
-  if (session_latest_ != SessionLatest::holds or not session_range_ or
-      session_range_->asked != asked) {
-    return std::nullopt;
-  }
-  const core::TimeRange at = session_range_->at;
-  const bool answered =
-      std::ranges::any_of(set_->members(), [&](const auto& member) {
-        return member and
-               saved_->find(question_of(*member, asked), at) != nullptr;
-      });
-  return answered ? std::optional{at} : std::nullopt;
+  const bool given = session_range_ and session_range_->range() == asked and
+                     not leaving_session_ and
+                     not std::ranges::contains(past_session_, asked);
+  return given and is_answered_by_session()
+             ? std::optional{session_range_->at()}
+             : std::nullopt;
 }
 
 SettledRange CompareData::instants_now(const core::QueryRange& asked) const {
@@ -426,9 +437,9 @@ SettledRange CompareData::instants_now(const core::QueryRange& asked) const {
 
 std::optional<SettledRange> CompareData::back_to_session() const {
   const CompareRange* const now = range();
-  if (session_latest_ != SessionLatest::leaving or now == nullptr or
-      not session_range_ or asked_of(*now) != session_range_->asked or
-      not set_->any_fetched()) {
+  if (not leaving_session_ or now == nullptr or not session_range_ or
+      asked_of(*now) != session_range_->range() or
+      not is_answered_by_session()) {
     return std::nullopt;
   }
   const bool in_vain = std::ranges::all_of(entries_, [this](const auto& entry) {
@@ -436,8 +447,8 @@ std::optional<SettledRange> CompareData::back_to_session() const {
     return not view::is_fetched(set_->find(id)->choice) or
            unanswered(member.state).has_value();
   });
-  return in_vain ? std::optional{SettledRange{.asked = session_range_->asked,
-                                              .at = session_range_->at}}
+  return in_vain ? std::optional{SettledRange{.asked = session_range_->range(),
+                                              .at = session_range_->at()}}
                  : std::nullopt;
 }
 
@@ -465,8 +476,8 @@ bool CompareData::starts_again(const Entry& member, bool is_fetched, bool moved,
     const view::SavedAnswerParts& kept =
         std::get<Asked>(member.question).saved->parts();
     // As SelectionFetch: more of its data may have come since it was saved.
-    return by == SettledBy::refresh or
-           (by == SettledBy::fetch_range and kept.at.end() > kept.fetched);
+    return by == SettledBy::refresh or (by == SettledBy::fetch_range and
+                                        kept.range.at().end() > kept.fetched);
   }
   return out_of_date(member.state);
 }
@@ -516,10 +527,8 @@ bool CompareData::out_of_date(const MemberState& state) {
 
 SettledRange CompareData::first_range() const {
   const core::QueryRange& asked = query_->request().range;
-  if (session_latest_ == SessionLatest::holds) {
-    if (const auto saved = saved_instants(asked)) {
-      return {.asked = asked, .at = *saved};
-    }
+  if (const auto saved = saved_range(asked)) {
+    return {.asked = asked, .at = saved->at()};
   }
   const core::Time now = clock_->now();
   if (const auto* const shown = fetched_in(details_->state());
@@ -539,13 +548,16 @@ SettledRange CompareData::first_range() const {
   return {.asked = asked, .at = core::range_at(asked, now)};
 }
 
-std::optional<core::TimeRange> CompareData::saved_instants(
+std::optional<core::ResolvedRange> CompareData::saved_range(
     const core::QueryRange& asked) const {
+  if (std::ranges::contains(past_session_, asked)) {
+    return std::nullopt;
+  }
   const auto answers = core::filter_map(
       set_->members(), [&](const std::optional<Member>& member) {
         const SharedAnswer answer =
             member ? saved_->find(question_of(*member, asked)) : nullptr;
-        return answer != nullptr ? std::optional{answer->parts().at}
+        return answer != nullptr ? std::optional{answer->parts().range}
                                  : std::nullopt;
       });
   return answers.empty() ? std::nullopt : std::optional{answers.front()};
@@ -562,14 +574,13 @@ void CompareData::run_turn() {
   if (not range_) {
     const SettledRange first = first_range();
     range_ = first;
-    if (session_latest_ == SessionLatest::holds and
-        saved_instants(first.asked) and first.at) {
-      session_range_ = SessionRange{.asked = first.asked, .at = *first.at};
+    if (const auto saved = saved_range(first.asked)) {
+      session_range_ = saved;
     }
     Q_EMIT rangeChanged();
   }
   if (const auto session = back_to_session()) {
-    session_latest_ = SessionLatest::holds;
+    leaving_session_ = false;
     settle_at(*session, SettledBy::session);  // and a turn of its own
     return;
   }
@@ -765,13 +776,20 @@ void CompareData::on_fetched(MemberId id, const Fetched& fetched) {
 
 void CompareData::on_newer(MemberId id) {
   const auto& asked = std::get<Asked>(entry(id)->question);
-  if (session_latest_ == SessionLatest::leaving and session_range_ and
-      session_range_->asked == asked.question.range) {
-    session_latest_ = SessionLatest::past;
+  if (not asked.range) {
+    return;
   }
-  if (asked.range) {
-    saved_->newer_came(asked.question, *asked.range);
+  const core::QueryRange& range = asked.question.range;
+  const bool of_session = session_range_ and session_range_->range() == range;
+  // Whoever's data they are, and whatever brought them.
+  if (std::holds_alternative<core::Latest>(range) and
+      not(of_session and session_range_->at() == *asked.range)) {
+    if (not std::ranges::contains(past_session_, range)) {
+      past_session_.push_back(range);
+    }
+    leaving_session_ = leaving_session_ and not of_session;
   }
+  saved_->newer_came(asked.question, *asked.range);
 }
 
 void CompareData::show_project(MemberId id,

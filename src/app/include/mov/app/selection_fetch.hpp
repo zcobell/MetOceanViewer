@@ -127,6 +127,9 @@ class SelectionFetch : public QObject {
   [[nodiscard]] bool has_saved() const;
   /// Ends Restored with that answer, now; nothing without one.
   void show_saved();
+  /// Whether it ended Restored in place of newer data, which were asked for and
+  /// did not come: retry() may bring them yet.
+  [[nodiscard]] bool not_refreshed() const noexcept { return not_refreshed_; }
 
   [[nodiscard]] FetchGeneration generation() const noexcept {
     return station_.generation();
@@ -175,9 +178,12 @@ class SelectionFetch : public QObject {
   /// them.
   void adopt_saved_series();
   /// Stops the fetch and ends Restored with the session's answer to the query's
-  /// question; false, and nothing done, without one. Nothing may follow a true:
-  /// a slot of the outcome may have started another fetch.
-  [[nodiscard]] bool give_saved();
+  /// question; false, and nothing done, without one. `in_vain`:
+  /// not_refreshed(). Nothing may follow a true: a slot of the outcome may have
+  /// started another fetch.
+  [[nodiscard]] bool give_saved(bool in_vain);
+  /// The same once the network is not asked any more, if it was.
+  [[nodiscard]] bool go_back_to_saved();
   /// The sink of station_: adopts `series` into the query and returns the
   /// query's request at `now`.
   [[nodiscard]] view::EditedRequest adopt(
@@ -198,6 +204,8 @@ class SelectionFetch : public QObject {
   bool fetched_ = false;
   /// The answer that the last one ended in, Restored; else null.
   SharedAnswer restored_;
+  /// not_refreshed().
+  bool not_refreshed_ = false;
 };
 
 }  // namespace mov::app

@@ -73,10 +73,12 @@ namespace {
       row);
 }
 
+/// `retried`: CompareData::takes_retry().
 [[nodiscard]] ComparePanel::RowAction action_of(const MemberState& state,
-                                                const MemberStanding& row) {
+                                                const MemberStanding& row,
+                                                bool retried) {
   using enum ComparePanel::RowAction;
-  if (can_retry(state)) {
+  if (retried) {
     return Retry;
   }
   if (can_cancel(state)) {
@@ -205,7 +207,8 @@ QVariant ComparePanel::member_data(const Row& row, const Member& member,
     case SeverityRole:
       return QVariant::fromValue(severity_of(standing_of(row)));
     case ActionRole:
-      return QVariant::fromValue(action_of(state, standing_of(row)));
+      return QVariant::fromValue(
+          action_of(state, standing_of(row), data_->takes_retry(row.id)));
     case DetailRole:
       return compare_words::second_line(text_of(row, member));
     case PeakRole:

@@ -390,5 +390,15 @@ ColumnLayout {
             color: Tokens.textTertiary
             font.pixelSize: Tokens.captionSize
         }
+
+        // Of saved data that newer ones were to replace, and did not.
+        Button {
+            objectName: "detailsAskAgainButton"
+            visible: panel.details.canRetry
+            variant: Button.Quiet
+            glyph: Icons.refresh
+            text: qsTr("Retry")
+            onClicked: panel.details.retry()
+        }
     }
 }

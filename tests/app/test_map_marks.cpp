@@ -379,26 +379,24 @@ TEST_CASE("stations that no catalog has are where the session had them",
       *core::Location::make({.lat = 29.5, .lon = -88.5});
   const core::TimeRange at =
       *core::TimeRange::make(core::Time{}, core::Time{std::chrono::hours{1}});
-  auto made = view::SavedAnswer::make(
-      {.range = core::Between{.range = at},
+  view::SavedAnswer kept{
+      {.range = *core::ResolvedRange::make(core::Between{.range = at}, at),
        .choice =
            view::CoopsAnswer{
                .station = std::get<view::CatalogRef<Coops>>(away).id,
                .wish = {.product = core::coops::ObservedVsPredicted{},
                         .datum = core::coops::Datum::msl,
                         .datum_by = view::DatumBy::by_default}},
-       .at = at,
        .fetched = core::Time{},
        .name = {},
        .location = there,
-       .inputs = {}});
-  REQUIRE(made.has_value());
+       .inputs = {}}};
   rig.selection.select(away);
   rig.compared.add(away);
   REQUIRE_FALSE(rig.marks.selected().shown);
   REQUIRE(compared_in(rig.marks).empty());
   rig.saved.replace(
-      {std::make_shared<const view::SavedAnswer>(*std::move(made))});
+      {std::make_shared<const view::SavedAnswer>(std::move(kept))});
   CHECK(rig.marks.selected().shown);
   CHECK(compared_in(rig.marks) == std::vector{mark_at("A", there)});
   rig.saved.replace({});

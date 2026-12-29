@@ -839,16 +839,13 @@ SharedAnswer empty_answer(const view::StationRef& station) {
   const core::QueryRange range = rig.query.request().range;
   const auto at = core::range_at(range, test_now());
   REQUIRE(at.has_value());
-  auto made = view::SavedAnswer::make(
-      {.range = range,
-       .choice = must(view::answered_choice(rig.query.request().station)),
-       .at = *at,
-       .fetched = test_now(),
-       .name = {},
-       .location = mov::test::app::kept_place(),
-       .inputs = {}});
-  REQUIRE(made.has_value());
-  return std::make_shared<const view::SavedAnswer>(*std::move(made));
+  return std::make_shared<const view::SavedAnswer>(view::SavedAnswerParts{
+      .range = mov::test::app::resolved(range, *at),
+      .choice = must(view::answered_choice(rig.query.request().station)),
+      .fetched = test_now(),
+      .name = {},
+      .location = mov::test::app::kept_place(),
+      .inputs = {}});
 }
 
 }  // namespace
@@ -1065,8 +1062,8 @@ TEST_CASE("Fetch asks for what a saved answer did not reach",
   const SharedAnswer level = empty_answer(pensacola());
   const auto over = [&level](core::Time begin, core::Time end) {
     return mov::test::app::changed(level, [&](view::SavedAnswerParts& a) {
-      a.at = mov::test::providers::span(begin, end);
-      a.range = core::Between{.range = a.at};
+      const core::TimeRange at = mov::test::providers::span(begin, end);
+      a.range = mov::test::app::resolved(core::Between{.range = at}, at);
     });
   };
   const auto ask = [](Rig& rig, const SharedAnswer& kept) {
@@ -1074,8 +1071,8 @@ TEST_CASE("Fetch asks for what a saved answer did not reach",
     rig.selection.select(pensacola());
     const auto set = [&] {
       return rig.query.setCustomRange(
-          kept->parts().at.begin().time_since_epoch().count(),
-          kept->parts().at.end().time_since_epoch().count());
+          kept->parts().range.at().begin().time_since_epoch().count(),
+          kept->parts().range.at().end().time_since_epoch().count());
     };
     REQUIRE(set() == mov::app::Query::RangeOutcome::Accepted);
     rig.turn();

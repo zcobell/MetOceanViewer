@@ -36,9 +36,9 @@ FetchedArrival saved_arrival(std::shared_ptr<const view::SavedAnswer> answer,
   const view::SavedAnswerParts& kept = answer->parts();
   return {.raw = answer,
           .station = std::move(station),
-          .asked = kept.range,
+          .asked = kept.range.range(),
           .request = std::move(request),
-          .requested = kept.at,
+          .requested = kept.range.at(),
           .fetched = kept.fetched};
 }
 
@@ -57,20 +57,19 @@ std::shared_ptr<const view::SavedAnswer> saved_answer(
       core::Overloaded{
           [](const Shared& saved) { return saved; },
           [&](const std::shared_ptr<const RawSeries>& raw) -> Shared {
+            const auto range =
+                core::ResolvedRange::make(arrival.asked, arrival.requested);
             auto choice = view::answered_choice(arrival.request.station);
-            if (not choice) {
+            if (not range or not choice) {
               return nullptr;
             }
-            auto made = view::SavedAnswer::make({.range = arrival.asked,
-                                                 .choice = *std::move(choice),
-                                                 .at = arrival.requested,
-                                                 .fetched = arrival.fetched,
-                                                 .name = std::move(name),
-                                                 .location = location,
-                                                 .inputs = all_inputs(*raw)});
-            return made ? std::make_shared<const view::SavedAnswer>(
-                              *std::move(made))
-                        : nullptr;
+            return std::make_shared<const view::SavedAnswer>(
+                view::SavedAnswerParts{.range = *range,
+                                       .choice = *std::move(choice),
+                                       .fetched = arrival.fetched,
+                                       .name = std::move(name),
+                                       .location = location,
+                                       .inputs = all_inputs(*raw)});
           }},
       arrival.raw);
 }

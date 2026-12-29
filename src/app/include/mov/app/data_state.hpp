@@ -42,7 +42,7 @@ struct FetchedArrival {
   /// view::edited_request, which ignores the NDBC column.
   view::RequestState request;
   /// The instants `request`'s range was when it was sent; of a saved answer
-  /// SavedAnswer::at, whatever a Latest range is now.
+  /// those that it was saved with, whatever a Latest range is now.
   core::TimeRange requested;
   /// When the series arrived from the network.
   core::Time fetched;

@@ -585,11 +585,11 @@ struct Question { core::QueryRange range; SavedChoice choice; };   // the range 
 struct CoopsAnswer { StationId<Coops> station; CoopsWish wish; };
 struct UsgsAnswer  { StationId<Usgs> station; usgs::ByParameter series; usgs::SiteSeries site; };  // the menu
 using AnsweredChoice = std::variant<CoopsAnswer, UsgsAnswer, NdbcChoice>;   // no project station
-struct SavedAnswerParts { core::QueryRange range; AnsweredChoice choice;
-                          core::TimeRange at; core::Time fetched;
+struct SavedAnswerParts { core::ResolvedRange range; AnsweredChoice choice;  // as asked, and its instants
+                          core::Time fetched;
                           core::StationText name; core::Location location;
                           std::vector<SeriesInput> inputs; };      // NDBC: every column
-class SavedAnswer { static std::expected<SavedAnswer, SavedAnswerError> make(SavedAnswerParts);
+class SavedAnswer { explicit SavedAnswer(SavedAnswerParts);
                     const SavedAnswerParts& parts(); const Question& asked(); };
 ```
 
@@ -633,7 +633,7 @@ menu; "Latest" opened a year later; the same gauge in Details and in Compare on 
 with its own answer; Refresh, its failure, and the way back; a product that is gone.
 
 **As built (P5).** As above, and:
-- **`SavedAnswer::make`** refuses instants that are not the range's: a `Between` must be them, a
+- **`core::ResolvedRange`** refuses instants that are not the range's: a `Between` must be them, a
   `Latest` as long as they are. The question is made of the parts, so the two cannot differ.
   `app::saved_answer(arrival, name, location)` makes the answer of what is shown, under the question
   that the arrival itself carries (`FetchedArrival::asked`).
@@ -651,15 +651,20 @@ with its own answer; Refresh, its failure, and the way back; a product that is g
   its saved series. That holds for as long as the session is open, also after newer data came. A datum
   that the user picked since the session was opened goes first where the station serves it (decision
   153).
-- **"Latest" in Compare is the session's** until newer data come: the set's instants are the saved
-  ones, the Range field shows those days instead of the preset's name, and the footer says "Saved …",
-  the time of the oldest answer shown. "Fetch range" over the same range asks again for the members
-  whose answer stopped short of it, as in Details.
+- **"Latest" in Compare is the session's** until a member, of the session or not, has data of later
+  instants of that range. From then on that range has the clock's instants for as long as the
+  session is open, whatever is taken out or put in. Until then the set's instants are the saved
+  ones, the Range field shows those days instead of the preset's name, and the footer says "Saved
+  …", the time of the oldest answer shown. "Fetch range" over the same range asks again for the
+  members whose answer stopped short of it, as in Details.
 - **A Refresh of Compare** over a Latest range asks for the instants of now. If no station gets
   data, by failure or Cancel, the set goes back to the session's instants and every station to its
-  answer. Once one station has its data the set stays at now: a station that failed shows its error,
-  since its answer is over other instants and would be drawn beside data of another time. Over a
-  fixed range, and after a Retry, each station goes back for itself. "No data" counts as nothing.
+  answer, if one of them has one. Once one station has its data the set stays at now: a station that
+  failed shows its error, since its answer is over other instants and would be drawn beside data of
+  another time. Over a fixed range, and after a Retry, each station goes back for itself. "No data"
+  counts as nothing.
+- **What was asked for in vain can be asked for again.** A station that went back to its answer offers
+  Retry in its row, and Details beside "Saved …", after "Show the saved data" or a Cancel.
 - **The seam for a Refresh button** is `SelectionFetch::retry()` and `CompareData::refresh()`. Both are
   complete and tested; whether there is a button, and where, is the owner's to decide.
 - **What does not count** in a question, besides the NDBC column: who chose the datum, and the datum
@@ -669,6 +674,11 @@ with its own answer; Refresh, its failure, and the way back; a product that is g
   takes only one over its own instants.
 - **The order of a restore** (P14): `SavedAnswers::replace`, then `Query` and `Selection`, then
   `CompareSet::put_back` and `CompareData::restore_range`, in one turn.
+- **`io::SessionAnswer` and `SavedAnswer` are one another** for every network
+  (`tests/app/test_session_answer.cpp`, whose `to_file` and `from_file` are for P14 to take). The two
+  that have no counterpart: `SeriesInput::origin`, which in an answer is always `given` (what is
+  computed for display belongs to a project station, and is in no answer); and an NDBC column that
+  the menu does not have, which the file may name and which reads as none.
 - The footer uses the app's own date style, "Saved Dec 20, 14:05", with the year when it is another.
 - `DatumBy::follows_run` is stored and compared like the others; nothing sets it before P9. The USGS
   choice has no `DatumBy` yet.

@@ -1675,10 +1675,10 @@ Cancel, and reads `state(id)` and `range()`.
   member's standing now, over `covered()`. The feed and the list both ask that.
 - **Cancel** ends the work for a member in each of the first three states (`can_cancel`), and
   `stateChanged` tells it. A cancelled member is fetched again only by its Retry or by `refresh`,
-  not by a new range or a new catalog. **Retry** goes by the state alone, by the same rule as in
-  Details (`can_retry`): `Failed` (which includes a station without data), `Stalled` and
-  `Cancelled`. On a `Ready` member it is refused: `refresh` is the way to newer data, for the whole
-  set.
+  not by a new range or a new catalog. **Retry** goes by the same rule as in Details
+  (`takes_retry`): `Failed` (which includes a station without data), `Stalled`, `Cancelled`, and a
+  member that was refreshed in vain and shows its saved answer again. On any other `Ready` member it
+  is refused: `refresh` is the way to newer data, for the whole set.
 - **Politeness.** `CompareData` has no limit of its own: every request passes the request gate,
   which lets one at a time through to NDBC and two to CO-OPS, whoever asks. The selected station
   goes before the compared ones (`fetch::Priority::secondary`), and those before a catalog refresh;

@@ -485,6 +485,7 @@ TEST_CASE("Details of an open session: its data, newer ones, and back",
   REQUIRE(lands());
   CHECK(text_of(harness, "detailsFetchAge").startsWith(u"Saved "));
   CHECK_FALSE(shown(harness, "detailsShowSavedButton"));
+  CHECK_FALSE(shown(harness, "detailsAskAgainButton"));
 
   refused = true;
   rig.details.retry();
@@ -496,6 +497,13 @@ TEST_CASE("Details of an open session: its data, newer ones, and back",
   CHECK(rig.details.kind() == Details::Kind::Ready);
   CHECK(text_of(harness, "detailsFetchAge").startsWith(u"Saved "));
   CHECK_FALSE(shown(harness, "detailsShowSavedButton"));
+  // Newer data may come yet.
+  REQUIRE(shown(harness, "detailsAskAgainButton"));
+  refused = false;
+  harness.click(*mov::test::item_named(harness, "detailsAskAgainButton"));
+  REQUIRE(lands());
+  CHECK(text_of(harness, "detailsFetchAge").startsWith(u"Updated "));
+  CHECK_FALSE(shown(harness, "detailsAskAgainButton"));
 }
 
 TEST_CASE("Details' messages: a station without a list offers no Retry",

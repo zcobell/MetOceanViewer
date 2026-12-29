@@ -3,7 +3,6 @@
 
 #include "mov/view/saved_answer.hpp"
 
-#include <expected>
 #include <optional>
 #include <utility>
 #include <variant>
@@ -138,34 +137,6 @@ std::optional<AnsweredChoice> answered_choice(const StationChoice& station) {
           [](const NoStation&) -> Out { return std::nullopt; },
           [](const ProjectStation&) -> Out { return std::nullopt; }},
       station);
-}
-
-namespace {
-
-/// Whether `at` can be what `range` was at some time.
-[[nodiscard]] bool are_instants_of(const core::TimeRange& at,
-                                   const core::QueryRange& range) {
-  return std::visit(
-      core::Overloaded{
-          [&at](const core::Latest& latest) {
-            return at.end() - at.begin() == latest.span.duration();
-          },
-          [&at](const core::Between& between) { return between.range == at; }},
-      range);
-}
-
-}  // namespace
-
-SavedAnswer::SavedAnswer(SavedAnswerParts parts)
-    : parts_{std::move(parts)},
-      asked_{.range = parts_.range, .choice = saved_choice(parts_.choice)} {}
-
-std::expected<SavedAnswer, SavedAnswerError> SavedAnswer::make(
-    SavedAnswerParts parts) {
-  if (not are_instants_of(parts.at, parts.range)) {
-    return std::unexpected{SavedAnswerError::other_instants};
-  }
-  return SavedAnswer{std::move(parts)};
 }
 
 Relisted<MemberChoice> choose_again(

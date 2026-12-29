@@ -119,11 +119,13 @@ class Details : public QObject {
   Q_PROPERTY(QString messageBody READ messageBody NOTIFY stateChanged FINAL)
   Q_PROPERTY(
       QString messageDetails READ messageDetails NOTIFY stateChanged FINAL)
-  /// Failed, Stalled and Cancelled offer Retry (can_retry).
+  /// Failed, Stalled and Cancelled offer Retry (can_retry), and so does a
+  /// session's answer shown again for want of newer data.
   Q_PROPERTY(bool canRetry READ canRetry NOTIFY stateChanged FINAL)
   /// Newer data were asked for and did not come, and the session has the ones
   /// from before: showSaved() brings them back.
-  Q_PROPERTY(bool canShowSaved READ canShowSaved NOTIFY stateChanged FINAL)
+  Q_PROPERTY(
+      bool canShowSaved READ canShowSaved NOTIFY canShowSavedChanged FINAL)
   /// The message's.
   Q_PROPERTY(mov::app::Severity::Level severity READ severity NOTIFY
                  stateChanged FINAL)
@@ -239,6 +241,9 @@ class Details : public QObject {
   /// state() changed, and with it the models and the chart, which have
   /// already told of it.
   void stateChanged();
+  /// With each stateChanged, and when another's newer data took the session's
+  /// answer (SavedAnswers::newerCame).
+  void canShowSavedChanged();
   /// The selected station, or its catalog entry, changed.
   void headerChanged();
   void fetchAgeChanged();

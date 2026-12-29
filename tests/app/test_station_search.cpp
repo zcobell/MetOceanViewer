@@ -364,22 +364,20 @@ TEST_CASE("a favorite that only the open session has is named as there",
       *core::TimeRange::make(core::Time{}, core::Time{1h});
   auto name = core::StationText::make("As it was saved");
   REQUIRE(name.has_value());
-  auto made = view::SavedAnswer::make(
-      {.range = core::Between{.range = at},
+  view::SavedAnswer kept{
+      {.range = *core::ResolvedRange::make(core::Between{.range = at}, at),
        .choice =
            view::NdbcChoice{
                .station =
                    std::get<view::CatalogRef<Ndbc>>(ref<Ndbc>("42040")).id,
                .column = std::nullopt},
-       .at = at,
        .fetched = core::Time{},
        .name = *std::move(name),
        .location = *core::Location::make({.lat = 29.2, .lon = -88.2}),
-       .inputs = {}});
-  REQUIRE(made.has_value());
+       .inputs = {}}};
   REQUIRE_FALSE(rig.search.rows()->rows()[0].resolved);
   rig.map.saved.replace(
-      {std::make_shared<const view::SavedAnswer>(*std::move(made))});
+      {std::make_shared<const view::SavedAnswer>(std::move(kept))});
   CHECK(rig.search.rows()->rows()[0].name == QStringLiteral("As it was saved"));
   CHECK(rig.search.rows()->rows()[0].resolved);
   rig.map.saved.replace({});

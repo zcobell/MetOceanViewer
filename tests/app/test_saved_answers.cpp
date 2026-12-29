@@ -70,6 +70,7 @@ using mov::test::app::layer_of;
 using mov::test::app::Ndbc;
 using mov::test::app::pensacola;
 using mov::test::app::ref;
+using mov::test::app::resolved;
 using mov::test::app::restore_choice;
 using mov::test::app::river;
 using mov::test::app::saved_buoy;
@@ -140,7 +141,9 @@ TEST_CASE("the table of saved answers", "[app][saved_answers]") {
   // The same question, over other instants: Details' answer and a compared
   // station's.
   const SharedAnswer later = changed(level, [](view::SavedAnswerParts& a) {
-    a.at = mov::test::providers::span(a.at.begin() + 1h, a.at.end() + 1h);
+    const core::TimeRange& at = a.range.at();
+    a.range = resolved(a.range.range(), mov::test::providers::span(
+                                            at.begin() + 1h, at.end() + 1h));
   });
   SavedAnswers saved;
   int replaced = 0;
@@ -152,52 +155,55 @@ TEST_CASE("the table of saved answers", "[app][saved_answers]") {
   SECTION("found by question, and by instants") {
     CHECK(saved.find(level->asked()) == level);
     CHECK(saved.find(waves->asked()) == waves);
-    CHECK(saved.find(level->asked(), level->parts().at) == level);
-    CHECK(saved.find(level->asked(), later->parts().at) == later);
-    CHECK(saved.find(waves->asked(), later->parts().at) == nullptr);
-    CHECK(saved.find({.range = level->parts().range,
+    CHECK(saved.find(level->asked(), level->parts().range.at()) == level);
+    CHECK(saved.find(level->asked(), later->parts().range.at()) == later);
+    CHECK(saved.find(waves->asked(), later->parts().range.at()) == nullptr);
+    CHECK(saved.find({.range = level->parts().range.range(),
                       .choice = saved_pensacola(hourly_observed)}) == nullptr);
   }
   SECTION("newer data over the same instants: given to nobody") {
-    saved.newer_came(level->asked(), level->parts().at);
-    CHECK(saved.find(level->asked(), level->parts().at) == nullptr);
+    saved.newer_came(level->asked(), level->parts().range.at());
+    CHECK(saved.find(level->asked(), level->parts().range.at()) == nullptr);
     // Nor to who asks for no instants, though another is over others.
     CHECK(saved.find(level->asked()) == nullptr);
-    CHECK(saved.find(level->asked(), later->parts().at) == later);
+    CHECK(saved.find(level->asked(), later->parts().range.at()) == later);
     CHECK(saved.find(waves->asked()) == waves);
   }
   SECTION("newer data over other instants: given to who names its own") {
-    const core::TimeRange now = mov::test::providers::span(
-        later->parts().at.begin() + 1h, later->parts().at.end() + 1h);
+    const core::TimeRange now =
+        mov::test::providers::span(later->parts().range.at().begin() + 1h,
+                                   later->parts().range.at().end() + 1h);
     saved.newer_came(level->asked(), now);
     CHECK(saved.find(level->asked()) == nullptr);
-    CHECK(saved.find(level->asked(), level->parts().at) == level);
-    CHECK(saved.find(level->asked(), later->parts().at) == later);
+    CHECK(saved.find(level->asked(), level->parts().range.at()) == level);
+    CHECK(saved.find(level->asked(), later->parts().range.at()) == later);
     // And over its own, before or after.
-    saved.newer_came(level->asked(), level->parts().at);
+    saved.newer_came(level->asked(), level->parts().range.at());
     saved.newer_came(level->asked(), now);
-    CHECK(saved.find(level->asked(), level->parts().at) == nullptr);
+    CHECK(saved.find(level->asked(), level->parts().range.at()) == nullptr);
   }
   SECTION("the station is known whatever became of its answer") {
     if (GENERATE(false, true)) {
-      saved.newer_came(level->asked(), level->parts().at);
+      saved.newer_came(level->asked(), level->parts().range.at());
     }
     CHECK(saved.place_of(pensacola()) ==
           SavedAnswers::Place{.name = kept_name(), .location = kept_place()});
-    CHECK(saved.choice_of(pensacola(), level->parts().range) ==
+    CHECK(saved.choice_of(pensacola(), level->parts().range.range()) ==
           level->asked().choice);
     CHECK_FALSE(saved.place_of(river()).has_value());
-    CHECK(saved.choice_of(river(), level->parts().range) == std::nullopt);
+    CHECK(saved.choice_of(river(), level->parts().range.range()) ==
+          std::nullopt);
   }
   SECTION("of two choices of a station the one over the range") {
-    const core::QueryRange instants = core::Between{.range = level->parts().at};
+    const core::QueryRange instants =
+        core::Between{.range = level->parts().range.at()};
     const SharedAnswer hourly =
         changed(level, [&instants](view::SavedAnswerParts& a) {
-          a.range = instants;
+          a.range = resolved(instants, a.range.at());
           std::get<view::CoopsAnswer>(a.choice).wish.product = hourly_observed;
         });
     saved.replace({level, hourly});
-    CHECK(saved.choice_of(pensacola(), level->parts().range) ==
+    CHECK(saved.choice_of(pensacola(), level->parts().range.range()) ==
           level->asked().choice);
     CHECK(saved.choice_of(pensacola(), instants) == hourly->asked().choice);
     CHECK(saved.choice_of(pensacola(),
@@ -205,7 +211,7 @@ TEST_CASE("the table of saved answers", "[app][saved_answers]") {
           level->asked().choice);
   }
   SECTION("another session's, and none") {
-    saved.newer_came(waves->asked(), waves->parts().at);
+    saved.newer_came(waves->asked(), waves->parts().range.at());
     saved.replace({waves});
     CHECK(saved.find(waves->asked()) == waves);
     CHECK(saved.find(level->asked()) == nullptr);
@@ -222,7 +228,8 @@ TEST_CASE("what a fetch brought is kept as an answer", "[app][saved_answers]") {
   REQUIRE(rig.settle());
   const SharedAnswer kept = kept_by(rig);
   CHECK(kept->parts().fetched == test_now());
-  CHECK((kept->parts().at == core::range_at(kept->parts().range, test_now())));
+  CHECK((kept->parts().range.at() ==
+         core::range_at(kept->parts().range.range(), test_now())));
   CHECK(kept->parts().name == kept_name());
   CHECK(kept->parts().location == kept_place());
   CHECK(std::get<view::UsgsAnswer>(kept->parts().choice).series ==
@@ -382,6 +389,7 @@ TEST_CASE("newer data are asked for, and the saved ones come back",
   REQUIRE(rig.settle());
   REQUIRE(shown_answer(rig) == kept);
   CHECK_FALSE(rig.details.canShowSaved());
+  CHECK_FALSE(rig.details.canRetry());
 
   rig.details.retry();
   CHECK(rig.details.kind() == Details::Kind::Loading);
@@ -395,11 +403,13 @@ TEST_CASE("newer data are asked for, and the saved ones come back",
     CHECK(shown_answer(rig) == kept);
     CHECK_FALSE(rig.details.canShowSaved());
     // Once more, and this time they do.
+    CHECK(rig.details.canRetry());
     refused = false;
     rig.details.retry();
     REQUIRE(rig.settle());
     REQUIRE(rig.details.kind() == Details::Kind::Ready);
     CHECK(shown_answer(rig) == nullptr);
+    CHECK_FALSE(rig.details.canRetry());
     // The older ones are not given again, whatever is selected meanwhile.
     rig.select(buoy());
     REQUIRE(rig.settle());
@@ -415,6 +425,14 @@ TEST_CASE("newer data are asked for, and the saved ones come back",
     REQUIRE(rig.settle());
     CHECK(shown_answer(rig) == kept);
     CHECK_FALSE(rig.fetch.loading());
+    CHECK(rig.details.canRetry());
+    // Another station and back: a question of its own.
+    rig.select(buoy());
+    REQUIRE(rig.settle());
+    restore_choice(rig, kept->asked().choice);
+    REQUIRE(rig.settle());
+    CHECK(shown_answer(rig) == kept);
+    CHECK_FALSE(rig.details.canRetry());
   }
   SECTION("a station selected meanwhile has none to show") {
     rig.select(buoy());
@@ -602,7 +620,7 @@ TEST_CASE("a site's saved series serve every range",
   rig.saved.replace({kept});
   rig.query.chooseRange(0);
   rig.select(river());
-  REQUIRE(asked_by(rig).range != kept->parts().range);
+  REQUIRE(asked_by(rig).range != kept->parts().range.range());
   CHECK_FALSE(rig.query.seriesPending());
   REQUIRE(mov::test::drive_until([&] { return rig.sent() > 0; }, 10s));
   CHECK_FALSE(rig.fake.log->requests.front().url.toString().contains(
@@ -639,5 +657,8 @@ TEST_CASE("Retry asks the network of a site whose series were not known",
     rig.details.showSaved();
     REQUIRE(rig.settle());
     CHECK(shown_answer(rig) == kept);
+    rig.time.advance(0ms);
+    REQUIRE(rig.settle());
+    CHECK(rig.details.canRetry());
   }
 }

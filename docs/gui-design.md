@@ -1171,7 +1171,8 @@ Project stations select the same way. Their Details come from memory, with no fe
   a request). Otherwise the state is `Cancelled`, which offers Retry.
 - **A session's data** (`Restored`, §4.3) are shown as a fetch's are. The footer says when they were
   fetched, "Saved Dec 20, 14:05". A message that comes after newer data were asked for offers "Show
-  the saved data" beside Retry (`canShowSaved`, `showSaved()`).
+  the saved data" beside Retry (`canShowSaved`, `showSaved()`). Saved data that are shown again in
+  place of newer ones have Retry beside "Saved …".
 - **Display.** `view::display_series` (Qt-free) converts each series to the unit system
   (one that does not convert stays in its own unit), adds the residual of an observed and
   predicted pair (hidden at first), and makes the tiles: peak observed, peak predicted and
