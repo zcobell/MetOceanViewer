@@ -3,10 +3,10 @@
 
 // The house Rail and RailTab (src/ui/qml/design/Rail.qml, RailTab.qml;
 // docs/gui-design.md §6.4): the checklist for a composite, the tabs
-// stacked down the rail, the current one in the accent, and the badge,
-// with the ChoiceBar mechanics a RailTab can show and a segment cannot: a
-// disabled member, the focus seen from the member. SegmentedControl's
-// test covers the rest they share (activated, a binding on currentIndex).
+// stacked down the rail and the current one in the accent, with the ChoiceBar
+// mechanics a RailTab can show and a segment cannot: a disabled member, the
+// focus seen from the member. SegmentedControl's test covers the rest they
+// share (activated, a binding on currentIndex).
 
 #include <QList>
 #include <QObject>
@@ -28,7 +28,7 @@ const QByteArray rail_then_button = R"(
     objectName: "rail"
     Accessible.name: "Panels"
     onActivated: parent.clicks += 1
-    RailTab { glyph: Icons.database; text: "Data"; badge: 3 }
+    RailTab { glyph: Icons.database; text: "Data" }
     RailTab { glyph: Icons.tune; text: "Query" }
     RailTab { glyph: Icons.map; text: "Layers" }
   }
@@ -49,19 +49,13 @@ QList<QQuickItem*> tabs(const QuickHarness& harness) {
   return found;
 }
 
-QQuickItem* badge(const QQuickItem& tab) {
-  auto* const found = tab.findChild<QQuickItem*>(QStringLiteral("badge"));
-  REQUIRE(found != nullptr);
-  return found;
-}
-
 }  // namespace
 
 TEST_CASE("Rail is a named page tab list, the current tab selected",
           "[ui][controls]") {
   QuickHarness harness;
   static_cast<void>(load_controls(harness, rail_then_button));
-  // The icons, labels and badge are no nodes of their own.
+  // The icons and labels are no nodes of their own.
   CHECK(harness.accessibility_tree().toStdString() ==
         "Window \"\"\n"
         "  PageTabList \"Panels\"\n"
@@ -177,60 +171,6 @@ TEST_CASE(
   }
   CHECK(data_icon->property("filled").toBool());
   CHECK_FALSE(query_icon->property("filled").toBool());
-}
-
-TEST_CASE("A RailTab whose panel is closed is a plain button",
-          "[ui][controls]") {
-  QuickHarness harness;
-  static_cast<void>(load_controls(harness, rail_then_button));
-  QQuickItem* const data = tabs(harness)[0];
-  const QQuickItem* const icon = icon_of(harness, *data, "database");
-  REQUIRE(data->property("checked").toBool());
-  REQUIRE(data->setProperty("panelOpen", false));
-  CHECK(color_of(*icon) == token_color(harness, "textSecondary"));
-  CHECK_FALSE(icon->property("filled").toBool());
-  CHECK(color_of(*part(*data, "background")).alpha() == 0);
-  // Still the current tab to screen readers.
-  CHECK(harness.accessibility_tree().contains(
-      QStringLiteral("PageTab \"Data\" checked selected")));
-}
-
-TEST_CASE("A joined RailTab draws neither tint nor hover while it is open",
-          "[ui][controls]") {
-  QuickHarness harness;
-  static_cast<void>(load_controls(harness, rail_then_button));
-  QQuickItem* const data = tabs(harness)[0];
-  const auto* const layer =
-      data->findChild<QQuickItem*>(QStringLiteral("stateLayer"));
-  REQUIRE(layer != nullptr);
-  REQUIRE(data->setProperty("joined", true));
-  CHECK(color_of(*icon_of(harness, *data, "database")) ==
-        token_color(harness, "textAccent"));
-  CHECK(color_of(*part(*data, "background")).alpha() == 0);
-  harness.hover(*data);
-  CHECK_FALSE(layer->isVisible());
-  REQUIRE(data->setProperty("panelOpen", false));
-  CHECK(layer->isVisible());
-}
-
-TEST_CASE("A RailTab's badge shows its count, and nothing at 0",
-          "[ui][controls]") {
-  QuickHarness harness;
-  static_cast<void>(load_controls(harness, rail_then_button));
-  const QList<QQuickItem*> all = tabs(harness);
-  QQuickItem* const shown = badge(*all[0]);
-  CHECK(shown->isVisible());
-  CHECK(text_item(*shown, QStringLiteral("3"))->isVisible());
-  for (const bool dark : {false, true}) {
-    INFO((dark ? "dark" : "light"));
-    set_token_input(harness, "dark", dark);
-    CHECK(color_of(*shown) == token_color(harness, "accent"));
-    CHECK(color_of(*text_item(*shown, QStringLiteral("3"))) ==
-          token_color(harness, "textOnAccent"));
-  }
-  CHECK_FALSE(badge(*all[1])->isVisible());
-  REQUIRE(all[0]->setProperty("badge", 0));
-  CHECK_FALSE(shown->isVisible());
 }
 
 TEST_CASE("A disabled Rail is skipped and ignores clicks", "[ui][controls]") {

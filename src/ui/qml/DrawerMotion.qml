@@ -5,15 +5,15 @@ import QtQuick
 import MetOceanViewer.Design
 
 // How the drawer opens and closes (docs/gui-design.md §6.7): its card grows from
-// the rail to the panel's size while the page, at its final size from the start,
-// fades in toward the end; it folds back faster. A change of `open` meanwhile
-// turns it round from where it is.
+// the closed one's size to the panel's while the page, at its final size from the
+// start, fades in toward the end; it folds back faster. A change of `open`
+// meanwhile turns it round from where it is.
 QtObject {
     id: motion
 
     required property bool open
 
-    // The card's size, 0 the rail's to 1 the panel's.
+    // The card's size, 0 the closed one's to 1 the panel's.
     property real growth: 0
     // The page's opacity, and how far it is to its place.
     property real pageOpacity: 0

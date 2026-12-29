@@ -34,7 +34,7 @@ real-hardware runs (GH1, GH2) measure that, and G16 records their numbers.
 |---|---|---|
 | 49, 80 | House design system: tokens, Inter, Material Symbols, controls on Qt Quick Templates (Basic is the fallback style), map controls at the window edge, system color scheme with Unknown as light, user override | §6 |
 | 121 | A range may go past today when the CO-OPS parameter includes predictions | §4.7 |
-| 50, 120 | Left rail; its Query tab went into Details and Settings (120), so it has one tab, Data | §4.7, §6.6 |
+| 104, 120, 163, 164 | The Data card at the left unfolds into the Data panel. The map's controls are a row under it, at the bottom left, that never moves | §5.6, §6.6 |
 | 51, 71 | Pairing by spherical great-circle distance, default tolerance 100 m (pairing itself is Phase 6) | §5.3 |
 | 55, 74 | Add data adds silently when nothing needs asking; Phase 4 loads station netCDF (three dialects) and IMEDS only | §4.9 |
 | 56 | Project colors come from a fixed palette (the per-layer override is Phase 6) | §6.1 |
@@ -55,7 +55,7 @@ real-hardware runs (GH1, GH2) measure that, and G16 records their numbers.
 | 82 | Loading progress is a simple count | §4.3 |
 | 86 | Storage setting covers the map tile cache only | §5.1 |
 | 87 | Settings file read synchronously once in `main()`, the one allowed exception; the final save goes through the background writer | §4.10 |
-| 113 | The Data tab's networks are a country › network › type tree, each level collapsible, with a filter and Collapse all; the country level only once a second country's network is installed; Projects above the networks | §4.10, §6.6 |
+| 113 | The Data panel's networks are a country › network › type tree, each level collapsible, with a filter and Collapse all; the country level only once a second country's network is installed; Projects above the networks | §4.10, §6.6 |
 | 122 | The networks and station types switched on are remembered per user; the defaults and the home-country rule are for the first run only | §4.10, §6.6 |
 
 ### 0.2 This page's decisions
@@ -85,10 +85,10 @@ real-hardware runs (GH1, GH2) measure that, and G16 records their numbers.
    (GP).
 2. Station layers per provider and per station type (D70). CO-OPS prediction stations
    without a gauge are added to the catalog (GC). The layers are toggled and counted in the
-   Data tab and refreshed in the background (PD §6.7).
+   Data panel and refreshed in the background (PD §6.7).
 3. Selection by click, keyboard, search, favorites and recents. Hover and selection rings
    and labels.
-4. The Data/Query rail (D50) and the Details panel: header, headline statistics
+4. The Data panel (D164) and the Details panel: header, headline statistics
    (`core::quick_stats`, `core::residual`), series list, fetch state (count, Cancel, Retry,
    error). Phase 5 fills the chart slot.
 5. The design system: tokens, fonts, icons, house controls, color scheme, frosted cards.
@@ -1293,7 +1293,7 @@ recent first, at most 10; favorites are capped at 500.
 
 Phase 4 accepts only the formats D74 lists.
 
-**Entry points:** the Data tab button, the app menu, Ctrl ⇧ O, and a drop anywhere. Since
+**Entry points:** the Data panel button, the app menu, Ctrl ⇧ O, and a drop anywhere. Since
 Phase 6 also a file named on the command line or opened from the system
 (`ui::FilesToOpen`, `docs/phase6-design.md` §6.6).
 
@@ -1401,7 +1401,7 @@ statuses; its options pane stays empty until Phase 6.
   layer's station is let go (`Selection::forget_layer`).
 - Search (decision 109): the source filter is `view::SearchScope` (All, each catalog
   provider, Projects; `view::search_scopes`). All includes the project layers' stations.
-- Entry points: the Add data command (Ctrl ⇧ O, the menus, the Data tab's footer button)
+- Entry points: the Add data command (Ctrl ⇧ O, the menus, the Data panel's footer button)
   and the dialog's "Add more…" emit `Shell.addFilesRequested`; Main.qml opens a
   `QtQuick.Dialogs` `FileDialog` (decision 107) whose name filters come from
   `view::file_kind_table` (`AddData.nameFilters`). Where the platform has no file dialog,
@@ -1476,8 +1476,8 @@ members of `UserSettings`. Each key below is added by the work package that firs
 | `state/camera` | center, zoom | (34.0, −83.5), 5.1 | remembered | user | G7c |
 | `state/favorites`, `state/recents` | lists | empty | remembered | user | G11 |
 | `state/updates/checked`, `…/etag`, `…/latest`, `…/url` | the last answer's time (RFC 3339), ETag, release version and page; each empty for none | none | remembered | user | G12 |
-| `state/sidePanelOpen` | bool: the rail's drawer open (D104) | false | remembered | user | G13a |
-| `state/networkGroups` | list: the Data tab's groups the user opened or closed (D113), `+country:US,-network:ndbc`; a group not in it takes its default, an unknown key is kept; at most 1000 keys, each of at most 80 characters | empty | remembered | user | G17 |
+| `state/sidePanelOpen` | bool: the drawer open, the Data panel (D104) | false | remembered | user | G13a |
+| `state/networkGroups` | list: the Data panel's groups the user opened or closed (D113), `+country:US,-network:ndbc`; a group not in it takes its default, an unknown key is kept; at most 1000 keys, each of at most 80 characters | empty | remembered | user | G17 |
 | `state/networkTypes` | list: every station type's switch (D122), by its token (D116), `+ndbc.buoy,-ndbc.fixed`; a type not in it takes its default, an unknown token is kept; bounded as `state/networkGroups` | empty: a first run, or a file from before the key | remembered | user | G17 |
 | `state/firstRunDismissed` | bool | false | remembered | user | G9 |
 | USGS key, Mapbox token | secrets | none | — | keychain, else app-local data (D35) | W-K |
@@ -2606,7 +2606,7 @@ the next.
 
 | Group | Tokens (initial values from the approved mockup, refined by the contrast test) |
 |---|---|
-| Surfaces | `surface` (translucent when frosted), `surfaceSolid`, `surfaceSunken`, `surfaceHover`, `surfaceSelected`, `railStrip` (the rail's column beside the open panel), `scrim` |
+| Surfaces | `surface` (translucent when frosted), `surfaceSolid`, `surfaceSunken`, `surfaceHover`, `surfaceSelected`, `scrim` |
 | Lines | `outline`, `outlineStrong`, `divider` |
 | Text | `textPrimary`, `textSecondary`, `textTertiary`, `textOnAccent` |
 | Accent and state | `accent`, `accentSoft`, `focusRing`, `positive`, `warning`, `danger` and their `…Soft` fills |
@@ -2655,13 +2655,12 @@ As built (G3a; `src/ui/qml/design/Tokens.qml`, `tests/ui/test_tokens.cpp`):
   | dark | `textTertiary` | `#6f7888` | `#7a8494` | on `surfaceSelected` | 2.57 → 3.02 |
   | dark | `accent` | `#4c9aff` | `#2676d8` | `textOnAccent` (`#ffffff`) on it | 2.85 → 4.50 |
 
-  Not in A2: `railStrip` (the light `surfaceSunken`; dark `#15181d`, a step below the
-  card; decision 146), `residual`, `hoverRing`, the durations, `projectPalette` indexes 3 to 7
+  Not in A2: `residual`, `hoverRing`, the durations, `projectPalette` indexes 3 to 7
   (0 to 2 are A2's ADCIRC, D-Flow FM and tides colors), `hwmClasses` (A2's five-stop ramp
   sampled at eight points in OKLab) and `elevationMenu` (twice the card's offset, blur
   capped at 1.0).
 - **What the test checks.** Text on the solid surfaces (`surfaceSolid`,
-  `surfaceSunken`, `surfaceHover`, `surfaceSelected`, `railStrip`), plus `textOnAccent` on `accent`
+  `surfaceSunken`, `surfaceHover`, `surfaceSelected`), plus `textOnAccent` on `accent`
   at 4.5:1. The frosted `surface` sits over the blurred map, which no fixed color stands
   for, so it is not checked. "Both basemaps" means each theme against the basemap it
   shows by default (D61): light against `positron`, dark against `dark`. A user who picks
@@ -2710,7 +2709,7 @@ As built (G3a):
 Material Symbols Rounded are addressed by codepoint (S11): `Icons.search` is `"\uef7a"`.
 - The generated `Icons.qml` lists only the icons the app uses, so qmllint rejects an unknown
   name. The list is `src/ui/qml/design/icons.txt`; `Icons.fontFamily` is the font's family.
-- The `Icon` control sets the family, `font.variableAxes` (`FILL` 1 for the open rail tab,
+- The `Icon` control sets the family, `font.variableAxes` (`FILL` 1 for the current rail tab,
   `wght`, `opsz`, `GRAD`) and a color role.
 - An icon is `Accessible.ignored`. The button around it carries the name.
 - As built (G3a): `Icon { glyph: Icons.search }`, with `filled`, `weight` (`wght`), `grade`
@@ -2894,11 +2893,9 @@ As built (G4b; the composite group):
   ```qml
   SegmentedControl { Accessible.name: qsTr("Units"); model: [qsTr("Metric"), qsTr("English")]
                      currentIndex: display.unitIndex; onActivated: index => display.chooseUnits(index) }
-  Card { padding: Tokens.space2
-         Rail { Accessible.name: qsTr("Panels")
-                RailTab { glyph: Icons.database; text: qsTr("Data"); badge: projects.count
-                          panelOpen: sidePanel.visible; joined: true }
-                RailTab { glyph: Icons.map; text: qsTr("Map") } } }
+  Rail { Accessible.name: qsTr("Settings sections")
+         RailTab { glyph: Icons.dark_mode; text: qsTr("Appearance") }
+         RailTab { glyph: Icons.map; text: qsTr("Map") } }
   PickerField { Accessible.name: qsTr("Time zone"); model: display.zoneNames
                 currentIndex: display.zoneIndex; onActivated: index => display.chooseZone(index) }
   IconButton { glyph: Icons.menu; text: qsTr("Menu"); onClicked: appMenu.toggle()
@@ -2910,12 +2907,9 @@ As built (G4b; the composite group):
 
   A `SegmentedControl` and a `Rail` need an `Accessible.name`. The segments share the
   track's width equally, each asking for the widest label's room, so none elides at the
-  control's own width. The `Rail` draws no surface: the shell puts it in a `Card`. A
-  `RailTab` requires `glyph` and `text`. While its panel shows, the current tab takes the accent, a
-  filled icon and a tint (`panelOpen`, true unless the panel can close). With the panel closed it is
-  a plain button. `joined` is for the drawer: the panel's own surface runs under the open tab, which
-  then draws neither tint nor hover. Its `badge` count (shown above 0) is not seen by screen
-  readers, so its meaning goes in the tab's `Accessible.description`. A `PickerField` is named by
+  control's own width. The `Rail` draws no surface: Settings has it on its own. A
+  `RailTab` requires `glyph` and `text`. The current tab takes the accent, a filled icon and a tint.
+  A `PickerField` is named by
   the label it sits under; its value and its `detail` are its description, and `textRole` picks the
   model's role to show. Its outline shows while it is hovered or focused, as a `TextField`'s, on the
   same internal `FieldBackground`. A `Menu` sits in the control that opens it, `Tokens.space1` away
@@ -2981,7 +2975,7 @@ As built (G4b; the composite group):
   | Rail tab | 52 × 56, 2 px inset, 2 apart | 48 × 52, `space1` apart | the 4/8 grid |
   | Rail and menu icons, field icon and chevron | 22, 18, 16 | `iconSize` (20) | one icon size |
   | Rail label | 10 | `captionSize` (11) | 10 is the overline's size, which is upper case |
-  | Current rail tab's icon and label | `accent` | `textAccent` | as G4a: `accent` on `accentSoft` fails 4.5:1. The drawer's open tab has no tint (decision 146) |
+  | Current rail tab's icon and label | `accent` | `textAccent` | as G4a: `accent` on `accentSoft` fails 4.5:1. |
   | Badge digits | 9, bold | `captionSize`, `weightSemiBold` | the type scale |
   | Field height | 36 | `controlHeight` (34) | as G4a |
   | Field outline | on hover | on hover and focus | as `TextField` |
@@ -3132,9 +3126,9 @@ The approved mockup, described:
   - **Global actions** at the right edge: theme, help, settings.
 - **macOS** also gets a native menu bar with the same items (D75): a Controls `MenuBar`
   (native since 6.8), created only on macOS.
-- **Left:** a narrow rail with the Data tab (a labeled icon with a project-count badge),
+- **Left:** the Data card (a labeled icon with a project-count badge),
   which opens and closes one collapsible panel. The Query tab is gone (decision 120).
-  - **Data tab:** "Projects" first: the project layers and a drop hint. With no project
+  - **Data panel:** "Projects" first: the project layers and a drop hint. With no project
     the section is a drop zone, 84 px high and dashed; with projects, a line. Each layer's row
     (`ProjectRow.qml`): a ring in its color, its name, elided in the middle, and under it what it
     is used as and its datum or shift ("Model · raised 0.12 m"); then the eye (filled while shown,
@@ -3143,7 +3137,7 @@ The approved mockup, described:
     the name is pointed at or a button has the keyboard's focus, until Escape, and is part of the
     eye's description. Where later layers cover some of its stations, a third line says how many. A
     removed row gives the focus to the one in its place.
-    The Data tab's badge counts the layers. The Add data button is the tab's footer.
+    The Data card's badge counts the layers. The Add data button is pinned at the panel's foot.
   - **Then "Observation networks"** (D113): a heading with the network count and
     Collapse all, a filter, and the network tree. A tree row is a country (its code in a
     badge, a globe for International), a network (its color dot) or a station type
@@ -3177,8 +3171,8 @@ As built (G9; `src/ui/qml/Shell.qml` and its parts, `src/app/include/mov/app/fir
 tests `tests/ui/test_shell.cpp`, `test_shell_commands.cpp`, `test_toast_area.cpp`,
 `tests/app/test_first_run.cpp`):
 - **Layout.** `Main.qml` holds the map and, over it, one `Shell`: `TopRow` (brand card with
-  `BrandMenu`, search card, global actions with `HelpMenu`), the drawer (the rail and
-  `SidePanel` on one card, G13a),
+  `BrandMenu`, search card, global actions with `HelpMenu`), the drawer (the Data button and
+  `SidePanel` on one card),
   `DetailsFrame`, `FirstRunCard`, `ToastArea`, and the Settings, About and Keyboard
   shortcuts dialogs. The map's own children are unchanged. What the card shows, a station or
   the compared stations, is one `CardShown` (`StationShown`, `CompareShown`): title, subtitle,
@@ -3208,29 +3202,29 @@ tests `tests/ui/test_shell.cpp`, `test_shell_commands.cpp`, `test_toast_area.cpp
   on to `linkRequested`; `Main.qml` opens them in the browser). The brand menu and the macOS Help
   menu hold the three too.
 - **Theme.** The theme button sets Light or Dark explicitly; System is in Settings.
-- **Rail and panel: a drawer (D104, D146).** One `Card` (`drawer`) holds the
-  rail and, while open, `SidePanel` (a surface-less `T.Pane`: title, Hide panel, a
-  default content slot of pages, which `Shell.qml` declares (one,
-  `DataPanel`, since decision 120), in the rail's order, and `footers`, one per page in the
-  same order, pinned under the scrolling page: the Data tab's is the Add data button).
-  - *The joined tab.* `RailStrip` lies under the rail while the panel is open: the rail's
-    column in `Tokens.railStrip`, and the open tab cut from `surfaceSolid`, running into the
-    panel with concave corners (`radiusSmall`) above and below. No tint, no line between
-    rail and panel. The title and Hide panel are level with the tab.
-  - *Size.* `Tokens.railWidth` closed, and `sidePanelWidth` more when open. The open drawer
-    runs down to `space4` above the window's bottom, so Add data and the bottom edge stay
-    where they are as groups open and close.
+- **The Data card and panel: a drawer (D104, D164).** One `Card` (`drawer`), which closed holds the
+  Data button (`DataButton.qml`) and open the Data panel: `SidePanel`, a surface-less `T.Pane` with
+  Hide panel, a content slot for the page, which `Shell.qml` declares (`DataPanel`), and a `footer`
+  pinned under the scrolling page, the Add data button.
+  - *The button* is one item in both states, so the focus stays on it and it is never hidden. Closed,
+    it is an icon over its caption (48 × 52, the card 64 × 68). Open, it is the panel's header: the
+    icon filled in the accent, in line with the page, and the title 10 px beside it, level with where
+    the closed one's middle was. Its name is "Data" in both; its description says "expanded" or
+    "collapsed" (Qt's `Accessible` has no such state) and counts the project layers, as the badge at
+    its icon does.
+  - *Size.* Open, 328 px wide (`Tokens.sidePanelWidth`), down to 8 px above the map's controls
+    (`MapLayout.aboveControls`), so Add data and the bottom edge stay where they are as groups open
+    and close, and nothing of it is ever over a control of the map.
   - *The page.* The content is 296 px wide with `space4` at each side, the scroll indicator
     in the right one. A page taller than the panel scrolls; a hairline across the panel,
     over the footer, shows only while the page goes on under it.
-  - *Opening.* A tab opens the drawer on its page; another tab swaps the page. The current tab, Hide
-    panel, or Esc with the focus inside closes the drawer, and the focus goes to the current tab.
-    The drawer never opens on hover. `app::SidePanelState` remembers whether it is open
-    (`state/sidePanelOpen`); at first it is closed. The rail has one Tab stop, the current tab. The
-    Data badge counts the project layers.
-  - *Tests:* `tests/ui/test_shell.cpp` ("The drawer …" cases), `tests/ui/test_rail.cpp`,
-    `tests/app/test_side_panel_state.cpp`; pictures by `mov_ui_tests "[panel-screenshot]"`.
-- **Data tab (G17, D113).** Projects first, then Observation networks.
+  - *Opening.* The button opens and closes it. Hide panel, or Esc with the focus inside, closes it
+    too, and the focus goes to the button. It never opens on hover. `app::SidePanelState` remembers
+    whether it is open (`state/sidePanelOpen`); at first it is closed.
+  - *Tests:* `tests/ui/test_shell.cpp` ("The drawer …" cases), `tests/ui/test_data_button.cpp`,
+    `tests/app/test_side_panel_state.cpp`, `test_map_keys.cpp` (the map's controls beside it);
+    pictures by `mov_ui_tests "[panel-screenshot]"` and `"[place-screenshot]"`.
+- **Data panel (G17, D113).** Projects first, then Observation networks.
   - *The tree's rows* are a pure function in `view`: `view::NetworkTree`
     (`network_tree.hpp`) over a `NetworkList`, the networks with their country
     (`view::Country`, a `CountryCode` or `International`), display rank and types. The
@@ -3286,7 +3280,7 @@ tests `tests/ui/test_shell.cpp`, `test_shell_commands.cpp`, `test_toast_area.cpp
   - Tests: `tests/view/test_network_tree.cpp`, `tests/view/test_type_states.cpp`,
     `tests/app/test_locale_country.cpp`, `tests/app/test_network_tree_list_model.cpp`,
     `tests/ui/test_network_tree.cpp` (the country tree on made-up networks, and the
-    screenshots `network-tree-*.png`), the Data tab cases of `tests/ui/test_shell.cpp`.
+    screenshots `network-tree-*.png`), the Data panel cases of `tests/ui/test_shell.cpp`.
 - **Query and Details.** `DetailsFrame` is a frame with its
   title, Close (which clears the selection) and a default content slot, which G10c fills;
   it shows while `Selection.active`, its height capped above the attribution (`MapLayout`).
@@ -3310,7 +3304,7 @@ tests `tests/ui/test_shell.cpp`, `test_shell_commands.cpp`, `test_toast_area.cpp
   focus goes to the part in its place, so it is never on an item that cannot show its ring. A fetch
   takes it from the chart, a chip or Expand to Cancel, and when the data land it goes to the chart.
   A failure or a cancel takes it to Retry, and a message without Retry to Close. Hide panel gives it
-  to the current rail tab; a dialog gives it back to its opener.
+  to the Data button; a dialog gives it back to its opener.
 
 ### 6.7 Motion
 
@@ -3353,7 +3347,8 @@ OutCubic half of the plot would be there after a fifth of the time.
 card's data come while it still slides in, the card slides and grows at the same time.
 
 **Instant, on purpose:**
-- in the data panel: the rail tab's look, the tree's rows, chevrons and Collapse all, the eyes;
+- in the Data panel: the Data button's color and fill, the tree's rows, chevrons and Collapse
+  all, the eyes;
 - on input: typing, the filter's marks and the search panel, hover, press and the focus ring;
 - on the map: its rings and labels;
 - on a chart: its datum, units and zone, a refresh that appends, the crosshair, a series' chip, the
@@ -3380,8 +3375,9 @@ taken. Qt 6.11 cannot tell what the platform's own reduced-motion setting is.
 - **Cards over the map** (`CardMotion`: Details, the first-run card) do the same with their
   `visible`. So do toasts, in `ToastArea`, whose rows go when the model's do. Details is emptied as
   it hides, so what fades is an empty card of its last size.
-- **The drawer** (`DrawerMotion`) grows its card; the page has its final size from the start and is
-  clipped. `MapLayout` uses the drawer's final size, so what stands beside it moves once.
+- **The drawer** (`DrawerMotion`) grows its card, and the Data button goes to its place in the
+  header with it; the page has its final size from the start and is clipped. `MapLayout` uses the
+  drawer's final size, so what stands beside it moves once.
 - **Rows** (`RowMotion`) are the one thing that waits: a removed row leaves its model after its
   fade. A second Remove meanwhile takes it out at once.
 - Animations have `to` and no `from`, so when the user changes their mind a motion turns round from
@@ -3631,7 +3627,7 @@ built: §5.1, with provisional calls P1–P8 for the owner.
   neckbeard-nate.
 
 **G9 — shell layout.** M (4).
-- Top row, brand menu, macOS menu bar, rail and panel frames, Data tab, Details frame, toast
+- Top row, brand menu, macOS menu bar, drawer, Data panel, Details frame, toast
   area, shortcuts, first-run card.
 - The toast area replaces `tests/ui/qml/ToastListProbe.qml`; its two tests move to
   `tests/ui/test_toast_area.cpp`, and the probe is deleted (done).
@@ -3766,7 +3762,7 @@ G8.
 | G18 | G10a, G10c, G12, G13 | 4 | 9 |
 | G16 | all | 2.5 | 9 |
 
-**G17, added after the graph was drawn: the network tree.** After G13. The Data tab's
+**G17, added after the graph was drawn: the network tree.** After G13. The Data panel's
 country › network › type tree with its filter and Collapse all (D113), and the remembered
 switches (D122). Done; as built: §6.6.
 
@@ -3929,12 +3925,12 @@ Follow-ups from G11's review, no decision needed:
 From the decision 105 cleanup (2026-12-21), no decision needed:
 
 20. **What a new network still edits outside its tables.** The provider lists are written
-    once (`io::CatalogProviders`, `providers::DataProviders`) and the map style, the Data tab,
+    once (`io::CatalogProviders`, `providers::DataProviders`) and the map style, the Data panel,
     search and the selection's fetch are made from them and from the table rows
     (`view::network_table`, `catalog_layer_table`, `station_type_views`,
     `Tokens.sourceStyles`). A network's row in `network_table` names its country and its
     place among that country's networks (`country`, `display_rank`, D113); a second
-    country's network brings the Data tab's country level with it. The search's chips and
+    country's network brings the Data panel's country level with it. The search's chips and
     Settings' Data sources list the networks in the same order (`view::display_order`),
     without the home country first. The rest is the
     checklist in `adding-a-network.md`, each line

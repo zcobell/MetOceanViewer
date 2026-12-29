@@ -114,6 +114,7 @@ mov_add_test(
         test_check_box.cpp
         test_chip.cpp
         test_choice_list.cpp
+        test_data_button.cpp
         test_date_field.cpp
         test_details_panel.cpp
         test_dialog_frame.cpp

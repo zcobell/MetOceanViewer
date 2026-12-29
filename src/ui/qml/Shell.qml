@@ -15,15 +15,11 @@ import MetOceanViewer.Design
 // - Top row: the brand card with its menu, the station search with its
 //   panel of results, favorites and recents, and the theme, help (a menu,
 //   decision 101) and settings buttons (TopRow).
-// - Left: the drawer (decisions 104 and 146), one card holding the rail and,
-//   while open, the panel (SidePanel) grown out of it, with one page per tab,
-//   declared here in the rail's order; the open tab is cut from the panel's
-//   surface (RailStrip). Open, it runs down to the window's margin, so nothing
-//   in it moves with its content. The rail has one tab, Data (decision 120): it
-//   opens and closes the panel.
-//   Choosing a tab opens the drawer on it or swaps its page; choosing the
-//   current tab again, the panel's hide button or Esc inside the drawer
-//   closes it. Never on hover. Open or closed is remembered
+// - Left: the drawer (decisions 104 and 164), one card that grows from the Data
+//   button (DataButton) into the Data panel (SidePanel), whose header that button
+//   then is. Open, it runs down to the map's controls, so nothing in it moves
+//   with its content. The button opens and closes it; the panel's hide button and
+//   Esc inside the drawer close it. Never on hover. Open or closed is remembered
 //   (SidePanelState); closed at first.
 // - Right: the Details card (DetailsFrame), while a station is selected or
 //   the compared stations are shown (AppState.comparePanel). Of a station it
@@ -51,7 +47,7 @@ import MetOceanViewer.Design
 //   in Details, by the expanded chart's, over which it opens, and by the Export
 //   command; it asks Main.qml for the save dialog
 //   (saveFileRequested).
-// - A project layer's dialogs, which its menu in the Data tab asks for
+// - A project layer's dialogs, which its menu in the Data panel asks for
 //   (RenameDialog, UnitsDialog, ShiftDialog; docs/phase6-design.md §2.1).
 // - The question before a quit while an export is saved (QuitDialog; decision
 //   129), which Main.qml's window asks for as it closes.
@@ -65,13 +61,12 @@ import MetOceanViewer.Design
 // first-run card's Dismiss, give it to the map; a part of Details that goes
 // while Details stays, as the chart does for a fetch, gives it to the part in
 // its place (Cancel, Retry, the chart); what Compare mode shows or hides gives
-// it to the Compare button, which says so; the panel's hide button gives it to
-// the current rail tab; a removed project layer gives it to the row in its
-// place. A dialog gives it back to its opener; the expanded
-// chart and the export dialog, whose opener may have gone with the chart, else
-// to the map.
+// it to the Compare button, which says so; the panel, as it closes, gives it to the
+// Data button; a removed project layer gives it to the row in its place. A dialog
+// gives it back to its opener; the expanded chart and the export dialog, whose
+// opener may have gone with the chart, else to the map.
 //
-// Tab goes through the shell in that order: top row, rail, panel, Details,
+// Tab goes through the shell in that order: top row, Data button, panel, Details,
 // first-run card, toasts. The items fill the window but only the cards
 // take clicks: the rest reaches the map underneath.
 Item {
@@ -100,7 +95,7 @@ Item {
         panel: shell.comparePanel
     }
     readonly property CardShown cardShown: shell.comparePanel.comparing ? shell.compareShown : shell.stationShown
-    // Whether the drawer's panel shows (remembered); the rail always does.
+    // Whether the drawer is open (remembered).
     readonly property bool panelOpen: shell.appState.sidePanel.open
     // Help asked for the first-run card after it was dismissed.
     property bool firstRunCardRequested: false
@@ -301,25 +296,24 @@ Item {
         onSearchClosed: QuietFocus.give(shell.focusFallback, Qt.OtherFocusReason)
     }
 
-    // The drawer: the rail and, while open, the panel, as one surface.
+    // The drawer: the Data button and, while open, the panel, as one surface.
     Card {
         id: drawer
 
-        // Closes the panel; the focus, if it was inside, goes to the
-        // current tab.
+        // Closes the panel; the focus, if it was inside, goes to the button.
         function closePanel() {
             const focusInside = shell.Window.activeFocusItem !== null && ItemTree.encloses(drawer, shell.Window.activeFocusItem);
             shell.appState.sidePanel.setOpen(false);
             if (focusInside)
-                rail.currentItem.forceActiveFocus(Qt.TabFocusReason);
+                dataButton.forceActiveFocus(Qt.TabFocusReason);
         }
 
         objectName: "drawer"
         anchors.left: topRow.left
         anchors.top: topRow.bottom
         anchors.topMargin: Tokens.space2
-        readonly property size closedSize: Qt.size(Tokens.railWidth, rail.height + 2 * rail.y)
-        readonly property size openSize: Qt.size(Tokens.railWidth + Tokens.sidePanelWidth, shell.mapLayout.aboveControls - drawer.y)
+        readonly property size closedSize: Qt.size(Tokens.dataButtonWidth + 2 * Tokens.space2, Tokens.dataButtonHeight + 2 * Tokens.space2)
+        readonly property size openSize: Qt.size(Tokens.sidePanelWidth, shell.mapLayout.aboveControls - drawer.y)
         readonly property DrawerMotion motion: DrawerMotion {
             open: shell.panelOpen
         }
@@ -327,7 +321,7 @@ Item {
         width: drawer.closedSize.width + (drawer.openSize.width - drawer.closedSize.width) * drawer.motion.growth
         height: drawer.closedSize.height + (drawer.openSize.height - drawer.closedSize.height) * drawer.motion.growth
         padding: 0
-        // The rail and the panel speak for themselves.
+        // The button and the panel speak for themselves.
         Accessible.ignored: true
         Keys.onEscapePressed: event => {
             if (shell.panelOpen)
@@ -340,42 +334,17 @@ Item {
             // The page has its final size while the card grows.
             clip: drawer.motion.growth < 1
 
-            RailStrip {
-                // Not before the card's round corners are past it.
-                visible: drawer.width >= Tokens.railWidth + Tokens.radiusLarge
-                height: parent.height
-                tabLeft: rail.x
-                tabTop: rail.y + (rail.currentItem?.y ?? 0)
-                tabHeight: rail.currentItem?.height ?? 0
-            }
+            // First in the Tab order, over the panel, whose header it is.
+            DataButton {
+                id: dataButton
 
-            Rail {
-                id: rail
-
-                // The tab whose panel shows or showed last: the first, Data,
-                // at the start. Not bound to currentIndex, which has already
-                // changed when `activated` arrives.
-                property int shownTab: 0
-
-                objectName: "rail"
+                objectName: "dataButton"
+                z: 1
                 x: Tokens.space2
-                y: Tokens.space2
-                Accessible.name: qsTr("Panels")
-                onActivated: index => {
-                    shell.appState.sidePanel.setOpen(!(shell.panelOpen && index === rail.shownTab));
-                    rail.shownTab = index;
-                }
-
-                // One tab per page of the side panel, in its order.
-                RailTab {
-                    panelOpen: shell.panelOpen
-                    joined: true
-                    glyph: Icons.database
-                    text: qsTr("Data")
-                    // The number of project layers, described for screen
-                    // readers.
-                    badge: shell.appState.projectLayers.count
-                }
+                y: drawer.motion.growth * (Tokens.dataButtonHeight - Tokens.controlHeight) / 2 + Tokens.space2
+                motion: drawer.motion
+                projects: shell.appState.projectLayers.count
+                onClicked: shell.appState.sidePanel.setOpen(!shell.panelOpen)
             }
 
             SidePanel {
@@ -384,14 +353,12 @@ Item {
                 objectName: "sidePanel"
                 visible: shell.panelOpen || drawer.motion.pageOpacity > 0
                 opacity: drawer.motion.pageOpacity
-                x: Tokens.railWidth - Tokens.space2 * (1 - drawer.motion.pageArrived)
+                x: -Tokens.space2 * (1 - drawer.motion.pageArrived)
                 width: Tokens.sidePanelWidth
                 height: drawer.openSize.height
-                currentIndex: rail.currentIndex
-                title: (rail.currentItem as RailTab)?.text ?? ""
+                title: dataButton.text
                 onHideRequested: drawer.closePanel()
 
-                // One page per rail tab, in the rail's order.
                 DataPanel {
                     objectName: "dataPanel"
                     networks: shell.appState.stationLayers.networkTree
@@ -400,17 +367,15 @@ Item {
                     onDialogRequested: (dialog, layer) => Qt.callLater(shell.editLayer, dialog, layer)
                 }
 
-                // And one footer per tab, in the same order.
-                footers: [
-                    Button {
-                        objectName: "addDataButton"
-                        variant: Button.Primary
-                        glyph: Icons.add
-                        text: shell.actions.addData.text
-                        enabled: shell.actions.addData.enabled
-                        onClicked: shell.actions.addData.trigger()
-                    }
-                ]
+                footer: Button {
+                    objectName: "addDataButton"
+                    Layout.fillWidth: true
+                    variant: Button.Primary
+                    glyph: Icons.add
+                    text: shell.actions.addData.text
+                    enabled: shell.actions.addData.enabled
+                    onClicked: shell.actions.addData.trigger()
+                }
             }
         }
     }

@@ -525,8 +525,7 @@ TEST_CASE("Settings' Clear empties the running map's tile cache",
 // - main-window.png, drawer-closed.png: the light theme on a first run:
 //   the shell's top row, the drawer closed (decision 104), the first-run
 //   card;
-// - drawer-open.png: the drawer open on the Data tab, each network's
-//   counts in view, the tab joined to the panel;
+// - drawer-open.png: the Data panel open, each network's counts in view;
 // - main-window-dark.png, details-error.png: the dark theme once the card
 //   is dismissed, a station selected whose fetch fails (Details' plain
 //   message, its account collapsed) and a toast shown.
@@ -782,7 +781,7 @@ class PictureRig {
 
 }  // namespace
 
-// Saves the open Data panel for review (docs/gui-design.md §6.6, decision 146),
+// Saves the open Data panel for review (docs/gui-design.md §6.6, decision 164),
 // each light and dark, at 1280 x 800 and in the smallest window (-small):
 // - data-panel-*.png: every network's types on but the tide predictions;
 // - data-panel-project-*.png: with a project layer, and a network whose

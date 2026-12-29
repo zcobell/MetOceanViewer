@@ -148,7 +148,7 @@ const QStringList first_run_order{
     QStringLiteral("Use dark theme"),
     QStringLiteral("Help"),
     QStringLiteral("Settings"),
-    // The rail: one stop, the current tab.
+    // The drawer's button, the open panel's header.
     QStringLiteral("Data"),
     // The Data panel.
     QStringLiteral("Hide panel"),
@@ -177,7 +177,7 @@ void lay_out(QuickHarness& harness) {
   REQUIRE_FALSE(harness.window().grabWindow().isNull());
 }
 
-/// Opens the drawer, as a click on its current tab does, and waits until
+/// Opens the drawer, as a click on its button does, and waits until
 /// it is laid out round the panel: the shell's cases that look into the
 /// panel start with it open.
 void open_drawer(mov::test::ShellRig& rig) {
@@ -259,8 +259,7 @@ TEST_CASE("The shell's accessibility tree", "[ui][shell]") {
           "  Button \"Use dark theme\"\n"
           "  Button \"Help\"\n"
           "  Button \"Settings\"\n"
-          "  PageTabList \"Panels\"\n"
-          "    PageTab \"Data\" checked selected\n"
+          "  Button \"Data\"\n"
           "  Pane \"Data\"\n"
           "    Button \"Hide panel\"\n"
           "    Heading \"Projects\"\n"
@@ -294,7 +293,7 @@ TEST_CASE("The shell's accessibility tree", "[ui][shell]") {
           ". Its data loads in the Details panel.\"\n"
           "    StaticText \"Add your data\"\n"
           "    StaticText \"Station netCDF and IMEDS files. Drop them on the "
-          "map, or use Add data in the Data tab.\"\n"
+          "map, or use Add data in the Data panel.\"\n"
           "    StaticText \"" +
           app +
           " checks for a new version each time it starts.\"\n"
@@ -302,69 +301,57 @@ TEST_CASE("The shell's accessibility tree", "[ui][shell]") {
           "    Button \"Dismiss\"\n");
 }
 
-// Decision 104: the panel is a drawer on the rail's current tab. Decision
-// 120: the rail has one tab, Data, which opens and closes it.
-TEST_CASE("The drawer opens on its tab and closes", "[ui][shell][drawer]") {
+// Decision 104: the Data panel is a drawer. Decision 164: it is the Data card,
+// unfolded, whose button stays as the panel's header.
+TEST_CASE("The drawer opens from the Data button and closes",
+          "[ui][shell][drawer]") {
   const ScratchDir dir;
   ShellRig rig{dir.path()};
   QuickHarness& harness = rig.harness;
   const mov::app::SidePanelState& state = *rig.state().sidePanel();
-  QObject* const rail = item_named(harness, "rail");
-  QQuickItem* const data = container_item(*rail, 0);
+  QQuickItem* const data = item_named(harness, "dataButton");
   const QQuickItem* const drawer = item_named(harness, "drawer");
   const QQuickItem* const panel = item_named(harness, "sidePanel");
-  const QQuickItem* const data_page = item_named(harness, "dataPanel");
   // Closed at first: the map has the space.
   REQUIRE_FALSE(panel->isVisible());
-  const double closed_width = drawer->width();
-
-  // One tab, Data.
-  CHECK(rail->property("count").toInt() == 1);
-  CHECK(harness.find_object(QStringLiteral("queryPanel")) == nullptr);
+  const QRectF closed = scene_rect(*drawer);
+  CHECK(closed == QRectF{16, 74, 64, 68});
 
   SECTION("never on hover") {
     harness.hover(*data);
     CHECK_FALSE(panel->isVisible());
   }
 
-  SECTION("a tab opens it, grown out of the rail, the tab joined to it") {
+  SECTION("a click unfolds the card into the panel, its button the header") {
+    const double level = scene_rect(*data).center().y();
     harness.click(*data);
     REQUIRE(panel->isVisible());
     CHECK(state.open());
-    CHECK(data_page->isVisible());
+    CHECK(item_named(harness, "dataPanel")->isVisible());
     CHECK(panel->property("title").toString() == QStringLiteral("Data"));
-    // One surface: the drawer grows (at its next polish); the panel is
-    // inside it.
-    CHECK(drive_until([&] { return drawer->width() > closed_width; },
-                      std::chrono::seconds{5}));
-    const QRectF surface = scene_rect(*drawer);
-    CHECK(surface.contains(scene_rect(*panel)));
-    CHECK(surface.contains(scene_rect(*data)));
-    // The tab is cut from the panel's surface: no tint, no seam. The strip
-    // round it, the rail's column, is a step darker.
-    const QQuickItem* const strip = item_named(harness, "railStrip");
-    const QQuickItem* const joined = item_named(harness, "openTab");
-    CHECK(strip->isVisible());
-    CHECK(color_of(*strip) == token_color(harness, "railStrip"));
-    CHECK(color_of(*joined) == token_color(harness, "surfaceSolid"));
-    const QRectF tab = scene_rect(*data);
-    CHECK(scene_rect(*joined).topLeft() == tab.topLeft());
-    CHECK(scene_rect(*joined).bottom() == tab.bottom());
-    CHECK(scene_rect(*joined).right() == scene_rect(*panel).left());
-    CHECK(scene_rect(*strip).right() == scene_rect(*panel).left());
-    const auto* const background =
-        data->findChild<QQuickItem*>(QStringLiteral("railTabBackground"));
-    REQUIRE(background != nullptr);
-    CHECK(color_of(*background).alpha() == 0);
-    CHECK(icon_of(harness, *data, "database")->property("filled").toBool());
-    // The title and Hide panel are level with the tab, to half a pixel.
     lay_out(harness);
-    const auto level = [&](const char* name) {
-      return std::abs(scene_rect(*item_named(harness, name)).center().y() -
-                      tab.center().y()) <= 0.5;
-    };
-    CHECK(level("panelTitle"));
-    CHECK(level("hidePanelButton"));
+    // One surface, from where the closed card was.
+    const QRectF surface = scene_rect(*drawer);
+    CHECK(surface.topLeft() == closed.topLeft());
+    CHECK(surface.width() == token(harness, "sidePanelWidth").toDouble());
+    CHECK(surface == scene_rect(*panel));
+    // The header: the filled icon in line with the page, the title beside it,
+    // Hide panel at the right, all level with the closed button.
+    const QQuickItem* const icon = icon_of(harness, *data, "database");
+    const QRectF page = scene_rect(*item_named(harness, "dataPanel"));
+    CHECK(scene_rect(*icon).left() == page.left());
+    CHECK(page.left() == surface.left() + 16);
+    CHECK(page.width() == 296);
+    CHECK(scene_rect(*item_named(harness, "panelTitle")).left() ==
+          scene_rect(*icon).right() + 10);
+    for (const char* const name :
+         {"dataButton", "panelTitle", "hidePanelButton"}) {
+      INFO(name);
+      CHECK(std::abs(scene_rect(*item_named(harness, name)).center().y() -
+                     level) <= 0.5);
+    }
+    CHECK(scene_rect(*data).right() <
+          scene_rect(*item_named(harness, "hidePanelButton")).left());
   }
 
   SECTION("open, it ends above the map's controls, whatever its groups do") {
@@ -381,33 +368,33 @@ TEST_CASE("The drawer opens on its tab and closes", "[ui][shell][drawer]") {
     CHECK(scene_rect(*add).top() == before);
   }
 
-  SECTION("closed, its tab is a plain button") {
-    const auto plain = [&] {
-      return not icon_of(harness, *data, "database")
-                     ->property("filled")
-                     .toBool() and
-             color_of(*icon_of(harness, *data, "database")) ==
-                 token_color(harness, "textSecondary") and
-             color_of(*part(*data, "background")).alpha() == 0;
-    };
-    CHECK(plain());
-    CHECK_FALSE(item_named(harness, "railStrip")->isVisible());
+  SECTION("its button closes it, and says which it does") {
+    CHECK(accessible_description(*data) == QStringLiteral("collapsed"));
     harness.click(*data);
-    CHECK_FALSE(plain());
-    harness.click(*data);
-    CHECK(plain());
-  }
-
-  SECTION("the current tab closes it") {
-    harness.click(*data);
+    CHECK(accessible_description(*data) == QStringLiteral("expanded"));
+    CHECK(data->property("text").toString() == QStringLiteral("Data"));
     harness.click(*data);
     CHECK_FALSE(panel->isVisible());
     CHECK_FALSE(state.open());
-    CHECK(drive_until([&] { return drawer->width() == closed_width; },
+    CHECK(data->hasActiveFocus());
+    CHECK(drive_until([&] { return scene_rect(*drawer) == closed; },
                       std::chrono::seconds{5}));
   }
 
-  SECTION("Esc inside it closes it; the focus goes to the current tab") {
+  SECTION("the keys open and close it on the same button") {
+    tab_to(harness, *data);
+    for (const ActivationKey& key : activation_keys) {
+      INFO("key " << key.name);
+      press(harness, key);
+      CHECK(state.open());
+      CHECK(focus_ring_shown(*data));
+      press(harness, key);
+      CHECK_FALSE(state.open());
+      CHECK(focus_ring_shown(*data));
+    }
+  }
+
+  SECTION("Esc inside it closes it; the focus goes to its button") {
     harness.click(*data);
     tab_to(harness, *item_named(harness, "hidePanelButton"));
     harness.press_key(Qt::Key_Escape);
@@ -415,7 +402,7 @@ TEST_CASE("The drawer opens on its tab and closes", "[ui][shell][drawer]") {
     CHECK(data->hasActiveFocus());
   }
 
-  SECTION("Hide panel gives the focus to the current tab, ring shown") {
+  SECTION("Hide panel gives the focus to its button, ring shown") {
     harness.click(*data);
     tab_to(harness, *item_named(harness, "hidePanelButton"));
     harness.press_key(Qt::Key_Space, Qt::NoModifier, QStringLiteral(" "));
@@ -430,7 +417,7 @@ TEST_CASE("The drawer's open state is remembered by the next start",
   const ScratchDir dir;
   {
     ShellRig rig{dir.path()};
-    rig.harness.click(*container_item(*item_named(rig.harness, "rail"), 0));
+    rig.harness.click(*item_named(rig.harness, "dataButton"));
     REQUIRE(rig.state().sidePanel()->open());
   }
   {
@@ -1214,7 +1201,8 @@ TEST_CASE("Over the chart the card still scrolls, and a drag across pans",
   CHECK(start() == panned);
 }
 
-// It shows beside Details or under a short one, and hides where they would meet.
+// It shows beside Details or under a short one, and hides where they would
+// meet.
 TEST_CASE("The first-run card shows where Details leaves it room",
           "[ui][shell]") {
   const ScratchDir dir;

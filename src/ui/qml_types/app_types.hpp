@@ -320,7 +320,7 @@ struct FirstRunForeign {
   QML_UNCREATABLE("Created by the composition")
 };
 
-/// Whether the rail's drawer is open (AppState::sidePanel).
+/// Whether the drawer is open (AppState::sidePanel).
 struct SidePanelStateForeign {
   Q_GADGET
   QML_FOREIGN(mov::app::SidePanelState)

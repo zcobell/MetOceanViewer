@@ -451,7 +451,7 @@ struct Remembered {
   /// `state/firstRunDismissed`: the user closed the first-run card
   /// (docs/gui-design.md §6.6), which then never shows again.
   bool first_run_dismissed = false;
-  /// `state/sidePanelOpen`: the side panel (the rail's drawer) was open
+  /// `state/sidePanelOpen`: the side panel (the shell's drawer) was open
   /// when the user last left it (decision 104). Closed at first, so the
   /// map has the space.
   bool side_panel_open = false;
