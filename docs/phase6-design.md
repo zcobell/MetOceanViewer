@@ -1161,12 +1161,13 @@ files. Of v4 sessions and HWM files only v4's own test files are there, with tho
 
 To change as the packages are built. Done: `packaging.md` with `packaging/` for
 `.movs`, and `cli.md` on session files (P1); `session-format.md` with its schema, and the session in
-`core-design.md` §5.11 and `adding-a-network.md` §3 (P3).
+`core-design.md` §5.11 and `adding-a-network.md` §3 (P3); the keys `defaults/hwmBreaksMeters` and
+`…Feet` in `gui-design.md` §4.10 (P12).
 
 | Page | What |
 |---|---|
 | `docs/packaging.md` and `packaging/` | `.movs` as the session type (§6.6); `.mvs` as a file that can be opened (P16, §9) |
-| `docs/gui-design.md` §1.2, §4.9, §4.10 | the options pane; the keys `defaults/pairingToleranceMeters`, `defaults/hwmBreaksMeters` and `…Feet`, `state/recentSessions`; what a session holds |
+| `docs/gui-design.md` §1.2, §4.9, §4.10 | the options pane; the keys `defaults/pairingToleranceMeters` and `state/recentSessions`; what a session holds |
 | `docs/chart-design.md` §1.3, §6.2, §6.3 | a layer's color, the composed chart, the `Measure` variant, questions in place of requests |
 | `docs/core-design.md` §3, §5, §9.3 | `skill.hpp`, `PairMoments`, `rebase`; the importer |
 | `docs/adding-a-network.md` | the row of `observed_choice` |

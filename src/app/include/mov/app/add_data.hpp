@@ -83,8 +83,6 @@ struct AddFile {
   /// kept while the file is read, which can lead back to it. None for a file
   /// that nothing is asked of.
   std::optional<view::AddForm> form = std::nullopt;
-  /// How it is read, from when its read is due.
-  std::optional<view::LayerPlan> plan = std::nullopt;
   /// Its layer, built and waiting for the files before it to end.
   std::optional<BuiltLayer> built = std::nullopt;
   /// Its layer is being built (after the read): "Preparing the layer…".
@@ -343,11 +341,12 @@ class AddData : public ToastSource {
   void ask(std::uint64_t key, view::AddForm form);
   /// Reads file `key` as `plan` says, once it is its turn.
   void read(std::uint64_t key, const view::LayerPlan& plan);
-  void read_on_queue(std::uint64_t key);
+  void read_on_queue(std::uint64_t key, const view::LayerPlan& plan);
   /// With a slot of the pool's; without one, admit_waiting starts it.
-  void read_on_pool(std::uint64_t key);
-  void start_on_pool(std::uint64_t key);
-  void on_read(std::uint64_t key, QueuedRead<FileRead> read);
+  void read_on_pool(std::uint64_t key, const view::LayerPlan& plan);
+  void start_on_pool(std::uint64_t key, const view::LayerPlan& plan);
+  void on_read(std::uint64_t key, const view::LayerPlan& plan,
+               QueuedRead<FileRead> read);
   /// Its stations or its marks are read: `make`, which returns an expected of
   /// what BuiltLayer holds, builds the layer of them on the pool.
   template <class Make>
@@ -405,7 +404,11 @@ class AddData : public ToastSource {
   std::uint64_t next_key_ = 1;
   /// The files whose read waits for a slot of the pool's, in the order they
   /// came.
-  std::deque<std::uint64_t> waiting_reads_;
+  struct WaitingRead {
+    std::uint64_t key;
+    view::LayerPlan plan;
+  };
+  std::deque<WaitingRead> waiting_reads_;
   std::size_t running_reads_ = 0;
   /// The silent batch: its generation (the toast's request), whether its
   /// progress toast shows, and the timer that shows it.

@@ -177,7 +177,7 @@ TEST_CASE("The classes of marks are under More", "[ui][add_data][marks]") {
   const auto size = GENERATE(ShellWindow::usual, ShellWindow::narrowest);
   DialogRig rig{{marks}, size};
   QuickHarness& harness = rig.harness();
-  QQuickItem& more = rig.item("marksMore");
+  const QQuickItem& more = rig.item("marksMore");
   CHECK_FALSE(rig.item("marksClasses").isVisible());
   tab_to(harness, more);
   harness.press_key(Qt::Key_Space);

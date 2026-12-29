@@ -124,7 +124,7 @@ TEST_CASE("Add data: a 50-file drop beside a Details display",
   mov::app::ProjectLayerListModel projects;
   mov::app::NotificationListModel toasts{time};
   mov::app::QtTimerSource timers;
-  mov::app::SettingsStore settings{mov::view::UserSettings{}};
+  const mov::app::SettingsStore settings{mov::view::UserSettings{}};
   mov::app::AddData add{queue, projects, toasts, timers, settings};
 
   // The layer the selection is of.

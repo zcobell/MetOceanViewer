@@ -210,7 +210,9 @@ TEST_CASE("a tap selects the mark under it", "[app][marks][pointer]") {
   // It is not compared.
   rig.pointer.tapAt(at, int{Qt::ShiftModifier});
   CHECK_FALSE(rig.selection.active());
-  CHECK(rig.compared.members().empty());
+  CHECK(std::ranges::none_of(rig.compared.members(), [](const auto& member) {
+    return member.has_value();
+  }));
   int taps = 0;
   QObject::connect(&rig.pointer, &mov::app::MapPointer::stationTapped,
                    &rig.pointer, [&taps] { ++taps; });

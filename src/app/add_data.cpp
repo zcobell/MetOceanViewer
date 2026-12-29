@@ -661,32 +661,32 @@ std::expected<AddData::FileRead, io::Error> AddData::read_file(
 }
 
 void AddData::ask(std::uint64_t key, view::AddForm form) {
-  files_.find(key)->form = std::move(form);
+  files_.find(key)->form = form;
   finish(key, AddStatus::needs_options, QString{});
 }
 
 void AddData::read(std::uint64_t key, const view::LayerPlan& plan) {
-  files_.find(key)->plan = plan;
   if (view::reads_netcdf(plan)) {
-    read_on_queue(key);
+    read_on_queue(key, plan);
   } else {
-    read_on_pool(key);
+    read_on_pool(key, plan);
   }
 }
 
-void AddData::read_on_queue(std::uint64_t key) {
+void AddData::read_on_queue(std::uint64_t key, const view::LayerPlan& plan) {
   AddFile* const file = files_.find(key);
   const std::uint64_t stage = ++file->stage;
   const auto posted = queue_.read(
-      [path = to_path(file->path), plan = file->plan.value()](
-          const io::ReadContext& ctx) { return read_file(plan, path, ctx); });
+      [path = to_path(file->path), plan](const io::ReadContext& ctx) {
+        return read_file(plan, path, ctx);
+      });
   file->queued_stop = posted.stop;
   file->queued_future = posted.result;
   file->on_queue = true;
   file->watcher = watch(
       *this, posted.result,
       [this, key, stage] { started_on_queue(key, stage, AddStatus::reading); },
-      [this, key, stage](QFuture<QueuedRead<FileRead>> future) {
+      [this, key, stage, plan](QFuture<QueuedRead<FileRead>> future) {
         AddFile* const f = files_.find(key);
         if (f == nullptr or f->stage != stage or not view::pending(f->status)) {
           return;
@@ -697,21 +697,25 @@ void AddData::read_on_queue(std::uint64_t key) {
           finish(key, AddStatus::cancelled, QString{});
           return;
         }
-        on_read(key, providers::take_finished(future));
+        on_read(key, plan, providers::take_finished(future));
       });
   set_status(key, AddStatus::queued);
 }
 
-void AddData::read_on_pool(std::uint64_t key) {
+void AddData::read_on_pool(std::uint64_t key, const view::LayerPlan& plan) {
   if (running_reads_ >= text_read_limit()) {
-    waiting_reads_.push_back(key);
+    // One cancelled while it waited is here still, with its plan of then.
+    std::erase_if(waiting_reads_, [key](const WaitingRead& waiting) {
+      return waiting.key == key;
+    });
+    waiting_reads_.push_back({.key = key, .plan = plan});
     set_status(key, AddStatus::queued);
     return;
   }
-  start_on_pool(key);
+  start_on_pool(key, plan);
 }
 
-void AddData::start_on_pool(std::uint64_t key) {
+void AddData::start_on_pool(std::uint64_t key, const view::LayerPlan& plan) {
   AddFile* const file = files_.find(key);
   const std::uint64_t stage = ++file->stage;
   ++running_reads_;
@@ -720,8 +724,7 @@ void AddData::start_on_pool(std::uint64_t key) {
   using Result = QueuedRead<FileRead>;
   const QFuture<Result> reading = providers::run_guarded(
       *QThreadPool::globalInstance(),
-      [path = to_path(file->path), stop = file->pool_stop,
-       plan = file->plan.value()]() -> Result {
+      [path = to_path(file->path), stop = file->pool_stop, plan]() -> Result {
         const io::ReadContext ctx{.limits = {}, .stop = core::StopToken{[stop] {
                                                   return stop->load();
                                                 }}};
@@ -734,19 +737,20 @@ void AddData::start_on_pool(std::uint64_t key) {
       });
   file->watcher = watch(
       *this, reading, [] {},
-      [this, key, stage](QFuture<Result> future) {
+      [this, key, stage, plan](QFuture<Result> future) {
         AddFile* const f = files_.find(key);
         if (f == nullptr or f->stage != stage or not view::pending(f->status)) {
           return;
         }
         retire(*this, f->watcher);
-        on_read(key, providers::take_finished(future));
+        on_read(key, plan, providers::take_finished(future));
       });
   // Admitted: it runs now.
   set_status(key, AddStatus::reading);
 }
 
-void AddData::on_read(std::uint64_t key, QueuedRead<FileRead> read) {
+void AddData::on_read(std::uint64_t key, const view::LayerPlan& plan,
+                      QueuedRead<FileRead> read) {
   if (not read) {
     // A stop seen by the reader: the user's cancel, already shown.
     const auto* error = std::get_if<io::Error>(&read.error());
@@ -768,13 +772,13 @@ void AddData::on_read(std::uint64_t key, QueuedRead<FileRead> read) {
                    });
                  },
                  [&](std::vector<core::HighWaterMark> marks) {
-                   const auto& plan =
-                       std::get<view::MarksPlan>(file->plan.value());
-                   build(key, [id = file->layer, classes = plan.classes,
+                   // Only a plan for marks reads marks.
+                   const auto& as = std::get<view::MarksPlan>(plan);
+                   build(key, [id = file->layer, classes = as.classes,
                                content = view::MarkContent{
                                    .file = file->name.toStdString(),
                                    .marks = std::move(marks),
-                                   .unit = plan.unit}]() mutable noexcept {
+                                   .unit = as.unit}]() mutable noexcept {
                      return MarkLayer::make(id, std::move(content), classes);
                    });
                  }},
@@ -823,12 +827,15 @@ void AddData::commit_in_order() {
     const std::vector<AddFile>& files = files_.files();
     const auto next = std::ranges::find_if(
         files, [](const AddFile& file) { return view::pending(file.status); });
-    if (next == files.end() or not next->built) {
-      return;  // the first file under way is not built yet
+    if (next == files.end()) {
+      return;
     }
     const std::uint64_t key = next->key;
     AddFile* const file = files_.find(key);
-    BuiltLayer built = *std::exchange(file->built, std::nullopt);
+    std::optional<BuiltLayer> built = std::exchange(file->built, std::nullopt);
+    if (not built) {
+      return;  // the first file under way is not built yet
+    }
     QString name = file->name;
     QString message = file->message;
     const std::size_t warnings = file->warnings;
@@ -836,17 +843,17 @@ void AddData::commit_in_order() {
     end(key, AddStatus::added, std::move(message), warnings);
     std::visit(
         [&](auto layer) { projects_.add(std::move(name), std::move(layer)); },
-        std::move(built));
+        *std::move(built));
   }
 }
 
 void AddData::admit_waiting() {
   while (running_reads_ < text_read_limit() and not waiting_reads_.empty()) {
-    const std::uint64_t next = waiting_reads_.front();
+    const WaitingRead next = waiting_reads_.front();
     waiting_reads_.pop_front();
-    const AddFile* const file = files_.find(next);
+    const AddFile* const file = files_.find(next.key);
     if (file != nullptr and file->status == AddStatus::queued) {
-      start_on_pool(next);
+      start_on_pool(next.key, next.plan);
     }
   }
 }
