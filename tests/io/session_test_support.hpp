@@ -181,7 +181,7 @@ template <core::Provider P>
       .source = text("marks.csv"),
       .shown = true,
       .data = io::SessionMarks{
-          .unit = io::MarkUnit::meter,
+          .unit = core::MarkUnit::meter,
           .classes = core::ErrorClasses::meters_default(),
           .intercept = core::Intercept::free,
           .marks = core::Shared<std::vector<core::HighWaterMark>>{marks()}}};
@@ -238,7 +238,7 @@ template <core::Provider P>
   auto high_water = mark_layer("Marks");
   {
     auto& data = std::get<io::SessionMarks>(high_water.data);
-    data.unit = io::MarkUnit::foot;
+    data.unit = core::MarkUnit::foot;
     data.classes = core::ErrorClasses::feet_default();
     data.intercept = core::Intercept::through_origin;
     data.band = io::MarkBand::two;

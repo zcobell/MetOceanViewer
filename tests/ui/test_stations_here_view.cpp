@@ -210,9 +210,7 @@ struct HereRig {
   [[nodiscard]] mov::app::StationsHere& here() {
     return *state().stationsHere();
   }
-  [[nodiscard]] const auto& selected() {
-    return state().selection()->current();
-  }
+  [[nodiscard]] auto selected() { return state().selection()->station(); }
   [[nodiscard]] QPointF middle() const { return view.pixel_of(pensacola); }
   [[nodiscard]] QQuickItem* pill() const {
     return item_named(harness, "stationsHereButton");

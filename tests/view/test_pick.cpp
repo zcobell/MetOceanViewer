@@ -19,15 +19,21 @@
 #include <vector>
 
 #include "mov/core/geo.hpp"
+#include "mov/core/hwm.hpp"
 #include "mov/core/mercator.hpp"
 #include "mov/core/overloaded.hpp"
+#include "mov/core/point_index.hpp"
 #include "mov/core/provider/capabilities.hpp"
 #include "mov/core/provider/coops.hpp"
 #include "mov/core/provider/station_type.hpp"
+#include "mov/core/sample.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/to_vector.hpp"
+#include "mov/core/units.hpp"
 #include "mov/io/station_catalog.hpp"
 #include "mov/view/layer_id.hpp"
+#include "mov/view/mark_payload.hpp"
+#include "mov/view/mark_ref.hpp"
 #include "mov/view/nested_rings.hpp"
 #include "mov/view/pick.hpp"
 #include "mov/view/project_payload.hpp"
@@ -89,11 +95,17 @@ view::StationPayload payload(std::vector<io::CatalogEntry<Ndbc>> entries) {
   return view::build_station_payload(*c).payload;
 }
 
-/// The station a pick found: a catalog id, or "project <layer>/<station>".
-std::string name_of(const std::optional<view::StationRef>& found) {
-  if (not found) {
+/// What a pick found: a catalog id, "project <layer>/<station>", or
+/// "mark <layer>/<mark>".
+std::string name_of(const std::optional<view::Selected>& picked) {
+  if (not picked) {
     return "nothing";
   }
+  if (const auto mark = view::selected_mark(picked)) {
+    return "mark " + std::to_string(mark->layer.value()) + "/" +
+           std::to_string(mark->mark);
+  }
+  const auto found = view::selected_station(picked);
   return std::visit(
       core::Overloaded{[](const view::ProjectStationRef& r) {
                          return "project " + std::to_string(r.layer.value()) +
@@ -142,7 +154,7 @@ TEST_CASE("pick hits a marker whose disc holds the pointer", "[view][pick]") {
   const std::array layers{ndbc_layer(p)};
   const auto found =
       view::pick(layers, screen.point(0, 0), scale, view::pick_tolerance);
-  CHECK(found ==
+  CHECK(view::selected_station(found) ==
         view::StationRef{view::CatalogRef<Ndbc>{.id = id_of<Ndbc>("41001")}});
   CHECK(name_of(view::pick(layers, screen.point(38, 1), scale,
                            view::pick_tolerance)) == "41002");
@@ -185,7 +197,8 @@ TEST_CASE("pick: project layers stack in the order given", "[view][pick]") {
   const auto first = project(1, {screen.location(4, 0)});
   const auto second = project(2, {screen.location(1, 0)});
   const std::array layers{project_layer(first), project_layer(second)};
-  CHECK(view::pick(layers, screen.point(0, 0), scale, view::pick_tolerance) ==
+  CHECK(view::selected_station(view::pick(layers, screen.point(0, 0), scale,
+                                          view::pick_tolerance)) ==
         view::StationRef{
             view::ProjectStationRef{.layer = view::LayerId{1}, .station = 0}});
   const std::array swapped{project_layer(second), project_layer(first)};
@@ -394,7 +407,8 @@ TEST_CASE("a click finds the nested ring it is on", "[view][pick]") {
         ProjectPickLayer{.payload = payloads[i], .rings = rings[i]});
   }
   const auto picked = [&](double x) {
-    return view::pick(layers, screen.point(x, 0), scale, px(0));
+    return view::selected_station(
+        view::pick(layers, screen.point(x, 0), scale, px(0)));
   };
   const auto station_of = [](std::uint32_t layer) {
     return view::StationRef{
@@ -425,7 +439,110 @@ TEST_CASE("a click in a wide ring wins over the center of a near one",
       {.step = view::RingStep::all[2], .widest = view::RingStep::all[2]}, {}};
   const std::vector<PickLayer> layers{
       ProjectPickLayer{.payload = payload, .rings = rings}};
-  CHECK(view::pick(layers, screen.point(11, 0), scale, px(8)) ==
+  CHECK(view::selected_station(
+            view::pick(layers, screen.point(11, 0), scale, px(8))) ==
         view::StationRef{
             view::ProjectStationRef{.layer = view::LayerId{1}, .station = 0}});
+}
+
+namespace {
+
+/// A mark `error` metres too high, or dry.
+core::HighWaterMark mark_at(core::Location at, std::optional<double> error) {
+  const auto metres = [](double v) {
+    return core::Length::in(v, core::LengthUnit::meter);
+  };
+  return {.location = at,
+          .ground = metres(0),
+          .observed = metres(2),
+          .modeled = error ? core::WetDry{core::Wet{metres(2 + *error)}}
+                           : core::WetDry{core::Dry{}}};
+}
+
+/// A layer of marks as pick is given it.
+struct Marks {
+  Marks(std::uint32_t layer, const std::vector<core::HighWaterMark>& marks)
+      : index{core::PointIndex::build(core::to_vector(
+            marks | std::views::transform(&core::HighWaterMark::location)))},
+        payload{view::hwm_payload(view::LayerId{layer}, marks,
+                                  core::ErrorClasses::meters_default())} {}
+  [[nodiscard]] PickLayer layer() const {
+    return view::MarkPickLayer{.index = index, .payload = payload};
+  }
+  core::PointIndex index;
+  view::MarkPayload payload;
+};
+
+}  // namespace
+
+TEST_CASE("a mark's disc is as large as its class says",
+          "[view][pick][marks]") {
+  const auto scale = scale_at(zoom);  // 5 px in the middle, 8 px at the ends
+  const Screen screen{mov::test::view::mercator(0.25, 0.4), scale};
+  const Marks marks{
+      7,
+      {mark_at(screen.location(0, 0), 0.1), mark_at(screen.location(50, 0), 4),
+       mark_at(screen.location(100, 0), std::nullopt)}};
+  const std::array layers{marks.layer()};
+  const auto at = [&](double x) {
+    return name_of(view::pick(layers, screen.point(x, 0), scale, px(0)));
+  };
+  CHECK(at(4.9) == "mark 7/0");
+  CHECK(at(5.1) == "nothing");
+  CHECK(at(50 + 7.9) == "mark 7/1");
+  CHECK(at(50 + 8.1) == "nothing");
+  CHECK(at(100 + 4.9) == "mark 7/2");
+  CHECK(at(100 + 5.1) == "nothing");
+}
+
+TEST_CASE("a hit on a large mark wins over a small one's near miss",
+          "[view][pick][marks]") {
+  const auto scale = scale_at(zoom);
+  const Screen screen{mov::test::view::mercator(0.25, 0.4), scale};
+  const Marks marks{7,
+                    {mark_at(screen.location(13, 0), 0.1),
+                     mark_at(screen.location(0, 0), 4)}};
+  const std::array layers{marks.layer()};
+  // 7 px from the large one's center and 6 px from the small one's.
+  CHECK(name_of(view::pick(layers, screen.point(7, 0), scale,
+                           view::pick_tolerance)) == "mark 7/1");
+}
+
+TEST_CASE("marks lie over the networks and under the project's stations",
+          "[view][pick][marks]") {
+  const auto scale = scale_at(zoom);
+  const Screen screen{mov::test::view::mercator(0.25, 0.4), scale};
+  const auto here = screen.location(0, 0);
+  const auto buoy = payload({ndbc("41001", here)});
+  const Marks marks{7, {mark_at(here, 0.1)}};
+  const Marks later{8, {mark_at(here, 0.1)}};
+  const auto files = project(1, {here});
+  const auto picked = [&](std::vector<PickLayer> layers) {
+    return name_of(
+        view::pick(layers, screen.point(0, 0), scale, view::pick_tolerance));
+  };
+  CHECK(picked({ndbc_layer(buoy), marks.layer()}) == "mark 7/0");
+  CHECK(picked({ndbc_layer(buoy), marks.layer(), project_layer(files)}) ==
+        "project 1/0");
+  // Among themselves in the order given.
+  CHECK(picked({later.layer(), marks.layer()}) == "mark 8/0");
+}
+
+TEST_CASE("the stations here leave the marks out", "[view][pick][marks]") {
+  const auto scale = scale_at(zoom);
+  const Screen screen{mov::test::view::mercator(0.25, 0.4), scale};
+  const auto here = screen.location(0, 0);
+  const auto buoy = payload({ndbc("41001", here)});
+  const auto files = project(1, {here});
+  const Marks marks{7, {mark_at(here, 0.1)}};
+  const std::vector<PickLayer> layers{marks.layer(), ndbc_layer(buoy),
+                                      project_layer(files)};
+  const view::StationRef station{
+      view::ProjectStationRef{.layer = view::LayerId{1}, .station = 0}};
+  CHECK(
+      view::stations_here(layers, station, screen.point(0, 0), scale) ==
+      std::vector{view::StationHere{.ref = station, .layer = 0},
+                  view::StationHere{
+                      .ref = view::CatalogRef<Ndbc>{.id = id_of<Ndbc>("41001")},
+                      .layer = 1}});
 }

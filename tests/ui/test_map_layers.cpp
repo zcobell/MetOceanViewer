@@ -76,6 +76,7 @@
 #include <utility>
 #include <vector>
 
+#include "../app/mark_fixtures.hpp"
 #include "../app/project_layer_fixtures.hpp"
 #include "../providers/local_http_server.hpp"
 #include "map_beside_details.hpp"
@@ -93,6 +94,8 @@
 #include "mov/app/map_marks.hpp"
 #include "mov/app/map_settings.hpp"
 #include "mov/app/mapbox_setting.hpp"
+#include "mov/app/mark_card.hpp"
+#include "mov/app/mark_classes_form.hpp"
 #include "mov/app/netcdf_queue.hpp"
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/overlap_trial.hpp"
@@ -108,6 +111,8 @@
 #include "mov/app/stations_here.hpp"
 #include "mov/app/toast.hpp"
 #include "mov/app/units_form.hpp"
+#include "mov/core/geo.hpp"
+#include "mov/core/hwm.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/series_settings.hpp"
 #include "mov/core/station.hpp"
@@ -133,6 +138,7 @@
 #include "mov/view/add_data.hpp"
 #include "mov/view/basemap.hpp"
 #include "mov/view/compare_mark.hpp"
+#include "mov/view/mark_ref.hpp"
 #include "mov/view/marker.hpp"
 #include "mov/view/ring_step.hpp"
 #include "mov/view/station_ref.hpp"
@@ -457,6 +463,10 @@ class MapRig {
   // Tokens.compareSlots: the compared stations' colors, A to F.
   [[nodiscard]] QList<QColor> slot_colors() const {
     return tokens_->property("compareSlots").value<QList<QColor>>();
+  }
+  // A list of colors of Tokens.
+  [[nodiscard]] QList<QColor> colors(const char* name) const {
+    return tokens_->property(name).value<QList<QColor>>();
   }
   // As the platform's contrast preference does (Main.qml).
   void set_high_contrast(bool on) {
@@ -1732,7 +1742,7 @@ TEST_CASE("A click on a marker selects its station and rings it",
   rig.click_at(rig.scene_of(buoy));
   mov::app::Selection& selection = *rig.state().selection();
   REQUIRE(selection.active());
-  const std::optional<mov::view::StationRef>& current = selection.current();
+  const std::optional<mov::view::StationRef> current = selection.station();
   const auto* const selected =
       current ? std::get_if<mov::view::CatalogRef<mov::core::provider::Ndbc>>(
                     &*current)
@@ -1919,7 +1929,7 @@ TEST_CASE("The card uncovers all of a compared station's marks",
   REQUIRE(click.card().x() == 744);
   click.click_gauge_at({400, 200});
   rig.state().compare().set().add(
-      mov::test::must(rig.state().selection()->current()));
+      mov::test::must(rig.state().selection()->station()));
   // 18 px left of the card: the marker is clear of it, the letter is not.
   click.click_gauge_at({726, 200});
   click.check_comes_to({free_map_edge, 200});
@@ -2434,7 +2444,7 @@ TEST_CASE("A compared station keeps its marks when selected and highlighted",
   // Selected first, as a user meets it: the selection's ring is the first.
   rig.click_at(rig.scene_of(where));
   const mov::view::StationRef station =
-      mov::test::must(rig.state().selection()->current());
+      mov::test::must(rig.state().selection()->station());
   const QColor selection = rig.token("selectionRing");
   const compare::Look look = compare::look_of(rig, 0);
   constexpr double edge = compare::glyph_radius;
@@ -2537,10 +2547,10 @@ TEST_CASE("Two compared stations at one place show both letters",
   // Each letter is its own station's target.
   const QPointF centre = rig.scene_of(where);
   rig.click_at(centre + compare::letter_offset(compare::glyph_radius, 1));
-  CHECK(rig.state().selection()->current() == met);
+  CHECK(rig.state().selection()->station() == met);
   rig.click_at(rig.scene_of(where) +
                compare::letter_offset(compare::glyph_radius, 0));
-  CHECK(rig.state().selection()->current() == gauge);
+  CHECK(rig.state().selection()->station() == gauge);
 }
 
 // MapLibre draws one map tile's features after another's, whatever their order
@@ -2639,7 +2649,7 @@ TEST_CASE("Pilottown's two stations can both be picked on the map",
         },
         "here-before.png"));
     rig.click_at(rig.scene_of(where));
-    CHECK(selection.current() == gauge);
+    CHECK(selection.station() == gauge);
     CHECK_FALSE(here.isOpen());
     CHECK(rig.state().mapMarks()->selected().more == 1);
     rig.click_at(rig.scene_of(where));
@@ -2649,7 +2659,7 @@ TEST_CASE("Pilottown's two stations can both be picked on the map",
     REQUIRE(here.isOpen());
     CHECK(std::abs(rig.scene_of(where).x() - at.x()) < 1);
     rig.state().stationsHere()->choose(1);
-    CHECK(selection.current() == twin);
+    CHECK(selection.station() == twin);
     CHECK_FALSE(here.isOpen());
     CHECK(rig.wait_for_frame(
         [&](const QImage& frame) {
@@ -3028,11 +3038,107 @@ TEST_CASE("Stations at one place stand in nested rings",
                              .value();
     rig.click_at(rig.scene_of(station) + QPointF{outer - 1.0, 0.0});
     const mov::view::StationRef selected =
-        mov::test::must(rig.state().selection()->current());
+        mov::test::must(rig.state().selection()->station());
     const auto* const ref =
         std::get_if<mov::view::ProjectStationRef>(&selected);
     REQUIRE(ref != nullptr);
     CHECK(ref->layer == projects.layers()[2].id);
+  }
+}
+
+// docs/phase6-design.md §4.1, §4.4: a mark is a disc in its class's color,
+// larger the farther the class is from none; where the model is dry it is an
+// empty ring.
+TEST_CASE("High-water marks are drawn by their class", "[map-layers][marks]") {
+  mov::test::require_maplibre_provider();
+  const bool dark = GENERATE(false, true);
+  CAPTURE(dark);
+  MapRig rig;
+  rig.state().appearance()->setTheme(dark ? mov::app::Appearance::Theme::Dark
+                                          : mov::app::Appearance::Theme::Light);
+  mov::app::ProjectLayerListModel& projects = *rig.state().projectLayers();
+  using mov::test::app::mark_at;
+  // Off the coast, clear of every catalog station: the highest class, a dry
+  // one, and one next to the middle.
+  constexpr double lat = 27.9;
+  const auto id = mov::test::app::add_marks(
+      projects, QStringLiteral("Ivan"),
+      {mark_at({.lat = lat, .lon = -86.52}, 5.0),
+       mark_at({.lat = lat, .lon = -86.5}, std::nullopt),
+       mark_at({.lat = lat, .lon = -86.48}, 2.8)});
+  const std::array<QGeoCoordinate, 3> at{QGeoCoordinate{lat, -86.52},
+                                         QGeoCoordinate{lat, -86.5},
+                                         QGeoCoordinate{lat, -86.48}};
+  rig.look_at(at[1], 13);
+  const auto ramp = rig.colors("hwmClasses");
+  REQUIRE(ramp.size() == 8);
+  const QColor dry = rig.token("hwmDry");
+  const QColor ground = dark ? dark_background : light_background;
+  // How far to the right of a mark its color reaches, in logical pixels.
+  const auto reach = [&](const QImage& frame, std::size_t mark,
+                         const QColor& color) {
+    const double ratio = rig.window().devicePixelRatio();
+    const QPoint from = rig.pixel_of(at.at(mark));
+    int last = 0;
+    for (int x = 0; x < static_cast<int>(16 * ratio); ++x) {
+      if (near_colour(frame.pixelColor(from + QPoint{x, 0}), color, 12)) {
+        last = x;
+      }
+    }
+    return last / ratio;
+  };
+  CHECK(rig.wait_for_frame(
+      [&](const QImage& frame) {
+        return near_colour(frame.pixelColor(rig.pixel_of(at[0])), ramp[7],
+                           12) and
+               near_colour(frame.pixelColor(rig.pixel_of(at[2])), ramp[4],
+                           12) and
+               // The ring, and the map in it.
+               near_colour(frame.pixelColor(rig.pixel_of(at[1])), ground,
+                           12) and
+               reach(frame, 1, dry) >= 3.0 and
+               reach(frame, 0, ramp[7]) >= reach(frame, 2, ramp[4]) + 2.0;
+      },
+      "marks-failed.png"));
+
+  SECTION("an edit of the classes recolors the map") {
+    const auto& layer = *marks_of(projects.layers()[0]);
+    mov::core::ErrorClasses::Breaks breaks{};
+    std::ranges::copy(layer.payload().classes().breaks(), breaks.begin());
+    breaks.back() = mov::test::app::metres(3.0);
+    auto made = layer.classified(mov::core::ErrorClasses::make(breaks).value());
+    REQUIRE(made);
+    projects.set_marks(*std::move(made));
+    CHECK(rig.wait_for_frame(
+        [&](const QImage& frame) {
+          return near_colour(frame.pixelColor(rig.pixel_of(at[0])), ramp[6],
+                             12);
+        },
+        "marks-edited-failed.png"));
+  }
+  SECTION("hidden, they go") {
+    projects.setShown(0, false);
+    CHECK(rig.wait_for_frame(
+        [&](const QImage& frame) {
+          return std::ranges::all_of(at, [&](const QGeoCoordinate& where) {
+            return near_colour(frame.pixelColor(rig.pixel_of(where)), ground,
+                               12);
+          });
+        },
+        "marks-hidden-failed.png"));
+  }
+  SECTION("a click selects one, and rings it") {
+    rig.click_at(rig.scene_of(at[2]));
+    CHECK(rig.state().selection()->mark() ==
+          mov::view::MarkRef{.layer = id, .mark = 2});
+    CHECK(rig.state().markCard()->active());
+    // From the disc's own size on: a middle one is not in a gauge's ring.
+    CHECK(rig.wait_for_frame(
+        [&](const QImage& frame) {
+          const double ring = reach(frame, 2, rig.token("selectionRing"));
+          return ring > 0.0 and ring <= 13.0;
+        },
+        "marks-selected-failed.png"));
   }
 }
 
@@ -3163,6 +3269,102 @@ TEST_CASE("Screenshots of a project layer's menu and dialogs",
           [&] { return rename->property("opened").toBool(); }, 5s));
       shoot("rename");
       close(*rename);
+    }
+  }
+}
+
+namespace {
+
+// `count` marks along the lines between `turns`, with errors that swing between
+// about -1.2 and +1.7 m, and every ninth dry.
+void marks_along(std::vector<mov::core::HighWaterMark>& marks,
+                 std::size_t count, const std::vector<mov::core::LatLon>& turns,
+                 double middle) {
+  const auto legs = static_cast<double>(turns.size() - 1);
+  for (std::size_t i = 0; i < count; ++i) {
+    const double along =
+        legs * static_cast<double>(i) / static_cast<double>(count);
+    const auto leg = static_cast<std::size_t>(along);
+    const double t = along - static_cast<double>(leg);
+    const double error =
+        middle + (0.55 * std::sin(1.7 * static_cast<double>(marks.size())));
+    marks.push_back(mov::test::app::mark_at(
+        {.lat = std::lerp(turns[leg].lat, turns[leg + 1].lat, t),
+         .lon = std::lerp(turns[leg].lon, turns[leg + 1].lon, t)},
+        marks.size() % 9 == 4 ? std::nullopt : std::optional{2.77 + error}));
+  }
+}
+
+// 116 marks round Pensacola Bay, as the drawing has them (decision 143).
+[[nodiscard]] std::vector<mov::core::HighWaterMark> marks_of_the_bay() {
+  std::vector<mov::core::HighWaterMark> marks;
+  marks_along(marks, 26, {{30.51, -87.19}, {30.43, -87.17}, {30.36, -87.31}},
+              0.9);
+  marks_along(marks, 10, {{30.49, -87.14}, {30.44, -87.12}}, 0.4);
+  marks_along(marks, 30, {{30.32, -87.29}, {30.33, -87.1}, {30.36, -86.92}},
+              -0.2);
+  marks_along(marks, 24, {{30.35, -87.18}, {30.37, -87.04}, {30.4, -86.86}},
+              -0.1);
+  marks_along(marks, 16, {{30.28, -87.56}, {30.31, -87.35}}, 0.3);
+  marks_along(marks, 10, {{30.4, -87.07}, {30.46, -87.02}}, -0.4);
+  return marks;
+}
+
+}  // namespace
+
+// For a human to look at, beside the drawings of decision 143: the marks with
+// their legend, one's card and the classes' dialog, on OpenFreeMap's basemaps
+// (network), as marks-<what>-<size>-<light|dark>.png. Hidden: 16 pictures; run
+// it by name.
+TEST_CASE("Screenshots of high-water marks",
+          "[.][screenshot][marks-screenshot]") {
+  mov::test::require_maplibre_provider();
+  MapRig rig{MapRigOptions{.real_basemaps = true}};
+  mov::app::ProjectLayerListModel& projects = *rig.state().projectLayers();
+  const auto id = mov::test::app::add_marks(
+      projects, QStringLiteral("Ivan high-water marks"), marks_of_the_bay());
+  static_cast<void>(mov::test::app::add_table(
+      projects, mov::test::app::run_table(), QStringLiteral("Fine mesh")));
+  QQuickWindow& window = rig.window();
+  auto* const dialog =
+      window.findChild<QObject*>(QStringLiteral("classesDialog"));
+  REQUIRE(dialog != nullptr);
+  for (const QSize size : {QSize{1280, 800}, QSize{960, 600}}) {
+    window.resize(size);
+    REQUIRE(mov::test::drive_until(
+        [&] { return rig.map().height() == size.height(); }, 5s));
+    for (const bool dark : {false, true}) {
+      rig.state().appearance()->setTheme(
+          dark ? mov::app::Appearance::Theme::Dark
+               : mov::app::Appearance::Theme::Light);
+      rig.look_at(QGeoCoordinate{30.36, -87.15}, 11);
+      const auto shoot = [&](const char* what) {
+        static_cast<void>(rig.wait_for_settled_frames(30s));
+        const std::string name =
+            std::format("marks-{}-{}x{}-{}.png", what, size.width(),
+                        size.height(), dark ? "dark" : "light");
+        WARN("Screenshot: "
+             << MapRig::save(window.grabWindow(), name.c_str()).toStdString());
+      };
+      rig.state().sidePanel()->setOpen(true);
+      shoot("map");
+      REQUIRE(QMetaObject::invokeMethod(
+          dialog, "edit", Q_ARG(mov::app::LayerKey, mov::app::LayerKey{id})));
+      REQUIRE(mov::test::drive_until(
+          [&] { return dialog->property("opened").toBool(); }, 5s));
+      rig.state().markClassesForm()->setBreak(2, QStringLiteral("-1.2"));
+      shoot("classes");
+      REQUIRE(QMetaObject::invokeMethod(dialog, "close"));
+      REQUIRE(mov::test::drive_until(
+          [&] { return not dialog->property("visible").toBool(); }, 5s));
+      rig.state().sidePanel()->setOpen(false);
+      rig.state().selection()->select(
+          mov::view::MarkRef{.layer = id, .mark = 9});
+      shoot("card");
+      rig.state().selection()->select(
+          mov::view::MarkRef{.layer = id, .mark = 4});
+      shoot("card-dry");
+      rig.state().selection()->clear();
     }
   }
 }

@@ -19,6 +19,7 @@
 #include "mov/view/layer_color.hpp"
 #include "mov/view/layer_id.hpp"
 #include "mov/view/mark_content.hpp"
+#include "mov/view/mark_payload.hpp"
 #include "mov/view/project_payload.hpp"
 #include "mov/view/project_summary.hpp"
 #include "mov/view/search.hpp"
@@ -84,18 +85,56 @@ class StationLayer {
   view::StationSettings set_;
 };
 
+/// What a layer of high-water marks is made of: its file, as read, with where
+/// the marks are. Immutable, and shared: the classes are MarkLayer's.
+struct MarkData {
+  view::LayerId id;
+  view::MarkContent content;
+  view::MarkSummary summary;
+  /// Point i is mark i.
+  core::PointIndex index;
+};
+
 /// A layer of high-water marks (docs/phase6-design.md §4). It has neither a
-/// role nor a shift, and its colors are those of its classes.
-struct MarkLayer {
+/// role nor a shift, and its colors are those of its classes. A value: other
+/// classes are another MarkLayer of the same marks.
+class MarkLayer {
+ public:
+  /// A layer, or what the build threw (out of memory).
+  using Build = std::expected<MarkLayer, fetch::Thrown>;
+
+  /// The layer `id` of a file read as `content`. CPU work in the marks, as is
+  /// classified: run both on the pool, never on the GUI thread (§3.4 rule 1).
+  [[nodiscard]] static Build make(view::LayerId id, view::MarkContent content,
+                                  core::ErrorClasses classes) noexcept;
+  /// The same marks in other classes.
+  [[nodiscard]] Build classified(core::ErrorClasses classes) const noexcept;
+
+  [[nodiscard]] view::LayerId id() const noexcept { return data_->id; }
   /// Never null.
-  std::shared_ptr<const view::MarkContent> data;
-  core::ErrorClasses classes;
+  [[nodiscard]] const std::shared_ptr<const MarkData>& data() const& noexcept {
+    return data_;
+  }
+  [[nodiscard]] const std::shared_ptr<const MarkData>& data() const&& = delete;
+  /// The marks' classes, their counts and their features on the map.
+  [[nodiscard]] const view::MarkPayload& payload() const& noexcept {
+    return *payload_;
+  }
+  [[nodiscard]] const view::MarkPayload& payload() const&& = delete;
+
+ private:
+  MarkLayer(std::shared_ptr<const MarkData> data,
+            std::shared_ptr<const view::MarkPayload> payload) noexcept
+      : data_{std::move(data)}, payload_{std::move(payload)} {}
+
+  std::shared_ptr<const MarkData> data_;
+  std::shared_ptr<const view::MarkPayload> payload_;
 };
 
 /// One project layer in ProjectLayerListModel: what every layer has, and what
 /// its kind does.
 struct ProjectLayer {
-  /// Of stations, StationLayer::id.
+  /// StationLayer::id, or MarkLayer::id.
   view::LayerId id;
   /// The file's name at first ("gauges.imeds"); the user may give another.
   QString name;
@@ -105,6 +144,9 @@ struct ProjectLayer {
 
 /// `layer`'s stations; null for a layer of marks.
 [[nodiscard]] const StationLayer* stations_of(const ProjectLayer& layer);
+
+/// `layer`'s marks; null for a layer of stations.
+[[nodiscard]] const MarkLayer* marks_of(const ProjectLayer& layer);
 
 /// The box that holds all of `layer`; nullopt for an empty one.
 [[nodiscard]] std::optional<view::GeoBounds> bounds_of(

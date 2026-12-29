@@ -30,8 +30,10 @@
 #include "mov/core/ascii.hpp"
 #include "mov/core/datum.hpp"
 #include "mov/core/geo.hpp"
+#include "mov/core/hwm.hpp"
 #include "mov/core/mercator.hpp"
 #include "mov/core/meta.hpp"
+#include "mov/core/point_index.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/sample.hpp"
@@ -42,6 +44,7 @@
 #include "mov/core/unit_system.hpp"
 #include "mov/core/units.hpp"
 #include "mov/view/layer_id.hpp"
+#include "mov/view/mark_payload.hpp"
 #include "mov/view/min_max_index.hpp"
 #include "mov/view/nested_rings.hpp"
 #include "mov/view/pick.hpp"
@@ -267,6 +270,53 @@ TEST_CASE("nested rings of three layers of 20,000 stations",
     drawn.push_back({.payload = shown[i], .rings = rings[i]});
   }
   BENCHMARK("project_source") { return view::project_source(drawn); };
+}
+
+// docs/phase6-design.md §4.5: the payload is made on the pool, as the layer
+// comes and after an edit of its classes; the source is joined on the GUI
+// thread then; a pick is asked for at every move of the pointer.
+TEST_CASE("20,000 high-water marks", "[.][benchmark][view]") {
+  constexpr std::size_t count = 20'000;
+  const auto metres = [](double v) {
+    return core::Length::in(v, core::LengthUnit::meter);
+  };
+  const auto marks = core::to_vector(
+      std::views::iota(std::size_t{0}, count) |
+      std::views::transform([&metres](std::size_t i) {
+        const double error = (static_cast<double>(i % 41) * 0.1) - 2.0;
+        return core::HighWaterMark{
+            .location =
+                core::Location::make(
+                    {.lat = 38.5 + (static_cast<double>(i % 100) * 0.01),
+                     .lon = -76.25 + (static_cast<double>(i / 100) * 0.0075)})
+                    .value(),
+            .ground = metres(0),
+            .observed = metres(2),
+            .modeled = i % 9 == 0
+                           ? core::WetDry{core::Dry{}}
+                           : core::WetDry{core::Wet{metres(2.0 + error)}}};
+      }));
+  const core::ErrorClasses classes =
+      core::ErrorClasses::defaults(core::MarkUnit::meter);
+  const auto index = core::PointIndex::build(core::to_vector(
+      marks | std::views::transform(&core::HighWaterMark::location)));
+  BENCHMARK("hwm_payload") {
+    return view::hwm_payload(view::LayerId{1}, marks, classes);
+  };
+  const view::MarkPayload payload =
+      view::hwm_payload(view::LayerId{1}, marks, classes);
+  const std::array layers{&payload};
+  BENCHMARK("mark_source") { return view::mark_source(layers); };
+  const std::array picked{
+      view::PickLayer{view::MarkPickLayer{.index = index, .payload = payload}}};
+  const core::MercatorPoint pointer =
+      core::to_mercator(marks[count / 2].location);
+  for (const double zoom : {4.0, 10.0}) {
+    const auto scale = mov::test::view::scale_at(zoom);
+    BENCHMARK("pick at zoom " + std::to_string(static_cast<int>(zoom))) {
+      return view::pick(picked, pointer, scale, view::pick_tolerance);
+    };
+  }
 }
 
 TEST_CASE("PlotSeries::make over a one-minute year", "[.][benchmark][view]") {

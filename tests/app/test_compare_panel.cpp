@@ -536,7 +536,7 @@ TEST_CASE("the mode changes neither the set nor the selection",
   rig.panel.setComparing(false);
   CHECK(told == std::vector{true, false});
   CHECK(rig.letters() == "A");
-  CHECK(rig.selection.current() == buoy(2));
+  CHECK(rig.selection.station() == buoy(2));
 }
 
 // ---- The candidate ----
@@ -968,9 +968,9 @@ TEST_CASE("a member's Details show what its row did, and end the mode",
   // Station mode begins with the station, not with the one before it.
   std::optional<StationRef> first;
   QObject::connect(&rig.panel, &ComparePanel::comparingChanged, &rig.panel,
-                   [&] { first = rig.selection.current(); });
+                   [&] { first = rig.selection.station(); });
   rig.panel.openDetails(0);
-  CHECK(rig.selection.current() == pensacola());
+  CHECK(rig.selection.station() == pensacola());
   CHECK(reveals == 1);
   CHECK(first == pensacola());
   CHECK(rig.query.request().station == choice);

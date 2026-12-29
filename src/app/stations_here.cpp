@@ -86,7 +86,7 @@ std::vector<view::StationRef> StationsHere::around(
 
 void StationsHere::open_at(const view::StationRef& station) {
   std::vector<view::StationRef> here = around(station);
-  const std::optional<view::StationRef>& selected = selection_.current();
+  const std::optional<view::StationRef> selected = selection_.station();
   const bool around_selected =
       selected and std::ranges::contains(here, *selected);
   const view::StationRef anchor = around_selected ? *selected : station;
@@ -111,7 +111,7 @@ void StationsHere::open_at(const view::StationRef& station) {
 void StationsHere::toggleSelected() {
   if (open_) {
     close();
-  } else if (const auto& selected = selection_.current()) {
+  } else if (const auto selected = selection_.station()) {
     // A copy: opening may not change it, but nothing here says so.
     open_at(view::StationRef{*selected});
   }

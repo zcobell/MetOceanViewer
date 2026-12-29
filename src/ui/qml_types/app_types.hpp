@@ -50,6 +50,9 @@
 #include "mov/app/map_scale.hpp"
 #include "mov/app/map_settings.hpp"
 #include "mov/app/mapbox_setting.hpp"
+#include "mov/app/mark_card.hpp"
+#include "mov/app/mark_classes_form.hpp"
+#include "mov/app/mark_legend.hpp"
 #include "mov/app/menu_list_model.hpp"
 #include "mov/app/network_tree_list_model.hpp"
 #include "mov/app/notification_list_model.hpp"
@@ -239,6 +242,37 @@ struct RangeFieldForeign {
   Q_GADGET
   QML_FOREIGN(mov::app::RangeField)
   QML_NAMED_ELEMENT(RangeField)
+  QML_UNCREATABLE("Created by the composition")
+};
+
+/// The selected high-water mark's card, and the legend's way to the marks
+/// (AppState::markCard).
+struct MarkCardForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::MarkCard)
+  QML_NAMED_ELEMENT(MarkCard)
+  QML_UNCREATABLE("Created by the composition")
+};
+
+/// A class of high-water marks: its color's place and its size.
+struct MarkClassForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::MarkClass)
+  QML_VALUE_TYPE(markClass)
+};
+
+/// A row of a layer's legend (ProjectLayerListModel's `legend`).
+struct MarkLegendRowForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::MarkLegendRow)
+  QML_VALUE_TYPE(markLegendRow)
+};
+
+/// What the "Classes…" dialog edits (AppState::markClassesForm).
+struct MarkClassesFormForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::MarkClassesForm)
+  QML_NAMED_ELEMENT(MarkClassesForm)
   QML_UNCREATABLE("Created by the composition")
 };
 

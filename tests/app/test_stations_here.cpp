@@ -33,6 +33,7 @@
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/to_vector.hpp"
 #include "mov/test/map_view.hpp"
+#include "mov/view/mark_ref.hpp"
 #include "mov/view/station_ref.hpp"
 #include "project_layer_fixtures.hpp"
 
@@ -100,14 +101,14 @@ TEST_CASE("the first tap selects the topmost station, the second shows them",
   QObject::connect(&rig.pointer, &MapPointer::stationTapped, &rig.pointer,
                    [&] { ++taps; });
   rig.tap();
-  CHECK(rig.selection.current() == gauge());
+  CHECK(rig.selection.station() == gauge());
   CHECK_FALSE(rig.here.isOpen());
   CHECK(taps == 1);
 
   rig.tap();
   CHECK(rig.here.isOpen());
   CHECK(rig.here.aroundSelected());
-  CHECK(rig.selection.current() == gauge());
+  CHECK(rig.selection.station() == gauge());
   CHECK(taps == 1);  // it picked nothing
   // By layer, then by name.
   CHECK(rig.names() ==
@@ -120,7 +121,7 @@ TEST_CASE("the first tap selects the topmost station, the second shows them",
   rig.here.close();
   rig.tap(Qt::NoModifier, Press::ClosedStations);
   CHECK_FALSE(rig.here.isOpen());
-  CHECK(rig.selection.current() == gauge());
+  CHECK(rig.selection.station() == gauge());
   // Another popover's press is not that: they open.
   rig.tap(Qt::NoModifier, Press::ClosedPopup);
   CHECK(rig.here.isOpen());
@@ -148,7 +149,7 @@ TEST_CASE("a tap elsewhere selects, also when its press closed the stations",
   const auto dauphin = mov::test::location(30.25, -88.075);
   rig.pointer.tapAt(CrowdedRig::pixel_of(dauphin), Qt::NoModifier,
                     Press::ClosedStations);
-  CHECK(rig.selection.current() == ref<Coops>("8735180"));
+  CHECK(rig.selection.station() == ref<Coops>("8735180"));
   // Alone there: one more tap shows nothing.
   rig.pointer.tapAt(CrowdedRig::pixel_of(dauphin));
   CHECK_FALSE(rig.here.isOpen());
@@ -162,7 +163,7 @@ TEST_CASE("a double click neither opens the stations nor closes them again",
   CrowdedRig rig;
   rig.tap();
   rig.tap(Qt::NoModifier, Press::Plain, 2);
-  CHECK(rig.selection.current() == gauge());
+  CHECK(rig.selection.station() == gauge());
   CHECK_FALSE(rig.here.isOpen());
   // On the selected station, the first of the two opens them, the press of the
   // second closes them, and its tap brings them back.
@@ -209,7 +210,7 @@ TEST_CASE("on the first click, every tap shows the stations and selects none",
   CHECK_FALSE(rig.selection.active());
   CHECK_FALSE(rig.here.aroundSelected());
   rig.here.choose(2);
-  CHECK(rig.selection.current() == buoy());
+  CHECK(rig.selection.station() == buoy());
   CHECK_FALSE(rig.here.isOpen());
   // Shift too, before one of them is compared.
   rig.tap(Qt::ShiftModifier);
@@ -218,7 +219,7 @@ TEST_CASE("on the first click, every tap shows the stations and selects none",
   rig.here.close();
   // A station alone is selected as ever.
   rig.pointer.tapAt(CrowdedRig::pixel_of(mov::test::location(30.25, -88.075)));
-  CHECK(rig.selection.current() == ref<Coops>("8735180"));
+  CHECK(rig.selection.station() == ref<Coops>("8735180"));
 }
 
 // The letter names one station, whatever else lies here (docs/chart-design.md
@@ -235,7 +236,7 @@ TEST_CASE("a tap on a compared station's letter means that station",
   rig.selection.select(twin());
   rig.pointer.tapAt(letter);
   CHECK_FALSE(rig.here.isOpen());
-  CHECK(rig.selection.current() == gauge());
+  CHECK(rig.selection.station() == gauge());
 
   // Also when its press closed them.
   rig.selection.select(twin());
@@ -244,7 +245,7 @@ TEST_CASE("a tap on a compared station's letter means that station",
   rig.here.close();
   rig.pointer.tapAt(letter, Qt::NoModifier, Press::ClosedStations);
   CHECK_FALSE(rig.here.isOpen());
-  CHECK(rig.selection.current() == gauge());
+  CHECK(rig.selection.station() == gauge());
 
   // With Shift it goes out of the comparison.
   rig.pointer.tapAt(letter, Qt::ShiftModifier);
@@ -267,18 +268,18 @@ TEST_CASE("choosing a station selects it in place and closes", "[app][here]") {
   QObject::connect(&rig.marks, &mov::app::MapMarks::flyRequested, &rig.marks,
                    [&] { ++flights; });
   rig.here.choose(1);
-  CHECK(rig.selection.current() == twin());
+  CHECK(rig.selection.station() == twin());
   CHECK_FALSE(rig.here.isOpen());
   CHECK(chosen == 1);
   CHECK(flights == 0);
   // Closed, or no row: nothing.
   rig.here.choose(0);
-  CHECK(rig.selection.current() == twin());
+  CHECK(rig.selection.station() == twin());
   rig.here.toggleSelected();
   REQUIRE(rig.here.isOpen());
   rig.here.choose(7);
   rig.here.choose(-1);
-  CHECK(rig.selection.current() == twin());
+  CHECK(rig.selection.station() == twin());
   // The selected station itself: chosen, too.
   rig.here.choose(rig.here.rows()->selectedRow());
   CHECK(chosen == 2);
@@ -455,7 +456,7 @@ TEST_CASE("a station on the selected one gets no hover label",
   const QPointF on_buoy =
       CrowdedRig::pixel_of(pensacola) + QPointF{-3.5 - 4.5, 0};
   rig.pointer.hoverAt(on_buoy);
-  REQUIRE(rig.pointer.hovered() == buoy());
+  REQUIRE(mov::view::selected_station(rig.pointer.hovered()) == buoy());
   CHECK(rig.marks.hovered().shown);
   CHECK(rig.marks.hovered().more == 0);
   rig.selection.select(gauge());
@@ -496,10 +497,10 @@ TEST_CASE("the stations at the selected one's place on the ground",
   also.toggleCompared(1);
   CHECK(rig.compared.slot_of(buoy()).has_value());
   also.choose(5);
-  CHECK(rig.selection.current() == gauge());
+  CHECK(rig.selection.station() == gauge());
   // And back: the record's gauge.
   also.choose(0);
-  CHECK(rig.selection.current() == twin());
+  CHECK(rig.selection.station() == twin());
   REQUIRE(also.rows()->count() == 1);
   CHECK(also.rows()->station_at(0) == gauge());
   rig.selection.clear();

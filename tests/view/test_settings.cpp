@@ -20,8 +20,10 @@
 #include <utility>
 #include <vector>
 
+#include "mov/core/hwm.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/unit_system.hpp"
+#include "mov/core/units.hpp"
 #include "mov/core/version.hpp"
 #include "mov/fetch/spec/wire.hpp"
 #include "mov/test/must.hpp"
@@ -296,6 +298,8 @@ TEST_CASE("the user's settings as the file's text", "[view][settings]") {
         SettingsEntries{{"appearance/reduceMotion", "false"},
                         {"appearance/theme", "System"},
                         {"defaults/displayZone", "System"},
+                        {"defaults/hwmBreaksFeet", ""},
+                        {"defaults/hwmBreaksMeters", ""},
                         {"defaults/units", "metric"},
                         {"map/basemap", "followTheme"},
                         {"map/tileCacheMiB", "1024"},
@@ -816,4 +820,49 @@ TEST_CASE("the tile cache picker lists the presets and the size in use",
         std::vector<std::int32_t>{64, 100, 256, 512, 1024, 1536, 2047});
   CHECK(mibs(tile_cache_menu(*TileCacheMiB::make(2000))) ==
         std::vector<std::int32_t>{64, 256, 512, 1024, 1536, 2000, 2047});
+}
+
+TEST_CASE("the breaks of new layers of marks are remembered for each unit",
+          "[view][settings][marks]") {
+  using mov::core::ErrorClasses;
+  using mov::core::Length;
+  using mov::core::LengthUnit;
+  using mov::core::MarkUnit;
+  constexpr std::array<double, 7> numbers{-4, -2.25, -1, 0, 1, 2.1, 4};
+  ErrorClasses::Breaks breaks{};
+  std::ranges::transform(numbers, breaks.begin(), [](double v) {
+    return Length::in(v, LengthUnit::foot);
+  });
+  const ErrorClasses classes = ErrorClasses::make(breaks).value();
+  UserSettings settings;
+  settings.preferences.mark_classes.set(MarkUnit::foot, classes);
+  CHECK(settings.preferences.mark_classes.for_unit(MarkUnit::foot) == classes);
+  CHECK(settings.preferences.mark_classes.for_unit(MarkUnit::meter) ==
+        ErrorClasses::meters_default());
+  const SettingsEntries entries = serialize_user_settings(settings);
+  CHECK(entries.at("defaults/hwmBreaksFeet") == "-4,-2.25,-1,0,1,2.1,4");
+  CHECK(entries.at("defaults/hwmBreaksMeters").empty());
+  CHECK(parse_user_settings(entries).settings == settings);
+
+  // ErrorClasses' own are no choice of the user's.
+  settings.preferences.mark_classes.set(MarkUnit::foot,
+                                        ErrorClasses::feet_default());
+  CHECK(settings == UserSettings{});
+}
+
+TEST_CASE("breaks that are no seven rising numbers take the default",
+          "[view][settings][marks]") {
+  constexpr const char* key = "defaults/hwmBreaksMeters";
+  for (const auto& [value, fault] :
+       {std::pair{"1,2,3", ValueFault::unreadable},
+        std::pair{"1,2,3,4,5,6,7,8", ValueFault::unreadable},
+        std::pair{"1,2,3,4,5,6,x", ValueFault::unreadable},
+        std::pair{"1,2,3,4,5,6,nan", ValueFault::unreadable},
+        std::pair{"1,2,3,4,5,6,6", ValueFault::out_of_range},
+        std::pair{"1,2,3,5,4,6,7", ValueFault::out_of_range}}) {
+    INFO(value);
+    const ParsedSettings bad = parse_user_settings({{key, value}});
+    CHECK(bad.settings == UserSettings{});
+    CHECK(bad.problems == std::vector{rejected(key, value, fault)});
+  }
 }

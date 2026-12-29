@@ -8,6 +8,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <ranges>
 
+#include "mov/core/hwm.hpp"
 #include "mov/view/marker.hpp"
 #include "mov/view/ring_step.hpp"
 #include "mov/view/view_scale.hpp"
@@ -108,4 +109,25 @@ TEST_CASE("each ring of a nest is a step wider", "[view][marker]") {
   STATIC_REQUIRE(view::project_radius(z(16), third) == px(15.5));
   STATIC_REQUIRE(view::RingStep::make(0) == view::RingStep{});
   STATIC_REQUIRE(not view::RingStep::make(view::RingStep::count));
+}
+
+TEST_CASE("a mark grows with its class's distance from the middle",
+          "[view][marker]") {
+  using mov::core::HwmCategory;
+  STATIC_REQUIRE(view::steps_from_middle(HwmCategory::bin0) == 3);
+  STATIC_REQUIRE(view::steps_from_middle(HwmCategory::bin3) == 0);
+  STATIC_REQUIRE(view::steps_from_middle(HwmCategory::bin4) == 0);
+  STATIC_REQUIRE(view::steps_from_middle(HwmCategory::bin7) == 3);
+  STATIC_REQUIRE(view::steps_from_middle(HwmCategory::dry) == 0);
+  // Never so large that a label 24 px away touches the ring about it.
+  STATIC_REQUIRE(view::mark_radius(HwmCategory::bin7, z(20)) <= px(12));
+  // Neighbors differ by a pixel where a disc is large enough to be read.
+  STATIC_REQUIRE(std::ranges::all_of(std::views::iota(80, 200), [](int tenths) {
+    const auto at = [tenths](HwmCategory c) {
+      return view::mark_radius(c, z(tenths / 10.0)).value();
+    };
+    return at(HwmCategory::bin5) - at(HwmCategory::bin4) >= 0.999 and
+           at(HwmCategory::bin6) - at(HwmCategory::bin5) >= 0.999 and
+           at(HwmCategory::bin7) - at(HwmCategory::bin6) >= 0.999;
+  }));
 }

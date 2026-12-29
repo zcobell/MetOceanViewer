@@ -84,7 +84,7 @@ void StationChoices::show(const std::vector<view::StationRef>& stations) {
                              .facts = facts_of(sources_, ref),
                              .types = types_text(sources_, ref),
                              .slot = set_.slot_of(ref),
-                             .selected = selection_.current() == ref};
+                             .selected = selection_.station() == ref};
       }));
   if (rows == rows_) {
     return;
@@ -99,7 +99,7 @@ void StationChoices::show(const std::vector<view::StationRef>& stations) {
 void StationChoices::update_marks() {
   const auto marked = [this](StationChoice row) {
     row.slot = set_.slot_of(row.ref);
-    row.selected = selection_.current() == row.ref;
+    row.selected = selection_.station() == row.ref;
     return row;
   };
   std::vector<StationChoice> rows =

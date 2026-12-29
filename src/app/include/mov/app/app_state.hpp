@@ -27,6 +27,8 @@
 #include "mov/app/map_settings.hpp"
 #include "mov/app/mapbox_setting.hpp"
 #include "mov/app/mapbox_token_check.hpp"
+#include "mov/app/mark_card.hpp"
+#include "mov/app/mark_classes_form.hpp"
 #include "mov/app/netcdf_queue.hpp"
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/overlap_trial.hpp"
@@ -167,6 +169,10 @@ class AppState : public QObject {
   /// What the dialogs of a project layer's menu edit.
   Q_PROPERTY(mov::app::ShiftForm* shiftForm READ shiftForm CONSTANT FINAL)
   Q_PROPERTY(mov::app::UnitsForm* unitsForm READ unitsForm CONSTANT FINAL)
+  Q_PROPERTY(mov::app::MarkClassesForm* markClassesForm READ markClassesForm
+                 CONSTANT FINAL)
+  /// The selected high-water mark.
+  Q_PROPERTY(mov::app::MarkCard* markCard READ markCard CONSTANT FINAL)
   Q_PROPERTY(mov::app::AddData* addData READ addData CONSTANT FINAL)
 
  public:
@@ -231,6 +237,10 @@ class AppState : public QObject {
   }
   [[nodiscard]] ShiftForm* shiftForm() noexcept { return &shift_form_; }
   [[nodiscard]] UnitsForm* unitsForm() noexcept { return &units_form_; }
+  [[nodiscard]] MarkClassesForm* markClassesForm() noexcept {
+    return &mark_classes_form_;
+  }
+  [[nodiscard]] MarkCard* markCard() noexcept { return &mark_card_; }
   [[nodiscard]] AddData* addData() noexcept { return &add_data_; }
   /// The selected station's fetch (§4.3); Details shows it.
   [[nodiscard]] SelectionFetch& selection_fetch() noexcept {
@@ -294,6 +304,8 @@ class AppState : public QObject {
   UsgsKeySetting usgs_key_;
   ShiftForm shift_form_;
   UnitsForm units_form_;
+  MarkClassesForm mark_classes_form_;
+  MarkCard mark_card_;
   AddData add_data_;
 };
 

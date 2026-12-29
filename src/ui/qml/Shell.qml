@@ -52,7 +52,8 @@ import MetOceanViewer.Design
 //   command; it asks Main.qml for the save dialog
 //   (saveFileRequested).
 // - A project layer's dialogs, which its menu in the Data tab asks for
-//   (RenameDialog, UnitsDialog, ShiftDialog; docs/phase6-design.md §2.1).
+//   (RenameDialog, UnitsDialog, ShiftDialog; docs/phase6-design.md §2.1), and
+//   of a layer of high-water marks (ClassesDialog; §4.1).
 // - The question before a quit while an export is saved (QuitDialog; decision
 //   129), which Main.qml's window asks for as it closes.
 // - The About, Settings, release notes and Keyboard shortcuts dialogs, and
@@ -174,6 +175,8 @@ Item {
             return unitsDialog.edit(layer);
         case ProjectMenu.Shift:
             return shiftDialog.edit(layer);
+        case ProjectMenu.Classes:
+            return classesDialog.edit(layer);
         }
     }
 
@@ -399,6 +402,7 @@ Item {
                     projectLayers: shell.appState.projectLayers
                     // Once the menu has closed and given the focus back.
                     onDialogRequested: (dialog, layer) => Qt.callLater(shell.editLayer, dialog, layer)
+                    onMarkRequested: (layer, of) => shell.appState.markCard.showNext(layer, of)
                 }
 
                 // And one footer per tab, in the same order.
@@ -444,6 +448,7 @@ Item {
         selection: shell.appState.selection
         details: shell.appState.details
         comparePanel: shell.appState.comparePanel
+        markCard: shell.appState.markCard
         alsoHere: shell.appState.alsoHere
         favorites: shell.appState.favorites
         exportOffered: shell.exportOffered
@@ -452,7 +457,7 @@ Item {
         focusFallback: shell.focusFallback
         // Compare has no one item to act on: its button has it, as when what the
         // card shows changes (below).
-        contentFocus: details.comparing ? details.modeButton : detailsPanel.mainItem
+        contentFocus: details.comparing || details.marking ? details.modeButton : detailsPanel.mainItem
         onExpandRequested: expandedChart.open()
         onExportRequested: shell.openExport()
         onClearCompareRequested: byKeyboard => compareContent.clear(byKeyboard)
@@ -462,7 +467,7 @@ Item {
 
                 objectName: "queryBar"
                 Layout.fillWidth: true
-                visible: !details.comparing
+                visible: !details.comparing && !details.marking
                 query: shell.appState.query
                 display: shell.appState.displaySetting
             },
@@ -483,7 +488,7 @@ Item {
 
             objectName: "detailsPanel"
             Layout.fillWidth: true
-            visible: !details.comparing
+            visible: !details.comparing && !details.marking
             details: shell.appState.details
             chartName: shell.stationShown.chartName
             lag: details.growth.plotsLag
@@ -491,6 +496,13 @@ Item {
             chartExpanded: expandedChart.visible
             onSettingsRequested: section => shell.openSettings(section)
             onExpandRequested: expandedChart.open()
+        }
+
+        MarkPanel {
+            objectName: "markPanel"
+            Layout.fillWidth: true
+            visible: details.marking
+            mark: shell.appState.markCard
         }
 
         CompareContent {
@@ -637,6 +649,12 @@ Item {
         id: shiftDialog
 
         form: shell.appState.shiftForm
+        focusFallback: shell.focusFallback
+    }
+    ClassesDialog {
+        id: classesDialog
+
+        form: shell.appState.markClassesForm
         focusFallback: shell.focusFallback
     }
 

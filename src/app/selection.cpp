@@ -7,13 +7,14 @@
 #include <variant>
 
 #include "mov/view/layer_id.hpp"
+#include "mov/view/mark_ref.hpp"
 #include "mov/view/station_ref.hpp"
 
 namespace mov::app {
 
 Selection::~Selection() = default;
 
-void Selection::select(const view::StationRef& ref, Reveal reveal) {
+void Selection::select(const view::Selected& ref, Reveal reveal) {
   if (current_ != ref) {
     current_ = ref;
     Q_EMIT changed();
@@ -32,9 +33,12 @@ void Selection::clear() {
 }
 
 void Selection::forget_layer(view::LayerId layer) {
+  const std::optional<view::StationRef> selected = station();
   const auto* const project =
-      current_ ? std::get_if<view::ProjectStationRef>(&*current_) : nullptr;
-  if (project != nullptr and project->layer == layer) {
+      selected ? std::get_if<view::ProjectStationRef>(&*selected) : nullptr;
+  const std::optional<view::MarkRef> of_marks = mark();
+  if ((project != nullptr and project->layer == layer) or
+      (of_marks and of_marks->layer == layer)) {
     clear();
   }
 }

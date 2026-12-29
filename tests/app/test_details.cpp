@@ -788,7 +788,7 @@ TEST_CASE("a selection change while the series are displayed drops them",
     const auto* ready = std::get_if<Ready>(&rig.details.state());
     mismatch =
         mismatch or (ready != nullptr and
-                     rig.selection.current() != station_of(ready->arrival));
+                     rig.selection.station() != station_of(ready->arrival));
   });
   rig.select(pensacola());
   // The pool's display finishes in this time; ManualTime does not move,
@@ -886,7 +886,7 @@ TEST_CASE("a project station's data, from its layer in memory",
   rig.projects.remove(0);
   rig.time.advance(0ms);
   CHECK(headers >= 1);
-  CHECK_FALSE(rig.selection.current().has_value());
+  CHECK_FALSE(rig.selection.station().has_value());
   CHECK(rig.details.kind() == Details::Kind::Empty);
 }
 

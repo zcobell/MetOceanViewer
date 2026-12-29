@@ -25,6 +25,8 @@
 #include "mov/app/drawn_stations.hpp"
 #include "mov/app/map_camera.hpp"
 #include "mov/app/map_pointer.hpp"
+#include "mov/app/mark_words.hpp"
+#include "mov/app/project_layer.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/provider_layer.hpp"
 #include "mov/app/saved_answers.hpp"
@@ -33,13 +35,17 @@
 #include "mov/app/station_layers.hpp"
 #include "mov/app/to_qstring.hpp"
 #include "mov/core/geo.hpp"
+#include "mov/core/hwm.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
+#include "mov/core/unit_system.hpp"
 #include "mov/io/station_catalog.hpp"
 #include "mov/view/compare_feature.hpp"
 #include "mov/view/compare_slot.hpp"
 #include "mov/view/map_description.hpp"
+#include "mov/view/mark_payload.hpp"
+#include "mov/view/mark_ref.hpp"
 #include "mov/view/pick.hpp"
 #include "mov/view/project_payload.hpp"
 #include "mov/view/ring_step.hpp"
@@ -192,6 +198,9 @@ MapMarks::MapMarks(const Selection& selection, const MapPointer& pointer,
                    &MapMarks::update_rings);
   QObject::connect(&sources_.projects, &ProjectLayerListModel::layersChanged,
                    this, &MapMarks::update);
+  // A high-water mark's label tells its error.
+  QObject::connect(&sources_.projects, &ProjectLayerListModel::unitsChanged,
+                   this, &MapMarks::update_rings);
   if (sources_.answers != nullptr) {
     QObject::connect(sources_.answers, &SavedAnswers::replaced, this,
                      &MapMarks::update);
@@ -206,7 +215,7 @@ MapMarks::MapMarks(const Selection& selection, const MapPointer& pointer,
   QObject::connect(&selection_, &Selection::revealRequested, this, [this] {
     if (selected_.shown) {
       Q_EMIT flyRequested(selected_.at);
-    } else if (const auto& ref = selection_.current()) {
+    } else if (const auto ref = selection_.station()) {
       reveal_waits_for_ = uninstalled_source_of(sources_.catalogs, *ref);
     }
   });
@@ -226,6 +235,21 @@ StationMark MapMarks::mark_of(const std::optional<view::StationRef>& ref,
   }
   return StationMark::of(*facts.at, std::move(facts.name), set_.slot_of(*ref),
                          with_nest(properties, sources_.projects, *ref));
+}
+
+StationMark MapMarks::mark_of(const view::MarkRef& ref) const {
+  const MarkLayer* const layer = sources_.projects.marks(ref);
+  if (layer == nullptr) {
+    return StationMark{};
+  }
+  const core::HighWaterMark& mark = layer->data()->content.marks[ref.mark];
+  const std::string_view category =
+      view::mark_feature::category(layer->payload().categories()[ref.mark]);
+  return StationMark::of(
+      mark.location,
+      mark_words::label(QLocale{}, ref.mark, mark,
+                        core::units_of(sources_.projects.units()).length),
+      std::nullopt, {{to_qstring(category), true}});
 }
 
 void MapMarks::on_installed(core::DataSource source) {
@@ -264,23 +288,32 @@ void MapMarks::update() {
 }
 
 void MapMarks::update_rings() {
-  const std::optional<view::StationRef>& selected_ref = selection_.current();
-  const std::optional<view::StationRef>& hovered_ref = pointer_.hovered();
+  const std::optional<view::StationRef> selected_ref = selection_.station();
+  const std::optional<view::MarkRef> selected_mark = selection_.mark();
+  const std::optional<view::StationRef> hovered_ref =
+      view::selected_station(pointer_.hovered());
+  const std::optional<view::MarkRef> hovered_mark =
+      view::selected_mark(pointer_.hovered());
   // The selected station itself among them.
   const std::vector<view::StationHere> here =
       selected_ref ? stations_here(camera_, sources_, *selected_ref)
                    : std::vector<view::StationHere>{};
   // With others on it, its own disc is drawn on top of theirs.
-  StationMark selected = mark_of(
-      selected_ref, selected_ref and here.size() > 1
+  StationMark selected =
+      selected_mark
+          ? mark_of(*selected_mark)
+          : mark_of(selected_ref,
+                    selected_ref and here.size() > 1
                         ? drawn_properties(sources_.catalogs, *selected_ref)
                         : QJsonObject{});
   selected.more = std::max(static_cast<int>(here.size()) - 1, 0);
   const bool on_selected =
-      hovered_ref == selected_ref or
+      pointer_.hovered() == selection_.current() or
       (hovered_ref and
        std::ranges::contains(here, *hovered_ref, &view::StationHere::ref));
-  StationMark hovered = on_selected ? StationMark{} : mark_of(hovered_ref);
+  StationMark hovered = on_selected    ? StationMark{}
+                        : hovered_mark ? mark_of(*hovered_mark)
+                                       : mark_of(hovered_ref);
   if (selected != selected_) {
     selected_ = std::move(selected);
     Q_EMIT selectedChanged();

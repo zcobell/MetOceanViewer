@@ -1470,6 +1470,7 @@ members of `UserSettings`. Each key below is added by the work package that firs
 | `map/basemap` | follow theme, or a basemap id | follow theme | preference | user | G7a |
 | `map/tileCacheMiB` | 64–2047 (D98) | 1024 | preference | user | G7a (G12 shows it) |
 | `defaults/units` | metric, english | metric | preference | user, applied at once (D120) | G10a, G18 |
+| `defaults/hwmBreaksMeters`, `defaults/hwmBreaksFeet` | the 7 limits of the error classes of new layers of high-water marks, by the unit of their file, in meters or in feet; seven rising numbers | empty: `core::ErrorClasses`' own | preference | user | P12 of Phase 6 |
 | `defaults/displayZone` | `System`, or a zone id (IANA, or a Qt offset id such as `UTC-05:00`) | the system zone | preference | user, applied at once (D120) | G10a, G18 |
 | `updates/enabled` | bool | true (D76) | preference | user | G5 (G12 shows it) |
 | `state/camera` | center, zoom | (34.0, −83.5), 5.1 | remembered | user | G7c |
@@ -1489,9 +1490,9 @@ exists:
 - the selection and the query;
 - the camera;
 - the pairing tolerance (`defaults/pairingToleranceMeters`, 100 m, D71) and manual pairings;
-- the HWM breaks of each HWM layer (`defaults/hwmBreaks…`, `core::ErrorClasses` defaults).
+- the HWM breaks of each HWM layer (`defaults/hwmBreaksMeters`, `…Feet`; `core::ErrorClasses` defaults).
 
-The pairing-tolerance and HWM-break keys come with Phase 6, the first code that reads them.
+The pairing-tolerance key comes with Phase 6, the first code that reads it.
 
 Values that stay with the user: theme, translucency, basemap, units and display zone
 (decision 120: one setting, applied at once; whether a `.movs` carries them is a Phase 6
@@ -2042,7 +2043,7 @@ table.
 | 2 | USGS | circle in `Tokens.usgs`, `Tokens.markerStroke` stroke, opacity from `active`; glyph symbol from zoom 9 (D99) |
 | 3 | NDBC | as USGS, in `Tokens.ndbc` |
 | 4 | CO-OPS gauges | as USGS, in `Tokens.coops` |
-| 5 | project stations | circle: a ring in the layer's palette color, no fill (D108) |
+| 5 | high-water marks, and over them project stations | circle: a disc in its class's color (`docs/phase6-design.md` §4.5); circle: a ring in the layer's palette color, no fill (D108) |
 | 6 | compared stations' halos and rings | one source, with a feature for each member; one circle layer for the halos and one for the rings, and above them the same two for the highlighted member |
 | 7 | hover | one-feature source, ring; over imagery, on a halo |
 | 8 | selection | one-feature source, ring in `Tokens.selectionRing`; over imagery, on a halo |
@@ -2320,11 +2321,13 @@ fall outside it (a regression test in `tests/cli/test_network_pure.cpp` pins one
 **Pick** (S6), in `view`:
 
 ```cpp
-std::optional<StationRef> pick(std::span<const PickLayer> layers,  // any order
-                               MercatorPoint pointer, ViewScale scale, Pixels tolerance);
+using Selected = std::variant<StationRef, MarkRef>;
+std::optional<Selected> pick(std::span<const PickLayer> layers,  // any order
+                             MercatorPoint pointer, ViewScale scale, Pixels tolerance);
 struct CatalogPickLayer { const StationPayload& payload; TypeSet shown; CatalogLayer layer; };
 struct ProjectPickLayer { const ProjectPayload& payload; std::span<const RingPlace> rings; };
-using PickLayer = std::variant<CatalogPickLayer, ProjectPickLayer>;
+struct MarkPickLayer { const PointIndex& index; const MarkPayload& payload; };
+using PickLayer = std::variant<CatalogPickLayer, ProjectPickLayer, MarkPickLayer>;
 ```
 
 `ViewScale` is the view's world widths per pixel (§5.4). Pick converts pixels with it
@@ -2332,7 +2335,9 @@ directly and takes the style zoom for the radius table from it (`scale.zoom()`),
 tolerance does not go through the zoom and back. A catalog layer's row of
 `catalog_layer_table` gives its marker, the types it may draw and its rank; a station is in
 the layer when its types meet both those types and `shown`. Every project layer has
-`project_layer_rank`, below the catalog layers, and project layers keep their list order.
+`project_layer_rank`, before the catalog layers, and a layer of high-water marks `mark_layer_rank`,
+between the two; project layers keep their list order. A mark's radius goes by its class
+(`mark_radius`).
 The map glue (G7a) builds the `PickLayer`s for each pick from the visible layers and does
 not keep them: they refer to payloads it replaces on a refresh.
 
@@ -2432,7 +2437,8 @@ every change, so the first frame has a view (and counts) without a pan.
     stop, so the ring clears every catalog marker; 2 px for hover in `Tokens.hoverRing`, 3 px
     for the selection in `Tokens.selectionRing`. The two ring layers sit above every station
     layer in `StationMapStyle.qml`, the selection's on top. On a compared station both start
-    outside that station's own ring (`docs/chart-design.md` §7.3).
+    outside that station's own ring (`docs/chart-design.md` §7.3). About a high-water mark both
+    start at the disc of its class (`docs/phase6-design.md` §4.5).
   - **Labels:** `MapStationLabel.qml`, a `MapQuickItem` (`parent: mapView.map`) holding the
     mockup's pill (A2): `surfaceSolid`, `outline` border, `labelSize` semibold, its left edge
     24 px right of the station.
@@ -2605,8 +2611,8 @@ the next.
 | Providers | `coops`, `usgs`, `ndbc` |
 | Series and chart | `observed`, `predicted`, `residual`, `seriesColors`, `compareSlots`, `gridLine`, `axisLine`; `palette(dark, highContrast)` gives them for either theme; sizes in `docs/chart-design.md` §7.5 |
 | Projects | `projectPalette`, 8 colors; `view` assigns the slots in order (D56) |
-| HWM (Phase 6) | `hwmClasses`, 8 colors from blue through gray to red, one per class of `core::ErrorClasses` (7 breaks, D54) |
-| Map | `markerStroke`, `selectionRing`, `hoverRing`; `mapPalette(dark)` (`MapPalette.qml`) gives them, the providers' colors and `projectPalette` for either theme |
+| HWM (Phase 6) | `hwmClasses`, 8 colors from blue through gray to red, one per class of `core::ErrorClasses` (7 breaks, D54); `hwmEdge`, round each disc's outline; `hwmDry`, the ring of a dry mark |
+| Map | `markerStroke`, `selectionRing`, `hoverRing`; `mapPalette(dark)` (`MapPalette.qml`) gives them, the providers' colors, `projectPalette` and the HWM colors for either theme |
 | Type (Inter) | sizes: overline 10 (upper case, tracked), caption 11, label 12, body 13, title 17, headline 22; weights 400, 500 and 600; numbers use `font.features: {"tnum": 1}` |
 | Spacing | 4, 8, 12, 16, 20, 24; radii 6, 10, 16; control height 34 |
 | Elevation | `elevationCard`, `elevationMenu` (menus, dialogs) |
@@ -2617,7 +2623,10 @@ the next.
   3:1, and is used for non-essential text only.
 - The focus ring against surfaces and against both basemaps' land and water colors: at least
   3:1.
-- Markers against both basemaps: at least 3:1.
+- Markers against both basemaps: at least 3:1. Of a high-water mark the edge, where its class's color
+  has less.
+- The two ends of `hwmClasses` against each network's color: at least 10 in OKLab (times 100), for the
+  usual sight and for red-green color blindness.
 - Line colors against the card, in high contrast too: at least 3:1.
 
 As built (G3a; `src/ui/qml/design/Tokens.qml`, `tests/ui/test_tokens.cpp`):
@@ -2650,7 +2659,7 @@ As built (G3a; `src/ui/qml/design/Tokens.qml`, `tests/ui/test_tokens.cpp`):
   Not in A2: `railStrip` (the light `surfaceSunken`; dark `#15181d`, a step below the
   card; decision 146), `residual`, `hoverRing`, the durations, `projectPalette` indexes 3 to 7
   (0 to 2 are A2's ADCIRC, D-Flow FM and tides colors), `hwmClasses` (A2's five-stop ramp
-  sampled at eight points in OKLab) and `elevationMenu` (twice the card's offset, blur
+  sampled at eight points in OKLab, its ends changed since: `docs/phase6-design.md` §4.1) and `elevationMenu` (twice the card's offset, blur
   capped at 1.0).
 - **What the test checks.** Text on the solid surfaces (`surfaceSolid`,
   `surfaceSunken`, `surfaceHover`, `surfaceSelected`, `railStrip`), plus `textOnAccent` on `accent`

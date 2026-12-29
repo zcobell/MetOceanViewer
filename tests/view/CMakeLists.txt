@@ -34,6 +34,7 @@ mov_add_test(
         test_in_view.cpp
         test_map_description.cpp
         test_mark_content.cpp
+        test_mark_payload.cpp
         test_nested_rings.cpp
         test_network_tree.cpp
         test_type_states.cpp

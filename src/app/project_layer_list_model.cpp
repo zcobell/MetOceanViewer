@@ -12,6 +12,7 @@
 #include <QModelIndex>
 #include <QObject>
 #include <QString>
+#include <QStringList>
 #include <QVariant>
 #include <QVariantList>
 #include <QVariantMap>
@@ -29,16 +30,21 @@
 #include "mov/app/layer_key.hpp"
 #include "mov/app/layer_words.hpp"
 #include "mov/app/list_row.hpp"
+#include "mov/app/mark_legend.hpp"
 #include "mov/app/project_layer.hpp"
 #include "mov/app/to_list.hpp"
 #include "mov/app/to_qstring.hpp"
 #include "mov/core/filter_map.hpp"
+#include "mov/core/overloaded.hpp"
 #include "mov/core/series_settings.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/core/unit_system.hpp"
 #include "mov/io/geojson.hpp"
 #include "mov/view/layer_color.hpp"
+#include "mov/view/layer_id.hpp"
+#include "mov/view/mark_payload.hpp"
+#include "mov/view/mark_ref.hpp"
 #include "mov/view/nested_rings.hpp"
 #include "mov/view/palette.hpp"
 #include "mov/view/project_payload.hpp"
@@ -55,6 +61,20 @@ namespace {
   return stations != nullptr ? LayerColor{stations->set().color} : LayerColor{};
 }
 
+/// The legend of a layer of marks; none for a layer of stations.
+[[nodiscard]] QList<MarkLegendRow> legend(const QLocale& locale,
+                                          const ProjectLayer& layer,
+                                          core::UnitSystem units) {
+  return std::visit(
+      core::Overloaded{
+          [](const StationLayer&) { return QList<MarkLegendRow>{}; },
+          [&](const MarkLayer& marks) {
+            return legend_of(locale, marks.payload(),
+                             core::units_of(units).length);
+          }},
+      layer.content);
+}
+
 [[nodiscard]] bool is_model(const StationLayer* stations) {
   return stations != nullptr and stations->set().role == view::LayerRole::model;
 }
@@ -63,7 +83,8 @@ namespace {
 
 ProjectLayerListModel::ProjectLayerListModel(QObject* parent)
     : QAbstractListModel{parent},
-      geojson_{to_qstring(view::project_source({}))} {}
+      geojson_{to_qstring(view::project_source({}))},
+      marks_geojson_{to_qstring(view::mark_source({}))} {}
 
 ProjectLayerListModel::~ProjectLayerListModel() = default;
 
@@ -103,6 +124,8 @@ QVariant ProjectLayerListModel::data(const QModelIndex& index, int role) const {
       return is_model(stations);
     case ShiftRole:
       return layer_words::menu_shift(locale, layer, units_);
+    case LegendRole:
+      return QVariant::fromValue(legend(locale, layer, units_));
     default:
       return {};
   }
@@ -120,7 +143,8 @@ QHash<int, QByteArray> ProjectLayerListModel::roleNames() const {
           {CanZoomRole, "canZoom"},
           {HasStationsRole, "hasStations"},
           {IsModelRole, "isModel"},
-          {ShiftRole, "shift"}};
+          {ShiftRole, "shift"},
+          {LegendRole, "legend"}};
 }
 
 view::LayerId ProjectLayerListModel::reserve_id() noexcept {
@@ -131,12 +155,18 @@ view::PaletteSlot ProjectLayerListModel::next_color() const {
   return view::next_palette_slot(core::filter_map(
       layers_,
       [](const ProjectLayer& layer) -> std::optional<view::PaletteSlot> {
-        const StationLayer* const stations = stations_of(layer);
-        const auto* const slot =
-            stations != nullptr
-                ? std::get_if<view::PaletteSlot>(&stations->set().color)
-                : nullptr;
-        return slot != nullptr ? std::optional{*slot} : std::nullopt;
+        return std::visit(
+            core::Overloaded{
+                [](const StationLayer& stations) {
+                  const auto* const slot =
+                      std::get_if<view::PaletteSlot>(&stations.set().color);
+                  return slot != nullptr ? std::optional{*slot} : std::nullopt;
+                },
+                // Its colors are its classes'.
+                [](const MarkLayer&) {
+                  return std::optional<view::PaletteSlot>{};
+                }},
+            layer.content);
       }));
 }
 
@@ -149,7 +179,7 @@ void ProjectLayerListModel::append(ProjectLayer layer) {
   endInsertRows();
   tell_rings(nested);
   Q_EMIT countChanged();
-  rejoin_source();
+  rejoin_source_of(layers_.back());
   Q_EMIT layersChanged();
 }
 
@@ -161,8 +191,8 @@ void ProjectLayerListModel::add(QString name, StationLayer layer) {
                       .content = std::move(layer)});
 }
 
-void ProjectLayerListModel::add(view::LayerId id, QString name,
-                                MarkLayer layer) {
+void ProjectLayerListModel::add(QString name, MarkLayer layer) {
+  const view::LayerId id = layer.id();
   append(ProjectLayer{.id = id,
                       .name = std::move(name),
                       .shown = true,
@@ -185,13 +215,13 @@ void ProjectLayerListModel::remove(int row) {
     return;
   }
   const view::LayerId id = layer->id;
+  rejoin_source_of(*layer);  // on the next turn, without it
   beginRemoveRows({}, row, row);
   layers_.erase(layers_.begin() + row);
   const bool nested = nest();
   endRemoveRows();
   tell_rings(nested);
   Q_EMIT countChanged();
-  rejoin_source();
   Q_EMIT removed(id);
   Q_EMIT layersChanged();
 }
@@ -280,6 +310,18 @@ std::expected<void, core::SettingsError> ProjectLayerListModel::set_series(
   return done;
 }
 
+void ProjectLayerListModel::set_marks(MarkLayer marks) {
+  const int row = row_of(marks.id());
+  ProjectLayer* const layer = at(row);
+  if (layer == nullptr) {
+    return;
+  }
+  layer->content = std::move(marks);
+  join_marks();
+  tell_row(row, {LegendRole});
+  Q_EMIT layersChanged();
+}
+
 void ProjectLayerListModel::set_units(core::UnitSystem units) {
   if (units_ == units) {
     return;
@@ -287,8 +329,9 @@ void ProjectLayerListModel::set_units(core::UnitSystem units) {
   units_ = units;
   if (count() > 0) {
     Q_EMIT dataChanged(index(0), index(count() - 1),
-                       {DetailRole, SpokenRole, ShiftRole});
+                       {DetailRole, SpokenRole, ShiftRole, LegendRole});
   }
+  Q_EMIT unitsChanged();
 }
 
 void ProjectLayerListModel::tell_rings(bool changed) {
@@ -308,11 +351,17 @@ bool ProjectLayerListModel::nest() {
   std::vector<std::size_t> rows;
   // A loop: two lists of the same layers.
   for (std::size_t row = 0; row < layers_.size(); ++row) {
-    const StationLayer* const stations = stations_of(layers_[row]);
-    if (stations != nullptr and layers_[row].shown) {
-      drawn.push_back(&stations->data()->payload);
-      rows.push_back(row);
+    if (not layers_[row].shown) {
+      continue;
     }
+    std::visit(
+        core::Overloaded{[&](const StationLayer& stations) {
+                           drawn.push_back(&stations.data()->payload);
+                           rows.push_back(row);
+                         },
+                         // No station: it has a disc, and no ring to nest.
+                         [](const MarkLayer&) {}},
+        layers_[row].content);
   }
   std::vector<view::LayerRings> nested = view::nest_rings(drawn);
   std::vector<view::LayerRings> rings(layers_.size());
@@ -340,17 +389,42 @@ QVariantList ProjectLayerListModel::mapLayers() const {
   return to_list(core::filter_map(
       layers_, [](const ProjectLayer& layer) -> std::optional<QVariant> {
         namespace key = view::project_map_layer;
-        const StationLayer* const stations = stations_of(layer);
-        if (stations == nullptr) {
+        return std::visit(
+            core::Overloaded{
+                [&layer](const StationLayer& stations) {
+                  const io::PropertyName name =
+                      view::project_property(layer.id);
+                  return std::optional<QVariant>{QVariantMap{
+                      {to_qstring(key::property), to_qstring(name.view())},
+                      {to_qstring(key::color),
+                       QVariant::fromValue(LayerColor{stations.set().color})},
+                      {to_qstring(key::shown), layer.shown}}};
+                },
+                [](const MarkLayer&) {  // in shownMarks
+                  return std::optional<QVariant>{};
+                }},
+            layer.content);
+      }));
+}
+
+QStringList ProjectLayerListModel::shownMarks() const {
+  return to_list(core::filter_map(
+      layers_, [](const ProjectLayer& layer) -> std::optional<QString> {
+        if (not layer.shown or marks_of(layer) == nullptr) {
           return std::nullopt;
         }
         const io::PropertyName name = view::project_property(layer.id);
-        return QVariantMap{
-            {to_qstring(key::property), to_qstring(name.view())},
-            {to_qstring(key::color),
-             QVariant::fromValue(LayerColor{stations->set().color})},
-            {to_qstring(key::shown), layer.shown}};
+        return to_qstring(name.view());
       }));
+}
+
+const MarkLayer* ProjectLayerListModel::marks(
+    const view::MarkRef& ref) const noexcept {
+  const ProjectLayer* const layer = find(ref.layer);
+  const MarkLayer* const marks = layer != nullptr ? marks_of(*layer) : nullptr;
+  return marks != nullptr and ref.mark < marks->data()->content.marks.size()
+             ? marks
+             : nullptr;
 }
 
 const ProjectLayer* ProjectLayerListModel::find(
@@ -414,15 +488,46 @@ void ProjectLayerListModel::rejoin_source() {
                             Qt::QueuedConnection);
 }
 
+void ProjectLayerListModel::rejoin_marks() {
+  if (marks_join_due_) {
+    return;
+  }
+  marks_join_due_ = true;
+  QMetaObject::invokeMethod(this, &ProjectLayerListModel::join_marks,
+                            Qt::QueuedConnection);
+}
+
+void ProjectLayerListModel::rejoin_source_of(const ProjectLayer& layer) {
+  std::visit(core::Overloaded{[this](const StationLayer&) { rejoin_source(); },
+                              [this](const MarkLayer&) { rejoin_marks(); }},
+             layer.content);
+}
+
+void ProjectLayerListModel::join_marks() {
+  marks_join_due_ = false;
+  marks_geojson_ = QString::fromStdString(view::mark_source(core::filter_map(
+      layers_,
+      [](const ProjectLayer& layer) -> std::optional<const view::MarkPayload*> {
+        const MarkLayer* const marks = marks_of(layer);
+        return marks != nullptr ? std::optional{&marks->payload()}
+                                : std::nullopt;
+      })));
+  Q_EMIT marksGeoJsonChanged();
+}
+
 void ProjectLayerListModel::join_source() {
   join_due_ = false;
   // A loop: layers and rings side by side, the marks' skipped.
   std::vector<view::SourceLayer> layers;
   for (std::size_t row = 0; row < layers_.size(); ++row) {
-    if (const StationLayer* const stations = stations_of(layers_[row])) {
-      layers.push_back(
-          {.payload = &stations->data()->payload, .rings = rings_[row]});
-    }
+    std::visit(core::Overloaded{[&](const StationLayer& stations) {
+                                  layers.push_back(
+                                      {.payload = &stations.data()->payload,
+                                       .rings = rings_[row]});
+                                },
+                                // They have a source of their own (join_marks).
+                                [](const MarkLayer&) {}},
+               layers_[row].content);
   }
   geojson_ = QString::fromStdString(view::project_source(layers));
   Q_EMIT geoJsonChanged();

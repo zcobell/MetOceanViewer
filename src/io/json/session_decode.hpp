@@ -70,7 +70,7 @@ struct StationsDraft {
   std::vector<core::FileStation> stations;
 };
 struct MarksDraft {
-  MarkUnit unit;
+  core::MarkUnit unit;
   core::ErrorClasses classes;
   core::Intercept intercept;
   std::optional<MarkBand> band;

@@ -18,9 +18,11 @@
 #include <string>
 #include <string_view>
 
+#include "mov/core/hwm.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
 #include "mov/view/compare_mark.hpp"
+#include "mov/view/mark_payload.hpp"
 #include "mov/view/marker.hpp"
 #include "mov/view/station_layer.hpp"
 #include "mov/view/view_scale.hpp"
@@ -99,7 +101,53 @@ inline constexpr view::Pixels glyph_pixel_size = *view::Pixels::make(13);
 /// `circle-stroke-width` at the same stops (marker_stroke_width).
 [[nodiscard]] QJsonArray circle_stroke_width_expression(view::MarkerKind kind);
 
+/// The rim of a high-water mark's disc (docs/phase6-design.md section 4.1),
+/// from the outside in, at a stop of view::mark_radius_stops: a dark edge,
+/// which the map cannot swallow whatever the class's color is, and a light
+/// outline, which parts it from the marks it lies on. A dry mark has neither:
+/// it is a ring of `dry`. All of it is within view::mark_radius.
+struct MarkRim {
+  double edge;
+  double outline;
+  double dry;
+};
+[[nodiscard]] constexpr MarkRim mark_rim(view::StyleZoom zoom) noexcept {
+  const bool small = zoom < *view::StyleZoom::make(8);
+  return small ? MarkRim{.edge = 0.5, .outline = 0.5, .dry = 1.25}
+               : MarkRim{.edge = 0.75, .outline = 1.25, .dry = 2.0};
+}
+
+/// The high-water marks' layers, bottom to top: the discs' edges, under every
+/// disc, then the discs and the dry marks' rings.
+enum class MarkStyleLayer : std::uint8_t { edge, disc };
+
+[[nodiscard]] constexpr std::string_view style_id(
+    MarkStyleLayer layer) noexcept {
+  return layer == MarkStyleLayer::edge ? "hwm-edge" : "hwm";
+}
+inline constexpr std::string_view mark_source_id = "marks";
+
 namespace detail {
+
+/// Whether each mark has a disc of color, or a hollow, inside its rim; and
+/// whether the ring about one, whose stops are the gauge's, meets every stop of
+/// the marks.
+[[nodiscard]] constexpr bool mark_stops_fit() noexcept {
+  return std::ranges::all_of(
+      core::every_hwm_category, [](core::HwmCategory category) {
+        return std::ranges::all_of(
+            view::mark_radius_stops(category),
+            [](const view::RadiusStop& stop) {
+              const MarkRim rim = mark_rim(stop.zoom);
+              const double radius = stop.radius.value();
+              return radius > rim.edge + rim.outline and radius > rim.dry and
+                     std::ranges::contains(
+                         view::radius_stops(view::MarkerKind::gauge), stop.zoom,
+                         &view::RadiusStop::zoom);
+            });
+      });
+}
+static_assert(mark_stops_fit());
 
 /// The circle's own radius (radius less stroke) at every stop of `kind`.
 [[nodiscard]] constexpr bool fill_positive_at_stops(
@@ -204,7 +252,8 @@ inline constexpr std::string_view compare_source_id = "compare";
 /// view::ring_gap, or plus compare_marks_width for a feature with a member's
 /// letter. Round a nest of project rings (view::project_feature::widest) it is
 /// view::project_radius of the outermost that is meant, if that is wider; the
-/// compared stations' rings too.
+/// compared stations' rings too. About a high-water mark
+/// (view::mark_feature::category) it is view::mark_radius.
 [[nodiscard]] QJsonArray ring_radius_expression();
 
 /// `icon-translate` of the letters: at each of the gauge's radius stops, from
@@ -571,6 +620,32 @@ class StationStyle : public QObject {
       const QList<double>& devicePixelRatios, bool dark) const;
   /// The letters' paint: the place beside the station of one at level 0.
   Q_INVOKABLE [[nodiscard]] QJsonObject compareLetterPaint() const;
+
+  // The high-water marks: one source holds every layer's, each feature with its
+  // layer's property and its class (view::mark_feature), and two circle layers
+  // draw them. `shown` is ProjectLayerListModel.shownMarks, the properties of
+  // the layers shown.
+
+  /// style_id(MarkStyleLayer) and the source's.
+  Q_INVOKABLE [[nodiscard]] QString markEdgeLayerId() const;
+  Q_INVOKABLE [[nodiscard]] QString markLayerId() const;
+  Q_INVOKABLE [[nodiscard]] QString markSourceId() const;
+  /// Keeps the marks of the shown layers.
+  Q_INVOKABLE [[nodiscard]] QVariantList markFilter(
+      const QStringList& shown) const;
+  /// Visible while a layer is shown.
+  Q_INVOKABLE [[nodiscard]] QJsonObject markLayout(
+      const QStringList& shown) const;
+  /// The discs' edges, in `color`.
+  Q_INVOKABLE [[nodiscard]] QJsonObject markEdgePaint(
+      const QColor& color) const;
+  /// A disc in its class's color of `classColors` (MapPalette.hwmClasses,
+  /// lowest first) with an outline of `outline`; a dry mark is a ring of `dry`
+  /// round `inside` (transparent but over satellite imagery). As large as
+  /// view::mark_radius, by its class.
+  Q_INVOKABLE [[nodiscard]] QJsonObject markPaint(
+      const QList<QColor>& classColors, const QColor& dry,
+      const QColor& outline, const QColor& inside) const;
 
   // The project layers: one source holds every layer's stations, each
   // feature marked with its layer's property (view::project_property), and

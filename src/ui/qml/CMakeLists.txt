@@ -29,6 +29,7 @@ qt_add_qml_module(
         AlsoHereRow.qml
         AmountField.qml
         BrandMenu.qml
+        ClassesDialog.qml
         CardGrowth.qml
         CardHeading.qml
         CardShown.qml
@@ -54,6 +55,7 @@ qt_add_qml_module(
         HelpMenu.qml
         MacMenuBar.qml
         LagsBehind.qml
+        LinkButton.qml
         Main.qml
         MapAttribution.qml
         MapControls.qml
@@ -61,6 +63,11 @@ qt_add_qml_module(
         MapPointerArea.qml
         MapStationLabel.qml
         MapZoomer.qml
+        MarkHeading.qml
+        MarkLegend.qml
+        MarkPanel.qml
+        MarkSwatch.qml
+        MarksMenu.qml
         NetworkTree.qml
         NetworkTreeRow.qml
         OwnColorDialog.qml

@@ -10,7 +10,8 @@ import MetOceanViewer.Design
 // The Details card (docs/gui-design.md §4.7, §6.6), on the right while a
 // station is selected, and in Compare mode with or without one
 // (docs/chart-design.md §7.3). Its header names what the content is of: the
-// station (StationHeading), or the compared stations (CompareHeading). Beside
+// station (StationHeading), the selected high-water mark (MarkHeading), or the
+// compared stations (CompareHeading). Beside
 // it are buttons that stay in both modes: Compare, with the number of compared
 // stations; Export, which asks for the export dialog; Expand, which asks for the
 // chart over the window, once there is one; and Close, which clears the
@@ -31,19 +32,24 @@ Card {
     id: frame
 
     readonly property bool comparing: frame.comparePanel?.comparing ?? false
+    // The selection is a high-water mark, not a station: only Close is left of
+    // the buttons.
+    readonly property bool marking: !frame.comparing && (frame.markCard?.active ?? false)
 
     required property Selection selection
     required property Details details
     // Compare mode: the frame shows the compared stations. Without a panel
     // there is no such mode, and no button for it.
     property ComparePanel comparePanel: null
+    // The selected high-water mark; null for a frame of stations only.
+    property MarkCard markCard: null
     // The other stations at the selected one's place; null shows none.
     property AlsoHere alsoHere: null
     // The star's favorites; without them the star is disabled.
     property Favorites favorites: null
     // Where the focus goes when Compare mode's or Station mode's content hides
     // with it.
-    readonly property alias modeButton: compareButton
+    readonly property Item modeButton: frame.marking ? closeButton : compareButton
     // There is something to export, or an export to cancel: its button is
     // enabled.
     property bool exportOffered: false
@@ -115,8 +121,18 @@ Card {
             StationHeading {
                 objectName: "stationHeading"
                 Layout.fillWidth: true
-                visible: !frame.comparing
+                visible: !frame.comparing && !frame.marking
                 details: frame.details
+            }
+
+            Loader {
+                Layout.fillWidth: true
+                active: frame.marking
+                visible: frame.marking
+                sourceComponent: MarkHeading {
+                    objectName: "markHeading"
+                    mark: frame.markCard
+                }
             }
 
             Loader {
@@ -137,7 +153,7 @@ Card {
                     id: star
 
                     objectName: "favoriteButton"
-                    visible: !frame.comparing
+                    visible: !frame.comparing && !frame.marking
                     glyph: Icons.star
                     checkable: true
                     // Outline, or filled when the station is a favorite.
@@ -172,7 +188,7 @@ Card {
                     id: compareButton
 
                     objectName: "compareButton"
-                    visible: frame.comparePanel !== null
+                    visible: frame.comparePanel !== null && !frame.marking
                     glyph: Icons.stacked_line_chart
                     checkable: true
                     badge: frame.comparePanel?.count ?? 0
@@ -190,6 +206,7 @@ Card {
 
                 IconButton {
                     objectName: "downloadDataButton"
+                    visible: !frame.marking
                     glyph: Icons.download
                     text: qsTr("Export data")
                     enabled: frame.exportOffered
@@ -198,6 +215,7 @@ Card {
 
                 IconButton {
                     objectName: "expandButton"
+                    visible: !frame.marking
                     glyph: Icons.open_in_full
                     text: qsTr("Expand chart")
                     enabled: frame.expandOffered
@@ -235,7 +253,7 @@ Card {
             id: pinnedSlot
 
             Layout.fillWidth: true
-            visible: pinnedSlot.children.length > 0
+            visible: pinnedSlot.children.length > 0 && !frame.marking
             spacing: Tokens.space2
         }
 

@@ -32,6 +32,7 @@ mov_add_module(
         letter_column.cpp
         map_description.cpp
         mark_content.cpp
+        mark_payload.cpp
         nested_rings.cpp
         network_tree.cpp
         parting_box.cpp

@@ -11,6 +11,9 @@ import QtQuick.Templates as T
 T.TextField {
     id: control
 
+    // What it holds cannot be: its outline says so. Its owner says why, in words.
+    property bool invalid: false
+
     // Focus that came from the keyboard (Tab, Backtab, a shortcut), not a
     // click: a Control's visualFocus, which a TextField lacks.
     readonly property bool visualFocus: control.activeFocus && (control.focusReason === Qt.TabFocusReason || control.focusReason === Qt.BacktabFocusReason || control.focusReason === Qt.ShortcutFocusReason)
@@ -49,5 +52,6 @@ T.TextField {
     background: FieldBackground {
         outlined: control.activeFocus || control.hovered
         ringShown: control.visualFocus
+        invalid: control.invalid
     }
 }

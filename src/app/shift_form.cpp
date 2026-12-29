@@ -27,6 +27,7 @@
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/to_list.hpp"
 #include "mov/app/to_qstring.hpp"
+#include "mov/app/typed_number.hpp"
 #include "mov/core/datum.hpp"
 #include "mov/core/meta.hpp"
 #include "mov/core/overloaded.hpp"
@@ -48,27 +49,6 @@ namespace mov::app {
 namespace {
 
 constexpr double ms_per_hour = 3'600'000.0;
-
-/// The number the user typed, in their locale or with a decimal point; 0 for
-/// nothing. nullopt for what is no number.
-[[nodiscard]] std::optional<double> number_in(QString text) {
-  text = text.trimmed();
-  text.replace(QChar{0x2212}, QLatin1Char{'-'});  // the minus sign
-  if (text.isEmpty()) {
-    return 0.0;
-  }
-  // A loop over two locales. Without group separators: "1.234" is not 1234
-  // where the decimal sign is a comma.
-  for (QLocale locale : {QLocale{}, QLocale::c()}) {
-    locale.setNumberOptions(QLocale::RejectGroupSeparator);
-    bool ok = false;
-    const double value = locale.toDouble(text, &ok);
-    if (ok and std::isfinite(value)) {
-      return value;
-    }
-  }
-  return std::nullopt;
-}
 
 /// The amount a shift adds, in `unit` for a height and as it is otherwise.
 [[nodiscard]] double amount_of(const core::ColumnShift& shift,
@@ -358,7 +338,7 @@ std::expected<std::optional<core::ColumnShift>, QString> ShiftForm::shift_of(
       has and typed.amount == draft_of(stations, column).amount;
   const std::optional<double> amount =
       untouched ? std::optional{amount_of(*has, unit)}
-                : number_in(typed.amount);
+                : typed_number(typed.amount);
   if (not amount) {
     return std::unexpected{
         QStringLiteral("Enter a number, such as 0.12 or -0.12.")};
@@ -383,7 +363,7 @@ std::expected<std::chrono::milliseconds, QString> ShiftForm::later_of(
   if (hours_ == hours_of(stations)) {
     return stations.set().series.later();
   }
-  const std::optional<double> hours = number_in(hours_);
+  const std::optional<double> hours = typed_number(hours_);
   if (not hours) {
     return std::unexpected{
         QStringLiteral("Enter the hours as a number, such as 1 or -0.5.")};

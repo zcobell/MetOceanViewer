@@ -36,9 +36,10 @@ TEST_CASE("a file of marks is told by their number, the dry ones and the box",
   const core::Wet wet{.elevation =
                           core::Length::in(2, core::LengthUnit::meter)};
   const view::MarkContent content{
+      .file = "gustav.csv",
       .marks = {mark(30, -88, wet), mark(29, -87, core::Dry{}),
                 mark(29.5, -89, wet)},
-      .unit = core::LengthUnit::foot};
+      .unit = core::MarkUnit::foot};
   const view::MarkSummary summary = view::summarize(content);
   CHECK(summary.marks == 3);
   CHECK(summary.dry == 1);
@@ -50,7 +51,7 @@ TEST_CASE("a file of marks is told by their number, the dry ones and the box",
 }
 
 TEST_CASE("a file without a mark has no box", "[view][marks]") {
-  CHECK(view::summarize(
-            view::MarkContent{.marks = {}, .unit = core::LengthUnit::foot}) ==
+  CHECK(view::summarize(view::MarkContent{
+            .file = {}, .marks = {}, .unit = core::MarkUnit::foot}) ==
         view::MarkSummary{.marks = 0, .dry = 0, .bounds = std::nullopt});
 }

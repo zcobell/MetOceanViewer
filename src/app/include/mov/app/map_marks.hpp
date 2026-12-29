@@ -14,6 +14,7 @@
 #include "mov/core/geo.hpp"
 #include "mov/core/station.hpp"
 #include "mov/view/compare_slot.hpp"
+#include "mov/view/mark_ref.hpp"
 #include "mov/view/station_ref.hpp"
 
 namespace mov::app {
@@ -22,17 +23,18 @@ class MapCamera;
 class MapPointer;
 class Selection;
 
-/// A station the map marks with a ring and a label (docs/gui-design.md
-/// §5.5), as QML reads it. `shown` is false when there is none: nothing is
-/// selected or hovered, or the station is not in an installed catalog (a
-/// refresh dropped it); the other fields are then empty. Registered for
-/// QML by ui as the value type `stationMark`.
+/// A station or a high-water mark that the map marks with a ring and a label
+/// (docs/gui-design.md §5.5), as QML reads it. `shown` is false when there is
+/// none: nothing is selected or hovered, or the station is not in an installed
+/// catalog (a refresh dropped it); the other fields are then empty. Registered
+/// for QML by ui as the value type `stationMark`.
 struct StationMark {
   Q_GADGET
   Q_PROPERTY(bool shown MEMBER shown FINAL)
   /// Where the station is: the label's coordinate.
   Q_PROPERTY(mov::app::GeoPoint at MEMBER at FINAL)
-  /// Its name, or its id when the catalog has no name.
+  /// Its name, or its id when the catalog has no name; of a high-water mark its
+  /// number and its error ("Mark 74 · +0.55 m", mark_words::label).
   Q_PROPERTY(QString name MEMBER name FINAL)
   /// The ring's source: a GeoJSON FeatureCollection of the one point, or
   /// of none when not shown. A compared station's point has its letter
@@ -69,7 +71,8 @@ struct StationMark {
 /// come back), and once the map settles or shows other types (which stations
 /// lie on the selected one):
 ///
-/// - **The selected and the hovered station** (docs/gui-design.md §5.5): a ring
+/// - **The selected and the hovered station or high-water mark**
+/// (docs/gui-design.md §5.5): a ring
 ///   source and a label each. The hovered one's is not shown while it is the
 ///   selected one, or lies on it (decision 154): its label would hide the
 ///   selected one's, which counts it.
@@ -141,6 +144,9 @@ class MapMarks : public QObject {
   /// neither an installed catalog nor a project layer holds.
   [[nodiscard]] StationMark mark_of(const std::optional<view::StationRef>& ref,
                                     const QJsonObject& properties = {}) const;
+  /// The same of a high-water mark, with its class (view::mark_feature), by
+  /// which the ring has the size of its disc.
+  [[nodiscard]] StationMark mark_of(const view::MarkRef& ref) const;
 
   const Selection& selection_;
   const MapPointer& pointer_;

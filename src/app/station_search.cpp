@@ -104,9 +104,13 @@ using Section = StationListModel::Section;
   });
   if (view::shows_projects(scope)) {
     for (const ProjectLayer& project : projects.layers()) {
-      if (const StationLayer* const stations = stations_of(project)) {
-        out.push_back(&stations->data()->search);
-      }
+      std::visit(core::Overloaded{[&out](const StationLayer& stations) {
+                                    out.push_back(&stations.data()->search);
+                                  },
+                                  [](const MarkLayer&) {
+                                    // A mark has no name to search for.
+                                  }},
+                 project.content);
     }
   }
   return out;

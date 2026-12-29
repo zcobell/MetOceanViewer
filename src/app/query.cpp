@@ -116,7 +116,7 @@ void Query::set_station(view::Relisted<view::StationChoice> station) {
 }
 
 void Query::on_selection_changed() {
-  const std::optional<view::StationRef>& selected = selection_->current();
+  const std::optional<view::StationRef> selected = selection_->station();
   const auto given = std::exchange(next_, std::nullopt);
   set_station(given and view::station_of(*given) == selected
                   ? listed(view::station_choice(*given))
@@ -148,7 +148,7 @@ std::optional<view::Relisted<view::MemberChoice>> Query::saved_choice_of(
 }
 
 void Query::start_with(view::MemberChoice made) {
-  if (view::station_of(made) != selection_->current()) {
+  if (view::station_of(made) != selection_->station()) {
     next_ = std::move(made);
     return;
   }

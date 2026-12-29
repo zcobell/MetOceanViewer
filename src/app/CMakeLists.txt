@@ -76,6 +76,10 @@ mov_add_module(
         locale_country.cpp
         map_camera.cpp
         map_marks.cpp
+        mark_card.cpp
+        mark_classes_form.cpp
+        mark_legend.cpp
+        mark_words.cpp
         map_pointer.cpp
         map_scale.cpp
         map_settings.cpp
@@ -89,6 +93,7 @@ mov_add_module(
         notification_list_model.cpp
         overlap_trial.cpp
         edited_series.cpp
+        position_text.cpp
         project_layer.cpp
         project_layer_list_model.cpp
         provider_layer.cpp
@@ -122,6 +127,7 @@ mov_add_module(
         stations_here.cpp
         timer.cpp
         to_message.cpp
+        typed_number.cpp
         units_form.cpp
         usgs_key.cpp
         usgs_key_setting.cpp
@@ -162,6 +168,9 @@ mov_add_module(
         include/mov/app/layer_color.hpp
         include/mov/app/map_camera.hpp
         include/mov/app/map_marks.hpp
+        include/mov/app/mark_card.hpp
+        include/mov/app/mark_classes_form.hpp
+        include/mov/app/mark_legend.hpp
         include/mov/app/map_pointer.hpp
         include/mov/app/map_scale.hpp
         include/mov/app/map_settings.hpp

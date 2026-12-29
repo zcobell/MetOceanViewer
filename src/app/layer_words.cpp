@@ -407,7 +407,7 @@ QString facts(const QLocale& locale, const ProjectLayer& layer) {
                                           .last = summary.span->last + later}));
           },
           [&locale](const MarkLayer& marks) {
-            const view::MarkSummary summary = view::summarize(*marks.data);
+            const view::MarkSummary& summary = marks.data()->summary;
             const QString count =
                 count_of(locale, summary.marks, QStringLiteral("mark"),
                          QStringLiteral("marks"));

@@ -87,19 +87,21 @@ struct Named {
           });
     }
   });
-  for (const ProjectLayer& layer : sources.projects.layers()) {
-    const StationLayer* const stations = stations_of(layer);
-    if (stations == nullptr) {
-      continue;
-    }
-    for (const view::ProjectStationRef& ref :
-         stations->data()->payload.refs()) {
+  const auto add_stations = [&](const StationLayer& stations) {
+    for (const view::ProjectStationRef& ref : stations.data()->payload.refs()) {
       const StationFacts other = facts_of(sources, ref);
       if (other.at and view::StationRef{ref} != station and
           view::at_one_place(here, {.ref = ref, .name = {}, .at = *other.at})) {
         found.push_back(Named{.ref = ref, .name = other.name});
       }
     }
+  };
+  for (const ProjectLayer& layer : sources.projects.layers()) {
+    std::visit(core::Overloaded{add_stations,
+                                [](const MarkLayer&) {
+                                  // The row compares and opens stations.
+                                }},
+               layer.content);
   }
   std::ranges::stable_sort(found, [](const Named& a, const Named& b) {
     const std::ptrdiff_t rank_a = source_rank(a.ref);
@@ -131,7 +133,7 @@ AlsoHere::AlsoHere(StationSources sources, Selection& selection,
 AlsoHere::~AlsoHere() = default;
 
 void AlsoHere::update() {
-  const std::optional<view::StationRef>& selected = selection_.current();
+  const std::optional<view::StationRef> selected = selection_.station();
   const std::vector<Named> others =
       selected ? others_at(sources_, *selected) : std::vector<Named>{};
   rows_.show(core::to_vector(others | std::views::transform(&Named::ref)));

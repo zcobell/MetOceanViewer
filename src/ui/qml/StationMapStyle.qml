@@ -37,7 +37,8 @@ import MetOceanViewer.Design
 // one circle layer goes above every catalog layer (project_layer_rank,
 // decision 108): one source of every layer's stations, each feature marked
 // with its layer's property, so a layer added or removed changes the data,
-// not the style's parameters. Above every station layer come the marks, over
+// not the style's parameters. The high-water marks lie under it, two circle
+// layers over a source of their own. Above every station layer come the marks, over
 // sources that MapMarks gives: the compared stations' rings, each on its halo
 // (docs/chart-design.md §7.3), the hover ring, the selection ring (§5.5), and
 // the compared stations' letters. ui::CompareLayer says how they lie round one
@@ -56,7 +57,7 @@ Style {
     required property MapSettings mapSettings
     // The ring sources: the hovered, the selected and the compared stations'.
     required property MapMarks mapMarks
-    // The project layers: one source, one circle layer.
+    // The project layers: a source of stations and one of high-water marks.
     required property ProjectLayerListModel projectLayers
     // The window's (DevicePixels.ratioOf), as the plugin draws the map, for
     // the sprites: each is drawn at it, and shown at 1 / the ratio it was
@@ -199,6 +200,10 @@ Style {
             data: Qt.binding(() => root.features(root.projectLayers.geoJson))
         });
         root.add(geoJsonSource, {
+            styleId: expressions.markSourceId(),
+            data: Qt.binding(() => root.features(root.projectLayers.marksGeoJson))
+        });
+        root.add(geoJsonSource, {
             styleId: expressions.compareSourceId(),
             data: Qt.binding(() => root.mapMarks.compared)
         });
@@ -269,6 +274,24 @@ Style {
                 paint: expressions.glyphPaint()
             });
         }
+
+        // The high-water marks, above every catalog layer and under the project
+        // stations' rings (mark_layer_rank): the discs' edges, then the discs and
+        // the dry marks' rings.
+        root.add(circleLayer, {
+            objectName: expressions.markEdgeLayerId(),
+            styleId: expressions.markEdgeLayerId(),
+            source: expressions.markSourceId(),
+            layout: Qt.binding(() => expressions.markLayout(root.projectLayers.shownMarks)),
+            paint: Qt.binding(() => expressions.markEdgePaint(root.marks.hwmEdge))
+        });
+        root.add(circleLayer, {
+            objectName: expressions.markLayerId(),
+            styleId: expressions.markLayerId(),
+            source: expressions.markSourceId(),
+            layout: Qt.binding(() => expressions.markLayout(root.projectLayers.shownMarks)),
+            paint: Qt.binding(() => expressions.markPaint(root.marks.hwmClasses, root.marks.hwmDry, root.marks.markerStroke, root.insideRings))
+        });
 
         // The project layers, above every catalog layer (project_layer_rank,
         // decision 108): each layer's rings in its color, the hidden
@@ -352,6 +375,12 @@ Style {
             styleId: expressions.projectLayerId(),
             expression: Qt.binding(() => expressions.projectFilter(root.projectLayers.mapLayers))
         });
+        for (const id of [expressions.markEdgeLayerId(), expressions.markLayerId()]) {
+            root.add(layerFilter, {
+                styleId: id,
+                expression: Qt.binding(() => expressions.markFilter(root.projectLayers.shownMarks))
+            });
+        }
         for (const layer of layers) {
             const filter = () => layer.filter(root.shown);
             const ids = layer.hasGlyph ? [layer.layerId, layer.glyphLayerId] : [layer.layerId];

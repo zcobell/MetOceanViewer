@@ -10,7 +10,10 @@
 #include <vector>
 
 #include "mov/core/mercator.hpp"
+#include "mov/core/point_index.hpp"
 #include "mov/core/provider/station_type.hpp"
+#include "mov/view/mark_payload.hpp"
+#include "mov/view/mark_ref.hpp"
 #include "mov/view/project_payload.hpp"
 #include "mov/view/ring_step.hpp"
 #include "mov/view/station_layer.hpp"
@@ -18,8 +21,8 @@
 #include "mov/view/station_ref.hpp"
 #include "mov/view/view_scale.hpp"
 
-/// Which station the pointer is on, and which others lie under it
-/// (docs/gui-design.md section 5.3, S6 and decision 154).
+/// Which station or mark the pointer is on, and which other stations lie under
+/// it (docs/gui-design.md section 5.3, S6 and decision 154).
 ///
 /// The caller (app::MapPointer) builds the PickLayers for each pick from the
 /// layers that are visible at that moment, and does not keep them: they
@@ -48,7 +51,16 @@ struct ProjectPickLayer {
   std::span<const RingPlace> rings{};
 };
 
-using PickLayer = std::variant<CatalogPickLayer, ProjectPickLayer>;
+/// A visible layer of high-water marks: every mark is drawn, at
+/// mark_layer_rank, as large as its category says (mark_radius).
+struct MarkPickLayer {
+  /// Of the payload's marks, in their order.
+  const core::PointIndex& index;
+  const MarkPayload& payload;
+};
+
+using PickLayer =
+    std::variant<CatalogPickLayer, ProjectPickLayer, MarkPickLayer>;
 
 /// The pick tolerance, for a click and for hover alike: a pointer this
 /// near a marker's center selects it when it hits no marker. Callers pass
@@ -56,22 +68,23 @@ using PickLayer = std::variant<CatalogPickLayer, ProjectPickLayer>;
 /// (docs/gui-design.md section 9).
 inline constexpr Pixels pick_tolerance = *Pixels::make(8.0);
 
-/// The station under `pointer`, in a view of `scale`, over `layers` in any
-/// order: pick ranks them by rank_of (project layers at project_layer_rank,
-/// in the order given). Distances are on the Mercator plane, the shorter
+/// What is under `pointer`, in a view of `scale`, over `layers` in any order:
+/// pick ranks them by rank_of (project layers at project_layer_rank and layers
+/// of marks at mark_layer_rank, in the order given). A mark is a station in
+/// what follows. Distances are on the Mercator plane, the shorter
 /// way round across the antimeridian, as the map draws markers.
 /// 1. A hit is a station whose drawn disc (marker_radius of its layer's
-///    marker at scale.zoom(), or project_radius of its ring) holds the
-///    pointer, edge included. The first layer by (rank, position in
+///    marker at scale.zoom(), project_radius of its ring, or mark_radius) holds
+///    the pointer, edge included. The first layer by (rank, position in
 ///    `layers`) with a hit wins, and in it the hit by (distance, position in
 ///    the payload). Of nested rings the innermost that holds the pointer
 ///    wins, since its layer is the first of theirs.
 /// 2. With no hit, the station by (distance, rank, position in `layers`,
 ///    position in the payload) within `tolerance` of its center wins.
 /// nullopt when neither finds one.
-[[nodiscard]] std::optional<StationRef> pick(std::span<const PickLayer> layers,
-                                             core::MercatorPoint pointer,
-                                             ViewScale scale, Pixels tolerance);
+[[nodiscard]] std::optional<Selected> pick(std::span<const PickLayer> layers,
+                                           core::MercatorPoint pointer,
+                                           ViewScale scale, Pixels tolerance);
 
 /// How far apart two markers' centers may be, beside the difference of their
 /// radii, for the markers to lie on each other: less than this, and too
@@ -99,6 +112,9 @@ struct StationHere {
 /// is mutual, but does not chain: A and C may each lie on B and not on each
 /// other. By layer from the top, then by position in the payload; the layers
 /// rank as in pick.
+///
+/// High-water marks are no stations: they are not in the list, and their layers
+/// do not count in StationHere::layer.
 ///
 /// `place` is where `station` is. A `station` that no layer draws (its type
 /// is hidden) leads the list, and counts as a gauge.

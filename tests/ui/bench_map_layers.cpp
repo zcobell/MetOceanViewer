@@ -26,6 +26,8 @@
 //    thread, then the phase's line and the first frame after the install;
 //  - filter_<n>: a type switched off and on, with the time from the
 //    switch to the swap of the first frame after it (the visible change);
+//  - marks_<added|reclassified|hidden|shown>, pan_marks: a layer of 20,000
+//    high-water marks, the call on the GUI thread and the first frame after it;
 //  - theme: light to dark, which reloads the basemap and every layer;
 //  - pan_no_station_style: the station Style's parameters cleared
 //    (Style.clearParameters), the basemap alone;
@@ -70,13 +72,17 @@
 #include <utility>
 #include <vector>
 
+#include "../app/mark_fixtures.hpp"
 #include "frame_log.hpp"
 #include "maplibre_provider.hpp"
 #include "mov/app/app_services.hpp"
 #include "mov/app/app_state.hpp"
 #include "mov/app/appearance.hpp"
+#include "mov/app/project_layer.hpp"
+#include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/provider_layer.hpp"
 #include "mov/app/station_layers.hpp"
+#include "mov/core/hwm.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
 #include "mov/fetch/policy.hpp"
@@ -355,6 +361,51 @@ TEST_CASE("the station layers' cost to the GUI thread and MapLibre",
     log.report(std::format("filter_{}", i), from, log.now());
     report_first_frame(log, std::format("filter_{}_off", i), off);
     report_first_frame(log, std::format("filter_{}_on", i), on);
+  }
+
+  // ---- 20,000 high-water marks, some 8,000 of them in view ---------------
+  // Added, sorted into other classes, hidden and shown, and panned.
+  {
+    using Clock = std::chrono::steady_clock;
+    const auto metres = mov::test::app::metres;
+    std::vector<mov::core::HighWaterMark> marks;
+    marks.reserve(20'000);
+    for (int i = 0; i < 20'000; ++i) {
+      marks.push_back(mov::test::app::mark_at(
+          {.lat = 38.5 + ((i % 100) * 0.01),
+           .lon = -76.25 + ((i / 100) * 0.0075)},
+          i % 9 == 0 ? std::nullopt : std::optional{0.77 + ((i % 41) * 0.1)}));
+    }
+    mov::app::ProjectLayerListModel& projects = *state.projectLayers();
+    mov::app::MarkLayer layer =
+        mov::test::app::mark_layer(projects.reserve_id(), std::move(marks));
+    mov::core::ErrorClasses::Breaks breaks{};
+    std::ranges::copy(layer.payload().classes().breaks(), breaks.begin());
+    breaks.front() = metres(-1.8);
+    auto edited =
+        layer.classified(mov::core::ErrorClasses::make(breaks).value());
+    REQUIRE(edited);
+    const auto timed = [&log](const std::string& phase, const auto& change) {
+      const qint64 from = log.mark();
+      const auto began = Clock::now();
+      change();
+      const double took = Ms{Clock::now() - began}.count();
+      const qint64 changed = log.now();
+      idle(1500ms);
+      std::cout << std::format("{{\"phase\":\"{}\",\"call_ms\":{:.1f}}}\n",
+                               phase, took);
+      log.report(phase, from, log.now());
+      report_first_frame(log, phase + "_first_frame", changed);
+    };
+    timed("marks_added",
+          [&] { projects.add(QStringLiteral("marks"), std::move(layer)); });
+    timed("marks_reclassified",
+          [&] { projects.set_marks(*std::move(edited)); });
+    timed("marks_hidden", [&] { projects.setShown(0, false); });
+    timed("marks_shown", [&] { projects.setShown(0, true); });
+    pan_phase("pan_marks");
+    projects.remove(0);
+    idle(1s);
   }
 
   // ---- theme switch: the basemap's style reloads, every layer with it ----

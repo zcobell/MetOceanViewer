@@ -55,8 +55,8 @@ inline constexpr std::array datum_by_tokens{
                             .token = "run"},
     TokenRow<DatumPickedBy>{.value = DatumPickedBy::user, .token = "user"}};
 inline constexpr std::array mark_unit_tokens{
-    TokenRow<MarkUnit>{.value = MarkUnit::meter, .token = "m"},
-    TokenRow<MarkUnit>{.value = MarkUnit::foot, .token = "ft"}};
+    TokenRow<core::MarkUnit>{.value = core::MarkUnit::meter, .token = "m"},
+    TokenRow<core::MarkUnit>{.value = core::MarkUnit::foot, .token = "ft"}};
 inline constexpr std::array intercept_tokens{
     TokenRow<core::Intercept>{.value = core::Intercept::free, .token = "free"},
     TokenRow<core::Intercept>{.value = core::Intercept::through_origin,

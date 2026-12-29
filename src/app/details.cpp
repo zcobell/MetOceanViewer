@@ -27,6 +27,7 @@
 #include "mov/app/displayed.hpp"
 #include "mov/app/layer_color.hpp"
 #include "mov/app/message.hpp"
+#include "mov/app/position_text.hpp"
 #include "mov/app/saved_answers.hpp"
 #include "mov/app/station_facts.hpp"
 #include "mov/core/geo.hpp"
@@ -41,15 +42,6 @@
 namespace mov::app {
 
 namespace {
-
-/// "30.404° N, 87.211° W".
-[[nodiscard]] QString position_text(const core::Location& at) {
-  return QStringLiteral("%1° %2, %3° %4")
-      .arg(std::abs(at.lat()), 0, 'f', 3)
-      .arg(at.lat() < 0 ? QLatin1Char('S') : QLatin1Char('N'))
-      .arg(std::abs(at.lon()), 0, 'f', 3)
-      .arg(at.lon() < 0 ? QLatin1Char('W') : QLatin1Char('E'));
-}
 
 /// How long ago data arrived, which is `age`: "Updated 3 min ago".
 [[nodiscard]] QString age_text(std::chrono::milliseconds age) {
@@ -151,7 +143,7 @@ void Details::on_outcome(FetchGeneration /*generation*/,
           [this](const Idle&) { set_state(Empty{}); },
           [this](const InMemory& memory) { show_project(memory.station); },
           [this](const Fetched& fetched) {
-            const auto& station = selection_->current();
+            const auto station = selection_->station();
             const auto& sent = fetch_->sent();  // what these series answer
             const auto requested = core::range_at(
                 query_->request().range, sent ? sent->now : clock_->now());
@@ -241,7 +233,7 @@ void Details::on_cancelled() {
 }
 
 void Details::on_restored(const Restored& restored) {
-  const auto& station = selection_->current();
+  const auto station = selection_->station();
   if (not station) {
     set_state(Empty{});  // unreachable: no question without a selection
     return;
@@ -529,7 +521,7 @@ bool Details::canShowSaved() const {
 Severity::Level Details::severity() const { return severity_of(state_); }
 
 StationFacts Details::header() const {
-  const auto& current = selection_->current();
+  const auto current = selection_->station();
   if (not current) {
     return {};
   }

@@ -10,6 +10,7 @@
 #include <QModelIndex>
 #include <QObject>
 #include <QString>
+#include <QStringList>
 #include <QVariant>
 #include <QVariantList>
 #include <cstdint>
@@ -26,6 +27,7 @@
 #include "mov/core/unit_system.hpp"
 #include "mov/view/layer_color.hpp"
 #include "mov/view/layer_id.hpp"
+#include "mov/view/mark_ref.hpp"
 #include "mov/view/palette.hpp"
 #include "mov/view/ring_step.hpp"
 #include "mov/view/station_ref.hpp"
@@ -66,6 +68,13 @@ class ProjectLayerListModel : public QAbstractListModel {
   /// layer's feature property ("layer_7"), its color (LayerColor) and whether
   /// it is shown: what the map's style needs. A layer of marks has none.
   Q_PROPERTY(QVariantList mapLayers READ mapLayers NOTIFY layersChanged FINAL)
+  /// Every layer's high-water marks, as one FeatureCollection of its own; each
+  /// feature has its layer's view::project_property and its class
+  /// (view::mark_feature).
+  Q_PROPERTY(
+      QString marksGeoJson READ marksGeoJson NOTIFY marksGeoJsonChanged FINAL)
+  /// The feature property of each layer of marks that is shown.
+  Q_PROPERTY(QStringList shownMarks READ shownMarks NOTIFY layersChanged FINAL)
 
  public:
   enum Role : int {
@@ -85,12 +94,16 @@ class ProjectLayerListModel : public QAbstractListModel {
     ShownRole,
     /// Zoom to has a box to go to (the layer is not empty).
     CanZoomRole,
-    /// It is a layer of stations: it has a role, a color, units and a shift.
+    /// It is a layer of stations: it has a role, a color, units and a shift. If
+    /// not, it is one of high-water marks: it has classes and a legend.
     HasStationsRole,
     /// It is used as a model run, not as observations.
     IsModelRole,
     /// Its shift, for the menu: "+0.12 m"; empty without one.
     ShiftRole,
+    /// Its legend, a list of MarkLegendRow, in the display units; empty for a
+    /// layer of stations.
+    LegendRole,
   };
   Q_ENUM(Role)
 
@@ -114,8 +127,7 @@ class ProjectLayerListModel : public QAbstractListModel {
   /// built for, and no layer has it. Emits layersChanged(); the map's source
   /// follows on the next turn.
   void add(QString name, StationLayer layer);
-  /// The same of a layer of marks, whose data know no id.
-  void add(view::LayerId id, QString name, MarkLayer layer);
+  void add(QString name, MarkLayer layer);
   /// The same of the stations of a file, as observations, in the next_color(),
   /// their series as they were read.
   void add(QString name, std::shared_ptr<const StationContent> data);
@@ -149,14 +161,22 @@ class ProjectLayerListModel : public QAbstractListModel {
   /// to do, and no error, without such a layer of stations.
   [[nodiscard]] std::expected<void, core::SettingsError> set_series(
       view::LayerId layer, core::SeriesSettings::Fields series);
-  /// The units the rows' texts are in.
+  /// Gives the layer that `marks` are of the classes they are in, on the map
+  /// and in the legend at once: marksGeoJsonChanged(), then layersChanged().
+  /// Nothing when the layer is gone. `marks` come from its
+  /// MarkLayer::classified.
+  void set_marks(MarkLayer marks);
+  /// The units the rows' texts are in: unitsChanged().
   void set_units(core::UnitSystem units);
+  [[nodiscard]] core::UnitSystem units() const noexcept { return units_; }
 
   [[nodiscard]] int count() const noexcept {
     return static_cast<int>(layers_.size());
   }
   [[nodiscard]] QString geoJson() const { return geojson_; }
   [[nodiscard]] QVariantList mapLayers() const;
+  [[nodiscard]] QString marksGeoJson() const { return marks_geojson_; }
+  [[nodiscard]] QStringList shownMarks() const;
 
   /// The layers, in row order.
   [[nodiscard]] std::span<const ProjectLayer> layers() const noexcept {
@@ -168,6 +188,9 @@ class ProjectLayerListModel : public QAbstractListModel {
   /// position is always within its layer: the layer never changes).
   [[nodiscard]] const core::FileStation* station(
       const view::ProjectStationRef& ref) const noexcept;
+  /// The layer of the mark `ref` names; null when it is gone, or has no such
+  /// mark.
+  [[nodiscard]] const MarkLayer* marks(const view::MarkRef& ref) const noexcept;
   /// The rings of `layer`'s stations as they are drawn; empty while each
   /// stands alone, and for a layer that is hidden or not there.
   [[nodiscard]] std::span<const view::RingPlace> rings(
@@ -176,9 +199,13 @@ class ProjectLayerListModel : public QAbstractListModel {
  Q_SIGNALS:
   void countChanged();
   void geoJsonChanged();
-  /// A layer came, went, was shown or hidden, or has another name or color:
+  void marksGeoJsonChanged();
+  /// A layer came, went, was shown or hidden, or has another name, color or
+  /// other classes:
   /// QML's style, and C++'s pick, search, marks and Details.
   void layersChanged();
+  /// units() are others.
+  void unitsChanged();
   /// What `layer` is used as, or what its series are, changed: another role,
   /// statement or shift. Whoever shows its series shows them again.
   void settingsChanged(mov::view::LayerId layer);
@@ -204,10 +231,14 @@ class ProjectLayerListModel : public QAbstractListModel {
   void tell_rings(bool changed);
   /// Works the nested rings out again; whether one is another now.
   bool nest();
-  /// Joins the source again on the next turn, once for every change made
-  /// in this one.
+  /// Joins the stations' source, or the marks', again on the next turn, once
+  /// for every change made in this one.
   void rejoin_source();
+  void rejoin_marks();
   void join_source();
+  void join_marks();
+  /// The one that `layer` is in.
+  void rejoin_source_of(const ProjectLayer& layer);
 
   std::vector<ProjectLayer> layers_;
   /// One for each layer.
@@ -217,6 +248,8 @@ class ProjectLayerListModel : public QAbstractListModel {
   QString geojson_;
   /// A join is due on the next turn.
   bool join_due_ = false;
+  QString marks_geojson_;
+  bool marks_join_due_ = false;
 };
 
 }  // namespace mov::app

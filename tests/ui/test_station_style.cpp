@@ -25,14 +25,17 @@
 #include <cmath>
 #include <cstddef>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <utility>
 
+#include "mov/core/hwm.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
 #include "mov/test/must.hpp"
 #include "mov/ui/map/station_style.hpp"
+#include "mov/view/mark_payload.hpp"
 #include "mov/view/marker.hpp"
 #include "mov/view/network_table.hpp"
 #include "mov/view/parting_box.hpp"
@@ -363,9 +366,10 @@ TEST_CASE("a layer's style ids are its provider's and its marker's",
 namespace {
 
 /// What a mark's radius at a zoom stop is about a station that stands alone,
-/// or about a gauge: the last of ["match", ["get", "widest_ring"], ...].
+/// or about a gauge: the last of ["match", ["get", "widest_ring"], ...], which
+/// is the last of ["case", ["has", "hwm_dry"], ...], a high-water mark's.
 [[nodiscard]] QJsonValue otherwise(const QJsonValue& at_stop) {
-  const QJsonArray match = at_stop.toArray();
+  const QJsonArray match = at_stop.toArray().last().toArray();
   REQUIRE(match.size() == 7);
   CHECK(match.at(0) == "match");
   CHECK(compact(match.at(1).toArray()) == R"(["get","widest_ring"])");
@@ -387,7 +391,7 @@ TEST_CASE("a mark goes round the outermost ring of a nest",
   qsizetype at = 3;
   for (const auto& stop : mov::view::radius_stops(MarkerKind::gauge)) {
     CAPTURE(stop.zoom.value());
-    const QJsonArray match = radius.at(at + 1).toArray();
+    const QJsonArray match = radius.at(at + 1).toArray().last().toArray();
     for (const int step : {1, 2}) {
       CHECK(match.at(2 * step) == step);
       const auto ring =
@@ -460,6 +464,127 @@ TEST_CASE("the project layers' colors and filter", "[station-style]") {
   CHECK(compact(QJsonArray::fromVariantList(style.projectFilter(layers))) ==
         R"(["all",["!",["has","undrawn"]],)"
         R"(["any",["has","layer_1"],["has","layer_3"]]])");
+}
+
+namespace {
+
+/// What `category` takes at the stop whose expression is `at_stop`:
+/// ["case", ["has", "hwm_dry"], dry's, ["has", "hwm_0"], ..., others'].
+[[nodiscard]] QJsonValue of_category(const QJsonValue& at_stop,
+                                     mov::core::HwmCategory category) {
+  const QJsonArray cases = at_stop.toArray();
+  REQUIRE(std::cmp_equal(cases.size(),
+                         2 + (2 * mov::core::every_hwm_category.size())));
+  CHECK(cases.at(0) == "case");
+  const qsizetype at = 1 + (2 * static_cast<qsizetype>(category));
+  const std::string name{mov::view::mark_feature::category(category)};
+  CHECK(compact(cases.at(at).toArray()).toStdString() ==
+        R"(["has",")" + name + R"("])");
+  return cases.at(at + 1);
+}
+
+/// Ends of the ramp and what is not on it, as MapPalette gives them.
+[[nodiscard]] QList<QColor> eight_colors() {
+  QList<QColor> colors;
+  for (int i = 0; i < 8; ++i) {
+    colors.push_back(QColor{10 * i, 0, 0});
+  }
+  return colors;
+}
+
+}  // namespace
+
+// docs/phase6-design.md §4.1.
+TEST_CASE("a mark's disc, outline and edge are as wide as pick takes it to be",
+          "[station-style][marks]") {
+  using mov::core::HwmCategory;
+  const StationStyle style;
+  const QJsonObject paint =
+      style.markPaint(eight_colors(), Qt::gray, Qt::white, Qt::transparent);
+  const QJsonArray radius = paint["circle-radius"].toArray();
+  const QJsonArray strokes = paint["circle-stroke-width"].toArray();
+  const QJsonArray edges =
+      style.markEdgePaint(Qt::darkGray)["circle-radius"].toArray();
+  for (const HwmCategory category : mov::core::every_hwm_category) {
+    CAPTURE(mov::view::mark_feature::category(category));
+    qsizetype at = 3;
+    for (const auto& stop : mov::view::mark_radius_stops(category)) {
+      CAPTURE(stop.zoom.value());
+      CHECK(radius.at(at).toDouble() == stop.zoom.value());
+      const double drawn = of_category(radius.at(at + 1), category).toDouble() +
+                           of_category(strokes.at(at + 1), category).toDouble();
+      const double edge = of_category(edges.at(at + 1), category).toDouble();
+      if (category == HwmCategory::dry) {
+        CHECK(drawn == Catch::Approx(stop.radius.value()));
+        CHECK(edge == 0.0);
+      } else {
+        CHECK(edge == stop.radius.value());
+        CHECK(drawn == Catch::Approx(stop.radius.value() -
+                                     mov::ui::mark_rim(stop.zoom).edge));
+      }
+      at += 2;
+    }
+    CHECK(at == radius.size());
+  }
+}
+
+TEST_CASE("a mark has its class's color, and a dry one is an empty ring",
+          "[station-style][marks]") {
+  using mov::core::HwmCategory;
+  const StationStyle style;
+  const QJsonObject paint =
+      style.markPaint(eight_colors(), Qt::gray, Qt::white, Qt::transparent);
+  const QJsonValue fill = paint["circle-color"];
+  const QJsonValue stroke = paint["circle-stroke-color"];
+  CHECK(of_category(fill, HwmCategory::dry) == "rgba(0, 0, 0, 0)");
+  CHECK(of_category(stroke, HwmCategory::dry) == mov::ui::css(Qt::gray));
+  for (const HwmCategory category :
+       mov::core::every_hwm_category | std::views::drop(1)) {
+    const std::size_t index = mov::test::must(mov::core::class_index(category));
+    CHECK(of_category(fill, category) ==
+          mov::ui::css(eight_colors().at(static_cast<qsizetype>(index))));
+    CHECK(of_category(stroke, category) == mov::ui::css(Qt::white));
+  }
+  // Fewer colors than classes: nothing, not another class's.
+  CHECK(of_category(style.markPaint({}, Qt::gray, Qt::white,
+                                    Qt::transparent)["circle-color"],
+                    mov::core::every_hwm_category.back()) ==
+        "rgba(0, 0, 0, 0)");
+}
+
+TEST_CASE("the marks of the shown layers are drawn", "[station-style][marks]") {
+  const StationStyle style;
+  const QStringList shown{QStringLiteral("layer_2"), QStringLiteral("layer_9")};
+  CHECK(compact(QJsonArray::fromVariantList(style.markFilter(shown))) ==
+        R"(["any",["has","layer_2"],["has","layer_9"]])");
+  CHECK(compact(QJsonArray::fromVariantList(style.markFilter({}))) ==
+        R"(["any"])");
+  CHECK(compact(style.markLayout(shown)) == R"({"visibility":"visible"})");
+  CHECK(compact(style.markLayout({})) == R"({"visibility":"none"})");
+}
+
+TEST_CASE("a ring goes round a mark's own disc", "[station-style][marks]") {
+  using mov::core::HwmCategory;
+  const QJsonArray radius = mov::ui::ring_radius_expression();
+  qsizetype at = 3;
+  for (const auto& stop :
+       mov::view::radius_stops(mov::view::MarkerKind::gauge)) {
+    CAPTURE(stop.zoom.value());
+    for (const HwmCategory category : mov::core::every_hwm_category) {
+      const double drawn = mov::view::mark_radius(category, stop.zoom).value();
+      // ["case", ["has", "letter"], a member's, r]: a mark is no member.
+      CHECK(of_category(radius.at(at + 1), category)
+                .toArray()
+                .last()
+                .toDouble() ==
+            Catch::Approx(drawn + mov::view::ring_gap.value()));
+      // Within the largest marker's: the labels keep clear of both.
+      CHECK(drawn <= mov::view::radius_stops(mov::view::MarkerKind::gauge)
+                         .back()
+                         .radius.value());
+    }
+    at += 2;
+  }
 }
 
 TEST_CASE("a ring sits outside the largest marker", "[station-style]") {

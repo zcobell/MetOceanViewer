@@ -51,15 +51,52 @@ const StationLayer* stations_of(const ProjectLayer& layer) {
   return std::get_if<StationLayer>(&layer.content);
 }
 
+const MarkLayer* marks_of(const ProjectLayer& layer) {
+  return std::get_if<MarkLayer>(&layer.content);
+}
+
+MarkLayer::Build MarkLayer::make(view::LayerId id, view::MarkContent content,
+                                 core::ErrorClasses classes) noexcept {
+  auto task = [&]() -> Build {
+    core::PointIndex index = core::PointIndex::build(core::to_vector(
+        content.marks | std::views::transform(&core::HighWaterMark::location)));
+    const view::MarkSummary summary = view::summarize(content);
+    auto payload = std::make_shared<const view::MarkPayload>(
+        view::hwm_payload(id, content.marks, classes));
+    return MarkLayer{
+        std::make_shared<const MarkData>(MarkData{.id = id,
+                                                  .content = std::move(content),
+                                                  .summary = summary,
+                                                  .index = std::move(index)}),
+        std::move(payload)};
+  };
+  auto on_throw = [](fetch::Thrown thrown) noexcept -> Build {
+    return std::unexpected{thrown};
+  };
+  return fetch::guarded(task, on_throw);
+}
+
+MarkLayer::Build MarkLayer::classified(
+    core::ErrorClasses classes) const noexcept {
+  auto task = [&]() -> Build {
+    return MarkLayer{
+        data_, std::make_shared<const view::MarkPayload>(view::hwm_payload(
+                   data_->id, data_->content.marks, classes))};
+  };
+  auto on_throw = [](fetch::Thrown thrown) noexcept -> Build {
+    return std::unexpected{thrown};
+  };
+  return fetch::guarded(task, on_throw);
+}
+
 std::optional<view::GeoBounds> bounds_of(const ProjectLayer& layer) {
-  return std::visit(
-      core::Overloaded{[](const StationLayer& stations) {
-                         return stations.data()->summary.bounds;
-                       },
-                       [](const MarkLayer& marks) {
-                         return view::summarize(*marks.data).bounds;
-                       }},
-      layer.content);
+  return std::visit(core::Overloaded{[](const StationLayer& stations) {
+                                       return stations.data()->summary.bounds;
+                                     },
+                                     [](const MarkLayer& marks) {
+                                       return marks.data()->summary.bounds;
+                                     }},
+                    layer.content);
 }
 
 StationContentBuild build_station_content(

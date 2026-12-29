@@ -75,17 +75,17 @@ void Favorites::toggle(const view::StationRef& ref) {
 }
 
 bool Favorites::selectedIsFavorite() const {
-  const auto& ref = selection_.current();
+  const auto ref = selection_.station();
   return ref and contains(*ref);
 }
 
 bool Favorites::selectedCanBeFavorite() const {
-  const auto& ref = selection_.current();
+  const auto ref = selection_.station();
   return ref and view::saved_station_of(*ref).has_value();
 }
 
 void Favorites::toggleSelected() {
-  if (const auto& ref = selection_.current()) {
+  if (const auto ref = selection_.station()) {
     toggle(*ref);
   }
 }
@@ -105,7 +105,7 @@ Recents::Recents(SettingsStore& settings, const Selection& selection,
 Recents::~Recents() = default;
 
 void Recents::record() {
-  const auto& ref = selection_.current();
+  const auto ref = selection_.station();
   if (not ref) {
     return;
   }
