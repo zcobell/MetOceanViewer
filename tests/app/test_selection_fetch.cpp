@@ -19,6 +19,7 @@
 #include <catch2/generators/catch_generators.hpp>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <format>
 #include <functional>
 #include <memory>
@@ -26,6 +27,7 @@
 #include <random>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -270,12 +272,18 @@ const fetch::Fetched<V>* fetched_value(const Record& record) {
       10s);
 }
 
-/// Has the query ask for days that ended 3 h ago: the providers keep what they
+/// Asks the query for `length` until 3 h ago: the providers keep what they
 /// fetched of them.
-void choose_days_long_over(Rig& rig) {
+mov::app::Query::RangeOutcome ask_long_over(Rig& rig,
+                                            std::chrono::hours length) {
   const auto ms = [](core::Time t) { return t.time_since_epoch().count(); };
-  REQUIRE(rig.query.setCustomRange(ms(test_now() - 27h), ms(test_now() - 3h)) ==
-          mov::app::Query::RangeOutcome::Accepted);
+  const core::Time end = test_now() - 3h;
+  return rig.query.setCustomRange(ms(end - length), ms(end));
+}
+
+/// The same for a day, and runs the restart.
+void choose_days_long_over(Rig& rig) {
+  REQUIRE(ask_long_over(rig, 24h) == mov::app::Query::RangeOutcome::Accepted);
   rig.turn();
 }
 
@@ -788,12 +796,19 @@ TEST_CASE("USGS: series from the cache, data a job, then a reselection",
 
 namespace {
 
+/// What the stress chooses its ranges from.
+enum class Ranges : std::uint8_t {
+  until_now,  ///< the presets, of which the providers keep nothing
+  long_over,  ///< a day and two days, which they keep
+};
+
 /// Reselects, cancels, retries, and opens another session or shows its answers,
 /// `count` times at random moments (0 to 3
 /// ms apart; a restart's turn is sometimes skipped, so changes coalesce),
 /// then lets the last fetch end.
 void stress(Rig& rig, int count, unsigned delay_seed = 0,
-            const std::vector<SharedAnswer>& answers = {}) {
+            const std::vector<SharedAnswer>& answers = {},
+            Ranges ranges = Ranges::until_now) {
   const std::vector<view::StationRef> stations{pensacola(), panama_city(),
                                                buoy(), river()};
   const auto seed = std::random_device{}();
@@ -831,7 +846,11 @@ void stress(Rig& rig, int count, unsigned delay_seed = 0,
         rig.fetch->ask_network();
         break;
       case 2:
-        rig.query.chooseRange(static_cast<int>(which(rng) % 3));
+        if (ranges == Ranges::long_over) {
+          std::ignore = ask_long_over(rig, which(rng) % 2 == 0 ? 24h : 48h);
+        } else {
+          rig.query.chooseRange(static_cast<int>(which(rng) % 3));
+        }
         break;
       case 3:
         rig.saved.replace(which(rng) == 0 ? std::vector<SharedAnswer>{}
@@ -903,14 +922,28 @@ TEST_CASE("the selection's fetch reselected at random points: jobs",
 
 TEST_CASE("the selection's fetch reselected at random points: cache hits",
           "[.][stress][app][selection_fetch]") {
-  // Each station's default request fetched once first: then nearly every
-  // fetch is a cache hit, finished on the Network's thread.
+  // Each station's requests fetched once first: then every fetch but a retry
+  // is a cache hit, finished on the Network's thread.
   Rig rig{answer};
   for (const auto& station : {pensacola(), panama_city(), buoy(), river()}) {
     rig.select(station);
     REQUIRE(rig.settle());
+    for (const auto length : {48h, 24h}) {
+      REQUIRE(ask_long_over(rig, length) ==
+              mov::app::Query::RangeOutcome::Accepted);
+      rig.turn();
+      REQUIRE(rig.settle());
+    }
   }
-  stress(rig, 400);
+  rig.record.outcomes.clear();
+  stress(rig, 400, 0, {}, Ranges::long_over);
+  const auto is_hit = [](const SelectionOutcome& o) {
+    const auto* const f = std::get_if<Fetched>(&o);
+    return f != nullptr and
+           std::visit([](const auto& v) { return v.cached_at.has_value(); },
+                      f->raw());
+  };
+  CHECK(std::ranges::count_if(rig.record.outcomes, is_hit) >= 20);
 }
 
 TEST_CASE("the selection's fetch reselected at random points: a session",
