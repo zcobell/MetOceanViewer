@@ -490,4 +490,31 @@ ValueTicks value_ticks(PlotRange range, TickSpace space) noexcept {
                          .notation = notation_for(step, m.first, count)}};
 }
 
+std::optional<WholeSteps> on_whole_steps(
+    std::optional<core::ValueRange> visible, std::size_t intervals) noexcept {
+  const std::optional<PlotRange> padded = autoscale(visible);
+  if (not visible or not padded) {
+    return std::nullopt;
+  }
+  const TickSpace space{.extent_px = static_cast<double>(intervals),
+                        .min_spacing_px = 1.0};
+  const Step step = choose_step(*padded, space);
+  // Finite: the quotients are at most max_tick_index.
+  const double first = std::floor(visible->min / step.value);
+  const double last = std::ceil(visible->max / step.value);
+  const double lo = first * step.value;
+  const double hi = last * step.value;
+  if (not core::is_finite(lo) or not core::is_finite(hi) or lo > visible->min or
+      visible->max > hi or not wide_enough(lo, hi)) {
+    return WholeSteps{.range = *padded, .ticks = value_ticks(*padded, space)};
+  }
+  const Multiples m = multiples_inside(lo, hi, step.value);
+  return WholeSteps{.range = PlotRange{lo, hi},
+                    .ticks = ValueTicks{ValueTicks::Fields{
+                        .step = step.value,
+                        .first = m.first,
+                        .count = m.count(),
+                        .notation = notation_for(step, m.first, m.count())}}};
+}
+
 }  // namespace mov::view

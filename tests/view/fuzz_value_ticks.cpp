@@ -206,6 +206,16 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data,
   check_range(*range);
   require(range->contains(a) and range->contains(b));
   check_ticks(*range, space);
+  // A plot's, which ends on whole steps.
+  const auto whole = view::on_whole_steps(
+      mov::core::ValueRange{.min = a, .max = b}, tick_intervals(space));
+  require(whole.has_value());
+  check_range(whole->range);
+  require(whole->range.contains(a) and whole->range.contains(b));
+  check_ticks(whole->range, space);
+  require(std::ranges::all_of(whole->ticks.values(), [&whole](double tick) {
+    return whole->range.contains(tick);
+  }));
   // The first pane's headroom (K23), over a share as arbitrary as the space.
   const view::PlotRange raised =
       view::with_headroom(*range, space.min_spacing_px / space.extent_px);

@@ -18,6 +18,7 @@ mov_add_module(
         adjusted_table.cpp
         hwm_content.cpp
         hwm_payload.cpp
+        hwm_plot.cpp
         run_answers.cpp
         run_form.cpp
         run_sharing.cpp

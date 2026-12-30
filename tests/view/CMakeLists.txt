@@ -16,6 +16,7 @@ mov_add_test(
         test_adjusted_table.cpp
         test_hwm_content.cpp
         test_hwm_payload.cpp
+        test_hwm_plot.cpp
         test_run_form.cpp
         test_axis_key.cpp
         test_camera_position.cpp
