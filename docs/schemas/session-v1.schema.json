@@ -639,6 +639,14 @@
             }
           ]
         },
+        "line": {
+          "description": "How its lines are drawn; solid without it. Drift-tested.",
+          "enum": [
+            "solid",
+            "long_dashes",
+            "dotted"
+          ]
+        },
         "time_shift_ms": {
           "type": "integer",
           "minimum": -9007199254740991,

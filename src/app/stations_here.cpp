@@ -4,8 +4,6 @@
 #include "mov/app/stations_here.hpp"
 
 #include <QObject>
-#include <QPointF>
-#include <QRectF>
 #include <QString>
 #include <algorithm>
 #include <optional>
@@ -15,7 +13,6 @@
 
 #include "mov/app/compare_set.hpp"
 #include "mov/app/drawn_stations.hpp"
-#include "mov/app/fly_out_layout.hpp"
 #include "mov/app/geo_point.hpp"
 #include "mov/app/map_camera.hpp"
 #include "mov/app/project_layer_list_model.hpp"
@@ -138,10 +135,6 @@ void StationsHere::toggleCompared(int row) {
   if (const auto station = rows_.station_at(row); open_ and station) {
     set_.toggle(*station);
   }
-}
-
-FlyOutLayout StationsHere::flyOut(QPointF at, const QRectF& room) const {
-  return FlyOutLayout{rows_.count(), at, room};
 }
 
 void StationsHere::zoomIn() {

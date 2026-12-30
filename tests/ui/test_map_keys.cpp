@@ -21,6 +21,7 @@
 #include <QQuickWindow>
 #include <QRectF>
 #include <QRegularExpression>
+#include <QSize>
 #include <QString>
 #include <QStringList>
 #include <QUrl>
@@ -45,6 +46,8 @@
 #include "mov/app/display_setting.hpp"
 #include "mov/app/map_camera.hpp"
 #include "mov/app/map_scale.hpp"
+#include "mov/app/map_settings.hpp"
+#include "mov/app/notification_list_model.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/side_panel_state.hpp"
 #include "mov/app/station_layers.hpp"
@@ -301,6 +304,46 @@ TEST_CASE("The map's controls zoom and reset it; a click focuses the map",
   const QQuickItem& controls = rig.item("mapControls");
   const double top = controls.mapToScene({0, 0}).y();
   CHECK(top >= rig.window().height() - 240.0);  // Tokens.detailsBottomClearance
+}
+
+// Decision 162: the open menu is in nobody's way when a style cannot be shown.
+TEST_CASE("The style menu leaves the toast about its pick in sight",
+          "[map-keys]") {
+  mov::test::require_maplibre_provider();
+  const mov::test::ScratchDir dir;
+  KeysRig rig{dir.path()};
+  for (const QSize size : {QSize{1280, 800}, QSize{960, 600}}) {
+    INFO(size.width() << " x " << size.height());
+    rig.window().resize(size);
+    REQUIRE(mov::test::drive_until(
+        [&] { return rig.map_view().height() == size.height(); }, 5s));
+    const auto* const menu =
+        rig.window().findChild<QObject*>(QStringLiteral("basemapMenu"));
+    REQUIRE(menu != nullptr);
+    rig.pointer().click(centre_of(rig.item("basemapButton")));
+    REQUIRE(mov::test::drive_until(
+        [&] { return menu->property("opened").toBool(); }, 5s));
+    const auto* const rows = menu->property("background").value<QQuickItem*>();
+    REQUIRE(rows != nullptr);
+    // Satellite needs a token, and there is none.
+    rig.state().mapSettings()->chooseIndex(
+        mov::app::MapSettings::satelliteRow());
+    const mov::app::NotificationListModel& toasts =
+        *rig.state().notifications();
+    REQUIRE(
+        mov::test::drive_until([&] { return toasts.rowCount({}) == 1; }, 10s));
+    CHECK(menu->property("opened").toBool());
+    const QQuickItem& area = rig.item("toastArea");
+    REQUIRE(mov::test::drive_until([&] { return area.height() > 0; }, 5s));
+    CHECK_FALSE(
+        mov::test::scene_rect(area).intersects(mov::test::scene_rect(*rows)));
+    rig.press(Qt::Key_Escape);
+    CHECK(mov::test::drive_until(
+        [&] { return not menu->property("visible").toBool(); }, 5s));
+    rig.state().mapSettings()->followTheme();
+    REQUIRE(
+        mov::test::drive_until([&] { return toasts.rowCount({}) == 0; }, 5s));
+  }
 }
 
 // docs/chart-design.md §7.1 on the real window: a card that needs the

@@ -49,6 +49,7 @@ more_vert
 edit
 palette
 colorize
+line_style
 straighten
 swap_vert
 

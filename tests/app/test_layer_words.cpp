@@ -83,8 +83,12 @@ TEST_CASE("amounts have the decimals they need", "[app][layer_words]") {
 
 TEST_CASE("times say how long they are", "[app][layer_words]") {
   CHECK(words::later(english, 1h) == "1 h later");
-  CHECK(words::later(english, -90min) == "1 h 30 min earlier");
-  CHECK(words::later(english, 1500ms) == "1.5 s later");
+  CHECK(words::later(english, -90min) == "90 min earlier");
+  CHECK(words::later(english, 48h) == "2 d later");
+  CHECK(words::later(english, 30s) == "30 s later");
+  CHECK(words::later(english, 1h + 1min + 1s) == "3,661 s later");
+  // No whole number of any unit.
+  CHECK(words::later(english, 4500ms) == "4.5 s later");
   CHECK(words::later(english, 0ms).isEmpty());
 }
 

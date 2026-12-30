@@ -35,6 +35,7 @@
 #include "mov/core/units.hpp"
 #include "mov/test/design.hpp"
 #include "mov/test/must.hpp"
+#include "mov/view/line_style.hpp"
 #include "mov/view/series_display.hpp"
 
 namespace app = mov::app;
@@ -245,7 +246,8 @@ TEST_CASE("High contrast's longer dashes need more room", "[ui][chart_view]") {
   rig.chart().zoomAt(0.5, 280.0 / (24.0 * days));
   rig.settle();
   const auto dashed = [&rig] {
-    return mov::test::must(rig.surface().drawing()).series.front().dashed;
+    return mov::test::must(rig.surface().drawing()).series.front().pattern ==
+           mov::view::LinePattern::short_dashes;
   };
   CHECK(dashed());
   rig.set_token("highContrast", true);

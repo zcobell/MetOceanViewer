@@ -77,17 +77,11 @@ void SavedAnswers::newer_came(const view::Question& asked,
   auto answered = entries_ | std::views::filter([&asked](const Entry& entry) {
                     return entry.answer->asked() == asked;
                   });
-  bool changed = false;
-  std::ranges::for_each(answered, [&](Entry& entry) {
-    const Newer came = entry.answer->parts().range.at() == at
-                           ? Newer::same_instants
-                           : Newer::other_instants;
-    changed = changed or came > entry.newer;
-    entry.newer = std::max(entry.newer, came);
+  std::ranges::for_each(answered, [&at](Entry& entry) {
+    entry.newer = std::max(entry.newer, entry.answer->parts().range.at() == at
+                                            ? Newer::same_instants
+                                            : Newer::other_instants);
   });
-  if (changed) {
-    Q_EMIT newerCame();
-  }
 }
 
 std::optional<SavedAnswers::Place> SavedAnswers::place_of(

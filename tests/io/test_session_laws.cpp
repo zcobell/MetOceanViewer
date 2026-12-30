@@ -264,6 +264,9 @@ class Maker {
     });
     data.role =
         pick(std::array{io::SessionRole::model, io::SessionRole::observations});
+    data.line =
+        pick(std::array{io::LineStyle::solid, io::LineStyle::long_dashes,
+                        io::LineStyle::dotted});
     data.settings = settings(data.table->schema());
     return made;
   }

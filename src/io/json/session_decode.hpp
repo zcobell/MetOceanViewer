@@ -64,6 +64,7 @@ struct StationsDraft {
   std::optional<FileType> kind;
   SessionRole role;
   SessionColor color;
+  LineStyle line;
   /// The table's schema, and the settings made for it.
   std::vector<core::SeriesMeta> columns;
   core::SeriesSettings settings;

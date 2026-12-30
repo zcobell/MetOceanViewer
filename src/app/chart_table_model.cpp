@@ -252,12 +252,11 @@ ChartTableModel::Table ChartTableModel::table_of(const Chart& chart) {
     if (chart.visibility()[i]) {
       const ChartSeries& s = content.series()[i];
       out.columns.push_back({.series = i, .notation = s.series->notation()});
-      out.heads.push_back(
-          {.label = full_label(s),
-           .unit = QString::fromStdString(
-               view::unit_line(s.series->series().meta())),
-           .color = s.color,
-           .predicted = s.series->role() == view::SeriesRole::predicted});
+      out.heads.push_back({.label = full_label(s),
+                           .unit = QString::fromStdString(
+                               view::unit_line(s.series->series().meta())),
+                           .color = s.color,
+                           .pattern = static_cast<int>(pattern_of(s))});
     }
   }
   return out;

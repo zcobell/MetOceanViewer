@@ -31,20 +31,21 @@ namespace mov::app {
 class Chart;
 
 /// A column of the table: a shown series. As ReadoutListModel's rows have
-/// `label`, `seriesColor` and `predicted`.
+/// `label`, `seriesColor` and `linePattern`.
 struct ChartTableColumn {
   Q_GADGET
   Q_PROPERTY(QString label MEMBER label FINAL)
   /// "m above MLLW", "m"; empty without a unit.
   Q_PROPERTY(QString unit MEMBER unit FINAL)
   Q_PROPERTY(mov::app::ChartColor seriesColor MEMBER color FINAL)
-  Q_PROPERTY(bool predicted MEMBER predicted FINAL)
+  /// A view::LinePattern.
+  Q_PROPERTY(int linePattern MEMBER pattern FINAL)
 
  public:
   QString label;
   QString unit;
   ChartColor color;
-  bool predicted = false;
+  int pattern = 0;
 
   friend bool operator==(const ChartTableColumn&,
                          const ChartTableColumn&) = default;

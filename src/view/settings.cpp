@@ -89,7 +89,7 @@ constexpr SettingKey<bool, Flag> side_panel_open_key{
 
 /// `map/basemap`: "followTheme", or a basemap's setting_value
 /// (basemap_table).
-struct BasemapChoice {
+struct BasemapCodec {
   static constexpr std::string_view follow_theme = "followTheme";
 
   [[nodiscard]] static constexpr std::expected<std::optional<Basemap>,
@@ -109,9 +109,11 @@ struct BasemapChoice {
     return std::string{chosen ? info(*chosen).setting_value : follow_theme};
   }
 };
-static_assert(SettingCodec<BasemapChoice, std::optional<Basemap>>);
-constexpr SettingKey<std::optional<Basemap>, BasemapChoice> basemap_key{
+static_assert(SettingCodec<BasemapCodec, std::optional<Basemap>>);
+constexpr SettingKey<std::optional<Basemap>, BasemapCodec> basemap_key{
     .name = "map/basemap", .codec = {}};
+constexpr SettingKey<bool, Flag> satellite_labels_key{
+    .name = "map/satelliteLabels", .codec = {}};
 static_assert(SettingCodec<TileCacheSize, TileCacheMiB>);
 constexpr SettingKey<TileCacheMiB, TileCacheSize> tile_cache_key{
     .name = "map/tileCacheMiB", .codec = {}};
@@ -276,6 +278,15 @@ constexpr SettingKey<std::optional<std::string>,
                      OrEmpty<std::string, ReleasePage>>
     update_url_key{.name = "state/updates/url", .codec = {}};
 
+/// The two keys as one choice: a Satellite basemap says itself whether it has
+/// labels.
+[[nodiscard]] BasemapChoice read_basemap(SettingsReader& reader) {
+  const BasemapChoice defaults;
+  const auto basemap = reader.read(basemap_key, defaults.basemap());
+  return BasemapChoice{
+      basemap, reader.read(satellite_labels_key, defaults.satellite_labels())};
+}
+
 /// The record the four keys hold: none without a time; a release only with
 /// both its version and its page; an ETag only with the release it
 /// validated (sent without one, a 304 would confirm a release nobody knows).
@@ -387,7 +398,7 @@ ParsedSettings parse_user_settings(const SettingsEntries& entries) {
                                             defaults.preferences.display.units),
                        .zone = reader.read(display_zone_key,
                                            defaults.preferences.display.zone)},
-           .basemap = reader.read(basemap_key, defaults.preferences.basemap),
+           .basemap = read_basemap(reader),
            .tile_cache =
                reader.read(tile_cache_key, defaults.preferences.tile_cache),
            .hwm_classes =
@@ -424,7 +435,9 @@ SettingsEntries serialize_user_settings(const UserSettings& settings) {
       updates_enabled_key.entry(settings.preferences.updates_enabled),
       units_key.entry(settings.preferences.display.units),
       display_zone_key.entry(settings.preferences.display.zone),
-      basemap_key.entry(settings.preferences.basemap),
+      basemap_key.entry(settings.preferences.basemap.basemap()),
+      satellite_labels_key.entry(
+          settings.preferences.basemap.satellite_labels()),
       tile_cache_key.entry(settings.preferences.tile_cache),
       breaks_meters_key.entry(settings.preferences.hwm_classes.meters),
       breaks_feet_key.entry(settings.preferences.hwm_classes.feet),

@@ -15,7 +15,6 @@
 #include "mov/app/compared_marks.hpp"
 #include "mov/app/drawn_stations.hpp"
 #include "mov/app/map_camera.hpp"
-#include "mov/app/overlap_trial.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/station_facts.hpp"
@@ -39,8 +38,7 @@ MapPointer::MapPointer(MapPointerParts parts, QObject* parent)
       sources_{parts.stations},
       set_{parts.compared},
       selection_{parts.selection},
-      here_{parts.here},
-      trial_{parts.trial} {
+      here_{parts.here} {
   QObject::connect(&camera_, &MapCamera::settled, this,
                    &MapPointer::repick_hover);
   QObject::connect(&sources_.catalogs, &StationLayers::shownChanged, this,
@@ -109,14 +107,11 @@ void MapPointer::tap_station(const view::StationRef& station, bool by_letter,
 
 bool MapPointer::opens_stations(const view::StationRef& station, bool shift,
                                 int tap_count) const {
-  const std::vector<view::StationRef> here = here_.around(station);
-  if (here.size() < 2) {
+  if (tap_count == 2) {
     return false;
   }
-  if (trial_.opensOn() == OverlapTrial::OpensOn::FirstClick) {
-    return true;
-  }
-  if (tap_count == 2) {
+  const std::vector<view::StationRef> here = here_.around(station);
+  if (here.size() < 2) {
     return false;
   }
   if (shift) {

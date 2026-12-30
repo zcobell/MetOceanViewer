@@ -15,6 +15,7 @@ mov_add_module(
         civil_time.cpp
         add_data.cpp
         add_form.cpp
+        adjusted_table.cpp
         hwm_content.cpp
         hwm_payload.cpp
         run_answers.cpp
@@ -31,7 +32,6 @@ mov_add_module(
         decimate.cpp
         display.cpp
         export.cpp
-        fly_out.cpp
         history_limit.cpp
         in_view.cpp
         layer_choices.cpp
@@ -40,6 +40,8 @@ mov_add_module(
         map_description.cpp
         nested_rings.cpp
         network_tree.cpp
+        observed_choice.cpp
+        pairing.cpp
         parting_box.cpp
         pick.cpp
         plot_series.cpp

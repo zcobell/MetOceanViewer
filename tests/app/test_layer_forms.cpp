@@ -4,11 +4,13 @@
 // What the dialogs of a project layer's menu edit (mov/app/shift_form.hpp,
 // mov/app/units_form.hpp; docs/phase6-design.md §2.1).
 
+#include <QLatin1String>
 #include <QLocale>
 #include <QString>
 #include <QStringList>
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <chrono>
 #include <cstddef>
 #include <optional>
@@ -43,6 +45,12 @@ namespace view = mov::view;
 constexpr int level = 0;
 constexpr int wind = 1;
 constexpr int nameless = 2;
+
+/// The rows of ShiftForm::laterUnitNames.
+constexpr int in_seconds = 0;
+constexpr int in_minutes = 1;
+constexpr int in_hours = 2;
+constexpr int in_days = 3;
 
 /// A layer "Coarse mesh" of run_table() and the two forms.
 struct Rig {
@@ -108,7 +116,10 @@ TEST_CASE("the shift form opens on what the layer has", "[app][layer_forms]") {
   CHECK(rig.shift.isHeight());
   CHECK(rig.shift.amount().isEmpty());
   CHECK(rig.shift.amountUnit() == QStringLiteral("m"));
-  CHECK(rig.shift.hours().isEmpty());
+  CHECK(rig.shift.later().isEmpty());
+  CHECK(mov::app::ShiftForm::laterUnitNames() ==
+        QStringList{"s", "min", "h", "d"});
+  CHECK(rig.shift.laterUnit() == in_hours);
   CHECK(rig.shift.datumNow() == QStringLiteral("NAVD88"));
   CHECK_FALSE(rig.shift.onAnotherDatum());
   CHECK_FALSE(rig.shift.shifted());
@@ -122,9 +133,9 @@ TEST_CASE("a raise is entered, told and applied", "[app][layer_forms]") {
   CHECK(rig.shift.example() ==
         QStringLiteral("At Pensacola, the layer's highest value goes from "
                        "1.82 m to 1.94 m."));
-  rig.shift.setHours(QStringLiteral("1.5"));
+  rig.shift.setLater(QStringLiteral("1.5"));
   CHECK(rig.shift.example().endsWith(
-      QStringLiteral(" Every value is 1 h 30 min later.")));
+      QStringLiteral(" Every value is 90 min later.")));
   // Nothing is applied yet.
   CHECK_FALSE(rig.column(level).shift.has_value());
   REQUIRE(rig.shift.apply());
@@ -135,7 +146,8 @@ TEST_CASE("a raise is entered, told and applied", "[app][layer_forms]") {
   SECTION("and shown again") {
     rig.shift.open(rig.key());
     CHECK(rig.shift.amount() == QStringLiteral("+0.12"));
-    CHECK(rig.shift.hours() == QStringLiteral("+1.5"));
+    CHECK(rig.shift.later() == QStringLiteral("+90"));
+    CHECK(rig.shift.laterUnit() == in_minutes);
   }
   SECTION("and removed") {
     rig.shift.removeShift();
@@ -146,9 +158,75 @@ TEST_CASE("a raise is entered, told and applied", "[app][layer_forms]") {
   SECTION("and entered away") {
     rig.shift.open(rig.key());
     rig.shift.setAmount(QString{});
-    rig.shift.setHours(QStringLiteral("0"));
+    rig.shift.setLater(QStringLiteral("0"));
     REQUIRE(rig.shift.apply());
     CHECK_FALSE(rig.shift.shifted());
+  }
+}
+
+TEST_CASE("a time is entered in the unit chosen", "[app][layer_forms]") {
+  struct Row {
+    const char* typed;
+    int unit;
+    std::chrono::milliseconds later;
+    /// As told, and as shown when the form opens again.
+    const char* told;
+    const char* shown;
+    int shown_in;
+  };
+  const auto row = GENERATE(
+      Row{"90", in_seconds, 90s, "90 s later", "+90", in_seconds},
+      Row{"-90", in_minutes, -90min, "90 min earlier", "-90", in_minutes},
+      Row{"0.5", in_hours, 30min, "30 min later", "+30", in_minutes},
+      Row{"2", in_days, 48h, "2 d later", "+2", in_days},
+      Row{"-1.5", in_days, -36h, "36 h earlier", "-36", in_hours},
+      Row{"24", in_hours, 24h, "1 d later", "+1", in_days},
+      // No whole number of any unit: hours.
+      Row{"4.5", in_seconds, 4500ms, "4.5 s later", "+4.5", in_seconds});
+  CAPTURE(row.typed, row.unit);
+  Rig rig;
+  rig.shift.open(rig.key());
+  rig.shift.setLaterUnit(row.unit);
+  rig.shift.setLater(QString::fromLatin1(row.typed));
+  CHECK(rig.shift.example() ==
+        QStringLiteral("Every value is %1.").arg(QLatin1String{row.told}));
+  REQUIRE(rig.shift.apply());
+  CHECK(rig.settings().later() == row.later);
+
+  rig.shift.open(rig.key());
+  CHECK(rig.shift.later() == QString::fromLatin1(row.shown));
+  CHECK(rig.shift.laterUnit() == row.shown_in);
+  // Applied without an edit, not a millisecond is lost.
+  REQUIRE(rig.shift.apply());
+  CHECK(rig.settings().later() == row.later);
+}
+
+TEST_CASE("another unit gives the number typed another meaning",
+          "[app][layer_forms]") {
+  Rig rig;
+  rig.shift.open(rig.key());
+  rig.shift.setLater(QStringLiteral("2"));
+  rig.shift.setLaterUnit(in_days);
+  CHECK(rig.shift.later() == QStringLiteral("2"));
+  CHECK(rig.shift.example() == QStringLiteral("Every value is 2 d later."));
+  rig.shift.setLaterUnit(7);  // no such unit
+  CHECK(rig.shift.laterUnit() == in_days);
+
+  SECTION("also of a shift the layer has, over a thousand") {
+    rig.shift.setLaterUnit(in_minutes);
+    rig.shift.setLater(QStringLiteral("1001"));
+    REQUIRE(rig.shift.apply());
+    rig.shift.open(rig.key());
+    CHECK(rig.shift.later() == QStringLiteral("+1001"));
+    rig.shift.setLaterUnit(in_seconds);
+    CHECK(rig.shift.problem().isEmpty());
+    REQUIRE(rig.shift.apply());
+    CHECK(rig.settings().later() == 1001s);
+  }
+  SECTION("and is forgotten with the form") {
+    rig.shift.close();
+    rig.shift.open(rig.key());
+    CHECK(rig.shift.laterUnit() == in_hours);
   }
 }
 
@@ -251,7 +329,7 @@ TEST_CASE("an amount that was not edited stays exact", "[app][layer_forms]") {
   REQUIRE(rig.projects.set_series(rig.projects.layers()[0].id, fields));
   rig.display.chooseUnits(1);  // English
   rig.shift.open(rig.key());
-  rig.shift.setHours(QStringLiteral("1"));
+  rig.shift.setLater(QStringLiteral("1"));
   REQUIRE(rig.shift.apply());
   CHECK(rig.column(level).shift ==
         std::optional<core::ColumnShift>{core::Raise{by}});
@@ -270,7 +348,7 @@ TEST_CASE("a direction has no highest value, but a time",
   rig.shift.setColumn(nameless);
   rig.shift.setAmount(QStringLiteral("10"));
   CHECK(rig.shift.example().isEmpty());
-  rig.shift.setHours(QStringLiteral("1"));
+  rig.shift.setLater(QStringLiteral("1"));
   CHECK(rig.shift.example() == QStringLiteral("Every value is 1 h later."));
 }
 
@@ -313,10 +391,15 @@ TEST_CASE("what is no number is said, not guessed", "[app][layer_forms]") {
     rig.shift.setColumn(wind);
     CHECK(rig.shift.problem().startsWith(QStringLiteral("Water level: ")));
   }
-  SECTION("hours") {
-    rig.shift.setHours(QStringLiteral("soon"));
+  SECTION("a time, whatever its unit") {
+    const int unit = GENERATE(in_seconds, in_minutes, in_hours, in_days);
+    rig.shift.setLaterUnit(unit);
+    rig.shift.setLater(QStringLiteral("soon"));
     CHECK_FALSE(rig.shift.apply());
-    rig.shift.setHours(QStringLiteral("1e300"));
+    CHECK(
+        rig.shift.problem() ==
+        QStringLiteral("Enter how much later as a number, such as 1 or -0.5."));
+    rig.shift.setLater(QStringLiteral("1e300"));
     CHECK_FALSE(rig.shift.apply());
     CHECK_FALSE(rig.shift.problem().isEmpty());
   }

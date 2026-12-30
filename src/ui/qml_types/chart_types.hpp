@@ -18,6 +18,7 @@
 #include "mov/app/chart_surface.hpp"
 #include "mov/app/chart_table_model.hpp"
 #include "mov/app/chart_values.hpp"
+#include "mov/view/line_style.hpp"
 
 namespace mov::ui::qml {
 
@@ -165,5 +166,34 @@ struct OverviewDateForeign {
   QML_FOREIGN(mov::app::OverviewDate)
   QML_VALUE_TYPE(overviewDate)
 };
+
+/// What a line is stroked with (the models' `linePattern`):
+/// `LinePattern.Solid`, `LinePattern.ShortDashes` and so on. view has no Qt, so
+/// view::LinePattern is named again here.
+namespace line_pattern_names {
+Q_NAMESPACE
+QML_NAMED_ELEMENT(LinePattern)
+enum class Value : int {
+  Solid = static_cast<int>(view::LinePattern::solid),
+  ShortDashes = static_cast<int>(view::LinePattern::short_dashes),
+  LongDashes = static_cast<int>(view::LinePattern::long_dashes),
+  Dotted = static_cast<int>(view::LinePattern::dotted),
+};
+Q_ENUM_NS(Value)
+}  // namespace line_pattern_names
+
+/// The user's choice for a project layer's lines
+/// (ProjectLayerListModel::setLineStyle), as LinePattern has its own:
+/// `LineStyle.Solid`, `LineStyle.LongDashes` and `LineStyle.Dotted`.
+namespace line_style_names {
+Q_NAMESPACE
+QML_NAMED_ELEMENT(LineStyle)
+enum class Value : int {
+  Solid = static_cast<int>(view::LineStyle::solid),
+  LongDashes = static_cast<int>(view::LineStyle::long_dashes),
+  Dotted = static_cast<int>(view::LineStyle::dotted),
+};
+Q_ENUM_NS(Value)
+}  // namespace line_style_names
 
 }  // namespace mov::ui::qml

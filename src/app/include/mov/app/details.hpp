@@ -49,6 +49,19 @@ struct Empty {
 using DetailsState = std::variant<Empty, Unlisted, NotOffered, Loading, Ready,
                                   Failed, Stalled, Cancelled>;
 
+/// Newer data than those shown are on their way: they stay until those come.
+struct Refreshing {
+  FetchProgress progress;
+  /// They are here, and their display is made.
+  bool landed = false;
+  friend constexpr bool operator==(const Refreshing&,
+                                   const Refreshing&) = default;
+};
+/// They did not come; the ones from before are shown still.
+struct NotRefreshed {
+  std::variant<Unlisted, NotOffered, Failed, Stalled> why;
+};
+
 /// What Details shows: the station, what is asked of it, and the units and
 /// zone. Each must outlive what holds this.
 struct DetailsSubject {
@@ -85,6 +98,12 @@ struct DetailsSubject {
 ///   again. The same series are never derived twice (series_plan): a new zone
 ///   alone words the series shown again, or those of the display under way when
 ///   they land.
+/// - **A refresh** (refresh(), "Fetch range", a new catalog:
+///   SelectionFetch::asks_again) leaves the state Ready and the chart as it is
+///   until the newer data are displayed; refreshing() and the progress say that
+///   it is under way. When it fails, notRefreshed() says why, until the next
+///   one or other data. Cancel ends it without a word, also when the newer data
+///   have come and only their display is not ready.
 /// - Cancelled shows the last Ready again, its chart as the user left it,
 ///   when it is of the selected station and the current request (the same
 ///   view::edited_request); otherwise the state is Cancelled.
@@ -97,8 +116,11 @@ struct DetailsSubject {
 ///   the pool as a fetch is, when SelectionFetch ends its turn with
 ///   InMemory (it fetches nothing for one), and again when what the user says
 ///   of its layer's series changes (ProjectLayerListModel::settingsChanged).
-///   Its footer names the layer instead of the fetch's age.
-/// - retry() and cancel() are SelectionFetch's.
+///   Its footer names the layer instead of the fetch's age. In another line
+///   style (ProjectLayerListModel::lineStyleChanged) its chart is drawn anew,
+///   and nothing is displayed again.
+/// - retry() and cancel() are SelectionFetch's, and so is refresh() but for its
+///   condition.
 ///
 /// Registered for QML by ui as the uncreatable type `Details`. GUI thread.
 /// Not final: QML's registration derives from it.
@@ -107,7 +129,15 @@ class Details : public QObject {
   Q_PROPERTY(mov::app::Details::Kind kind READ kind NOTIFY stateChanged FINAL)
   /// There is a chart to show and to expand: Ready.
   Q_PROPERTY(bool hasChart READ has_chart NOTIFY stateChanged FINAL)
-  // Loading.
+  /// Newer data than those shown are being fetched, with the progress below.
+  Q_PROPERTY(bool refreshing READ refreshing NOTIFY stateChanged FINAL)
+  /// Why refresh() does nothing now, for its button: "Data are on their way",
+  /// "The data come from a file"; empty when it does.
+  Q_PROPERTY(QString refreshNote READ refreshNote NOTIFY stateChanged FINAL)
+  /// "Not refreshed: Couldn't reach NOAA CO-OPS", while the data from before
+  /// are shown for want of newer ones; empty otherwise.
+  Q_PROPERTY(QString notRefreshed READ notRefreshed NOTIFY stateChanged FINAL)
+  // Loading, and a refresh.
   Q_PROPERTY(QString loadingTitle READ loadingTitle NOTIFY headerChanged FINAL)
   /// Whether the step's progress is known (a bar, not a spinner).
   Q_PROPERTY(bool progressKnown READ progressKnown NOTIFY stateChanged FINAL)
@@ -122,14 +152,9 @@ class Details : public QObject {
   Q_PROPERTY(QString messageBody READ messageBody NOTIFY stateChanged FINAL)
   Q_PROPERTY(
       QString messageDetails READ messageDetails NOTIFY stateChanged FINAL)
-  /// Failed, Stalled and Cancelled offer Retry (can_retry), and so does a
-  /// session's answer shown again for want of newer data.
+  /// Failed, Stalled and Cancelled offer Retry (can_retry).
   Q_PROPERTY(bool canRetry READ canRetry NOTIFY stateChanged FINAL)
-  /// Newer data were asked for and did not come, and the session has the ones
-  /// from before: showSaved() brings them back.
-  Q_PROPERTY(
-      bool canShowSaved READ canShowSaved NOTIFY canShowSavedChanged FINAL)
-  /// The message's.
+  /// The message's, or notRefreshed's.
   Q_PROPERTY(mov::app::Severity::Level severity READ severity NOTIFY
                  stateChanged FINAL)
   // The header: the selected station.
@@ -198,15 +223,20 @@ class Details : public QObject {
 
   [[nodiscard]] const DetailsState& state() const noexcept { return state_; }
 
-  /// Fetches the selected station again (SelectionFetch::retry).
+  /// Fetches the selected station again (SelectionFetch::ask_network).
   Q_INVOKABLE void retry();
-  /// Shows the session's answer again (SelectionFetch::show_saved).
-  Q_INVOKABLE void showSaved();
-  /// Stops the fetch under way (SelectionFetch::cancel).
+  /// The same, for the data shown or in place of a Retry, while refreshNote()
+  /// is empty: so however often it is pressed, one fetch is under way.
+  Q_INVOKABLE void refresh();
+  /// Stops the fetch under way (SelectionFetch::cancel), or the display of a
+  /// refresh's data: those shown stay.
   Q_INVOKABLE void cancel();
 
   [[nodiscard]] Kind kind() const;
   [[nodiscard]] bool has_chart() const { return kind() == Kind::Ready; }
+  [[nodiscard]] bool refreshing() const;
+  [[nodiscard]] QString refreshNote() const;
+  [[nodiscard]] QString notRefreshed() const;
   [[nodiscard]] QString loadingTitle() const;
   [[nodiscard]] bool progressKnown() const;
   [[nodiscard]] double progressFraction() const;
@@ -215,7 +245,6 @@ class Details : public QObject {
   [[nodiscard]] QString messageBody() const;
   [[nodiscard]] QString messageDetails() const;
   [[nodiscard]] bool canRetry() const;
-  [[nodiscard]] bool canShowSaved() const;
   [[nodiscard]] Severity::Level severity() const;
   [[nodiscard]] QString sourceName() const;
   [[nodiscard]] QString sourceToken() const;
@@ -245,9 +274,6 @@ class Details : public QObject {
   /// state() changed, and with it the models and the chart, which have
   /// already told of it.
   void stateChanged();
-  /// With each stateChanged, and when another's newer data took the session's
-  /// answer (SavedAnswers::newerCame).
-  void canShowSavedChanged();
   /// The selected station, or its catalog entry, changed.
   void headerChanged();
   void fetchAgeChanged();
@@ -267,8 +293,23 @@ class Details : public QObject {
   void on_display_changed();
   /// Displays a shown station of `layer` again, as its settings are now.
   void on_layer_settings(view::LayerId layer);
+  /// Draws a shown station of `layer` in its style, in the window as it is.
+  void on_line_style(view::LayerId layer);
   /// A project layer came, went, or has another name or color.
   void on_layers_changed();
+  /// Ends the refresh, or else shows `state`.
+  void end_without_data(DetailsState state);
+  /// refresh_ changed.
+  void tell_refresh();
+  /// The refresh is over without newer data. `why` is nullopt when the user
+  /// knows.
+  void end_refresh(std::optional<NotRefreshed> why);
+  /// The refresh under way; null without one.
+  [[nodiscard]] const Refreshing* under_refresh() const noexcept {
+    return std::get_if<Refreshing>(&refresh_);
+  }
+  /// The progress of what is on its way; nullopt when nothing is.
+  [[nodiscard]] std::optional<FetchProgress> progress() const;
   /// Shows the last Ready again, or Cancelled.
   void on_cancelled();
   void on_restored(const Restored& restored);
@@ -298,11 +339,15 @@ class Details : public QObject {
   /// Nothing may follow it that takes the state for the one put on: a slot
   /// may have changed it.
   void show_state(const ContentPolicy& policy);
+  /// The chart of `ready` with its debut, and in the style of its layer.
+  [[nodiscard]] ChartContent as_drawn(const Ready& ready) const;
   /// The last Ready and how the user left its chart; nullopt without one, or
   /// when its chart had no time to show.
   [[nodiscard]] std::optional<LastChart> last_chart() const;
   /// The message of a state that has one.
   [[nodiscard]] std::optional<Message> message() const;
+  [[nodiscard]] std::optional<Message> message_of(
+      const DetailsState& state) const;
   [[nodiscard]] const Ready* ready() const noexcept {
     return std::get_if<Ready>(&state_);
   }
@@ -314,6 +359,8 @@ class Details : public QObject {
   StationSources sources_;
   const Clock* clock_;
   DetailsState state_;
+  /// Of the data shown: something only while Ready.
+  std::variant<std::monostate, Refreshing, NotRefreshed> refresh_;
   /// The last Ready of the station selected, for Cancel to show again and
   /// for content_policy, and how the user had left its chart when it left the
   /// screen (while it is shown, the chart knows).
@@ -334,6 +381,9 @@ class Details : public QObject {
   /// Counts show_state: an outer one stops when a slot of its signals has
   /// shown a later state.
   std::uint64_t shows_ = 0;
+  /// Within show_state, which tells of the state itself, once the chart, the
+  /// rows and the tiles are all of it.
+  bool showing_ = false;
   Chart chart_;
   /// A display under way is of data that have just landed, not of those shown
   /// already.

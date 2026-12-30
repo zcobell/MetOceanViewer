@@ -30,6 +30,8 @@ ColumnLayout {
     required property string spoken
     required property layerKey layerKey
     required property layerColor layerColor
+    required property int lineStyle
+    required property bool onlyPredictions
     required property bool shown
     required property bool canZoom
     required property bool hasStations
@@ -193,6 +195,8 @@ ColumnLayout {
                 y: options.height
                 row: row.index
                 layerColor: row.layerColor
+                lineStyle: row.lineStyle
+                onlyPredictions: row.onlyPredictions
                 canZoom: row.canZoom
                 isModel: row.isModel
                 shift: row.shift

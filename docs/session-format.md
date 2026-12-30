@@ -81,6 +81,7 @@ before it unpacks the next.
 | `stations` | `kind`? | what the file was, for information: `station_netcdf`, `foreign_cf_netcdf`, `legacy_station_netcdf`, `adcirc_netcdf`, `dflow_netcdf`, `imeds` or `adcirc_ascii` |
 | | `role` | `model` or `observations` |
 | | `color` | `{"slot":n}`, a place in the application's palette (0 to 255; one that the palette does not have is for the reader to replace), or `{"rgb":[r,g,b]}`, 0 to 255 each |
+| | `line`? | how the layer's lines are drawn: `solid`, `long_dashes` or `dotted`; absent is `solid` |
 | | `time_shift_ms` | how much later the layer's times are shown; the axes are without it |
 | | `columns` | 1 to 64, below |
 | | `station` | the stations: `id` (unique in the layer), `name`, `lon`, `lat`, `native`? (`x`, `y`, `epsg`: the position in the file's own coordinates), `network`? (the token of a source, as in [`station-netcdf.md`](station-netcdf.md)) |
@@ -298,7 +299,7 @@ does not know. A **minor** version only adds. Line 1 stays as it is in all versi
     whole layer** with its data lines (`session_layer_dropped`): a height without its new datum would
     be a wrong height;
   - some words are for information or have a plain "none": they read as absent. These are the `kind`
-    of a layer, the `network` of a layer's station, `units`, `picked_datum` and the `range` of
+    and the `line` of a layer, the `network` of a layer's station, `units`, `picked_datum` and the `range` of
     `view`;
   - an unknown network or word leaves out that compared station, selection, pair or answer
     (`session_station_dropped`, `session_selection_dropped`, `session_pair_dropped`,

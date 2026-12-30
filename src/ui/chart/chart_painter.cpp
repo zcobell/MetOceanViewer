@@ -25,7 +25,9 @@
 #include "mov/app/chart_picture.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/view/compare_slot.hpp"
+#include "mov/view/dash.hpp"
 #include "mov/view/letter_column.hpp"
+#include "mov/view/line_style.hpp"
 #include "mov/view/series_display.hpp"
 
 namespace mov::ui {
@@ -200,13 +202,14 @@ void ChartPainter::rule(QPainter& painter, const app::PictureRule& rule,
 }
 
 QPen ChartPainter::line_pen(const app::ChartColor& color, bool observed,
-                            bool dashed, double scale) const {
+                            view::LinePattern pattern, double scale) const {
   // As LineLayer.qml strokes them.
   QPen pen{color_of(color),
-           scale * (observed ? style_.line_width : style_.secondary_line_width),
+           scale * (observed ? style_.line_widths.observed
+                             : style_.line_widths.other),
            Qt::SolidLine, Qt::FlatCap, Qt::BevelJoin};
-  if (dashed) {
-    pen.setDashPattern(style_.dash);
+  if (const auto dash = view::dash_of(pattern)) {
+    pen.setDashPattern({dash->dash, dash->gap});
   }
   return pen;
 }
@@ -243,8 +246,14 @@ void ChartPainter::swatch(QPainter& painter, const app::PictureSwatch& swatch,
     painter.fillRect(swatch.box, color_of(swatch.color));
     return;
   }
-  painter.setPen(line_pen(swatch.color, swatch.observed,
-                          swatch.shape == Shape::dashes, scale));
+  QPen pen = line_pen(swatch.color, swatch.observed, swatch.pattern, scale);
+  if (const auto dash = view::dash_of(swatch.pattern)) {
+    // At least two dashes, or it would look like a shorter solid line.
+    const double two = pen.widthF() * (dash->period() + dash->dash);
+    const double fit = std::min(1.0, swatch.box.width() / two);
+    pen.setDashPattern({fit * dash->dash, fit * dash->gap});
+  }
+  painter.setPen(pen);
   const double middle = swatch.box.center().y();
   painter.drawLine(
       QLineF{swatch.box.left(), middle, swatch.box.right(), middle});
@@ -252,17 +261,19 @@ void ChartPainter::swatch(QPainter& painter, const app::PictureSwatch& swatch,
 
 bool ChartPainter::curves(QPainter& painter, const app::PictureCurves& curves,
                           double scale, const core::StopToken& stop) const {
-  painter.setPen(line_pen(curves.color, curves.observed, curves.dashed, scale));
+  const bool dashed = curves.pattern != view::LinePattern::solid;
+  painter.setPen(
+      line_pen(curves.color, curves.observed, curves.pattern, scale));
   painter.setBrush(Qt::NoBrush);
   for (const QList<QPointF>& line : curves.lines) {
     if (stop.stop_requested()) {
       return false;
     }
-    if (medium_ == PictureMedium::page and not curves.dashed) {
+    if (medium_ == PictureMedium::page and not dashed) {
       stroke_page(painter, line);
-    } else if (curves.dashed) {
+    } else if (dashed) {
       // One stroke, since each would begin the pattern anew. Its cost is small:
-      // a line is in dashes only while it swings slowly (view::dashes_show).
+      // a line is in dashes only while it swings slowly (view::drawn_pattern).
       painter.drawPolyline(line);
     } else if (not stroke_pixels(painter, line, stop)) {
       return false;

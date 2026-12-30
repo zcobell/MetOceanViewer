@@ -475,8 +475,8 @@ FrameTimerSource (the chart's turns: §4.11)
 AppState     (composition only: owns the view-models, holds no logic)
   Appearance, NotificationListModel, StationLayers, ProjectLayerListModel, MapCamera,
   MapboxSetting, MapSettings, Selection, DisplaySetting, Query, MapScale, SelectionFetch,
-  Details, Compare, OverlapTrial, StationsHere, AlsoHere, MapPointer, MapMarks, Export,
-  QuitGuard, CatalogRefresher, CatalogStartup, FirstRun, Favorites, Recents, StationSearch,
+  Details, Compare, StationsHere, AlsoHere, MapPointer, MapMarks, Export, QuitGuard,
+  CatalogRefresher, CatalogStartup, FirstRun, Favorites, Recents, StationSearch,
   ReleaseCheck, SettingsPage, SidePanelState, UsgsKeySetting, AddData
 Compare      (composition only, owned by AppState)
   CompareSet, CompareData, CompareUndo, CompareChartFeed, ComparePanel, CompareAnnouncer
@@ -568,7 +568,7 @@ marked ★ and ★★):
 | `Query` | `fetchAsked` ("Fetch range") | `SelectionFetch` |
 | `SelectionFetch` | calls `Query::adopt(id, SiteSeries)` ★ | `Query` (USGS menus; emits neither signal) |
 | `SelectionFetch` | `started`, `progressed`, `outcome`, each with its generation | `Details` |
-| `Details` | `retry()`, `cancel()`, `showSaved()` | `SelectionFetch` |
+| `Details` | `retry()`, `refresh()`, `cancel()` | `SelectionFetch` |
 | any view-model | `post(Toast)` | `NotificationListModel` |
 | `Appearance` | `dark`, `reduceMotion`, `frosted` | `Tokens` inputs (bound once in `Main.qml`; `frosted` from G8) |
 | `ui::tell_renderer` | whether the renderer is a GPU | `Tokens.motion` (through `Main.qml`, §6.7) |
@@ -664,19 +664,23 @@ Two objects share the work:
 - **`cancel()`** (the panel's button) stops the fetch in flight, or the restart due this turn, with
   the outcome `Cancelled`. It does nothing when neither is there. What `Details` shows then is in
   §4.7.
-- **`retry()`** restarts now, with the current selection and query, from the network.
+- **`ask_network()`** (a Retry, a Refresh) restarts now, with the current selection and query, and
+  always sends: neither the session nor the providers' cache answers.
 - **The open session's answers** (`app::SavedAnswers`, `docs/phase6-design.md` §5). A restart asks
   the table for the query's `view::Question` first. With an answer it sends nothing and ends
   `Restored{answer}`, which has no `started`; a USGS site's saved series go to `Query::adopt` on the
   way.
   - While an answer is shown, an edit restarts only if it makes another question. So neither a
     catalog that lands nor the time sends a request.
-  - `retry()` asks the network, and so does "Fetch" for a range that was not over when the answer was
-    fetched; that holds until the question is another. `cancel()` and `show_saved()` give the answer;
-    a `Fetched` outcome ends it, so older data never take the place of newer ones.
+  - `ask_network()` does so, and so does "Fetch" for a range that was not over when the answer was
+    fetched; that holds until the question is another. `cancel()` gives the answer, and so does a
+    fetch in vain of what was not shown yet. A `Fetched` outcome ends it, so older data never take
+    the place of newer ones.
+- **`asks_again()`** says whether a fetch asks the question that the data which came last answer.
+  `Details` keeps those on the screen meanwhile (§4.7).
 
 **`StationFetch`:**
-- **Requests.** `start(EditedRequest, now)` stops the fetch in flight and makes the request.
+- **Requests.** `start(EditedRequest, now, CacheUse)` stops the fetch in flight and makes the request.
   `sent()` is the request last made and its `now`. `stop()` ends the fetch without an outcome.
 - **Providers.** `FetchProviders` is `providers::DataProviderRefs`, a reference per
   `DataProviders` entry. A request goes to the provider whose `Request` is its alternative
@@ -1140,16 +1144,29 @@ frame's `pinned` slot), `RangePopover`, `UnitsButton`; design `FieldButton`, `Me
   "All time zones…", which asks the Shell to open Settings at `units`.
 
 **`Details`** shows:
-- **Also here** (decision 154; the owner has yet to approve it): under the header, the other
+- **Also here** (decision 161): under the header, the other
   stations at this place on the ground (`view::at_one_place`), hidden types too. One is a button
   that selects it; more are listed as on the map (`AlsoHere`, `AlsoHereRow.qml`).
 - **Header:** provider and station type, name, id and position, a favorite star (an
   outline, filled for a favorite; §4.8; in Compare mode "Remove all" has its place,
-  `docs/chart-design.md` §7.3), Export (the export dialog,
+  `docs/chart-design.md` §7.3), Refresh (D158, below), Export (the export dialog,
   `docs/chart-design.md` §7.4; enabled with a chart to export, or an export to cancel), Expand
   (the chart over the window, §7.2 there; enabled with a chart) and a close button.
+- **Refresh** (D158): one icon button in the header, in both modes, between Compare and Export: with
+  the buttons that act on what is shown. It fetches the same station, choice and datum over the same
+  range; a preset such as "Last 3 days" ends at the new now, a fixed range stays. It always sends a
+  request, through the providers' gates as any other: what the providers' cache holds is not read,
+  only replaced (`providers::CacheUse::renew`), and stays when the fetch fails. The same goes for
+  Retry.
+  - *Off with a reason*, as a field of the bar is: drawn disabled, with its tab stop and the focus
+    that pressed it, and the reason in its tooltip and description. "Data are on their way", "The
+    data come from a file", "No data are shown". So a second click does nothing.
+  - *It is the one way to ask again for what is shown.* The Retry that stood beside "Saved …" and
+    "Show the saved data" are gone. The Retry of a message stays, in the middle of it. Refresh and
+    its key do the same there, as they do in Compare mode when every station has failed.
+  - *Its command* "Refresh" is in the menus, with the platform's key (F5; ⌘R on macOS).
 - **Stat tiles:** for a gauge, peak observed, peak predicted and largest residual.
-- **Footer:** count, interval and fetch age.
+- **Footer:** count, interval and fetch age; during a refresh its progress and Cancel.
 - **Chart:** the series over time (`docs/chart-design.md` §7.1).
 
 Project stations select the same way. Their Details come from memory, with no fetch.
@@ -1170,10 +1187,18 @@ Project stations select the same way. Their Details come from memory, with no fe
   with its chart as it was left (`docs/chart-design.md` §6.2), if that still answers the current
   query: `view::edited_request` must make the same request for both (the NDBC column is not part of
   a request). Otherwise the state is `Cancelled`, which offers Retry.
+- **While what is shown is fetched again** (`SelectionFetch::asks_again`: Refresh, "Fetch range" on
+  the range set already, a new catalog) the state stays `Ready` with the older data, and nothing of
+  the chart changes: its window, its hidden series, the crosshair. `refreshing` is true, and
+  `progressKnown` and the rest are the refresh's. The newer data take the place of the older when
+  they are displayed. When none come, `notRefreshed` says why over the tiles, "Not refreshed:
+  Couldn't reach NOAA CO-OPS", with the message's icon, and aloud; it stays until the next refresh or
+  other data, and the footer has no green check meanwhile. Cancel ends it without a word, also while
+  the newer data are being displayed. The progress bar is in the gap over the tiles, in sight in the
+  smallest window too. The footer's row has the progress in words in place of the summary, and
+  Cancel in place of the fetch age. So the card keeps its height.
 - **A session's data** (`Restored`, §4.3) are shown as a fetch's are. The footer says when they were
-  fetched, "Saved Dec 20, 14:05". A message that comes after newer data were asked for offers "Show
-  the saved data" beside Retry (`canShowSaved`, `showSaved()`). Saved data that are shown again in
-  place of newer ones have Retry beside "Saved …".
+  fetched, "Saved Dec 20, 14:05". Refresh asks for newer ones.
 - **Display.** `view::display_series` (Qt-free) converts each series to the unit system
   (one that does not convert stays in its own unit), adds the residual of an observed and
   predicted pair (hidden at first), and makes the tiles: peak observed, peak predicted and
@@ -1182,18 +1207,20 @@ Project stations select the same way. Their Details come from memory, with no fe
   count and the median step. `app::derive_display` picks the series from the `RawSeries`
   (CO-OPS shapes, the USGS instantaneous series, the NDBC shown column) and words the tiles in
   the display zone. A tile's value has the digits that its series comes with
-  (`ShownSeries::notation`, as in the chart's table), whatever the zoom; a pane's digits follow its
-  ticks instead. The tile's time is short, "Dec 21, 20:54", but never ambiguous (`app::time_text`):
-  it has the year when that is not the current one, and the zone's letters in the hour that clocks
-  read twice. `derive_display` runs on the pool through `run_guarded`. A display whose inputs
-  (`DisplayInputs`, §4.4) are no longer current when it finishes is made again. A change of the zone
-  alone shares the series shown, or those of the display under way, and words the tiles again
-  (`docs/chart-design.md` §5.1). Each series has a `view::SeriesColor`, an index into
-  `Tokens.seriesColors`: observed, predicted and residual have their own, the other series
-  (CO-OPS wind's three) take the rest in turn.
+  (`ShownSeries::notation`, as in the chart's table), whatever the zoom, and a file's no more than its
+  unit's display precision (`view::file_digits`); a pane's digits follow its ticks instead. The
+  tile's time is short, "Dec 21, 20:54", but never ambiguous (`app::time_text`): it has the year
+  when that is not the current one, and the zone's letters in the hour that clocks read twice.
+  `derive_display` runs on the pool through `run_guarded`. A display whose inputs (`DisplayInputs`,
+  §4.4) are no longer current when it finishes is made again. A change of the zone alone shares the
+  series shown, or those of the display under way, and words the tiles again (`docs/chart-design.md`
+  §5.1). Each series has a `view::SeriesColor`, an index into `Tokens.seriesColors`: observed,
+  predicted and residual have their own, the other series (CO-OPS wind's three) take the rest in
+  turn.
 - **Projection.** `kind` (`Details.Ready`, …), `loadingTitle`, `progressKnown`,
   `progressFraction` (over the steps), `progressText`, the message's title, body and details,
-  `canRetry`, the header fields,
+  `canRetry`, `refreshing`, `refreshNote` (why `refresh()` does nothing now), `notRefreshed`, the
+  header fields,
   `seriesTitle`, `unitLine`, `summary`, `fetchAge`, and the models `series`
   (`SeriesListModel`: label, unit, datum, `swatch` (the color index), `shown`,
   `predicted`;
@@ -1204,8 +1231,8 @@ Project stations select the same way. Their Details come from memory, with no fe
   under the header when the Shell's cap is shorter than the panel. The panel shows one part per kind
   in one column rather than a `StackLayout`, so it is as tall as the part shown. The chart slot is a
   `Loader` of `ChartView`, made with the data and gone with them: loading, errors and "no data" are
-  the panel's other parts, never the chart's. A chip's swatch (`SeriesSwatch`) is dashed where the
-  chart dashes the line. The frame clips its scrolled content a little outside it, so no focus ring
+  the panel's other parts, never the chart's. A chip's swatch (`SeriesSwatch`) has the pattern of the
+  line: short dashes for a prediction, else the layer's own (`docs/chart-design.md` §5.2). The frame clips its scrolled content a little outside it, so no focus ring
   is cut off. The chart under the pointer and the keys: `docs/chart-design.md` §7.1, §7.5.
 
 ### 4.8 Search, favorites, recents
@@ -1415,6 +1442,12 @@ left, 52 px a row, and the pane of the selected file at the right.
   7. Pool: `build_station_content`. GUI: `AddData::on_content` puts what the user stated with it
      (`view::settings_of`), and `commit_in_order` gives the layer its color and adds it to
      `ProjectLayerListModel` when the files before it have ended.
+- **How much later** a layer is has its unit (s, min, h or d) in a picker beside the number
+  (`AmountField.units`; decision 155). It starts at hours, and choosing another keeps the number.
+  `view::amount_of` picks the unit in which a shift is shown again and told everywhere
+  (`layer_words::later`): the longest in which it is a whole number, else seconds, whose three
+  decimals are every millisecond the settings keep. Only the dialog
+  knows of units: the settings and the session files have milliseconds.
 - **From the menu to the curve.** What happens between "Shift…" and the moved line, in order:
   1. `ProjectMenu` asks for a dialog (`dialogRequested`), and `ProjectRow` adds the layer's
      `layerKey`; `DataPanel` passes both on. `Shell.editLayer` opens `ShiftDialog`.
@@ -1507,6 +1540,7 @@ members of `UserSettings`. Each key below is added by the work package that firs
 | `appearance/reduceMotion` | bool: nothing moves (D147, §6.7) | false | preference | user | G20 |
 | `appearance/translucentPanels` | Auto, On, Off | Auto | preference | user | G8 |
 | `map/basemap` | follow theme, or a basemap id | follow theme | preference | user | G7a |
+| `map/satelliteLabels` | bool: Satellite has labels (D162, §5.1) | true | preference | user | P6 |
 | `map/tileCacheMiB` | 64–2047 (D98) | 1024 | preference | user | G7a (G12 shows it) |
 | `defaults/units` | metric, english | metric | preference | user, applied at once (D120) | G10a, G18 |
 | `defaults/hwmBreaksMeters`, `defaults/hwmBreaksFeet` | the 7 limits of the error classes of new layers of high-water marks, by the unit of their file, in meters or in feet; seven rising numbers | empty: `core::ErrorClasses`' own | preference | user | P12 of Phase 6 |
@@ -1827,15 +1861,23 @@ KWallet, and a keychain that prompts.
     terms' readings (GPL, the Licensed Application, layers over the map), the v10 styles,
     the logo's source, the memory-only cache, a check at each start, and the probe outside
     `providers::Network`.
-  - **The styles offered (D148).** Each name is the same in the map's menu and in Settings:
+  - **The styles offered (D148, D162).** Each name is the same in the map's menu and in Settings:
 
     | Name | Style | `map/basemap` |
     |---|---|---|
     | Mapbox | `light-v10`, or `dark-v10` in the dark theme | `mapbox` |
     | Mapbox Streets | `streets-v11` | `mapboxStreets` |
     | Mapbox Outdoors | `outdoors-v11` | `mapboxOutdoors` |
-    | Mapbox Satellite | `satellite-v9`, imagery alone | `mapboxSatellite` |
-    | Mapbox Satellite with labels | `satellite-streets-v11` | `mapboxSatelliteStreets` |
+    | Mapbox Satellite, "Labels" off | `satellite-v9`, imagery alone | `mapboxSatellite` |
+    | Mapbox Satellite, "Labels" on | `satellite-streets-v11` | `mapboxSatelliteStreets` |
+
+    Satellite is one choice with a check box, "Labels" under it in the map's menu and "Labels on
+    satellite" under the picker in Settings, enabled while Satellite is picked. The box is on at
+    first, since place names help to find a station, and `map/satelliteLabels` remembers it while
+    another style is picked. `map/basemap` still names the real style, and where that is one of the
+    two, it decides: a file from before the box keeps its map. `view::map_styles` is what the
+    pickers list, `view::BasemapChoice` the pick and its labels. All else, such as the token, the
+    attribution and the cache, goes by the real style.
 
     The versions are those MapLibre Native's own Mapbox configuration lists
     (`TileServerOptions::MapboxConfiguration`); newer ones have not been tried.
@@ -2394,14 +2436,14 @@ disagree. The radii and the tolerance are provisional until GH2 tries them on re
 hardware; G7b's tests click and hover overlapping markers with them. Tests
 cover overlapping markers, the stacking order, ties and types not shown.
 
-**The stations here** (decision 154, a trial): `view::stations_here(layers, station, place, scale)`
+**The stations here** (decision 161): `view::stations_here(layers, station, place, scale)`
 gives `station` and every shown station (one whose ring later layers cover too) of whose marker less
 than 4 px (`here_tolerance`) shows beside its own, or the other way round: `distance < 4 px +
 |radius − radius|`. That one can neither be seen nor be aimed at. It does not matter where on the
-marker the pointer is. `view::parting_box` says whether zooming in parts them, `view::fly_out` where
-the discs of the fly-out stand, and `view::at_one_place` which stations share a place on the ground:
-within 100 m, or a CO-OPS gauge and NDBC's record of it within 3 km. Why there are three rules of
-"the same place" is told once, in `mov/view/same_place.hpp`.
+marker the pointer is. `view::parting_box` says whether zooming in parts them, and
+`view::at_one_place` which stations share a place on the ground: within 100 m, or a CO-OPS gauge and
+NDBC's record of it within 3 km. Why there are three rules of "the same place" is told once, in
+`mov/view/same_place.hpp`.
 
 ### 5.4 Camera and zoom
 
@@ -2507,26 +2549,21 @@ every change, so the first frame has a view (and counts) without a pan.
   overlay before the popup closes, and asks `OpenPopups`: each `Popover`, `Menu` and `PickerField`
   list counts itself there while it shows (a tooltip does not). The area then passes
   `MapPointer::Press::ClosedPopup` to `tapAt`.
-- **Stations on top of each other** (decision 154, a trial that the owner has yet to decide).
+- **Stations on top of each other** (decision 161).
   - **Taps** (`MapPointer::tapAt`). A tap selects the topmost station. When the selected station is
     already one of those here (§5.3), and there are two or more, the tap shows them and the
     selection stays. With Shift it does so once one of them is compared. A tap whose press has just
     closed them does nothing more (`Press::ClosedStations`), and the second tap of a double click
     never opens them. A tap on a compared station's letter means that station and never shows them.
-    With "Open it on: First click" every tap where two or more are here shows them
-    and selects none.
   - **The label** of the selected station says how many others are here: "+2". It is then a button
     that shows them, a Tab stop after the map. The label goes left of the marker where Details or
     the window's edge would cut it. A station on the selected one has no label of its own on hover.
   - `app::StationsHere` holds the open stations. It closes when the map moves, the selection
-    changes, or other stations are drawn there. `StationsHereView.qml` shows it as `OverlapTrial`
-    says.
-  - **List** (`StationChoiceList.qml`): a popover under the label, at most 8 rows. A row selects its
-    station in place; with Shift it adds the station to the comparison or takes it out, and the list
-    stays open. The last row zooms in, where that parts the stations.
-  - **Fly-out** (`StationFlyOut.qml`): the same clicks on discs round the point, over the dimmed
-    map. Up to five have their names beside them, more are in rings and named one at a time. Arrows
-    go round. Where the discs do not fit, the list opens instead.
+    changes, or other stations are drawn there. `StationsHereView.qml` shows it.
+  - **The list** (`StationChoiceList.qml`): a popover under the label, or above it where there is more
+    room, of at most 8 rows; more scroll. A row selects its station in place; with Shift it adds the
+    station to the comparison or takes it out, and the list stays open. The last row zooms in, where
+    that parts the stations.
   - The selected station's own marker is drawn over the others here, by layers that repeat the
     catalogs' over the selection's source (`selected-…`).
 - **Sprites** (`mov/ui/map/sprite_file.hpp`: `render_glyph`, `store_sprite`; the QML element
@@ -2583,12 +2620,17 @@ every change, so the first frame has a view (and counts) without a pan.
     `Tokens.mapControlsWidth` (`controlHeight` + 2 × `space1` = 42 px) wide, and sits
     `space2` above the attribution. The picker's button is a folded map, "Map style", as
     Settings › Map calls the same choice; the layers glyph it had before reads as data layers, and
-    "Basemap" is a word of the trade. It is a `Menu` that opens to the button's left: "Follow the
-    theme", then
+    "Basemap" is a word of the trade. A zoom button is disabled at the map's zoom limit.
+  - **The style menu** (`MapStyleMenu.qml`) opens to the button's left: "Follow the theme", then
     `MapSettings.basemapNames`, with a separator before each service's (`serviceRows`), checking
-    `chosenIndex` (−1 follows the theme) and choosing through `chooseIndex`. It scrolls where the
-    window is too low for its rows. A zoom button is disabled at the map's
-    zoom limit.
+    `chosenIndex` (−1 follows the theme) and choosing through `chooseIndex`; under Satellite, its
+    "Labels" (§5.1). It scrolls where the window is too low for its rows.
+  - **It stays open on a pick (D162),** alone among the app's menus: the map changes behind it, the
+    check mark moves, and one can try one style after the other. A press outside it, Esc and its
+    button close it. With the keys, Enter and Space pick and the focus stays on the row; Down goes
+    from Satellite to "Labels", enabled by the pick, not by its tiles. Qt's `Menu` closes on any
+    `MenuItem` triggered, so the rows are none: radio buttons and a check box, drawn as the other
+    menus' rows are. Qt's arrow keys go through them, from the row that has the focus.
   - **Scale bar.** `view::scale_bar` (`scale_bar.hpp`) takes the ground distance across the
     bar's room (144 px) and the units. Below 1 km (1 mi) it reads in m (ft), not in
     fractions of a km, and it shows no bar below 1 m (1 ft). `app::MapScale` keeps the
@@ -2852,7 +2894,8 @@ As built (G4a; `src/ui/qml/design/`, tests `tests/ui/test_<control>.cpp`):
   `IconButton` with `fillsWhenChecked` shows its state in the glyph instead of a tint:
   checked, the icon filled in `filledColor` (the favorite stars: `Tokens.warning`; every eye
   that shows or hides something: `textAccent`); unchecked, the outline in the normal icon
-  color. `Toggle` and
+  color. An `IconButton` with an `unavailableReason` is off as a `FieldButton` is: it keeps its tab
+  stop and the focus, and says the reason; `requested` is its press while it is on. `Toggle` and
   `CheckBox` without text need an `Accessible.name`. A `TextField` is named by its
   placeholder unless it sets `Accessible.name`; `invalid` gives it an outline in the danger
   color and `errorText` as its description. `SearchField` adds the search icon, a key
@@ -3179,11 +3222,12 @@ The approved mockup, described:
     the section is a drop zone, 84 px high and dashed; with projects, a line. Each layer's row
     (`ProjectRow.qml`): a ring in its color, its name, elided in the middle, and under it what it
     is used as and its datum or shift ("Model · raised 0.12 m"); then the eye (filled while shown,
-    struck while hidden) and the menu (`ProjectMenu.qml`): Rename…, Color, Use as, Units and
-    datum…, Shift…, Zoom to and Remove. "N stations · span" (UTC) shows with the whole name when
-    the name is pointed at or a button has the keyboard's focus, until Escape, and is part of the
-    eye's description. Where later layers cover some of its stations, a third line says how many. A
-    removed row gives the focus to the one in its place.
+    struck while hidden) and the menu (`ProjectMenu.qml`): Rename…, Color, Line style (disabled for
+    a layer of predictions alone, with the reason under it), Use as, Units and datum…, Shift…, Zoom
+    to and Remove. "N stations · span" (UTC) shows with the whole name when the name is pointed at
+    or a button has the keyboard's focus, until Escape, and is part of the eye's description. Where
+    later layers cover some of its stations, a third line says how many. A removed row gives the
+    focus to the one in its place.
     The Data tab's badge counts the layers. The Add data button is the tab's footer.
   - **Then "Observation networks"** (D113): a heading with the network count and
     Collapse all, a filter, and the network tree. A tree row is a country (its code in a
@@ -3223,8 +3267,8 @@ tests `tests/ui/test_shell.cpp`, `test_shell_commands.cpp`, `test_toast_area.cpp
   `DetailsFrame`, `FirstRunCard`, `ToastArea`, and the Settings, About and Keyboard
   shortcuts dialogs. The map's own children are unchanged. What the card shows, a station or
   the compared stations, is one `CardShown` (`StationShown`, `CompareShown`): title, subtitle,
-  glyph, chart and the chart's accessible name. `Shell.cardShown` picks it once, for the
-  expanded chart and the Expand button. The window's minimum size is
+  glyph, chart, the chart's accessible name, and `refresh()`. `Shell.cardShown` picks it once, for
+  the expanded chart, the Expand button and Refresh. The window's minimum size is
   `Tokens.windowMinimumWidth` × `windowMinimumHeight`, 960 × 600 (D100).
 - **Commands.** `ShellActions` holds one `Command` per command, and `all`, every one in the
   brand menu's order (a test checks it is whole): a `T.Action` with a `glyph`, its `keys`
@@ -3240,6 +3284,8 @@ tests `tests/ui/test_shell.cpp`, `test_shell_commands.cpp`, `test_toast_area.cpp
   `MacMenuBar` on every OS and check. Disabled until their phase: the session commands and Import
   legacy session (Phase 6). Export is enabled with a chart to export, or an export to cancel
   (`Shell.exportOffered`), and not while its save dialog is open (`ShellActions.canOpenExport`).
+  Refresh is enabled while the card's button is on; its keys are the first of `QKeySequence::Refresh`. A key
+  held down triggers its command once.
   Settings opens through one function, `Shell.openSettings(section)`; the dialog forgets the section
   on close. Dialogs open through `Qt.callLater`, so a menu row lets its menu close first and the
   dialog gives the focus back to the menu button.
@@ -3375,7 +3421,6 @@ OutCubic half of the plot would be there after a fifth of the time.
 |---|---|---|
 | Data panel | the card grows from the tab, 200; the page fades in over the last 120 and slides 8 px | page 60, card 120 |
 | Menus, field lists, popovers | fade 120; 8 px away from the opener and scale .96 → 1 about the corner next to it, 200 | fade 120 |
-| Stations fanned out on the map (decision 154, a trial) | the discs move out from their point, 200 | none |
 | Submenu | the same, from its row's side | fade 120 |
 | Dialogs | scrim 200; fade 120, scale .96 → 1 about the center, 200 | fade 120 |
 | Expanded chart | the same, about its top right, where the Expand button is | fade 120 |

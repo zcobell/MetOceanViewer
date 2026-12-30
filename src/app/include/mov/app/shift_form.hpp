@@ -16,6 +16,7 @@
 #include "mov/core/datum.hpp"
 #include "mov/core/series_settings.hpp"
 #include "mov/core/unit_system.hpp"
+#include "mov/view/time_amount.hpp"
 
 namespace mov::app {
 
@@ -50,8 +51,13 @@ class ShiftForm : public QObject {
   /// What is added to every value of it, as typed, and in which unit.
   Q_PROPERTY(QString amount READ amount WRITE setAmount NOTIFY changed FINAL)
   Q_PROPERTY(QString amountUnit READ amountUnit NOTIFY changed FINAL)
-  /// How many hours later every value of the layer is, as typed.
-  Q_PROPERTY(QString hours READ hours WRITE setHours NOTIFY changed FINAL)
+  /// How much later every value of the layer is, as typed, and in which unit,
+  /// a row of laterUnitNames ("s", "min", "h", "d"). Another unit leaves the
+  /// number as it is and gives it another meaning.
+  Q_PROPERTY(QString later READ later WRITE setLater NOTIFY changed FINAL)
+  Q_PROPERTY(
+      int laterUnit READ laterUnit WRITE setLaterUnit NOTIFY changed FINAL)
+  Q_PROPERTY(QStringList laterUnitNames READ laterUnitNames CONSTANT FINAL)
   /// "NAVD88"; empty when nobody says which it is.
   Q_PROPERTY(QString datumNow READ datumNow NOTIFY changed FINAL)
   /// Why the heights cannot be put on another datum; empty when they can.
@@ -104,8 +110,11 @@ class ShiftForm : public QObject {
   [[nodiscard]] QString amount() const;
   void setAmount(const QString& text);
   [[nodiscard]] QString amountUnit() const;
-  [[nodiscard]] QString hours() const { return hours_; }
-  void setHours(const QString& text);
+  [[nodiscard]] QString later() const { return later_.amount; }
+  void setLater(const QString& text);
+  [[nodiscard]] int laterUnit() const { return static_cast<int>(later_.unit); }
+  void setLaterUnit(int index);
+  [[nodiscard]] static QStringList laterUnitNames();
   [[nodiscard]] QString datumNow() const;
   [[nodiscard]] QString datumObstacle() const;
   [[nodiscard]] bool onAnotherDatum() const;
@@ -128,6 +137,12 @@ class ShiftForm : public QObject {
     bool another;
     std::optional<core::VerticalDatum> onto;
   };
+  /// What is entered for the layer's times.
+  struct LaterDraft {
+    QString amount{};
+    view::TimeUnit unit = view::TimeUnit::hour;
+    friend bool operator==(const LaterDraft&, const LaterDraft&) = default;
+  };
   /// The entries as settings, or why they are none.
   using Entered = std::expected<core::SeriesSettings, QString>;
 
@@ -143,7 +158,8 @@ class ShiftForm : public QObject {
   /// The draft that shows what column `column` has now.
   [[nodiscard]] Draft draft_of(const StationLayer& stations,
                                std::size_t column) const;
-  [[nodiscard]] static QString hours_of(const StationLayer& stations);
+  /// The draft that shows how much later the layer is now.
+  [[nodiscard]] static LaterDraft later_draft_of(const StationLayer& stations);
   [[nodiscard]] std::vector<core::VerticalDatum> datums() const;
   /// The shift that column `column`'s draft asks for.
   [[nodiscard]] std::expected<std::optional<core::ColumnShift>, QString>
@@ -158,7 +174,7 @@ class ShiftForm : public QObject {
   core::UnitSystem units_ = core::UnitSystem::metric;
   /// One for each column of the layer; empty without one.
   std::vector<Draft> drafts_;
-  QString hours_;
+  LaterDraft later_{};
 };
 
 }  // namespace mov::app

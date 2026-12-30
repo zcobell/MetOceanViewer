@@ -35,6 +35,7 @@
 #include "mov/view/series_display.hpp"
 #include "mov/view/shift_example.hpp"
 #include "mov/view/station_settings.hpp"
+#include "mov/view/time_amount.hpp"
 #include "mov/view/time_span.hpp"
 
 namespace mov::app::layer_words {
@@ -217,26 +218,9 @@ QString signed_amount(const QLocale& locale, double value,
 }
 
 QString length_of_time(const QLocale& locale, std::chrono::milliseconds time) {
-  using namespace std::chrono;
-  const auto part = [&locale](auto count, const QString& unit) {
-    return QStringLiteral("%1 %2").arg(
-        locale.toString(static_cast<qlonglong>(count)), unit);
-  };
-  const auto whole_hours = floor<hours>(time);
-  const auto whole_minutes = floor<minutes>(time - whole_hours);
-  const auto rest = time - whole_hours - whole_minutes;
-  QStringList parts;
-  if (whole_hours != hours{0}) {
-    parts << part(whole_hours.count(), QStringLiteral("h"));
-  }
-  if (whole_minutes != minutes{0}) {
-    parts << part(whole_minutes.count(), QStringLiteral("min"));
-  }
-  if (rest != milliseconds{0} or parts.isEmpty()) {
-    parts << QStringLiteral("%1 s").arg(
-        amount(locale, duration<double>{rest}.count()));
-  }
-  return parts.join(QLatin1Char{' '});
+  const view::TimeAmount told = view::amount_of(time);
+  return QStringLiteral("%1 %2").arg(amount(locale, told.count),
+                                     to_qstring(view::info(told.unit).symbol));
 }
 
 QString shift(const QLocale& locale, const core::SeriesMeta& meta,

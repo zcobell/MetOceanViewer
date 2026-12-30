@@ -86,6 +86,7 @@ Item {
     readonly property ShellActions actions: ShellActions {
         canOpenExport: shell.exportOffered && !shell.choosingExportFile
         canCompare: shell.appState.comparePanel.count > 0
+        canRefresh: details.visible && shell.cardShown.refreshNote === ""
     }
     // Main.qml's save dialog for an export is open: another cannot start.
     property bool choosingExportFile: false
@@ -207,6 +208,13 @@ Item {
 
         function onTriggered() {
             shell.appState.comparePanel.comparing = true;
+        }
+    }
+    Connections {
+        target: shell.actions.refresh
+
+        function onTriggered() {
+            shell.cardShown.refresh();
         }
     }
     Connections {
@@ -455,6 +463,7 @@ Item {
         favorites: shell.appState.favorites
         exportOffered: shell.exportOffered
         expandOffered: shell.cardShown.hasChart
+        refreshNote: shell.cardShown.refreshNote
         plotsHeight: details.mode === DetailsFrame.Compare ? compareContent.plotsHeight : detailsPanel.plotsHeight
         focusFallback: shell.focusFallback
         // Compare has no one item to act on: its button has it, as when what the
@@ -462,6 +471,7 @@ Item {
         contentFocus: details.mode === DetailsFrame.Station ? detailsPanel.mainItem : details.modeButton
         onExpandRequested: expandedChart.open()
         onExportRequested: shell.openExport()
+        onRefreshRequested: shell.cardShown.refresh()
         onClearCompareRequested: byKeyboard => compareContent.clear(byKeyboard)
         pinned: [
             QueryBar {

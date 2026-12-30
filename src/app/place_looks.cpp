@@ -26,6 +26,7 @@
 #include "mov/app/read_error.hpp"
 #include "mov/app/task_watch.hpp"
 #include "mov/app/timer.hpp"
+#include "mov/app/to_message.hpp"
 #include "mov/core/to_vector.hpp"
 #include "mov/io/read_limits.hpp"
 #include "mov/providers/take_finished.hpp"
@@ -195,7 +196,7 @@ void PlaceLooks::on_found(std::uint64_t id,
   const std::uint64_t key = look->file;
   if (not found) {
     // Not of the answer, for which find_places has a value: it threw.
-    Q_EMIT failed(key, found.error());
+    Q_EMIT failed(key, to_message(found.error()));
     return;
   }
   AddFile& file = *files_.find(key);

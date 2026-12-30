@@ -118,8 +118,7 @@ TEST_CASE("legacy session: v4's own test files (B22)",
   CHECK(session.dates == std::nullopt);
   CHECK(session.not_imported == LegacyNotImported{.title = true,
                                                   .axis_labels = true,
-                                                  .y_range = false,
-                                                  .line_styles = false});
+                                                  .y_range = false});
 
   const auto expected = [&](const std::string& data, std::string name,
                             LegacyColor color, std::string_view start,
@@ -140,6 +139,7 @@ TEST_CASE("legacy session: v4's own test files (B22)",
         .calibration = values,
         .time_shift = shift,
         .shown = shown,
+        .line_style = std::nullopt,
         .dflow = std::nullopt,
         .unusable = {}};
   };
@@ -167,8 +167,7 @@ TEST_CASE("legacy session: the made-up files", "[io][legacy_session]") {
                                            .last = at("2012-08-31 00:00:00")});
     CHECK(session.not_imported == LegacyNotImported{.title = true,
                                                     .axis_labels = true,
-                                                    .y_range = true,
-                                                    .line_styles = true});
+                                                    .y_range = true});
     REQUIRE(session.rows.size() == 5);
     const std::array kinds{adcirc_netcdf, dflow_netcdf, station_netcdf,
                            adcirc_ascii, imeds};
@@ -180,6 +179,10 @@ TEST_CASE("legacy session: the made-up files", "[io][legacy_session]") {
     }
     const LegacyRow run = row_of(session, 0);
     CHECK(run.time_shift == -5h);
+    // Its second row is dashed, and its third has no line.
+    CHECK(run.line_style == io::LineStyle::solid);
+    CHECK(row_of(session, 1).line_style == io::LineStyle::long_dashes);
+    CHECK(row_of(session, 2).line_style == io::LineStyle::solid);
     CHECK(run.calibration == calibration(3.28084, 0.5));
     CHECK(run.cold_start == at("2012-08-20 00:00:00"));
     CHECK(row_of(session, 1).dflow ==
@@ -228,10 +231,8 @@ TEST_CASE("legacy session: every setting of v4's last version",
   CHECK(got.warnings.empty());
   CHECK(got.value.dates == LegacyDateRange{.first = at("2012-08-20 00:00:00"),
                                            .last = at("2012-08-31 00:00:00")});
-  CHECK(got.value.not_imported == LegacyNotImported{.title = true,
-                                                    .axis_labels = true,
-                                                    .y_range = true,
-                                                    .line_styles = true});
+  CHECK(got.value.not_imported ==
+        LegacyNotImported{.title = true, .axis_labels = true, .y_range = true});
   const LegacyRow row = row_of(got.value);
   CHECK(row.name == "K\xc3\xbcste");
   CHECK(row.color == LegacyColor{.red = 0x0a, .green = 0x64, .blue = 0xff});
@@ -241,6 +242,7 @@ TEST_CASE("legacy session: every setting of v4's last version",
   CHECK(row.calibration == calibration(3.28084, -0.25));
   CHECK(row.time_shift == -(5h + 30min));
   CHECK(not row.shown);
+  CHECK(row.line_style == io::LineStyle::dotted);
   CHECK(row.dflow ==
         io::LegacyDflowChoice{.variable = "waterlevel", .layer = 3});
   CHECK(row.unusable.empty());
@@ -257,6 +259,7 @@ TEST_CASE("legacy session: a version that did not know a setting",
         {"filetype", [](LegacyRow& row) { row.kind.reset(); }},
         {"coldstartdate", [](LegacyRow& row) { row.cold_start.reset(); }},
         {"xshift", [](LegacyRow& row) { row.time_shift.reset(); }},
+        {"linestyle", [](LegacyRow& row) { row.line_style.reset(); }},
         {"epsg", [](LegacyRow& row) { row.crs.reset(); }}};
     const LegacyRow whole = only_row({});
     for (const std::string& name :
@@ -292,6 +295,7 @@ TEST_CASE("legacy session: a version that did not know a setting",
     CHECK(not row.calibration.has_value());
     CHECK(not row.time_shift.has_value());
     CHECK(not row.kind.has_value());
+    CHECK(not row.line_style.has_value());
     CHECK(row.unusable.empty());
   }
 }
@@ -537,10 +541,8 @@ TEST_CASE("legacy session: what v5 does not import, one by one",
   CHECK(left() == LegacyNotImported{});
   SECTION("the title") {
     session.title = "T";
-    CHECK(left() == LegacyNotImported{.title = true,
-                                      .axis_labels = false,
-                                      .y_range = false,
-                                      .line_styles = false});
+    CHECK(left() == LegacyNotImported{
+                        .title = true, .axis_labels = false, .y_range = false});
   }
   SECTION("either label") {
     session.y_label = "Y";
@@ -555,11 +557,34 @@ TEST_CASE("legacy session: what v5 does not import, one by one",
     session.auto_y = NC_FILL_INT;
     CHECK(not left().y_range);
   }
-  SECTION("a line style") {
-    session.line_styles = {0};
-    CHECK(left().line_styles);
+}
+
+TEST_CASE("legacy session: v4's line styles are the nearest of ours",
+          "[io][legacy_session]") {
+  using enum io::LineStyle;
+  SessionNc session;
+  const auto read_as = [&session](double style) {
+    session.line_styles = {style};
+    const LegacyRow row = only_row(session);
+    CHECK(row.unusable.empty());
+    return row.line_style;
+  };
+  SECTION("solid") { CHECK(read_as(1) == solid); }
+  SECTION("dashes") { CHECK(read_as(2) == long_dashes); }
+  SECTION("dashes and dots") { CHECK(read_as(3) == dotted); }
+  SECTION("dashes and two dots") { CHECK(read_as(4) == dotted); }
+  SECTION("no line") { CHECK(read_as(0) == solid); }
+  SECTION("a number that v4 did not know, which it drew solid") {
+    CHECK(read_as(5) == solid);
+    CHECK(read_as(-1) == solid);
+  }
+  SECTION("one that was never written") {
     session.line_styles = {NC_FILL_INT};
-    CHECK(not left().line_styles);
+    const LegacyRow row = only_row(session);
+    CHECK(not row.line_style.has_value());
+    CHECK(row.unusable ==
+          std::vector{UnusableSetting{.setting = LegacySetting::line_style,
+                                      .found = ""}});
   }
 }
 
@@ -587,7 +612,8 @@ TEST_CASE("legacy session: what a failed save left (B19)",
   // In the order of the row; its texts are empty, which says nothing.
   CHECK(lost == std::vector{LegacySetting::kind, LegacySetting::crs,
                             LegacySetting::multiplier, LegacySetting::y_shift,
-                            LegacySetting::time_shift, LegacySetting::shown});
+                            LegacySetting::time_shift, LegacySetting::shown,
+                            LegacySetting::line_style});
   SECTION("a row whose file was not written") {
     session.files = {"a.61.nc", ""};
     session.names = {"A", "B"};

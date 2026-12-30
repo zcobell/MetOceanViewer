@@ -101,7 +101,7 @@ template <class V>
 
 /// A fetch through the session cache, keyed by `key`: a hit is the
 /// consumer's own copy, made on the pool and handed over on the Network's
-/// thread; a miss runs a job of `Plan`,
+/// thread; a miss, or a fetch that is to renew it, runs a job of `Plan`,
 /// whose complete result is cached when `cacheable` (the job copies it on
 /// the pool, in its merge task).
 template <class Plan, class Out, class Key, class Project>
@@ -111,9 +111,11 @@ template <class Plan, class Out, class Key, class Project>
                                              Project project, bool cacheable) {
   using V = typename Plan::Value;
   detail::assert_on_network_thread(network);
-  if (auto hit = NetworkAccess::cache(network).find<Key, V>(key)) {
-    return detail::from_cache<V, Out>(network, *std::move(hit),
-                                      std::move(project));
+  if (options.cache == CacheUse::read) {
+    if (auto hit = NetworkAccess::cache(network).find<Key, V>(key)) {
+      return detail::from_cache<V, Out>(network, *std::move(hit),
+                                        std::move(project));
+    }
   }
   typename detail::Job<Plan, Out>::Store store = std::nullopt;
   if (cacheable and NetworkAccess::cache(network).enabled()) {

@@ -77,6 +77,7 @@
 #include "mov/view/hwm_content.hpp"
 #include "mov/view/layer_color.hpp"
 #include "mov/view/layer_id.hpp"
+#include "mov/view/line_style.hpp"
 #include "mov/view/palette.hpp"
 #include "mov/view/run_form.hpp"
 #include "mov/view/station_settings.hpp"
@@ -180,7 +181,7 @@ static_assert(std::ranges::all_of(view::file_kind_table,
       .and_then([&](const core::SeriesSettings& settings) {
         return StationLayer::make(std::move(data), role,
                                   view::next_palette_slot({}),
-                                  settings.fields());
+                                  view::LineStyle::solid, settings.fields());
       })
       .transform(
           [](StationLayer layer) { return BuiltLayer{std::move(layer)}; })
@@ -480,9 +481,8 @@ AddData::AddData(const AddDataServices& services, QObject* parent)
   QObject::connect(&selected_, &SelectedFile::changed, this,
                    &AddData::on_pane_changed);
   QObject::connect(&looks_, &PlaceLooks::failed, this,
-                   [this](quint64 key, const ReadError& error) {
-                     finish(key, AddStatus::unreadable,
-                            one_line(to_message(error)));
+                   [this](quint64 key, const Message& message) {
+                     finish(key, AddStatus::unreadable, one_line(message));
                    });
   QObject::connect(&looks_, &PlaceLooks::queueBlocked, this,
                    &AddData::on_queue_blocked);

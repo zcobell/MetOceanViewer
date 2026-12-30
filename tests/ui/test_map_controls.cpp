@@ -8,17 +8,19 @@
 // (Tokens.mapControlsWidth), and the scale bar showing MapScale. The map's
 // keys and Reset on a real map are in test_map_keys.cpp (label gui).
 
-#include <QMetaObject>
+#include <QList>
 #include <QObject>
+#include <QPointF>
 #include <QQuickItem>
 #include <QRectF>
 #include <QString>
 #include <QStringList>
 #include <QVariant>
+#include <algorithm>
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <filesystem>
-#include <utility>
+#include <ranges>
 
 #include "control_checklist.hpp"
 #include "mov/app/app_services.hpp"
@@ -27,6 +29,7 @@
 #include "mov/app/map_scale.hpp"
 #include "mov/app/map_settings.hpp"
 #include "mov/app/settings_page.hpp"
+#include "mov/app/to_list.hpp"
 #include "mov/test/quick_harness.hpp"
 #include "mov/test/scratch_dir.hpp"
 #include "mov/ui/application.hpp"
@@ -101,21 +104,34 @@ struct ControlsRig {
   QuickHarness harness;
 };
 
-/// Row `index` of `menu` (open).
-QQuickItem* menu_row(QObject& menu, int index) {
-  QQuickItem* row = nullptr;
-  REQUIRE(QMetaObject::invokeMethod(
-      &menu, "itemAt", Q_RETURN_ARG(QQuickItem*, row), Q_ARG(int, index)));
-  REQUIRE(row != nullptr);
-  return row;
-}
-
 /// Opens the basemap picker with a click.
 QObject& open_picker(ControlsRig& rig) {
   rig.harness.click(*item_named(rig.harness, "basemapButton"));
   QObject* const menu = popup_named(rig.harness, "basemapMenu");
   REQUIRE(wait_until_opened(*menu));
   return *menu;
+}
+
+/// The texts of the open menu's rows, "-" for a separator.
+QStringList rows_of(QObject& menu) {
+  return mov::app::to_list(container_items(menu) |
+                           std::views::transform([](const QQuickItem* row) {
+                             return row->inherits("QQuickMenuSeparator")
+                                        ? QStringLiteral("-")
+                                        : row->property("text").toString();
+                           }));
+}
+
+/// The row of the style menu (open) that reads `text`.
+QQuickItem* style_row(ControlsRig& rig, const char* text) {
+  const QList<QQuickItem*> rows =
+      container_items(*popup_named(rig.harness, "basemapMenu"));
+  const auto row = std::ranges::find_if(rows, [text](const QQuickItem* item) {
+    return item->property("text").toString() == QString::fromUtf8(text);
+  });
+  INFO("row " << text);
+  REQUIRE(row != rows.end());
+  return *row;
 }
 
 bool checked(const QQuickItem& row) { return row.property("checked").toBool(); }
@@ -132,42 +148,31 @@ TEST_CASE("A second click on its button closes the basemap picker",
                   *popup_named(rig.harness, "basemapMenu"));
 }
 
-TEST_CASE("The basemap picker lists the theme's and every basemap",
+TEST_CASE("The style menu lists the theme's and every style, Labels under its",
           "[ui][map_controls]") {
   const ScratchDir dir;
   ControlsRig rig{dir.path()};
   QObject& menu = open_picker(rig);
-  // Follow the theme, then the basemaps in table order, a separator before
-  // each service's.
-  REQUIRE(menu.property("count").toInt() ==
-          1 + static_cast<int>(mov::view::every_basemap_service.size() +
-                               mov::view::basemap_table.size()));
-  const auto is_separator = [&menu](int index) {
-    return menu_row(menu, index)->inherits("QQuickMenuSeparator");
-  };
-  CHECK(is_separator(1));
-  CHECK(is_separator(5));
-  CHECK(menu_row(menu, 0)->property("text").toString() ==
-        QStringLiteral("Follow the theme"));
-  CHECK(menu_row(menu, 2)->property("text").toString() ==
-        QStringLiteral("Light"));
-  CHECK(menu_row(menu, 4)->property("text").toString() ==
-        QStringLiteral("Color"));
-  for (const auto& [index, name] :
-       {std::pair{6, "Mapbox"}, std::pair{7, "Mapbox Streets"},
-        std::pair{8, "Mapbox Outdoors"}, std::pair{9, "Mapbox Satellite"},
-        std::pair{10, "Mapbox Satellite with labels"}}) {
-    CHECK_FALSE(is_separator(index));
-    CHECK(menu_row(menu, index)->property("text").toString() ==
-          QString::fromUtf8(name));
-  }
-  // The names are those of Settings' picker, which has no separators.
-  QStringList names = mov::app::MapSettings::basemapNames();
-  names.prepend(QStringLiteral("Follow the theme"));
-  CHECK(rig.root.state().settingsPage()->basemapNames() == names);
+  // A separator before each service's; the names are those of Settings'
+  // picker, but for Labels, a check box under Satellite.
+  CHECK(rows_of(menu) ==
+        QStringList{QStringLiteral("Follow the theme"), QStringLiteral("-"),
+                    QStringLiteral("Light"), QStringLiteral("Dark"),
+                    QStringLiteral("Color"), QStringLiteral("-"),
+                    QStringLiteral("Mapbox"), QStringLiteral("Mapbox Streets"),
+                    QStringLiteral("Mapbox Outdoors"),
+                    QStringLiteral("Mapbox Satellite"),
+                    QStringLiteral("Labels")});
+  QStringList names = rows_of(menu);
+  names.removeAll(QStringLiteral("-"));
+  names.removeLast();
+  CHECK(mov::app::SettingsPage::basemapNames() == names);
   // A first run follows the theme.
-  CHECK(checked(*menu_row(menu, 0)));
-  CHECK_FALSE(checked(*menu_row(menu, 4)));
+  CHECK(checked(*style_row(rig, "Follow the theme")));
+  CHECK_FALSE(checked(*style_row(rig, "Color")));
+  CHECK(rig.harness.accessibility_tree().contains(
+      QStringLiteral("RadioButton \"Mapbox Satellite\"\n"
+                     "    CheckBox \"Satellite labels\" disabled checked\n")));
 }
 
 TEST_CASE("The picker's button says what it opens, as Settings does",
@@ -178,34 +183,143 @@ TEST_CASE("The picker's button says what it opens, as Settings does",
   CHECK(button->property("text").toString() == QStringLiteral("Map style"));
 }
 
-TEST_CASE("A basemap picked stays checked, alone, even picked again",
+// Decision 162: one tries the styles one after the other.
+TEST_CASE("The style menu stays open on a pick, and checks the one picked",
           "[ui][map_controls]") {
   const ScratchDir dir;
   ControlsRig rig{dir.path()};
-  QObject& menu = open_picker(rig);
-  rig.harness.click(*menu_row(menu, 4));  // Color
-  REQUIRE(wait_until_closed(menu));
-  CHECK(rig.map_settings().shown() == mov::view::Basemap::liberty);
-  CHECK(rig.map_settings().chosenIndex() == 2);
+  const QObject& menu = open_picker(rig);
+  const mov::app::MapSettings& settings = rig.map_settings();
+  const auto opened = [&menu] { return menu.property("opened").toBool(); };
 
-  // Picked again: still Color, still checked (the click toggles the row).
-  open_picker(rig);
-  CHECK(checked(*menu_row(menu, 4)));
-  CHECK_FALSE(checked(*menu_row(menu, 0)));
-  rig.harness.click(*menu_row(menu, 4));
-  REQUIRE(wait_until_closed(menu));
-  open_picker(rig);
-  CHECK(checked(*menu_row(menu, 4)));
-  CHECK(rig.map_settings().chosenIndex() == 2);
+  rig.harness.click(*style_row(rig, "Color"));
+  CHECK(settings.shown() == mov::view::Basemap::liberty);
+  CHECK(checked(*style_row(rig, "Color")));
+  CHECK_FALSE(checked(*style_row(rig, "Follow the theme")));
+  CHECK(opened());
+  // Picked again, it is picked still.
+  rig.harness.click(*style_row(rig, "Color"));
+  CHECK(settings.chosenIndex() == 2);
+  CHECK(checked(*style_row(rig, "Color")));
+  rig.harness.click(*style_row(rig, "Dark"));
+  CHECK(settings.shown() == mov::view::Basemap::dark);
+  CHECK_FALSE(checked(*style_row(rig, "Color")));
+  rig.harness.click(*style_row(rig, "Follow the theme"));
+  CHECK(settings.chosenIndex() == -1);
+  CHECK(settings.shown() == mov::view::Basemap::positron);
+  CHECK(opened());
 
-  // Back to the theme's.
-  rig.harness.click(*menu_row(menu, 0));
-  REQUIRE(wait_until_closed(menu));
-  CHECK(rig.map_settings().chosenIndex() == -1);
-  CHECK(rig.map_settings().shown() == mov::view::Basemap::positron);
-  open_picker(rig);
-  CHECK(checked(*menu_row(menu, 0)));
-  CHECK_FALSE(checked(*menu_row(menu, 4)));
+  SECTION("a press beside it closes it") {
+    rig.harness.press(QPointF{5, 5});
+    CHECK(wait_until_closed(menu));
+  }
+  SECTION("its button closes it") {
+    rig.harness.click(*item_named(rig.harness, "basemapButton"));
+    CHECK(wait_until_closed(menu));
+  }
+  SECTION("Escape closes it, with the focus back on its button") {
+    rig.harness.press_key(Qt::Key_Escape);
+    CHECK(wait_until_closed(menu));
+    CHECK(item_named(rig.harness, "basemapButton")->hasActiveFocus());
+  }
+}
+
+TEST_CASE("Satellite and its labels, in one opening with the mouse",
+          "[ui][map_controls]") {
+  const ScratchDir dir;
+  ControlsRig rig{dir.path()};
+  const QObject& menu = open_picker(rig);
+  const mov::app::MapSettings& settings = rig.map_settings();
+  QQuickItem* const labels = style_row(rig, "Labels");
+  // On at first, but of nothing yet.
+  CHECK(checked(*labels));
+  CHECK_FALSE(labels->isEnabled());
+  rig.harness.click(*labels);
+  CHECK(settings.satelliteLabels());
+
+  // Enabled by the pick, not by its tiles: there is no token here, so
+  // OpenFreeMap is shown.
+  rig.harness.click(*style_row(rig, "Mapbox Satellite"));
+  CHECK(settings.chosenIndex() == settings.satelliteRow());
+  CHECK(settings.fallback());
+  CHECK(labels->isEnabled());
+  rig.harness.click(*labels);
+  CHECK_FALSE(settings.satelliteLabels());
+  CHECK_FALSE(checked(*labels));
+  CHECK(settings.chosenIndex() == settings.satelliteRow());
+  rig.harness.click(*labels);
+  CHECK(settings.satelliteLabels());
+  CHECK(checked(*labels));
+
+  // Over another style they keep what they were.
+  rig.harness.click(*labels);
+  rig.harness.click(*style_row(rig, "Light"));
+  CHECK_FALSE(labels->isEnabled());
+  CHECK_FALSE(checked(*labels));
+  CHECK(menu.property("opened").toBool());
+}
+
+TEST_CASE("Satellite and its labels, in one opening with the keys",
+          "[ui][map_controls]") {
+  const ScratchDir dir;
+  ControlsRig rig{dir.path()};
+  const mov::app::MapSettings& settings = rig.map_settings();
+  QObject* const menu = popup_named(rig.harness, "basemapMenu");
+  open_from_keyboard(rig.harness, *item_named(rig.harness, "basemapButton"),
+                     *menu);
+  QQuickItem* const satellite = style_row(rig, "Mapbox Satellite");
+  QQuickItem* const labels = style_row(rig, "Labels");
+  // Past the separators: the theme's, three of OpenFreeMap's, four of Mapbox's.
+  for (int row = 0; row < 8; ++row) {
+    rig.harness.press_key(Qt::Key_Down);
+  }
+  REQUIRE(satellite->hasActiveFocus());
+  CHECK(focus_ring_shown(*satellite));
+  // Disabled, Labels is passed over.
+  rig.harness.press_key(Qt::Key_Down);
+  CHECK(satellite->hasActiveFocus());
+
+  for (const ActivationKey& key : activation_keys) {
+    INFO("key " << key.name);
+    press(rig.harness, key);
+    CHECK(settings.chosenIndex() == settings.satelliteRow());
+    CHECK(satellite->hasActiveFocus());
+    CHECK(focus_ring_shown(*satellite));
+  }
+  rig.harness.press_key(Qt::Key_Down);
+  REQUIRE(labels->hasActiveFocus());
+  CHECK(focus_ring_shown(*labels));
+  for (const ActivationKey& key : activation_keys) {
+    INFO("key " << key.name);
+    const bool on = settings.satelliteLabels();
+    press(rig.harness, key);
+    CHECK(settings.satelliteLabels() != on);
+    CHECK(labels->hasActiveFocus());
+  }
+  rig.harness.press_key(Qt::Key_Up);
+  CHECK(satellite->hasActiveFocus());
+  CHECK(menu->property("opened").toBool());
+  rig.harness.press_key(Qt::Key_Escape);
+  CHECK(wait_until_closed(*menu));
+  CHECK(item_named(rig.harness, "basemapButton")->hasActiveFocus());
+}
+
+TEST_CASE("The arrow keys go on from the row the mouse is on",
+          "[ui][map_controls]") {
+  const ScratchDir dir;
+  ControlsRig rig{dir.path()};
+  static_cast<void>(open_picker(rig));
+  QQuickItem* const color = style_row(rig, "Color");
+  rig.harness.hover(*color);
+  REQUIRE(color->hasActiveFocus());
+  CHECK_FALSE(focus_ring_shown(*color));
+  rig.harness.press_key(Qt::Key_Up);
+  CHECK(style_row(rig, "Dark")->hasActiveFocus());
+  CHECK(focus_ring_shown(*style_row(rig, "Dark")));
+  // Picked with the mouse, the row is where the keys go on, too.
+  rig.harness.click(*style_row(rig, "Light"));
+  rig.harness.press_key(Qt::Key_Up);
+  CHECK(style_row(rig, "Follow the theme")->hasActiveFocus());
 }
 
 TEST_CASE("Reset and the zoom buttons ask the map", "[ui][map_controls]") {

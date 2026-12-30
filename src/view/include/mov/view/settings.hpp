@@ -433,8 +433,10 @@ struct Preferences {
   /// zone.
   DisplayChoice display{};
   /// `map/basemap`: the basemap the user picked for both themes, or none:
-  /// the theme's (decision 61, resolve_basemap).
-  std::optional<Basemap> basemap;
+  /// the theme's (decision 61, resolve_basemap). `map/satelliteLabels`:
+  /// whether Satellite has labels when it is picked next; where `map/basemap`
+  /// is a Satellite one already, that says it (decision 162).
+  BasemapChoice basemap;
   /// `map/tileCacheMiB`: the most the map's tile cache may hold (1 GiB by
   /// default, decision 98). Read when the map is made, so a change takes
   /// effect at the next start.

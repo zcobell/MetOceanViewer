@@ -24,10 +24,12 @@ QtObject {
     property bool canOpenExport: false
     // There are stations to compare (Shell.qml).
     property bool canCompare: false
+    // What the card shows can be fetched again (Shell.qml).
+    property bool canRefresh: false
 
     // Every command, in the brand menu's order: what the keyboard
     // shortcuts list shows (tests/ui/test_shell.cpp checks it is whole).
-    readonly property list<Command> all: [actions.newSession, actions.openSession, actions.openRecent, actions.saveSession, actions.saveSessionAs, actions.addData, actions.importLegacySession, actions.compareStations, actions.exportData, actions.search, actions.settings, actions.showFirstRunCard, actions.keyboardShortcuts, actions.documentation, actions.checkForUpdates, actions.about, actions.quit]
+    readonly property list<Command> all: [actions.newSession, actions.openSession, actions.openRecent, actions.saveSession, actions.saveSessionAs, actions.addData, actions.importLegacySession, actions.compareStations, actions.refresh, actions.exportData, actions.search, actions.settings, actions.showFirstRunCard, actions.keyboardShortcuts, actions.documentation, actions.checkForUpdates, actions.about, actions.quit]
 
     // Sessions (decisions 57, 78): not built, so off.
     readonly property Command newSession: Command {
@@ -85,6 +87,15 @@ QtObject {
         glyph: Icons.stacked_line_chart
         keysInMenuBar: actions.keysInMenuBar
         enabled: actions.canCompare
+    }
+    // Fetches what the card shows again, as its button does. The keys are the
+    // first of the platform's own (QKeySequence::Refresh): F5, and ⌘R on macOS.
+    readonly property Command refresh: Command {
+        text: qsTr("Refresh")
+        glyph: Icons.refresh
+        keysInMenuBar: actions.keysInMenuBar
+        keys: Qt.platform.os === "osx" ? "Ctrl+R" : "F5"
+        enabled: actions.canRefresh
     }
     // Opens the export dialog (chart-design §7.4), as the button in Details does.
     readonly property Command exportData: Command {

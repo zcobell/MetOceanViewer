@@ -18,10 +18,13 @@
 #include "mov/core/station_table.hpp"
 #include "mov/fetch/thrown.hpp"
 #include "mov/io/file_type.hpp"
+#include "mov/view/adjusted_table.hpp"
 #include "mov/view/hwm_content.hpp"
 #include "mov/view/hwm_payload.hpp"
 #include "mov/view/layer_color.hpp"
 #include "mov/view/layer_id.hpp"
+#include "mov/view/line_style.hpp"
+#include "mov/view/pairing.hpp"
 #include "mov/view/project_payload.hpp"
 #include "mov/view/project_summary.hpp"
 #include "mov/view/search.hpp"
@@ -57,7 +60,8 @@ class StationLayer {
   /// Precondition: `data` is not null.
   [[nodiscard]] static std::expected<StationLayer, core::SettingsError> make(
       std::shared_ptr<const StationContent> data, view::LayerRole role,
-      view::LayerColor color, core::SeriesSettings::Fields series);
+      view::LayerColor color, view::LineStyle line,
+      core::SeriesSettings::Fields series);
 
   [[nodiscard]] view::LayerId id() const noexcept { return data_->id; }
   /// Never null.
@@ -71,9 +75,15 @@ class StationLayer {
     return set_;
   }
   [[nodiscard]] const view::StationSettings& set() const&& = delete;
+  /// The stations as set() has them: whatever pairs, compares or draws the
+  /// layer's series takes them from here, not from the file's table.
+  [[nodiscard]] view::AdjustedTable adjusted() const {
+    return {data_->table, set_.series};
+  }
 
   void set_role(view::LayerRole role) noexcept { set_.role = role; }
   void set_color(view::LayerColor color) noexcept { set_.color = color; }
+  void set_line(view::LineStyle line) noexcept { set_.line = line; }
   /// Changes nothing when `series` does not fit the file.
   [[nodiscard]] std::expected<void, core::SettingsError> set_series(
       core::SeriesSettings::Fields series);
@@ -122,8 +132,7 @@ using HwmSorted = std::expected<core::Shared<view::HwmPayload>, fetch::Thrown>;
 ///    view::HwmRef, and Selection holds it. MapMarks draws the ring and the
 ///    label about it and HwmCard tells it, each from the Selection. HwmWalk
 ///    selects from the legend instead.
-/// 3. Other classes become other colors: HwmClassesForm asks the layer for
-/// them
+/// 3. Other classes become other colors: HwmClassesForm asks the layer for them
 ///    (set_classes), sort_marks works on the pool, and the model takes the
 ///    result (set_payload); the map's source and the legend change in one turn.
 ///
@@ -205,6 +214,18 @@ struct ProjectLayer {
 
 /// `layer`'s marks; null for a layer of stations.
 [[nodiscard]] const HwmLayer* marks_of(const ProjectLayer& layer);
+
+/// Whether each of the layer's series is a predicted tide, as the file says or
+/// the user states. Such a line keeps its short dashes, so the layer has no
+/// line style to choose (view::pattern_of).
+[[nodiscard]] bool only_predictions(const StationLayer& layer);
+
+/// `layer` as pairing needs it; nullopt for a layer of marks. O(columns): it
+/// shares the stations. Two that are equal make equal pairs, so make it again
+/// for every layersChanged and settingsChanged, and compare
+/// (view::PairingInputs).
+[[nodiscard]] std::optional<view::PairingLayer> pairing_layer(
+    const ProjectLayer& layer);
 
 /// The box that holds all of `layer`; nullopt for an empty one.
 [[nodiscard]] std::optional<view::GeoBounds> bounds_of(

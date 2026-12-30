@@ -38,6 +38,7 @@
 #include "mov/app/chart.hpp"
 #include "mov/app/chart_drawing.hpp"
 #include "mov/app/chart_surface.hpp"
+#include "mov/view/line_style.hpp"
 #include "report.hpp"
 #include "scenario.hpp"
 #include "stall_monitor.hpp"
@@ -218,7 +219,9 @@ void BenchController::on_polished() {
             std::views::join | std::views::transform(size),
         std::size_t{0}, std::plus{});
     gui_.dashed = static_cast<std::size_t>(
-        std::ranges::count_if(all, &app::SeriesLines::dashed));
+        std::ranges::count_if(all, [](const app::SeriesLines& series) {
+          return series.pattern != view::LinePattern::solid;
+        }));
   }
 }
 

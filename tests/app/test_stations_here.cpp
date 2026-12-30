@@ -2,8 +2,8 @@
 // Copyright (c) 2026 Zach Cobell
 
 // The stations that lie on each other (docs/gui-design.md §5.3, §5.5, decision
-// 154): which taps show them (MapPointer), what the list and the fly-out hold
-// and do (StationsHere, StationChoices), when they close, and what the selected
+// 161): which taps show them (MapPointer), what the list holds and does
+// (StationsHere, StationChoices), when it closes, and what the selected
 // station's mark says of them (MapMarks).
 
 #include <QObject>
@@ -11,7 +11,6 @@
 #include <QString>
 #include <QVariant>
 #include <catch2/catch_test_macros.hpp>
-#include <catch2/generators/catch_generators.hpp>
 #include <numbers>
 #include <optional>
 #include <ranges>
@@ -26,7 +25,6 @@
 #include "mov/app/map_camera.hpp"
 #include "mov/app/map_marks.hpp"
 #include "mov/app/map_pointer.hpp"
-#include "mov/app/overlap_trial.hpp"
 #include "mov/app/station_choices.hpp"
 #include "mov/app/stations_here.hpp"
 #include "mov/core/geo.hpp"
@@ -40,7 +38,6 @@
 namespace {
 
 using mov::app::MapPointer;
-using mov::app::OverlapTrial;
 using mov::app::StationChoices;
 using mov::test::app::Coops;
 using mov::test::app::Ndbc;
@@ -201,34 +198,11 @@ TEST_CASE("Shift compares the topmost, then shows the stations",
   CHECK_FALSE(rig.selection.active());
 }
 
-TEST_CASE("on the first click, every tap shows the stations and selects none",
-          "[app][pointer][here]") {
-  CrowdedRig rig;
-  rig.trial.setOpensOn(OverlapTrial::OpensOn::FirstClick);
-  rig.tap();
-  CHECK(rig.here.isOpen());
-  CHECK_FALSE(rig.selection.active());
-  CHECK_FALSE(rig.here.aroundSelected());
-  rig.here.choose(2);
-  CHECK(rig.selection.station() == buoy());
-  CHECK_FALSE(rig.here.isOpen());
-  // Shift too, before one of them is compared.
-  rig.tap(Qt::ShiftModifier);
-  CHECK(rig.here.isOpen());
-  CHECK_FALSE(rig.compared.slot_of(gauge()).has_value());
-  rig.here.close();
-  // A station alone is selected as ever.
-  rig.pointer.tapAt(CrowdedRig::pixel_of(mov::test::location(30.25, -88.075)));
-  CHECK(rig.selection.station() == ref<Coops>("8735180"));
-}
-
 // The letter names one station, whatever else lies here (docs/chart-design.md
 // §7.3).
 TEST_CASE("a tap on a compared station's letter means that station",
           "[app][pointer][here]") {
   CrowdedRig rig;
-  rig.trial.setOpensOn(GENERATE(OverlapTrial::OpensOn::SecondClick,
-                                OverlapTrial::OpensOn::FirstClick));
   rig.compared.add(gauge());
   // Style zoom 8: the letter's centre is 14 px from the station.
   const double out = 14 / std::numbers::sqrt2;
@@ -348,8 +322,6 @@ TEST_CASE("what a row says", "[app][here]") {
   REQUIRE(rig.here.isOpen());
   CHECK(rig.shown(0, StationChoices::SourceRole).toString() ==
         QStringLiteral("noaa_coops"));
-  CHECK(rig.shown(0, StationChoices::NetworkRole).toString() ==
-        QStringLiteral("NOAA CO-OPS"));
   CHECK(rig.shown(0, StationChoices::DetailRole).toString() ==
         QStringLiteral("NOAA CO-OPS 8729840 · Water level, Meteorological"));
   CHECK(rig.shown(0, StationChoices::SelectedRole).toBool());
@@ -505,21 +477,4 @@ TEST_CASE("the stations at the selected one's place on the ground",
   CHECK(also.rows()->station_at(0) == gauge());
   rig.selection.clear();
   CHECK(also.rows()->count() == 0);
-}
-
-TEST_CASE("the trial's choices tell their changes", "[app][here]") {
-  OverlapTrial trial;
-  CHECK(trial.version() == OverlapTrial::Version::List);
-  CHECK(trial.opensOn() == OverlapTrial::OpensOn::SecondClick);
-  int changes = 0;
-  QObject::connect(&trial, &OverlapTrial::versionChanged, &trial,
-                   [&] { ++changes; });
-  QObject::connect(&trial, &OverlapTrial::opensOnChanged, &trial,
-                   [&] { ++changes; });
-  trial.setVersion(OverlapTrial::Version::List);
-  trial.setOpensOn(OverlapTrial::OpensOn::SecondClick);
-  CHECK(changes == 0);
-  trial.setVersion(OverlapTrial::Version::FlyOut);
-  trial.setOpensOn(OverlapTrial::OpensOn::FirstClick);
-  CHECK(changes == 2);
 }

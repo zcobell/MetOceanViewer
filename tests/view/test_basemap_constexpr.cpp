@@ -138,6 +138,88 @@ TEST_CASE("a service's basemaps stand together in the picker",
   STATIC_REQUIRE(not view::starts_service(Basemap::mapbox_satellite));
 }
 
+// Decision 162: Mapbox's two satellite styles are one choice, with labels or
+// without.
+TEST_CASE("the user chooses among the basemaps, the Satellite pair one of them",
+          "[view][basemap]") {
+  STATIC_REQUIRE(view::map_styles.size() == view::every_basemap.size() - 1);
+  STATIC_REQUIRE(view::map_styles[view::satellite_row].name ==
+                 "Mapbox Satellite");
+  STATIC_REQUIRE(view::map_styles[view::satellite_row].basemap ==
+                 Basemap::mapbox_satellite);
+  STATIC_REQUIRE(view::map_styles[view::satellite_row].labeled ==
+                 Basemap::mapbox_satellite_streets);
+  STATIC_REQUIRE(view::style_row(Basemap::mapbox_satellite) ==
+                 view::satellite_row);
+  STATIC_REQUIRE(view::style_row(Basemap::mapbox_satellite_streets) ==
+                 view::satellite_row);
+  STATIC_REQUIRE(view::style_row(Basemap::positron) == 0);
+  STATIC_REQUIRE(view::style_row(Basemap::mapbox_outdoors) == 5);
+  // Each has a name of its own.
+  STATIC_REQUIRE(
+      std::ranges::all_of(view::map_styles, [](const view::MapStyle& row) {
+        return not row.name.empty() and
+               std::ranges::count(view::map_styles, row.name,
+                                  &view::MapStyle::name) == 1;
+      }));
+}
+
+namespace {
+
+constexpr const view::MapStyle& satellite =
+    view::map_styles[view::satellite_row];
+
+/// The basemap that `choice` is once Satellite is picked in it.
+constexpr std::optional<Basemap> satellite_of(view::BasemapChoice choice) {
+  choice.choose(satellite);
+  return choice.basemap();
+}
+
+constexpr view::BasemapChoice with_labels(view::BasemapChoice choice, bool on) {
+  choice.set_satellite_labels(on);
+  return choice;
+}
+
+}  // namespace
+
+TEST_CASE("Satellite's labels are on at first, and remembered",
+          "[view][basemap]") {
+  using view::BasemapChoice;
+  constexpr BasemapChoice first;
+  STATIC_REQUIRE(not first.basemap().has_value());
+  STATIC_REQUIRE(first.satellite_labels());
+  STATIC_REQUIRE(satellite_of(first) == Basemap::mapbox_satellite_streets);
+
+  // Turned off on Satellite: another basemap of the pair.
+  constexpr BasemapChoice labeled{Basemap::mapbox_satellite_streets};
+  constexpr BasemapChoice bare = with_labels(labeled, false);
+  STATIC_REQUIRE(bare.basemap() == Basemap::mapbox_satellite);
+  STATIC_REQUIRE(with_labels(bare, true) == labeled);
+
+  // Off, they stay off over another style and back.
+  constexpr BasemapChoice over_dark = [](BasemapChoice choice) {
+    choice.choose(Basemap::dark);
+    return choice;
+  }(bare);
+  STATIC_REQUIRE(over_dark.basemap() == Basemap::dark);
+  STATIC_REQUIRE(not over_dark.satellite_labels());
+  STATIC_REQUIRE(satellite_of(over_dark) == Basemap::mapbox_satellite);
+
+  // Turned over another style, they leave it alone.
+  STATIC_REQUIRE(with_labels(over_dark, true).basemap() == Basemap::dark);
+  STATIC_REQUIRE(with_labels(first, false).basemap() == std::nullopt);
+}
+
+TEST_CASE("a Satellite basemap says itself whether it has labels",
+          "[view][basemap]") {
+  using view::BasemapChoice;
+  STATIC_REQUIRE(
+      not BasemapChoice{Basemap::mapbox_satellite, true}.satellite_labels());
+  STATIC_REQUIRE(BasemapChoice{Basemap::mapbox_satellite_streets, false}
+                     .satellite_labels());
+  STATIC_REQUIRE(not BasemapChoice{Basemap::dark, false}.satellite_labels());
+}
+
 TEST_CASE("a basemap's map type is its style's place in its service's list",
           "[view][basemap]") {
   STATIC_REQUIRE(view::map_type_index(Basemap::positron, false) == 0);
@@ -165,9 +247,8 @@ TEST_CASE(
         const bool styled = row.light_style.starts_with("https://") or
                             (row.service == view::BasemapService::mapbox and
                              row.light_style.starts_with("mapbox://"));
-        return not row.setting_value.empty() and not row.name.empty() and
-               styled and not row.dark_style.empty() and
-               not row.attribution.empty() and
+        return not row.setting_value.empty() and styled and
+               not row.dark_style.empty() and not row.attribution.empty() and
                std::ranges::all_of(row.attribution,
                                    [](const view::AttributionLink& link) {
                                      return not link.text.empty() and

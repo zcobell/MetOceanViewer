@@ -12,7 +12,7 @@ Item {
 
     // As in the models' rows.
     required property chartColor seriesColor
-    required property bool predicted
+    required property int linePattern
 
     readonly property color ink: Tokens.seriesColor(mark.seriesColor)
 
@@ -25,7 +25,7 @@ Item {
 
         visible: !mark.seriesColor.hasLetter
         color: mark.ink
-        dashed: mark.predicted
+        linePattern: mark.linePattern
     }
 
     LetterDisc {

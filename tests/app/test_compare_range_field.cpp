@@ -148,7 +148,7 @@ TEST_CASE("over a session's instants the field shows those",
   const core::TimeRange at = level->parts().range.at();
   Rig rig;
   const QString preset = rig.query.rangeText();
-  rig.time.advance(std::chrono::days{90});
+  rig.time.advance(3h);
   rig.saved.replace({level});
   rig.add(pensacola());
   rig.turn();
@@ -172,9 +172,13 @@ TEST_CASE("over a session's instants the field shows those",
   shows_saved();
   rig.time.advance(CompareData::range_settle);
   shows_saved();
+  REQUIRE(rig.land());
   // Refreshed it is of now.
   rig.told = 0;
   rig.compare->refresh();
+  rig.turn();
+  CHECK(rig.told == 0);  // the line is of the saved days still
+  REQUIRE(rig.land());
   CHECK(rig.told > 0);
   CHECK(rig.field.rangeText() == preset);
   const auto now = core::range_at(asked, rig.time.now());

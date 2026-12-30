@@ -35,7 +35,8 @@ namespace mov::app::layer_words {
 [[nodiscard]] QString signed_amount(const QLocale& locale, double value,
                                     const std::optional<core::Unit>& unit);
 
-/// How long: "1 h 30 min". Precondition: `time` is not negative.
+/// How long, in the unit that view::amount_of picks: "90 min", "2 d".
+/// Precondition: `time` is not negative.
 [[nodiscard]] QString length_of_time(const QLocale& locale,
                                      std::chrono::milliseconds time);
 

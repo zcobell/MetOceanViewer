@@ -111,14 +111,16 @@ DialogFrame {
                     onAccepted: dialog.apply()
                 }
                 AmountField {
-                    objectName: "hoursField"
+                    objectName: "laterField"
                     Layout.fillWidth: true
                     Layout.alignment: Qt.AlignTop
                     label: qsTr("Make later by")
                     hint: qsTr("Negative is earlier.")
-                    unit: qsTr("h")
-                    value: dialog.form.hours
-                    onEdited: text => dialog.form.hours = text
+                    unit: dialog.form.laterUnitNames[dialog.form.laterUnit]
+                    units: dialog.form.laterUnitNames
+                    value: dialog.form.later
+                    onEdited: text => dialog.form.later = text
+                    onUnitChosen: index => dialog.form.laterUnit = index
                     onAccepted: dialog.apply()
                 }
             }

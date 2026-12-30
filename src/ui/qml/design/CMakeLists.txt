@@ -32,6 +32,7 @@ set_source_files_properties(
     ChoiceButton.qml
     Divider.qml
     IndicatorLabel.qml
+    PopupCount.qml
     PROPERTIES QT_QML_INTERNAL_TYPE TRUE
 )
 

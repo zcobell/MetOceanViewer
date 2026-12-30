@@ -1,18 +1,23 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import MetOceanViewer.Design
 
-// The menu of the row of a layer of stations: its name, its color, what it is used as, its units
-// and datum and its shift; then Zoom to and Remove. Color and use change at once;
-// the rest asks its owner for a dialog. High-water marks have HwmMenu.
+// The menu of the row of a layer of stations: its name, its color, how its lines
+// are drawn, what it is used as, its units and datum and its shift; then Zoom to
+// and Remove. Color, line style and use change at once; the rest asks its owner
+// for a dialog. High-water marks have HwmMenu.
 Menu {
     id: menu
 
     // The row's values (ProjectLayerListModel's roles).
     required property int row
     required property layerColor layerColor
+    required property int lineStyle
+    required property bool onlyPredictions
     required property bool canZoom
     required property bool isModel
     required property string shift
@@ -54,6 +59,69 @@ Menu {
             text: qsTr("Custom color…")
             shortcutHint: menu.layerColor.own
             onTriggered: menu.ownColorRequested()
+        }
+    }
+
+    // The rows are view::line_styles, each with a line drawn so. A row is one of
+    // three, not a switch.
+    component StyleRow: MenuRow {
+        id: style
+
+        // Its place among the styles, and the LinePattern of such a line.
+        required property int place
+        required property int linePattern
+        readonly property bool isChosen: menu.lineStyle === style.place
+
+        rightPadding: Tokens.space2 + Tokens.lineSampleWidth + Tokens.space6
+        checkable: true
+        Accessible.role: Accessible.RadioButton
+        checked: style.isChosen
+        // The trigger toggled the check: the layer says.
+        onTriggered: {
+            menu.layers.setLineStyle(menu.row, style.place);
+            style.checked = Qt.binding(() => style.isChosen);
+        }
+
+        LineSample {
+            objectName: "lineSample"
+            anchors.right: parent.right
+            anchors.rightMargin: Tokens.space2
+            anchors.verticalCenter: parent.verticalCenter
+            color: Tokens.layerColor(menu.layerColor)
+            linePattern: style.linePattern
+        }
+    }
+
+    Menu {
+        id: lineStyles
+
+        readonly property list<string> names: [qsTr("Solid"), qsTr("Long dashes"), qsTr("Dotted")]
+
+        objectName: "lineStyleMenu"
+        title: qsTr("Line style")
+        glyph: Icons.line_style
+        // A prediction's dash says what it is, so no style changes it.
+        detail: menu.onlyPredictions ? qsTr("Predictions keep their short dashes") : ""
+        hint: !menu.onlyPredictions ? lineStyles.names[menu.lineStyle] : ""
+        enabled: !menu.onlyPredictions
+
+        StyleRow {
+            objectName: "solidLine"
+            place: LineStyle.Solid
+            linePattern: LinePattern.Solid
+            text: lineStyles.names[LineStyle.Solid]
+        }
+        StyleRow {
+            objectName: "longDashes"
+            place: LineStyle.LongDashes
+            linePattern: LinePattern.LongDashes
+            text: lineStyles.names[LineStyle.LongDashes]
+        }
+        StyleRow {
+            objectName: "dottedLine"
+            place: LineStyle.Dotted
+            linePattern: LinePattern.Dotted
+            text: lineStyles.names[LineStyle.Dotted]
         }
     }
 
