@@ -25,9 +25,9 @@
 #include "mov/app/compare_set.hpp"
 #include "mov/app/compared_marks.hpp"
 #include "mov/app/drawn_stations.hpp"
+#include "mov/app/hover.hpp"
 #include "mov/app/hwm_words.hpp"
 #include "mov/app/map_camera.hpp"
-#include "mov/app/map_pointer.hpp"
 #include "mov/app/project_layer.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/provider_layer.hpp"
@@ -42,6 +42,7 @@
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/unit_system.hpp"
+#include "mov/io/geojson.hpp"
 #include "mov/io/station_catalog.hpp"
 #include "mov/view/compare_feature.hpp"
 #include "mov/view/compare_slot.hpp"
@@ -180,12 +181,12 @@ StationMark StationMark::of(core::Location location, QString name,
       .geojson = collection_of({point_feature(location, properties)})};
 }
 
-MapMarks::MapMarks(const Selection& selection, const MapPointer& pointer,
+MapMarks::MapMarks(const Selection& selection, const Hover& hover,
                    const CompareSet& compared, StationSources sources,
                    const MapCamera& camera, QObject* parent)
     : QObject{parent},
       selection_{selection},
-      pointer_{pointer},
+      hover_{hover},
       set_{compared},
       sources_{sources},
       camera_{camera} {
@@ -193,8 +194,7 @@ MapMarks::MapMarks(const Selection& selection, const MapPointer& pointer,
     reveal_waits_for_.reset();  // another station: its reveal, if any, follows
     update_rings();
   });
-  QObject::connect(&pointer_, &MapPointer::hoveredChanged, this,
-                   &MapMarks::update_rings);
+  QObject::connect(&hover_, &Hover::changed, this, &MapMarks::update_rings);
   QObject::connect(&set_, &CompareSet::added, this, &MapMarks::update);
   QObject::connect(&set_, &CompareSet::removed, this, &MapMarks::update);
   QObject::connect(&set_, &CompareSet::highlightedChanged, this,
@@ -264,12 +264,15 @@ StationMark MapMarks::about_mark(const view::HwmRef& ref) const {
   if (not found) {
     return StationMark{};
   }
+  const io::PropertyName layer = view::project_property(ref.layer);
   return StationMark::of(
       found->mark->location,
       hwm_words::label(QLocale{}, ref.mark, *found->mark,
                        core::units_of(sources_.projects.units()).length),
       std::nullopt,
-      {{to_qstring(view::hwm_feature::category(found->category)), true}});
+      // As in the source of all marks, so that the map can draw its disc too.
+      {{to_qstring(view::hwm_feature::category(found->category)), true},
+       {to_qstring(layer.view()), true}});
 }
 
 void MapMarks::on_installed(core::DataSource source) {
@@ -329,11 +332,10 @@ void MapMarks::update_rings() {
         return std::holds_alternative<view::HwmRef>(other.what);
       }));
   const bool on_selected =
-      pointer_.hovered() == what or
-      (pointer_.hovered() and std::ranges::contains(here, *pointer_.hovered(),
-                                                    &view::MarkerHere::what));
-  StationMark hovered =
-      on_selected ? StationMark{} : mark_of(pointer_.hovered());
+      hover_.current() == what or
+      (hover_.current() and
+       std::ranges::contains(here, *hover_.current(), &view::MarkerHere::what));
+  StationMark hovered = on_selected ? StationMark{} : mark_of(hover_.current());
   if (selected != selected_) {
     selected_ = std::move(selected);
     Q_EMIT selectedChanged();

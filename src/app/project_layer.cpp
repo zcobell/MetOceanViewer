@@ -29,6 +29,7 @@
 #include "mov/fetch/thrown.hpp"
 #include "mov/view/hwm_content.hpp"
 #include "mov/view/hwm_payload.hpp"
+#include "mov/view/hwm_plot.hpp"
 #include "mov/view/layer_id.hpp"
 #include "mov/view/line_style.hpp"
 #include "mov/view/pairing.hpp"
@@ -98,9 +99,11 @@ HwmLayer::Build HwmLayer::make(view::LayerId id, view::HwmContent content,
     core::PointIndex index = core::PointIndex::build(core::to_vector(
         content.marks | std::views::transform(&core::HighWaterMark::location)));
     const view::HwmSummary summary = view::summarize(content);
+    const view::HwmTotals totals = view::hwm_totals(content.marks);
     const core::Shared data{HwmData{.id = id,
                                     .content = std::move(content),
                                     .summary = summary,
+                                    .totals = totals,
                                     .index = std::move(index)}};
     return sort_marks(*data, classes)
         .transform([&data](const core::Shared<view::HwmPayload>& sorted) {

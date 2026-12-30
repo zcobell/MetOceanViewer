@@ -19,8 +19,10 @@
 #include "mov/app/display_setting.hpp"
 #include "mov/app/export.hpp"
 #include "mov/app/first_run.hpp"
+#include "mov/app/hover.hpp"
 #include "mov/app/hwm_card.hpp"
 #include "mov/app/hwm_classes_form.hpp"
+#include "mov/app/hwm_plot_panel.hpp"
 #include "mov/app/hwm_walk.hpp"
 #include "mov/app/image_page.hpp"
 #include "mov/app/map_camera.hpp"
@@ -173,6 +175,8 @@ class AppState : public QObject {
   Q_PROPERTY(mov::app::HwmCard* hwmCard READ hwmCard CONSTANT FINAL)
   /// From a legend's row to its marks.
   Q_PROPERTY(mov::app::HwmWalk* hwmWalk READ hwmWalk CONSTANT FINAL)
+  /// The scatter plot of a layer of high-water marks.
+  Q_PROPERTY(mov::app::HwmPlotPanel* hwmPlot READ hwmPlot CONSTANT FINAL)
   Q_PROPERTY(mov::app::AddData* addData READ addData CONSTANT FINAL)
 
  public:
@@ -239,6 +243,7 @@ class AppState : public QObject {
   }
   [[nodiscard]] HwmCard* hwmCard() noexcept { return &hwm_card_; }
   [[nodiscard]] HwmWalk* hwmWalk() noexcept { return &hwm_walk_; }
+  [[nodiscard]] HwmPlotPanel* hwmPlot() noexcept { return &hwm_plot_; }
   [[nodiscard]] AddData* addData() noexcept { return &add_data_; }
   /// The selected station's fetch (§4.3); Details shows it.
   [[nodiscard]] SelectionFetch& selection_fetch() noexcept {
@@ -286,6 +291,7 @@ class AppState : public QObject {
   StationsHere stations_here_;
   AlsoHere also_here_;
   MapPointer map_pointer_;
+  Hover hover_;
   MapMarks map_marks_;
   Export export_;
   QuitGuard quit_guard_;
@@ -304,6 +310,7 @@ class AppState : public QObject {
   HwmClassesForm hwm_classes_form_;
   HwmCard hwm_card_;
   HwmWalk hwm_walk_;
+  HwmPlotPanel hwm_plot_;
   AddData add_data_;
 };
 

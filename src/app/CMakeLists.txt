@@ -35,11 +35,15 @@ mov_add_module(
         chart_content.cpp
         chart_drawing.cpp
         chart_frame_models.cpp
+        hover.cpp
         hwm_breaks.cpp
         hwm_card.cpp
         hwm_classes_form.cpp
         hwm_legend.cpp
         hwm_options.cpp
+        hwm_plot_panel.cpp
+        hwm_plot_surface.cpp
+        hwm_plot_words.cpp
         hwm_walk.cpp
         hwm_words.cpp
         image_page.cpp
@@ -171,11 +175,16 @@ mov_add_module(
         include/mov/app/export_source.hpp
         include/mov/app/first_run.hpp
         include/mov/app/geo_point.hpp
+        include/mov/app/hover.hpp
         include/mov/app/hwm_breaks.hpp
         include/mov/app/hwm_card.hpp
         include/mov/app/hwm_classes_form.hpp
         include/mov/app/hwm_legend.hpp
         include/mov/app/hwm_options.hpp
+        include/mov/app/hwm_plot_panel.hpp
+        include/mov/app/hwm_plot_surface.hpp
+        include/mov/app/hwm_plot_types.hpp
+        include/mov/app/hwm_plot_words.hpp
         include/mov/app/hwm_walk.hpp
         include/mov/app/layer_color.hpp
         include/mov/app/map_camera.hpp

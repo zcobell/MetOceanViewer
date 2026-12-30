@@ -16,6 +16,8 @@
 /// counted from 1.
 namespace mov::app::hwm_words {
 
+/// "1.10", "−0.33", with U+2212; "0.00" when it rounds to that.
+[[nodiscard]] QString number(const QLocale& locale, double value, int decimals);
 /// "2.77 m".
 [[nodiscard]] QString height(const QLocale& locale, core::Length height,
                              core::LengthUnit unit);

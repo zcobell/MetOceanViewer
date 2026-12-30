@@ -103,6 +103,23 @@ void forget_removed_layers(ProjectLayerListModel& layers, Selection& selection,
                    &CompareSet::forget_layer);
 }
 
+/// The Details card shows the compared stations or a scatter plot: whichever is
+/// opened ends the other.
+void take_turns(ComparePanel& compare, HwmPlotPanel& plot) {
+  QObject::connect(&compare, &ComparePanel::comparingChanged, &plot,
+                   [&compare, &plot] {
+                     if (compare.comparing()) {
+                       plot.close();
+                     }
+                   });
+  QObject::connect(&plot, &HwmPlotPanel::activeChanged, &compare,
+                   [&compare, &plot] {
+                     if (plot.active()) {
+                       compare.setComparing(false);
+                     }
+                   });
+}
+
 [[nodiscard]] ReleaseCheckServices services_of_release_check(
     const AppStateServices& services, NotificationListModel& toasts) {
   return {.check = services.update_check,
@@ -162,8 +179,8 @@ AppState::AppState(AppStateServices services)
                     .compared = compare_.set(),
                     .selection = selection_,
                     .here = stations_here_}},
-      map_marks_{selection_, map_pointer_, compare_.set(), stations(),
-                 map_camera_},
+      hover_{map_pointer_},
+      map_marks_{selection_, hover_, compare_.set(), stations(), map_camera_},
       export_{{.station = station_source(details_, stations()),
                .compare = compare_.export_source(),
                .netcdf = services.netcdf,
@@ -202,6 +219,7 @@ AppState::AppState(AppStateServices services)
                         notifications_},
       hwm_card_{project_layers_, selection_},
       hwm_walk_{project_layers_, selection_},
+      hwm_plot_{project_layers_, selection_, hover_, services.timer_source},
       add_data_{AddDataServices{.queue = services.netcdf,
                                 .projects = project_layers_,
                                 .toasts = notifications_,
@@ -222,6 +240,7 @@ void AppState::connect_parts(const AppStateServices& services) {
   forget_removed_layers(project_layers_, selection_, compare_.set());
   tell_units(display_setting_, project_layers_);
   count_in_view(map_camera_, station_layers_);
+  take_turns(*comparePanel(), hwm_plot_);
 }
 
 }  // namespace mov::app

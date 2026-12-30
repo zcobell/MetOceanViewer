@@ -43,6 +43,7 @@
 #include "mov/core/unit_system.hpp"
 #include "mov/io/geojson.hpp"
 #include "mov/view/hwm_payload.hpp"
+#include "mov/view/hwm_plot.hpp"
 #include "mov/view/hwm_ref.hpp"
 #include "mov/view/layer_color.hpp"
 #include "mov/view/layer_id.hpp"
@@ -373,6 +374,16 @@ bool ProjectLayerListModel::give_up_classes(view::LayerId layer,
   }
   marks->keep_payload_classes();
   return true;
+}
+
+void ProjectLayerListModel::set_plot(view::LayerId layer,
+                                     const view::HwmPlotSettings& plot) {
+  HwmLayer* const marks = marks_in(layer);
+  if (marks == nullptr or marks->plot() == plot) {
+    return;
+  }
+  marks->set_plot(plot);
+  Q_EMIT plotChanged(layer);
 }
 
 void ProjectLayerListModel::set_units(core::UnitSystem units) {
