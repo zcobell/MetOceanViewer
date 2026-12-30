@@ -16,7 +16,6 @@
 #include <variant>
 
 #include "mov/core/ascii.hpp"
-#include "mov/core/overloaded.hpp"
 
 namespace mov::core {
 
@@ -74,7 +73,7 @@ struct VersionNumber {
   /// and not a pre-release unless they run one. Someone on a development build
   /// is told of releases only, that of the build's own numbers included.
   [[nodiscard]] constexpr bool is_update_for(
-      const RunningVersion& running) const;
+      const RunningVersion& running) const noexcept;
 
   friend constexpr bool operator==(const VersionNumber&,
                                    const VersionNumber&) = default;
@@ -146,17 +145,15 @@ struct DevelopmentBuild {
 };
 
 constexpr bool VersionNumber::is_update_for(
-    const RunningVersion& running) const {
-  return std::visit(Overloaded{[this](const VersionNumber& version) {
-                                 return *this > version and
-                                        (not pre_release.has_value() or
-                                         version.pre_release.has_value());
-                               },
-                               [this](const DevelopmentBuild& build) {
-                                 return *this >= build.release() and
-                                        not pre_release.has_value();
-                               }},
-                    running);
+    const RunningVersion& running) const noexcept {
+  // Not std::visit, which may throw as far as the compiler knows.
+  if (const auto* const version = std::get_if<VersionNumber>(&running)) {
+    return *this > *version and
+           (not pre_release.has_value() or version->pre_release.has_value());
+  }
+  const auto* const build = std::get_if<DevelopmentBuild>(&running);
+  return build != nullptr and *this >= build->release() and
+         not pre_release.has_value();
 }
 
 /// Whether a program says it is a release: neither a pre-release nor a
