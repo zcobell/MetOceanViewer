@@ -180,7 +180,7 @@ void Details::on_outcome(FetchGeneration /*generation*/,
                                    .asked = query_->request().range,
                                    .request = query_->request(),
                                    .requested = *requested,
-                                   .fetched = clock_->now()},
+                                   .fetched = fetched.arrived()},
                     std::nullopt);
           },
           [this](const Cancelled&) { on_cancelled(); },

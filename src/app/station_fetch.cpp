@@ -227,7 +227,8 @@ void StationFetch::on_data(providers::Result<Value> result) {
     finish(generation_, Failed{.failure = std::move(result).error()});
     return;
   }
-  finish(generation_, Fetched{RawSeries{*std::move(result)}});
+  const core::Time arrived = result->cached_at.value_or(clock_->now());
+  finish(generation_, Fetched{RawSeries{*std::move(result)}, arrived});
 }
 
 template <class T, class F>

@@ -2003,6 +2003,9 @@ and the update check do not.
   and finishes it, so the parked copy is skipped too.
 - **A hit's trail** says what the data says (io warnings, `PartlyAbsent`, `FellBack`),
   not what the first fetch cost: no stats, `Retried` or `CooledDown`.
+- **A hit is as old as its data.** `Fetched::cached_at` is when the value came from the
+  network, by the `Network`'s clock; it is empty for one that has just come. The app's
+  "Updated 2 h ago" is of that time.
 
 ### 6.6 USGS site metadata
 

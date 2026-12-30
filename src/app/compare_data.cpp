@@ -865,7 +865,7 @@ void CompareData::on_fetched(MemberId id, const Fetched& fetched) {
                             .asked = asked->question.range,
                             .request = asked->state,
                             .requested = *asked->range,
-                            .fetched = clock_->now()},
+                            .fetched = fetched.arrived()},
              std::nullopt);
 }
 

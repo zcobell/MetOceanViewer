@@ -79,8 +79,9 @@ struct NotOffered {
 /// it and keeps it to derive again.
 class Fetched {
  public:
-  explicit Fetched(RawSeries raw)
-      : raw_{std::make_shared<const RawSeries>(std::move(raw))} {}
+  Fetched(RawSeries raw, core::Time arrived)
+      : raw_{std::make_shared<const RawSeries>(std::move(raw))},
+        arrived_{arrived} {}
 
   [[nodiscard]] const RawSeries& raw() const noexcept { return *raw_; }
   /// The same series, to hand to the pool (never null).
@@ -88,9 +89,13 @@ class Fetched {
       const noexcept {
     return raw_;
   }
+  /// When they came from the network: before the fetch began, of data that the
+  /// providers had kept.
+  [[nodiscard]] core::Time arrived() const noexcept { return arrived_; }
 
  private:
   std::shared_ptr<const RawSeries> raw_;
+  core::Time arrived_;
 };
 
 /// The fetch failed (fetch::Failure: the error and the unit, if one).

@@ -632,6 +632,24 @@ TEST_CASE("a refresh moves a Latest range on, and leaves a fixed one",
   CHECK(rig.range() == fixed);
 }
 
+TEST_CASE("data that the providers had kept are as old as they are",
+          "[app][compare_data]") {
+  Rig rig{answer};
+  const auto of_days_long_over = [&rig] {
+    const MemberId id = rig.landed(pensacola());
+    rig.compare->set_range(settled_range());
+    rig.time.advance(CompareData::range_settle);
+    REQUIRE(rig.land());
+    return id;
+  };
+  const MemberId first = of_days_long_over();
+  const core::Time came = rig.fetched(first).fetched;
+  rig.set.remove(first);
+  rig.time.advance(1h);
+  const MemberId again = of_days_long_over();
+  CHECK(rig.fetched(again).fetched < came + 1min);
+}
+
 namespace {
 
 /// What `id` shows.

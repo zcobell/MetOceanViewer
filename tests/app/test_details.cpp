@@ -70,6 +70,7 @@
 #include "mov/view/settings.hpp"
 #include "mov/view/station_ref.hpp"
 #include "project_layer_fixtures.hpp"
+#include "saved_answer_support.hpp"
 
 namespace {
 
@@ -95,6 +96,12 @@ using namespace std::chrono_literals;
 
 using Rig = mov::test::app::DetailsRig;
 using Role = mov::app::SeriesListModel::Role;
+
+/// Days that ended 3 h ago: the providers keep what they fetched of them.
+[[nodiscard]] core::Between long_over() {
+  return {.range =
+              mov::test::providers::span(test_now() - 27h, test_now() - 3h)};
+}
 
 }  // namespace
 
@@ -169,6 +176,24 @@ TEST_CASE("a gauge's data: Loading, then Ready with its series and tiles",
   CHECK(rig.details.fetchAge() == QStringLiteral("Updated 2 h ago"));
   rig.time.advance(std::chrono::days{3});
   CHECK(rig.details.fetchAge() == QStringLiteral("Updated 3 days ago"));
+}
+
+TEST_CASE("data that the providers had kept are as old as they are",
+          "[app][details]") {
+  Rig rig{answer};
+  rig.select(pensacola());
+  mov::test::app::choose_range(rig, long_over());
+  rig.time.advance(0ms);
+  REQUIRE(rig.settle());
+  rig.select(buoy());
+  REQUIRE(rig.settle());
+  const std::size_t sent = rig.sent();
+  rig.time.advance(1h);
+  rig.select(pensacola());
+  REQUIRE(rig.settle());
+  REQUIRE(rig.details.kind() == Details::Kind::Ready);
+  REQUIRE(rig.sent() == sent);
+  CHECK(rig.details.fetchAge() == "Updated 1 h ago");
 }
 
 TEST_CASE("a water level range past now is predictions past the observations",

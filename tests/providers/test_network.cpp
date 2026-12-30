@@ -318,6 +318,28 @@ TEST_CASE("a cached result is a copy of its own, its trail the data's",
   CHECK(fake.log->requests.size() == 1);
 }
 
+TEST_CASE("a cached result says when it came from the network",
+          "[providers][network][cache]") {
+  const core::Time start = at(2026y / 11 / 1);
+  auto fake =
+      fake_network([](const HttpRequest& r) { return ok(coops_body(r)); },
+                   NetworkOptions{.clock_start = start});
+  CoopsProvider provider{*fake.network};
+  const auto request =
+      one_minute(span(at(2026y / 10 / 1), at(2026y / 10 / 1, 10min)));
+  const auto cached_at = [&] {
+    const auto r = finish(provider.fetch(request));
+    REQUIRE(r);
+    REQUIRE(*r);
+    return (*r)->cached_at;
+  };
+  CHECK(cached_at() == std::nullopt);  // it has just come
+  const auto hit = cached_at();
+  REQUIRE(hit);
+  CHECK(*hit >= start);
+  CHECK(cached_at() == hit);  // a hit makes it no younger
+}
+
 TEST_CASE("a lenient result that lost a unit is not cached",
           "[providers][network][cache]") {
   auto fake = fake_network([](const HttpRequest& r) {
