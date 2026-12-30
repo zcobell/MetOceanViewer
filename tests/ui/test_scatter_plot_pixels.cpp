@@ -144,8 +144,7 @@ TEST_CASE("The scatter plot draws the marks, the lines and the band",
 }
 
 // Hidden: run it by name on a release build. How long 10,000 marks take from
-// the call that opens the plot to the second frame after it, and for each new
-// band after that.
+// the call that opens the plot to its first frame, and for a change after that.
 TEST_CASE("Time to draw a scatter plot of 10,000 marks",
           "[.][benchmark][scatter_plot_time]") {
   const ScratchDir dir;
@@ -171,13 +170,12 @@ TEST_CASE("Time to draw a scatter plot of 10,000 marks",
     change();
     const auto call = since.elapsed();
     rig.harness.window().update();
-    REQUIRE(drive_until([&] { return frames >= 2; }, 30s));
-    WARN(what << ": call " << call << " ms, two frames after "
-              << since.elapsed() << " ms");
+    REQUIRE(drive_until([&] { return frames >= 1; }, 30s));
+    WARN(what << ": call " << call << " ms, seen after " << since.elapsed()
+              << " ms");
   };
   timed("open", [&] { panel.open(id); });
   REQUIRE(drive_until([&] { return not panel.card()->discs().isEmpty(); }, 5s));
-  timed("the frames after", [] {});
   timed("other band", [&] { panel.setBand(3); });
   timed("mark pointed at",
         [&] { panel.step(mov::app::HwmPlotPanel::Step::Right); });

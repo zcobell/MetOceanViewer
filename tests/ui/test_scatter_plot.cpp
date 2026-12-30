@@ -217,11 +217,16 @@ TEST_CASE("A mark's card leads to the plot, and the plot back",
   QQuickItem& frame = rig.frame();
   REQUIRE(drive_until([&] { return frame.isVisible(); }, 5s));
   const QQuickItem& way = *item_in(frame, "scatterPlotButton");
-  // Under the numbers, once the card is laid out.
+  // Under the numbers, once the card is laid out and as high as they need.
   REQUIRE(drive_until(
       [&] {
-        return way.isVisible() and
-               way.mapToItem(&frame, QPointF{0, 0}).y() > 100.0;
+        const QRectF place =
+            way.mapRectToItem(&frame, QRectF{0, 0, way.width(), way.height()});
+        const QQuickItem& numbers = *item_in(frame, "modeledTile");
+        return way.isVisible() and numbers.height() > 0.0 and
+               place.top() > numbers.mapToItem(&frame, QPointF{0, 0}).y() +
+                                 numbers.height() and
+               place.bottom() < frame.height();
       },
       5s));
   harness.click(way);
@@ -376,6 +381,23 @@ TEST_CASE("The keys walk the plot, and Enter opens the mark",
         return item_in(rig.frame(), "detailsCloseButton")->hasActiveFocus();
       },
       5s));
+}
+
+TEST_CASE("A pointer that rests on the plot leaves the keys their mark",
+          "[ui][scatter_plot]") {
+  PlotRig rig;
+  rig.open();
+  QuickHarness& harness = rig.harness();
+  const QQuickItem& square = *item_in(rig.plot(), "plotSquare");
+  const QPointF nowhere = PlotRig::place(square, 4.0, 1.0);
+  rig.plot().forceActiveFocus(Qt::TabFocusReason);
+  harness.press_key(Qt::Key_Home);
+  // It comes to lie there as the plot opens under it, and is told again.
+  harness.hover(nowhere);
+  harness.hover(nowhere);
+  CHECK(rig.panel().pointed().name == QStringLiteral("Mark 1"));
+  harness.hover(nowhere + QPointF{1, 0});
+  CHECK_FALSE(rig.panel().pointed().shown);
 }
 
 // ---- Expanded ----

@@ -876,7 +876,8 @@ line, in both themes. The CLI's `hwm-stats` and the application give equal numbe
   farthest from it. A click or Enter selects the mark, which closes the expanded plot and the plot, and
   shows its card.
 - **Keys.** Left and Right go by the observed height, Down and Up by the modeled one, Home and End to
-  the lowest and highest observed. Escape ends the walk first and then closes the frame. A mark that is
+  the lowest and highest observed. A pointer that rests on the plot does not end the walk, one that
+  moves does. Escape ends the walk first and then closes the frame. A mark that is
   walked to is announced once the keys rest for 150 ms.
 - **Expanded,** the classes stand beside the plot, with a bar for each and its count. They are to read:
   the way from a class to its marks is the legend. "Classes…" opens the dialog.

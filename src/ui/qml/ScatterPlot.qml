@@ -419,12 +419,24 @@ Item {
                 plot.panel.pointAt(plot.surface, mouse.x - Tokens.plotDiscRadius, mouse.y - Tokens.plotDiscRadius);
             }
 
-            onPositionChanged: mouse => pointer.point(Qt.point(mouse.x, mouse.y))
+            // Where it rests in the window. Whatever changes under a pointer that
+            // rests is told as a move too, and must not end the keyboard's walk.
+            property point restsAt: Qt.point(-1, -1)
+
+            onPositionChanged: mouse => {
+                const at = pointer.mapToItem(null, mouse.x, mouse.y);
+                const first = pointer.restsAt.x < 0;
+                const moved = at.x !== pointer.restsAt.x || at.y !== pointer.restsAt.y;
+                pointer.restsAt = at;
+                if (moved && !(own.keyed && first))
+                    pointer.point(Qt.point(mouse.x, mouse.y));
+            }
             onPressed: mouse => {
                 QuietFocus.give(plot, Qt.MouseFocusReason);
                 pointer.point(Qt.point(mouse.x, mouse.y));
             }
             onExited: {
+                pointer.restsAt = Qt.point(-1, -1);
                 if (!own.keyed)
                     plot.panel.stopPointing();
             }
