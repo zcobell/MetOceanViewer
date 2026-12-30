@@ -155,7 +155,7 @@ void SelectedFile::change_form(view::AddForm form) {
   if (now == nullptr or now->form == form) {
     return;
   }
-  now->form = form;
+  now->form = std::move(form);
   files_.changed(now->key);
 }
 

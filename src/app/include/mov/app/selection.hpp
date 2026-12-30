@@ -69,7 +69,7 @@ class Selection : public QObject {
     return view::selected_station(current_);
   }
   /// The selected mark; nullopt for a station, too.
-  [[nodiscard]] std::optional<view::HwmRef> mark() const noexcept {
+  [[nodiscard]] std::optional<view::HwmRef> mark() const {
     return view::selected_mark(current_);
   }
   [[nodiscard]] bool active() const noexcept { return current_.has_value(); }

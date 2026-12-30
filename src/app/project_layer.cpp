@@ -86,8 +86,8 @@ HwmLayer::Build HwmLayer::make(view::LayerId id, view::HwmContent content,
                                     .summary = summary,
                                     .index = std::move(index)}};
     return sort_marks(*data, classes)
-        .transform([&data](core::Shared<view::HwmPayload> sorted) {
-          return HwmLayer{data, std::move(sorted)};
+        .transform([&data](const core::Shared<view::HwmPayload>& sorted) {
+          return HwmLayer{data, sorted};
         });
   };
   auto on_throw = [](fetch::Thrown thrown) noexcept -> Build {
@@ -96,12 +96,12 @@ HwmLayer::Build HwmLayer::make(view::LayerId id, view::HwmContent content,
   return fetch::guarded(task, on_throw);
 }
 
-bool HwmLayer::set_payload(core::Shared<view::HwmPayload> sorted) {
+bool HwmLayer::set_payload(const core::Shared<view::HwmPayload>& sorted) {
   assert(sorted->layer() == id());
   if (sorted->classes() != classes_) {
     return false;
   }
-  payload_ = std::move(sorted);
+  payload_ = sorted;
   return true;
 }
 

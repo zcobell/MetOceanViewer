@@ -114,7 +114,7 @@ void HwmClassesForm::classify(const HwmLayer& layer,
   if (layer.classes() == classes) {
     return;
   }
-  const core::Shared<HwmData> marks = layer.data();
+  const core::Shared<HwmData>& marks = layer.data();
   layers_.set_classes(marks->id, classes);
   if (layer.payload().classes() == classes) {
     return;  // back to what is shown, before the ones between were sorted
@@ -126,9 +126,9 @@ void HwmClassesForm::classify(const HwmLayer& layer,
                                                     classes]() noexcept {
     return sort(*marks, classes);
   }).then(this, [this, id = marks->id, classes](QFuture<HwmSorted> done) {
-    HwmSorted sorted = providers::take_finished(done);
+    const HwmSorted sorted = providers::take_finished(done);
     if (sorted) {
-      layers_.set_payload(*std::move(sorted));
+      layers_.set_payload(*sorted);
     } else if (layers_.give_up_classes(id, classes)) {
       toasts_.post(not_classified_toast(sorted.error()));
     }

@@ -173,7 +173,7 @@ class ProjectLayerListModel : public QAbstractListModel {
   /// Shows a layer's marks as `sorted` by sort_marks, on the map and in the
   /// legend at once: hwmGeoJsonChanged(), then layersChanged(). Nothing when
   /// the layer has been given other classes since.
-  void set_payload(core::Shared<view::HwmPayload> sorted);
+  void set_payload(const core::Shared<view::HwmPayload>& sorted);
   /// `classes` could not be had: `layer` keeps the ones it is shown in. Whether
   /// it was still to have them.
   [[nodiscard]] bool give_up_classes(view::LayerId layer,

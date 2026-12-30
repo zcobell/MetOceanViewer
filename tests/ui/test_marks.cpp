@@ -331,7 +331,7 @@ TEST_CASE("A mark that is clicked while stations are compared", "[ui][marks]") {
   rig.shell.state().comparePanel()->setComparing(true);
   QQuickItem& frame = *item_named(harness, "detailsFrame");
   REQUIRE(drive_until([&] { return frame.isVisible(); }, 5s));
-  QQuickItem& button = *item_in(frame, "compareButton");
+  const QQuickItem& button = *item_in(frame, "compareButton");
   CHECK(text_of(button) == QStringLiteral("Leave compare"));
 
   // The comparison stays; its button leads to the mark, by its name.

@@ -318,10 +318,11 @@ void ProjectLayerListModel::set_classes(view::LayerId layer,
   }
 }
 
-void ProjectLayerListModel::set_payload(core::Shared<view::HwmPayload> sorted) {
+void ProjectLayerListModel::set_payload(
+    const core::Shared<view::HwmPayload>& sorted) {
   const view::LayerId id = sorted->layer();
   HwmLayer* const marks = marks_in(id);
-  if (marks == nullptr or not marks->set_payload(std::move(sorted))) {
+  if (marks == nullptr or not marks->set_payload(sorted)) {
     return;
   }
   // Now, not on the next turn: the legend changes in this one.

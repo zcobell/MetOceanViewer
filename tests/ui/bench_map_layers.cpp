@@ -475,10 +475,11 @@ TEST_CASE("the station layers' cost to the GUI thread and MapLibre",
     const mov::core::ErrorClasses edited =
         mov::core::ErrorClasses::make(breaks).value();
     const auto reclassify = [&](const mov::core::ErrorClasses& classes) {
-      auto sorted = mov::app::sort_marks(*data, classes);  // the pool's part
+      const auto sorted =
+          mov::app::sort_marks(*data, classes);  // the pool's part
       REQUIRE(sorted);
       projects.set_classes(id, classes);
-      return *std::move(sorted);
+      return *sorted;
     };
     const auto timed = [&log](const std::string& phase, const auto& change) {
       const qint64 from = log.mark();
@@ -498,21 +499,21 @@ TEST_CASE("the station layers' cost to the GUI thread and MapLibre",
     timed("marks_added",
           [&] { projects.add(QStringLiteral("marks"), std::move(layer)); });
     for (int run = 1; run <= 5; ++run) {
-      auto sorted = reclassify(run % 2 == 1 ? edited : defaults);
+      const auto sorted = reclassify(run % 2 == 1 ? edited : defaults);
       const PixelWatch watch{window, log, middle_of(*map)};
       const qint64 changed =
           timed(std::format("marks_reclassified_idle_{}", run),
-                [&] { projects.set_payload(std::move(sorted)); });
+                [&] { projects.set_payload(sorted); });
       watch.report(std::format("marks_reclassified_idle_{}_colored", run),
                    changed);
     }
     for (int run = 1; run <= 5; ++run) {
-      auto sorted = reclassify(run % 2 == 0 ? edited : defaults);
+      const auto sorted = reclassify(run % 2 == 0 ? edited : defaults);
       step = 0;
       pan.start();
       idle(1500ms);
       timed(std::format("marks_reclassified_pan_{}", run),
-            [&] { projects.set_payload(std::move(sorted)); });
+            [&] { projects.set_payload(sorted); });
       pan.stop();
       idle(300ms);
     }

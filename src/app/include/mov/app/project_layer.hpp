@@ -162,7 +162,7 @@ class HwmLayer {
   }
   /// Shows `sorted`, of this layer's marks; whether it did: not when the layer
   /// was given other classes since they were sorted.
-  [[nodiscard]] bool set_payload(core::Shared<view::HwmPayload> sorted);
+  [[nodiscard]] bool set_payload(const core::Shared<view::HwmPayload>& sorted);
   /// The classes are again those of the payload.
   void keep_payload_classes() noexcept { classes_ = payload_->classes(); }
 
@@ -172,11 +172,9 @@ class HwmLayer {
   }
 
  private:
-  HwmLayer(core::Shared<HwmData> data,
-           core::Shared<view::HwmPayload> payload) noexcept
-      : data_{std::move(data)},
-        classes_{payload->classes()},
-        payload_{std::move(payload)} {}
+  HwmLayer(const core::Shared<HwmData>& data,
+           const core::Shared<view::HwmPayload>& payload) noexcept
+      : data_{data}, classes_{payload->classes()}, payload_{payload} {}
 
   core::Shared<HwmData> data_;
   core::ErrorClasses classes_;
