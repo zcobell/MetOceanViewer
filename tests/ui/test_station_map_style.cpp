@@ -202,6 +202,7 @@ TEST_CASE("StationMapStyle stacks the layers in view's draw order",
   std::vector<Layer> expected;
   using mov::ui::MarkStyleLayer;
   std::vector<std::string> expected_filters{
+      std::string{mov::ui::project_fill_id},
       std::string{mov::ui::project_style_ids.layer},
       std::string{mov::ui::style_id(MarkStyleLayer::edge)},
       std::string{mov::ui::style_id(MarkStyleLayer::disc)}};
@@ -220,7 +221,10 @@ TEST_CASE("StationMapStyle stacks the layers in view's draw order",
       expected_filters.push_back("selected-" + ids.glyph->layer);
     }
   }
-  // The high-water marks between them (mark_layer_rank).
+  // The high-water marks between them (mark_layer_rank), over what fills the
+  // project stations' rings.
+  expected.push_back(
+      {.id = std::string{mov::ui::project_fill_id}, .type = "circle"});
   for (const MarkStyleLayer layer :
        {MarkStyleLayer::edge, MarkStyleLayer::disc}) {
     expected.push_back(
@@ -432,7 +436,9 @@ TEST_CASE("StationMapStyle draws the marks for the ground they lie on",
     CHECK(paint(gauge, "circle-color") == light_fill);
     CHECK(paint(gauge, "circle-stroke-color") == white);
     CHECK(paint(prediction, "circle-color") == white);
-    CHECK(paint(mov::ui::project_style_ids.layer, "circle-color") == white);
+    // Under the marks: the rings themselves stay hollow.
+    CHECK(paint(mov::ui::project_fill_id, "circle-color") == white);
+    CHECK(paint(mov::ui::project_style_ids.layer, "circle-color") == hollow);
     CHECK(paint(selection, "circle-stroke-color") == light_ring);
     for (const Ring ring : {Ring::hover, Ring::selection}) {
       CHECK(halo_shown(ring));

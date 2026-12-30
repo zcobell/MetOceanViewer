@@ -454,13 +454,21 @@ TEST_CASE("the project layers' colors and filter", "[station-style]") {
         R"(["case",["has","ring_3"],-2,["has","ring_2"],-1,0])");
   CHECK(style.projectLayout({})["visibility"] == "none");
   // The third has no color.
-  const QJsonObject paint = style.projectPaint(
-      layers, {QColor{Qt::red}, QColor{1, 2, 3}}, Qt::gray, Qt::transparent);
+  const QJsonObject paint =
+      style.projectPaint(layers, {QColor{Qt::red}, QColor{1, 2, 3}}, Qt::gray);
   CHECK(compact(paint["circle-stroke-color"].toArray()) ==
         R"js(["case",["has","layer_1"],"rgba(255, 0, 0, 1)",)js"
         R"js(["has","layer_2"],"rgba(1, 2, 3, 1)",)js"
         R"js(["has","layer_3"],"rgba(160, 160, 164, 1)",)js"
         R"js("rgba(160, 160, 164, 1)"])js");
+  // The rings are filled over imagery only, by the layer under the marks.
+  CHECK(paint["circle-color"] == "rgba(0, 0, 0, 0)");
+  CHECK(style.projectFillLayout(layers, true) == layout);
+  CHECK(style.projectFillLayout(layers, false)["visibility"] == "none");
+  CHECK(style.projectFillLayout({}, true)["visibility"] == "none");
+  const QJsonObject fill = style.projectFillPaint(Qt::white);
+  CHECK(fill["circle-radius"] == paint["circle-radius"]);
+  CHECK(fill["circle-color"] == "rgba(255, 255, 255, 1)");
   CHECK(compact(QJsonArray::fromVariantList(style.projectFilter(layers))) ==
         R"(["all",["!",["has","undrawn"]],)"
         R"(["any",["has","layer_1"],["has","layer_3"]]])");

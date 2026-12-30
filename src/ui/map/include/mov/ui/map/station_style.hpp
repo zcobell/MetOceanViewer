@@ -101,11 +101,11 @@ inline constexpr view::Pixels glyph_pixel_size = *view::Pixels::make(13);
 /// `circle-stroke-width` at the same stops (marker_stroke_width).
 [[nodiscard]] QJsonArray circle_stroke_width_expression(view::MarkerKind kind);
 
-/// The rim of a high-water mark's disc (docs/phase6-design.md section 4.1),
-/// from the outside in, at a stop of view::mark_radius_stops: a dark edge,
-/// which the map cannot swallow whatever the class's color is, and a light
-/// outline, which parts it from the marks it lies on. A dry mark has neither:
-/// it is a ring of `dry`. All of it is within view::mark_radius.
+/// The rim of a high-water mark's disc, from the outside in, at a stop of
+/// view::mark_radius_stops: a dark edge, which the map cannot swallow whatever
+/// the class's color is, and a light outline, which parts it from the marks it
+/// lies on. A dry mark has neither: it is a ring of `dry`. All of it is within
+/// view::mark_radius.
 struct MarkRim {
   double edge;
   double outline;
@@ -294,6 +294,9 @@ struct RingStyleIds {
 /// The style ids of the project layers' circle layer and source.
 inline constexpr RingStyleIds project_style_ids{.layer = "project-stations",
                                                 .source = "project"};
+/// The circle layer under the high-water marks that fills the same rings over
+/// satellite imagery: a ring about a mark leaves the mark to be seen.
+inline constexpr std::string_view project_fill_id = "project-fill";
 
 /// Whether a catalog layer draws its provider's glyph over its markers: a
 /// gauge layer does; the CO-OPS prediction ring does not.
@@ -649,12 +652,14 @@ class StationStyle : public QObject {
 
   // The project layers: one source holds every layer's stations, each
   // feature marked with its layer's property (view::project_property), and
-  // one circle layer draws them, its filter and colors keyed by that
-  // property. `mapLayers` is ProjectLayerListModel.mapLayers, read by
+  // one circle layer draws their rings, its filter and colors keyed by that
+  // property; over satellite imagery another fills the rings, under the
+  // high-water marks. `mapLayers` is ProjectLayerListModel.mapLayers, read by
   // view::project_map_layer's keys.
 
   /// project_style_ids: the project circle layer and its source.
   Q_INVOKABLE [[nodiscard]] QString projectLayerId() const;
+  Q_INVOKABLE [[nodiscard]] QString projectFillLayerId() const;
   Q_INVOKABLE [[nodiscard]] QString projectSourceId() const;
   /// `["any", ["has", "layer_7"], ...]` over the shown layers; a filter
   /// that keeps nothing when none is, and never a station whose ring is not
@@ -667,11 +672,16 @@ class StationStyle : public QObject {
       const QVariantList& mapLayers) const;
   /// A ring (a hollow marker, told from a catalog's disc) in the layer's
   /// color, `colors[i]` for `mapLayers[i]` (MapPalette.layerColor), at
-  /// project_radius_expression, round `inside` (transparent but over satellite
-  /// imagery); `fallback` for one without.
+  /// project_radius_expression; `fallback` for one without.
   Q_INVOKABLE [[nodiscard]] QJsonObject projectPaint(
       const QVariantList& mapLayers, const QVariantList& colors,
-      const QColor& fallback, const QColor& inside) const;
+      const QColor& fallback) const;
+  /// projectLayout over satellite `imagery`; else hidden.
+  Q_INVOKABLE [[nodiscard]] QJsonObject projectFillLayout(
+      const QVariantList& mapLayers, bool imagery) const;
+  /// The inside of the rings, `color`, on which they are told from any ground.
+  Q_INVOKABLE [[nodiscard]] QJsonObject projectFillPaint(
+      const QColor& color) const;
 
   // NOLINTEND(readability-convert-member-functions-to-static)
 };

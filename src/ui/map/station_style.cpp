@@ -771,6 +771,10 @@ QString StationStyle::projectLayerId() const {
   return to_qstring(project_style_ids.layer);
 }
 
+QString StationStyle::projectFillLayerId() const {
+  return to_qstring(project_fill_id);
+}
+
 QString StationStyle::projectSourceId() const {
   return to_qstring(project_style_ids.source);
 }
@@ -800,8 +804,7 @@ QJsonObject StationStyle::projectLayout(const QVariantList& mapLayers) const {
       [](const QVariant& layer) { return project_map_layer_of(layer).shown; });
   return QJsonObject{
       {QStringLiteral("visibility"), visibility(any_shown)},
-      // The narrower ring of a nest over the wider: over imagery each is
-      // filled.
+      // The narrower ring of a nest over the wider.
       {QStringLiteral("circle-sort-key"), by_ring([](view::RingStep step) {
          return -static_cast<int>(step.index());
        })}};
@@ -809,8 +812,7 @@ QJsonObject StationStyle::projectLayout(const QVariantList& mapLayers) const {
 
 QJsonObject StationStyle::projectPaint(const QVariantList& mapLayers,
                                        const QVariantList& colors,
-                                       const QColor& fallback,
-                                       const QColor& inside) const {
+                                       const QColor& fallback) const {
   // A feature no shown layer marks is filtered out; it would be the
   // fallback.
   QJsonValue stroke = ui::css(fallback);
@@ -829,10 +831,27 @@ QJsonObject StationStyle::projectPaint(const QVariantList& mapLayers,
   constexpr view::MarkerKind kind = view::MarkerKind::project;
   return QJsonObject{
       {QStringLiteral("circle-radius"), project_radius_expression()},
-      {QStringLiteral("circle-color"), ui::css(inside)},
+      {QStringLiteral("circle-color"), ui::css(Qt::transparent)},
       {QStringLiteral("circle-stroke-width"),
        circle_stroke_width_expression(kind)},
       {QStringLiteral("circle-stroke-color"), stroke},
+  };
+}
+
+QJsonObject StationStyle::projectFillLayout(const QVariantList& mapLayers,
+                                            bool imagery) const {
+  return projectLayout(imagery ? mapLayers : QVariantList{});
+}
+
+QJsonObject StationStyle::projectFillPaint(const QColor& color) const {
+  // As wide as the ring's inside, and half its stroke more, so that no ground
+  // shows between the two.
+  constexpr double under_the_ring = 1.0;
+  return QJsonObject{
+      {QStringLiteral("circle-radius"), project_radius_expression()},
+      {QStringLiteral("circle-color"), ui::css(color)},
+      {QStringLiteral("circle-stroke-width"), under_the_ring},
+      {QStringLiteral("circle-stroke-color"), ui::css(color)},
   };
 }
 
