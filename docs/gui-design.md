@@ -1098,7 +1098,9 @@ frame's `pinned` slot), `RangePopover`, `UnitsButton`; design `FieldButton`, `Me
   - Datum: shown when the station has datums. While the product takes none it is disabled, with
     `datumNote` as the reason ("Wind takes no datum").
   - Range: `rangeText`, 212 px at most, with `rangeDescription` in its tooltip and accessible name.
-    It is disabled for a project station.
+    It is disabled for a project station, and reads the time that the station's data span, as a
+    Custom range is written ("Sep 10 – 14, 2008"): what its chart spans
+    (`RangeField::set_charted`), or "Times from file" while there is no chart.
 - **Range popover.** The four presets with `presetSpans()` ("Dec 21, 21:12 – now"), applied
   on a click; From and To `DateField`s ("Dec 19, 2026 21:12" or ISO, a year of four digits,
   `view::parse_civil_time`); the `MonthCalendar` over day numbers in the display zone, for
@@ -2840,10 +2842,11 @@ controls not restyled.
 | | `Toast` | `T.Control` | `AlertMessage` |
 | | `Popover` (G18) | `T.Popup` (`Popup.Item`) | none; its content has its own |
 
-**Which date field.** `DateField` where a calendar stands beside it (the Range popover) or where it
-holds a time of day; its picture is decoration. `CalendarField` for a date alone: its picture is a
-button, a tab stop after the text, that opens a `MonthCalendar` in a `Popover` under the field, or
-over it where there is more room. The calendar opens at the date in the field, marked, or at today's
+**Which date field.** `DateField` where a calendar stands beside it (the Range popover); its
+picture is decoration. A time of day alone is a `TextField` without a picture: beside a
+`CalendarField` a clock would look like a button too. `CalendarField` for a date alone: its picture
+is a button, a tab stop after the text, that opens a `MonthCalendar` in a `Popover` under the field,
+or over it where there is more room. The calendar opens at the date in the field, marked, or at today's
 month when there is none, with the focus on its days. A day chosen, Escape and a press elsewhere
 close it, and the focus goes back to the button, unless the press gave it to another control. The
 control knows no text of a date: whoever uses it gives the day (`toggleCalendar`) and writes the one

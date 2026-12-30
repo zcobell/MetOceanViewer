@@ -142,6 +142,11 @@ void ComparePanel::follow() {
   });
   QObject::connect(feed_->chart(), &Chart::contentChanged, this,
                    &ComparePanel::wordsChanged);
+  const auto tell_range = [this] {
+    range_.set_charted(feed_->chart()->content().span());
+  };
+  tell_range();
+  QObject::connect(feed_->chart(), &Chart::contentChanged, this, tell_range);
   // Who has a value in covered(), and whose data end before it does.
   QObject::connect(data_, &CompareData::rangeChanged, this, [this] {
     tell_rows();

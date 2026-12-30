@@ -1567,7 +1567,7 @@ and the `Query`. QML sees the panel, not the set.
   in both modes. `CompareRangeField` offers the days of the network that goes back furthest, or
   every day when a file's station is in the set, and the days ahead when a member has predictions.
   For an empty set it is disabled with its reason, and so it is for a set of project stations only
-  ("The data come from a file").
+  ("The data come from a file"), where it reads the time that the chart spans (GD §4.7).
 - **Mode.** `comparing` changes neither the set nor the selection.
 - **Candidate.** While `comparing` is on, a selected station that `place_for` lets in is the
   candidate row (Add, Details), with the slot it would take. In a full set it is the row too,

@@ -3,11 +3,10 @@
 
 import QtQuick
 
-// A field for a date, a time or both, typed as text:
-// a TextField with a calendar at its end, or, for a time alone, another
-// `glyph`. Its user parses what is typed and sets `invalid` with `errorText`
-// when it is not a time. `selected` marks, with the accent outline, the
-// field a calendar beside it edits. The picture is decoration: a CalendarField
+// A field for a date, with a time or without, typed as text: a TextField with a
+// calendar at its end, or another `glyph`. Its user parses what is typed and
+// sets `invalid` with `errorText` when it is not a time. `selected` marks, with
+// the accent outline, the field a calendar beside it edits. The picture is decoration: a CalendarField
 // has a button there, which opens a calendar.
 //
 //     DateField {

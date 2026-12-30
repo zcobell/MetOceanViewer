@@ -214,16 +214,17 @@ endif()
 # In parts of about a minute or less: the chart's motion, whose clock has to be
 # there before Qt's (mov/test/manual_animation.hpp), the review pictures (of the
 # chart, of compared stations, then the others), the map's stillness, its layers,
-# its keys, and the rest.
+# its keys, the date pickers, and the rest.
 mov_add_test(
     mov_ui_tests
     GUI
-    PARTS chart_motion chart_window compare_window screenshot map-still map-layers map-keys
+    PARTS chart_motion chart_window compare_window screenshot map-still map-layers map-keys date-pickers
     SOURCES
         main.cpp
         test_main_window.cpp
         test_map_layers.cpp
         test_map_keys.cpp
+        test_date_pickers.cpp
         test_mapbox_tiles.cpp
         test_chart_image.cpp
         test_chart_interaction_pixels.cpp

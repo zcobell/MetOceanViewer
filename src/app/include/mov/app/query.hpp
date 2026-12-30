@@ -158,6 +158,7 @@ class Query : public RangeField {
   void choiceChanged();
 
  protected:
+  [[nodiscard]] bool of_files() const override;
   [[nodiscard]] core::QueryRange asked_range() const override;
   [[nodiscard]] view::DayLimits day_limits(
       std::chrono::sys_days today) const override;
@@ -167,7 +168,8 @@ class Query : public RangeField {
 
  private:
   /// Replaces the station's choice (not a user edit) and what is gone of it,
-  /// and notifies the menus.
+  /// and notifies the menus; and the range's texts, when a file's station comes
+  /// or goes.
   void set_station(view::Relisted<view::StationChoice> station);
   /// `choice` with the menus of the installed catalog, if there is one.
   [[nodiscard]] view::Relisted<view::StationChoice> listed(

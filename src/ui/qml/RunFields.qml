@@ -275,12 +275,13 @@ ColumnLayout {
                     dateField.text: fields.options.startDate
                 }
             }
-            DateField {
+            // Without a picture: beside the date's, which opens a calendar, a
+            // clock would look like a button too.
+            TextField {
                 id: timeField
 
                 objectName: "startTime"
                 Layout.fillWidth: true
-                glyph: Icons.schedule
                 maximumLength: 40
                 placeholderText: qsTr("00:00")
                 Accessible.name: qsTr("Time of the start of the run, UTC")

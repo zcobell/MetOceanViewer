@@ -7,10 +7,15 @@
 #include <utility>
 
 #include "mov/app/catalog_startup.hpp"
+#include "mov/app/chart.hpp"
+#include "mov/app/chart_content.hpp"
 #include "mov/app/compare_set.hpp"
+#include "mov/app/details.hpp"
 #include "mov/app/map_camera.hpp"
 #include "mov/app/network_tree_list_model.hpp"
 #include "mov/app/notification_list_model.hpp"
+#include "mov/app/project_layer_list_model.hpp"
+#include "mov/app/query.hpp"
 #include "mov/app/settings_file.hpp"
 #include "mov/app/settings_store.hpp"
 #include "mov/app/settings_toasts.hpp"
@@ -92,6 +97,14 @@ void tell_units(const DisplaySetting& display, ProjectLayerListModel& layers) {
   const auto tell = [&display, &layers] { layers.set_units(display.units()); };
   tell();
   QObject::connect(&display, &DisplaySetting::unitsChanged, &layers, tell);
+}
+
+/// The Range field reads the time that a file's data span: their chart's.
+void tell_time_charted(Details& details, Query& query) {
+  QObject::connect(details.chart(), &Chart::contentChanged, &query,
+                   [&chart = *details.chart(), &query] {
+                     query.set_charted(chart.content().span());
+                   });
 }
 
 /// A removed project layer's stations can be neither selected nor compared.
@@ -222,6 +235,7 @@ void AppState::connect_parts(const AppStateServices& services) {
   remember_shown_types(station_layers_, services.settings_store);
   forget_removed_layers(project_layers_, selection_, compare_.set());
   tell_units(display_setting_, project_layers_);
+  tell_time_charted(details_, query_);
   count_in_view(map_camera_, station_layers_);
 }
 

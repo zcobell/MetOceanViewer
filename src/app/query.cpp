@@ -54,6 +54,10 @@ namespace mov::app {
 
 namespace {
 
+[[nodiscard]] bool is_of_file(const view::StationChoice& station) {
+  return std::holds_alternative<view::ProjectStation>(station);
+}
+
 /// A QML index as a row; nullopt for a negative one.
 [[nodiscard]] std::optional<std::size_t> row_from_qml_index(int index) {
   if (index < 0) {
@@ -108,11 +112,15 @@ void Query::refresh_menus() {
 }
 
 void Query::set_station(view::Relisted<view::StationChoice> station) {
+  const bool file_before = is_of_file(request_.station);
   request_.station = std::move(station.choice);
   gone_ = station.gone;
   refresh_menus();
   Q_EMIT menusChanged();
   Q_EMIT choiceChanged();
+  if (is_of_file(request_.station) != file_before) {
+    Q_EMIT rangeChanged();
+  }
 }
 
 void Query::on_selection_changed() {
@@ -229,6 +237,8 @@ void Query::announce(view::EditEffect effect, void (Query::*notify)(),
   }
 }
 
+bool Query::of_files() const { return is_of_file(request_.station); }
+
 core::QueryRange Query::asked_range() const { return request_.range; }
 
 void Query::choose(const core::QueryRange& range) {
@@ -277,9 +287,8 @@ view::DayLimits Query::day_limits(std::chrono::sys_days today) const {
 }
 
 QString Query::rangeNote() const {
-  return std::holds_alternative<view::ProjectStation>(request_.station)
-             ? QStringLiteral("A file's series cover their own times")
-             : QString{};
+  return of_files() ? QStringLiteral("A file's series cover their own times")
+                    : QString{};
 }
 
 QString Query::historyNote() const {
