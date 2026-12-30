@@ -678,6 +678,10 @@ the measure is Observed again.
 - **For P11.** The quantity compared is the run's first (`compared_quantities`), a water level where it
   has one; for a gauge it is the one shown. `ModelComparison::pairing` has the pair for the row, and
   `comparisonNote` gives way to that row.
+  A gauge beside a run that has wind and no water level still opens on its water level. It should
+  open on the quantity that the run has, where it measures that and the user picked none
+  (`quantities_beside` and `observed_choice` give it; `Query::beside_run` is the place). The choice is
+  a product and not only a datum, and a USGS site's series come after the selection.
 - **For P14.** Neither `against_tide` nor `FoundWithout` is in a session.
 
 ### 3.6 All stations of a run (D136)

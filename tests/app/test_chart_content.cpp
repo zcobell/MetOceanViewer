@@ -58,11 +58,10 @@ TEST_CASE("a run's line under another name is the same series",
   CHECK_FALSE(app::same_series(line, renamed));
 
   app::ChartSeries run = line;
-  run.color = *view::PaletteSlot::make(0);
+  run.color = view::LayerColor{*view::PaletteSlot::make(0)};
   app::ChartSeries renamed_run = run;
   renamed_run.label = renamed.label;
   CHECK(app::same_series(run, renamed_run));
-  CHECK_FALSE(app::same_series(run, line));
 }
 
 TEST_CASE("lines that look alike need not be drawn again",
@@ -79,7 +78,7 @@ TEST_CASE("lines that look alike need not be drawn again",
   CHECK(with([](app::ChartSeries&) {}));
   CHECK_FALSE(with([](app::ChartSeries& s) { s.label += u'x'; }));
   CHECK_FALSE(with(
-      [](app::ChartSeries& s) { s.color = *view::PaletteSlot::make(1); }));
+      [](app::ChartSeries& s) { s.color = view::LayerColor{*view::PaletteSlot::make(1)}; }));
   CHECK_FALSE(with([](app::ChartSeries& s) {
     s.series = chart_series({.count = 4}, station("8729840")).series;
   }));

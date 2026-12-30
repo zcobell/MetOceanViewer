@@ -225,13 +225,15 @@ TEST_CASE("each series of a chart goes under its own station",
                              });
     }
     CHECK(written == ids);
-    CHECK(planned->file_name().starts_with("8761305-Shell_Beach-"));
+    CHECK(planned->file_name().starts_with("noaa_coops-8761305-"));
   }
-  // The gauge hidden: the file is the first run's.
+  // The gauge hidden: the file is named after the first run's.
   auto of_runs = chart;
   of_runs.series.front().shown = false;
   const auto planned = view::plan_export(shown_as(DataFormat::csv), of_runs);
-  CHECK(planned_tables(planned).front().size() == 1);
+  CHECK_FALSE(planned->file_name().contains("noaa_coops"));
+  CHECK(planned->file_name().contains("8761305"));
+  CHECK(planned_tables(planned).front().size() == 2);
 }
 
 TEST_CASE("an IMEDS file of a chart has a line of every station",

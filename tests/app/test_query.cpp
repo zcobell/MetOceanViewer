@@ -778,6 +778,7 @@ TEST_CASE("the datum picked last is where the next stations start",
 
 TEST_CASE("a gauge beside a run starts on the run's datum", "[app][query]") {
   Rig rig;
+  mov::test::app::without_other_networks(rig.layers);
   Query& q = rig.query;
   const auto choice = [&q] {
     const auto* const coops =

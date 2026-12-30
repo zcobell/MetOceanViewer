@@ -70,6 +70,7 @@ struct Rig {
             std::move(script), {.clock_start = mov::test::app::test_now()})} {
     layers.install<Coops>(
         mov::test::app::layer_of<Coops>(mov::test::app::coops_stations()));
+    mov::test::app::without_other_networks(layers);
   }
 
   /// What is asked of the gauge over `range`.

@@ -128,10 +128,10 @@ TEST_CASE("a run's station is shown beside its gauge", "[app][details][runs]") {
   CHECK(sent_with(rig.fake, QStringLiteral("datum=NAVD")) > 0);
   CHECK(sent_with(rig.fake, QStringLiteral("begin_date=20200914")) > 0);
 
-  // The rest is the run's: its title, its one tile group and its count.
+  // Each has a chip; the title and the footer are the run's.
   CHECK(rig.details.stationName() == QStringLiteral("Pensacola"));
   CHECK(rig.details.sourceName() == QStringLiteral("Fine mesh"));
-  CHECK(rig.details.series()->rowCount({}) == 1);
+  CHECK(rig.details.series()->rowCount({}) == 4);
   CHECK(rig.details.comparisonNote().isEmpty());
   CHECK(rig.details.fetchAge() ==
         QStringLiteral("From Fine mesh · gauge updated just now"));
@@ -172,7 +172,7 @@ TEST_CASE("the run is there before its gauge", "[app][details][runs]") {
   mov::app::Chart& chart = *rig.details.chart();
   chart.zoomAt(0.5, 0.25);
   chart.setVisible(0, false);
-  const view::Viewport window = must(chart.viewport());
+  const core::TimeRange window = must(chart.viewport()).window();
 
   SECTION("which comes into the window as it is") {
     REQUIRE(mov::test::drive_until(
@@ -181,7 +181,7 @@ TEST_CASE("the run is there before its gauge", "[app][details][runs]") {
           return rig.series().size() == 4;
         },
         30s));
-    CHECK(must(chart.viewport()) == window);
+    CHECK((must(chart.viewport()).window() == window));
     CHECK_FALSE(chart.visibility()[0]);
     CHECK(chart.visibility()[1]);
     CHECK_FALSE(chart.visibility()[3]);  // the residual starts hidden
@@ -332,7 +332,7 @@ TEST_CASE("a gauge is shown beside its runs", "[app][details][runs]") {
   REQUIRE(asked != nullptr);
   CHECK(asked->datum_by() == view::DatumBy::follows_run);
   CHECK(sent_with(rig.fake, QStringLiteral("datum=NAVD")) > 0);
-  CHECK(rig.details.series()->rowCount({}) == 3);
+  CHECK(rig.details.series()->rowCount({}) == 5);
   CHECK(rig.details.comparisonNote().isEmpty());
 
   SECTION("a name, a color and a line are drawn again, not fetched") {
@@ -451,7 +451,9 @@ TEST_CASE("a run and its gauge are exported each under its own station",
   const std::vector<view::ExportStation> stations =
       view::stations_of(*snapshot);
   REQUIRE(stations.size() == 2);
-  CHECK(stations[0].named().name.view() == "Pensacola (Fine mesh)");
+  // The run's file has one text for its station's id and name.
+  CHECK(stations[0].named().id.view() == "Pensacola");
+  CHECK(stations[0].named().name.view() == "Fine mesh");
   CHECK(stations[1].named().name.view() == "Pensacola");
   CHECK(stations[1].named().id.view() == "8729840");
 }

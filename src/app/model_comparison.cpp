@@ -144,7 +144,10 @@ ModelComparison::ModelComparison(Sources sources, FetchProviders providers,
       query_{&sources.query},
       pair_{providers, sources.saved, clock, timers} {
   QObject::connect(pairs_, &RunPairs::changed, this, &ModelComparison::update);
-  QObject::connect(&pair_, &PairFetch::changed, this, &ModelComparison::update);
+  QObject::connect(&pair_, &PairFetch::changed, this, [this] {
+    pair_changed_ = true;
+    update();
+  });
 }
 
 ModelComparison::~ModelComparison() = default;
@@ -170,6 +173,7 @@ void ModelComparison::update() {
     return;
   }
   updating_ = true;
+  const std::optional<view::Pairing> before = pairing_;
   // A loop: a gauge that has no data makes another the partner. It ends, as
   // each is found without them once.
   do {
@@ -177,7 +181,9 @@ void ModelComparison::update() {
     work_out();
   } while (again_);
   updating_ = false;
-  Q_EMIT stateChanged();
+  if (std::exchange(pair_changed_, false) or pairing_ != before) {
+    Q_EMIT stateChanged();
+  }
   tell_lines();
 }
 

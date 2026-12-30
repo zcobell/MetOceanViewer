@@ -183,6 +183,8 @@ class ModelComparison : public QObject {
   std::vector<Beside> beside_;
   bool updating_ = false;
   bool again_ = false;
+  /// pair() changed, which stateChanged has not told yet.
+  bool pair_changed_ = false;
   PairFetch pair_;
 };
 
