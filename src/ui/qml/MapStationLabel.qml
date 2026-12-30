@@ -57,7 +57,7 @@ MapQuickItem {
     sourceItem: T.AbstractButton {
         id: pill
 
-        readonly property string others: label.mark.more === 1 ? qsTr("1 more station here") : qsTr("%1 more stations here").arg(label.mark.more)
+        readonly property string others: label.mark.others
         readonly property bool toolTipWanted: (pill.hovered || pill.visualFocus) && label.hasOthers && !label.othersShown
 
         objectName: "stationsHereButton"

@@ -103,6 +103,16 @@ void forget_removed_layers(ProjectLayerListModel& layers, Selection& selection,
                    &CompareSet::forget_layer);
 }
 
+[[nodiscard]] ReleaseCheckServices services_of_release_check(
+    const AppStateServices& services, NotificationListModel& toasts) {
+  return {.check = services.update_check,
+          .settings = services.settings_store,
+          .toasts = toasts,
+          .clock = services.clock,
+          .timers = services.timer_source,
+          .running = core::version_number()};
+}
+
 }  // namespace
 
 AppState::AppState(AppStateServices services)
@@ -181,20 +191,23 @@ AppState::AppState(AppStateServices services)
                                             .display = display_setting_,
                                             .settings = services.settings_store,
                                             .favorites = favorites_}},
-      release_check_{ReleaseCheckServices{.check = services.update_check,
-                                          .settings = services.settings_store,
-                                          .toasts = notifications_,
-                                          .clock = services.clock,
-                                          .timers = services.timer_source,
-                                          .running = core::version_number()}},
+      release_check_{services_of_release_check(services, notifications_)},
       settings_page_{services.settings_store, map_settings_,
                      services.tile_cache_clearer},
       side_panel_{services.settings_store},
       usgs_key_{services.secrets, services.network, services.timer_source},
       shift_form_{project_layers_, display_setting_},
       units_form_{project_layers_},
-      add_data_{services.netcdf, project_layers_, notifications_,
-                services.timer_source, display_setting_} {
+      hwm_classes_form_{project_layers_, services.settings_store,
+                        notifications_},
+      hwm_card_{project_layers_, selection_},
+      hwm_walk_{project_layers_, selection_},
+      add_data_{AddDataServices{.queue = services.netcdf,
+                                .projects = project_layers_,
+                                .toasts = notifications_,
+                                .timers = services.timer_source,
+                                .display = display_setting_,
+                                .settings = services.settings_store}} {
   connect_parts(services);
 }
 

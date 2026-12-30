@@ -1608,7 +1608,7 @@ TEST_CASE("Search: type, move, choose, favorite and close from the keys",
   SECTION("Enter selects, clears the field and gives the map the focus") {
     harness.press_key(Qt::Key_Down);
     harness.press_key(Qt::Key_Return);
-    CHECK(mov::test::must(rig.state().selection()->current()) ==
+    CHECK(mov::test::must(rig.state().selection()->station()) ==
           mov::view::StationRef{mov::view::CatalogRef<Coops>{
               .id = *mov::core::StationId<Coops>::make("8729840")}});
     CHECK(field->property("text").toString().isEmpty());
@@ -1699,7 +1699,7 @@ TEST_CASE("Search: type, move, choose, favorite and close from the keys",
     CHECK_FALSE(filled(1));
     CHECK(list->property("currentIndex").toInt() == 1);
     // Not chosen: nothing selected, the panel open, the field focused.
-    CHECK_FALSE(rig.state().selection()->current().has_value());
+    CHECK_FALSE(rig.state().selection()->station().has_value());
     CHECK(field->hasActiveFocus());
     CHECK(panel->isVisible());
     CHECK(field->property("text").toString() == QStringLiteral("872"));
@@ -1752,7 +1752,7 @@ TEST_CASE("Search: type, move, choose, favorite and close from the keys",
                             std::chrono::milliseconds{300}));  // frames, hovers
     CHECK(list->property("currentIndex").toInt() == 0);
     harness.press_key(Qt::Key_Return);
-    CHECK(mov::test::must(rig.state().selection()->current()) ==
+    CHECK(mov::test::must(rig.state().selection()->station()) ==
           mov::view::StationRef{mov::view::CatalogRef<Coops>{
               .id = *mov::core::StationId<Coops>::make("8729108")}});
   }

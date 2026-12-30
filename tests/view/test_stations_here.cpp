@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
-// view::stations_here and view::parting_box (docs/gui-design.md section 5.3,
-// decision 161): which markers lie on a station's, against brute force over
-// random stations and on the shipped catalogs, and whether zooming in parts
-// them.
+// view::markers_here and view::parting_box: which markers lie on a station's,
+// against brute force over random stations and on the shipped catalogs, and
+// whether zooming in parts them.
 
 #include <algorithm>
 #include <array>
@@ -31,6 +30,7 @@
 #include "mov/core/to_vector.hpp"
 #include "mov/io/station_catalog.hpp"
 #include "mov/test/must.hpp"
+#include "mov/view/hwm_ref.hpp"
 #include "mov/view/layer_id.hpp"
 #include "mov/view/marker.hpp"
 #include "mov/view/parting_box.hpp"
@@ -104,17 +104,17 @@ std::string id_of(const view::StationRef& ref) {
       ref);
 }
 
-std::vector<std::string> ids_of(const std::vector<view::StationHere>& here) {
-  return core::to_vector(
-      here | std::views::transform([](const auto& h) { return id_of(h.ref); }));
+std::vector<std::string> ids_of(const std::vector<view::MarkerHere>& here) {
+  return core::to_vector(here | std::views::transform([](const auto& h) {
+                           return id_of(std::get<view::StationRef>(h.what));
+                         }));
 }
 
 using Ids = std::vector<std::string>;
 
 }  // namespace
 
-TEST_CASE("stations_here: the markers that lie on a station's",
-          "[view][here]") {
+TEST_CASE("markers_here: the markers that lie on a station's", "[view][here]") {
   const auto scale = scale_at(8.0);  // a gauge's radius is 5 px
   const Screen screen{mercator(0.25, 0.4), scale};
   const auto p = payload({buoy("41001", screen.location(0, 0)),
@@ -122,21 +122,19 @@ TEST_CASE("stations_here: the markers that lie on a station's",
                           buoy("41003", screen.location(0, 4.1)),
                           buoy("41004", screen.location(-7.8, 0))});
   const std::array layers{ndbc_layer(p)};
-  CHECK(ids_of(view::stations_here(layers, buoy_ref("41001"),
-                                   screen.point(0, 0), scale)) ==
-        Ids{"41001", "41002"});
+  CHECK(ids_of(view::markers_here(layers, buoy_ref("41001"), screen.point(0, 0),
+                                  scale)) == Ids{"41001", "41002"});
   // It does not chain: 41002 lies on 41001, and 41004 on neither.
-  CHECK(ids_of(view::stations_here(layers, buoy_ref("41004"),
-                                   screen.point(-7.8, 0), scale)) ==
+  CHECK(ids_of(view::markers_here(layers, buoy_ref("41004"),
+                                  screen.point(-7.8, 0), scale)) ==
         Ids{"41004"});
   // Twice as near, they are apart.
   const auto nearer = scale_at(9.0);
-  CHECK(ids_of(view::stations_here(layers, buoy_ref("41001"),
-                                   screen.point(0, 0), nearer)) ==
-        Ids{"41001"});
+  CHECK(ids_of(view::markers_here(layers, buoy_ref("41001"), screen.point(0, 0),
+                                  nearer)) == Ids{"41001"});
 }
 
-TEST_CASE("stations_here: a smaller marker inside a larger one is on it",
+TEST_CASE("markers_here: a smaller marker inside a larger one is on it",
           "[view][here]") {
   // At zoom 12 a gauge's radius is 11 px and a project station's 7.5: the
   // limit is 7.5 px.
@@ -149,52 +147,50 @@ TEST_CASE("stations_here: a smaller marker inside a larger one is on it",
   const std::array layers{
       ndbc_layer(p), view::PickLayer{view::ProjectPickLayer{.payload = files}}};
   // The project's stations are drawn over the catalogs'.
-  CHECK(view::stations_here(layers, buoy_ref("41001"), screen.point(0, 0),
-                            scale) ==
-        std::vector{view::StationHere{
-                        .ref = view::ProjectStationRef{view::LayerId{1}, 0},
+  CHECK(view::markers_here(layers, buoy_ref("41001"), screen.point(0, 0),
+                           scale) ==
+        std::vector{view::MarkerHere{
+                        .what = view::ProjectStationRef{view::LayerId{1}, 0},
                         .layer = 0},
-                    view::StationHere{.ref = buoy_ref("41001"), .layer = 1}});
+                    view::MarkerHere{.what = buoy_ref("41001"), .layer = 1}});
   // And the other way round.
-  CHECK(ids_of(view::stations_here(layers,
-                                   view::ProjectStationRef{view::LayerId{1}, 0},
-                                   screen.point(7.4, 0), scale)) ==
+  CHECK(ids_of(view::markers_here(layers,
+                                  view::ProjectStationRef{view::LayerId{1}, 0},
+                                  screen.point(7.4, 0), scale)) ==
         Ids{"project 0", "project 1", "41001", "41002"});
 }
 
-TEST_CASE("stations_here: only what is drawn, but always the station itself",
+TEST_CASE("markers_here: only what is drawn, but always the station itself",
           "[view][here]") {
   const auto scale = scale_at(8.0);
   const Screen screen{mercator(0.25, 0.4), scale};
   const auto p = payload({buoy("41001", screen.location(0, 0)),
                           buoy("41002", screen.location(1, 0))});
   const std::array hidden{ndbc_layer(p, core::TypeSet{ST::ndbc_fixed})};
-  CHECK(ids_of(view::stations_here(hidden, buoy_ref("41001"),
-                                   screen.point(0, 0), scale)) == Ids{"41001"});
-  CHECK(ids_of(view::stations_here({}, buoy_ref("41001"), screen.point(0, 0),
-                                   scale)) == Ids{"41001"});
+  CHECK(ids_of(view::markers_here(hidden, buoy_ref("41001"), screen.point(0, 0),
+                                  scale)) == Ids{"41001"});
+  CHECK(ids_of(view::markers_here({}, buoy_ref("41001"), screen.point(0, 0),
+                                  scale)) == Ids{"41001"});
   const std::array files_at{screen.location(1, 0)};
   const auto files = view::build_project_payload(view::LayerId{1}, files_at);
   const std::array layers{
       hidden[0], view::PickLayer{view::ProjectPickLayer{.payload = files}}};
-  CHECK(ids_of(view::stations_here(layers, buoy_ref("41001"),
-                                   screen.point(0, 0), scale)) ==
-        Ids{"41001", "project 0"});
+  CHECK(ids_of(view::markers_here(layers, buoy_ref("41001"), screen.point(0, 0),
+                                  scale)) == Ids{"41001", "project 0"});
 }
 
-TEST_CASE("stations_here across the antimeridian", "[view][here]") {
+TEST_CASE("markers_here across the antimeridian", "[view][here]") {
   const auto scale = scale_at(8.0);
   const Screen screen{mercator(1e-6, 0.4), scale};
   REQUIRE(screen.point(-3, 0).x() > 0.99);
   const auto p = payload({buoy("51001", screen.location(-3, 0)),
                           buoy("51002", screen.location(0, 0))});
   const std::array layers{ndbc_layer(p)};
-  CHECK(ids_of(view::stations_here(layers, buoy_ref("51002"),
-                                   screen.point(0, 0), scale)) ==
-        Ids{"51001", "51002"});
+  CHECK(ids_of(view::markers_here(layers, buoy_ref("51002"), screen.point(0, 0),
+                                  scale)) == Ids{"51001", "51002"});
 }
 
-TEST_CASE("stations_here is what the rule says of every station",
+TEST_CASE("markers_here is what the rule says of every station",
           "[view][here]") {
   struct Placed {
     view::StationRef ref;
@@ -248,29 +244,29 @@ TEST_CASE("stations_here is what the rule says of every station",
                        ? std::optional{id_of(s.ref)}
                        : std::nullopt;
           });
-      const auto here = view::stations_here(layers, w.ref, w.at, scale);
+      const auto here = view::markers_here(layers, w.ref, w.at, scale);
       CHECK(ids_of(here) == expected);
       together += here.size() > 1 ? 1U : 0U;
       // Mutual.
-      for (const view::StationHere& other : here) {
-        const auto at = std::ranges::find(placed, other.ref, &Placed::ref);
+      for (const view::MarkerHere& other : here) {
+        const auto at = std::ranges::find(
+            placed, std::get<view::StationRef>(other.what), &Placed::ref);
         REQUIRE(at != placed.end());
         CHECK(std::ranges::contains(
-            view::stations_here(layers, at->ref, at->at, scale), w.ref,
-            &view::StationHere::ref));
+            view::markers_here(layers, at->ref, at->at, scale),
+            view::Selected{w.ref}, &view::MarkerHere::what));
       }
     }
     CHECK(together > 30);
   }
 }
 
-TEST_CASE("stations_here on the shipped catalogs", "[view][here]") {
+TEST_CASE("markers_here on the shipped catalogs", "[view][here]") {
   const SnapshotPayloads payloads;
   const auto layers = payloads.layers();
   const auto here = [&](std::string_view gauge, double zoom) {
-    return ids_of(view::stations_here(layers, SnapshotPayloads::ref_of(gauge),
-                                      payloads.place_of(gauge),
-                                      scale_at(zoom)));
+    return ids_of(view::markers_here(layers, SnapshotPayloads::ref_of(gauge),
+                                     payloads.place_of(gauge), scale_at(zoom)));
   };
   // Pilottown: CO-OPS and NDBC give one platform two places, 37 m apart. Its
   // markers part only far in.

@@ -44,6 +44,7 @@
 #include "mov/test/quick_harness.hpp"
 #include "mov/test/scratch_dir.hpp"
 #include "mov/ui/application.hpp"
+#include "mov/view/hwm_ref.hpp"
 #include "mov/view/station_ref.hpp"
 
 namespace {
@@ -168,11 +169,9 @@ struct AreaRig {
   }
 
   [[nodiscard]] mov::app::AppState& state() { return root.state(); }
-  [[nodiscard]] const auto& selected() {
-    return state().selection()->current();
-  }
-  [[nodiscard]] const auto& hovered() {
-    return state().mapPointer()->hovered();
+  [[nodiscard]] auto selected() { return state().selection()->station(); }
+  [[nodiscard]] auto hovered() {
+    return mov::view::selected_station(state().mapPointer()->hovered());
   }
   [[nodiscard]] int cursor() const {
     const QObject* const hover =

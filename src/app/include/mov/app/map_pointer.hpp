@@ -10,6 +10,7 @@
 #include <optional>
 
 #include "mov/app/station_facts.hpp"
+#include "mov/view/hwm_ref.hpp"
 #include "mov/view/station_ref.hpp"
 
 namespace mov::app {
@@ -25,7 +26,7 @@ struct MapPointerParts {
   StationSources stations;
   CompareSet& compared;
   Selection& selection;
-  /// Where a tap shows the stations that lie on each other.
+  /// Where a tap shows what lies on each other.
   StationsHere& here;
 };
 
@@ -48,8 +49,8 @@ struct MapPointerParts {
 /// `MapPointer`. GUI thread. Not final: QML's registration derives from it.
 class MapPointer : public QObject {
   Q_OBJECT
-  /// Whether the pointer is over a station: the map shows the pointing
-  /// hand.
+  /// Whether the pointer is over a station or a mark: the map shows the
+  /// pointing hand.
   Q_PROPERTY(bool overStation READ overStation NOTIFY hoveredChanged FINAL)
 
  public:
@@ -71,38 +72,40 @@ class MapPointer : public QObject {
   };
   Q_ENUM(Press)
 
-  /// A tap at `point`: selects the station there, if any (in place: it is
-  /// in view already), then stationTapped(). Where there is none it clears
-  /// the selection, unless `press` closed a popup: that press did what the
-  /// user meant. With Shift among `modifiers`, as QML hands them on, it is
-  /// CompareSet::toggle, or nothing where there is no station, and the
-  /// selection stays.
+  /// A tap at `point`: selects the station or the high-water mark there, if any
+  /// (in place: it is in view already), then stationTapped(). Where there is
+  /// none it clears the selection, unless `press` closed a popup: that press
+  /// did what the user meant. With Shift among `modifiers`, as QML hands them
+  /// on, it is CompareSet::toggle, or nothing where there is no station, and
+  /// the selection stays.
   ///
-  /// Where stations lie on each other (view::stations_here), the topmost is
-  /// the one picked, and a tap shows them all (StationsHere) instead: on a
-  /// marker with the selected station here; with Shift, where one of them is
-  /// compared already. The tap whose press closed them, on one of them, does
+  /// Where stations and marks lie on each other (view::markers_here), the
+  /// topmost is the one picked, and a tap shows them all (StationsHere)
+  /// instead: on a marker with the selected one here; with Shift, where one of
+  /// them is compared already, or a mark, which has no series to compare, is
+  /// over a station. The tap whose press closed them, on one of them, does
   /// nothing more: so a tap shows them and the next one hides them. `tapCount`
   /// is 2 for the second tap of a double click: it never opens what the first
   /// did not, nor hides what that opened.
   ///
   /// A compared station's letter names one station, so a tap on it never means
   /// the others: it selects that station, or with Shift takes it out.
+  ///
+  /// On a mark without a station here Shift does nothing.
   Q_INVOKABLE void tapAt(QPointF point, int modifiers = Qt::NoModifier,
                          Press press = Press::Plain, int tapCount = 1);
-  /// The pointer moved to `point` with no button down: the station there,
-  /// if any, is hovered().
+  /// The pointer moved to `point` with no button down: the station or mark
+  /// there, if any, is hovered().
   Q_INVOKABLE void hoverAt(QPointF point);
   /// The pointer left the map: nothing is hovered.
   Q_INVOKABLE void hoverExited();
 
-  /// The station under the pointer's last position: picked again when the map
-  /// settles after moving under a still pointer (MapCamera::settled), when the
-  /// shown types change, when a catalog is installed and when the project
-  /// layers change, so it never names a station no longer drawn there. Between
-  /// a camera change and its settle it may lag the map.
-  [[nodiscard]] const std::optional<view::StationRef>& hovered()
-      const noexcept {
+  /// The station or mark under the pointer's last position: picked again when
+  /// the map settles after moving under a still pointer (MapCamera::settled),
+  /// when the shown types change, when a catalog is installed and when the
+  /// project layers change, so it never names a station no longer drawn there.
+  /// Between a camera change and its settle it may lag the map.
+  [[nodiscard]] const std::optional<view::Selected>& hovered() const noexcept {
     return hovered_;
   }
   [[nodiscard]] bool overStation() const noexcept {
@@ -110,25 +113,26 @@ class MapPointer : public QObject {
   }
 
  Q_SIGNALS:
-  /// hovered() is another station, or none.
+  /// hovered() is another station or mark, or none.
   void hoveredChanged();
-  /// A tap selected a station, or found the one selected already (not a tap
-  /// that cleared the selection). After Selection::changed(), so
+  /// A tap selected a station or a mark, or found the one selected already (not
+  /// a tap that cleared the selection). After Selection::changed(), so
   /// MapMarks::selected() is its mark.
   void stationTapped();
 
  private:
   struct Picked {
-    view::StationRef station;
-    /// By its letter, not by its marker.
+    view::Selected what;
+    /// A station by its letter, not by its marker.
     bool by_letter;
   };
   [[nodiscard]] std::optional<Picked> pick_at(QPointF point) const;
-  [[nodiscard]] std::optional<view::StationRef> station_at(QPointF point) const;
-  /// Whether a tap on `station` shows the stations here.
-  [[nodiscard]] bool opens_stations(const view::StationRef& station, bool shift,
-                                    int tap_count) const;
-  void set_hovered(std::optional<view::StationRef> hovered);
+  [[nodiscard]] std::optional<view::Selected> hovered_at(QPointF point) const;
+  void tap(const Picked& picked, bool shift, Press press, int tap_count);
+  /// Whether a tap on `what` shows what else is here.
+  [[nodiscard]] bool opens_list(const view::Selected& what, bool shift,
+                                int tap_count) const;
+  void set_hovered(std::optional<view::Selected> hovered);
   /// Picks hovered() again at hover_point_.
   void repick_hover();
 
@@ -137,7 +141,7 @@ class MapPointer : public QObject {
   CompareSet& set_;
   Selection& selection_;
   StationsHere& here_;
-  std::optional<view::StationRef> hovered_;
+  std::optional<view::Selected> hovered_;
   /// The pointer's last position over the map, while it is over the map.
   std::optional<QPointF> hover_point_;
 };

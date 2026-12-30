@@ -586,7 +586,7 @@ TEST_CASE("a station added before the query has heard that it is selected",
   CompareSet set{query, {.catalogs = layers, .projects = projects}};
 
   selection.select(pensacola());
-  on_selected = [&] { set.add(must(selection.current())); };
+  on_selected = [&] { set.add(must(selection.station())); };
   selection.select(panama_city());
   CHECK_FALSE(set.slot_of(pensacola()).has_value());
   REQUIRE(set.slot_of(panama_city()) == slot('A'));

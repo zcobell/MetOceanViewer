@@ -90,7 +90,7 @@ before it unpacks the next.
 | | `label`?, `unit`?, `datum`? | as the file had them. The series are in this unit and on this datum |
 | | `stated`? | what the user said of the column: `quantity`?, `unit`?, `datum`? |
 | | `shift`? | `{"raise_m":n}`: every height raised. `{"rebase_m":n,"from":datum,"onto":datum}`: put on another datum, `n` being the height of `from`, the one they are on, above `onto`. `{"add":n}`: a number in the column's unit, to what is no height |
-| `marks` | `unit` | `m` or `ft`, for showing; the marks are in meters |
+| `marks` | `unit` | `m` or `ft`: the unit of the heights in the file the marks came from, as the user said it. The classes are edited in it, and an export is written in it. It is not the unit that heights are shown in, which is the application's. Every height and break here is in meters whatever it says |
 | | `breaks_m` | the 7 limits of the error classes, increasing |
 | | `plot` | `intercept` (`free`, `through_zero`) and `band` (1, 2 or 3 standard deviations, or `null`) |
 | a pair | `layer`, `station` | a station of a run |

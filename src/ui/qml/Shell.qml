@@ -48,7 +48,8 @@ import MetOceanViewer.Design
 //   command; it asks Main.qml for the save dialog
 //   (saveFileRequested).
 // - A project layer's dialogs, which its menu in the Data panel asks for
-//   (RenameDialog, UnitsDialog, ShiftDialog; docs/phase6-design.md §2.1).
+//   (RenameDialog, UnitsDialog, ShiftDialog), and that of a layer of high-water
+//   marks (ClassesDialog).
 // - The question before a quit while an export is saved (QuitDialog; decision
 //   129), which Main.qml's window asks for as it closes.
 // - The About, Settings, release notes and Keyboard shortcuts dialogs, and
@@ -172,6 +173,8 @@ Item {
             return unitsDialog.edit(layer);
         case ProjectMenu.Shift:
             return shiftDialog.edit(layer);
+        case ProjectMenu.Classes:
+            return classesDialog.edit(layer);
         }
     }
 
@@ -381,6 +384,7 @@ Item {
                     projectLayers: shell.appState.projectLayers
                     // Once the menu has closed and given the focus back.
                     onDialogRequested: (dialog, layer) => Qt.callLater(shell.editLayer, dialog, layer)
+                    onMarkRequested: (layer, hwmClass) => shell.appState.hwmWalk.showNext(layer, hwmClass)
                 }
 
                 footer: Button {
@@ -424,16 +428,17 @@ Item {
         selection: shell.appState.selection
         details: shell.appState.details
         comparePanel: shell.appState.comparePanel
+        hwmCard: shell.appState.hwmCard
         alsoHere: shell.appState.alsoHere
         favorites: shell.appState.favorites
         exportOffered: shell.exportOffered
         expandOffered: shell.cardShown.hasChart
         refreshNote: shell.cardShown.refreshNote
-        plotsHeight: details.comparing ? compareContent.plotsHeight : detailsPanel.plotsHeight
+        plotsHeight: details.mode === DetailsFrame.Compare ? compareContent.plotsHeight : detailsPanel.plotsHeight
         focusFallback: shell.focusFallback
         // Compare has no one item to act on: its button has it, as when what the
         // card shows changes (below).
-        contentFocus: details.comparing ? details.modeButton : detailsPanel.mainItem
+        contentFocus: details.mode === DetailsFrame.Station ? detailsPanel.mainItem : details.modeButton
         onExpandRequested: expandedChart.open()
         onExportRequested: shell.openExport()
         onRefreshRequested: shell.cardShown.refresh()
@@ -444,7 +449,7 @@ Item {
 
                 objectName: "queryBar"
                 Layout.fillWidth: true
-                visible: !details.comparing
+                visible: details.mode === DetailsFrame.Station
                 query: shell.appState.query
                 display: shell.appState.displaySetting
             },
@@ -453,7 +458,7 @@ Item {
 
                 objectName: "compareBar"
                 Layout.fillWidth: true
-                visible: details.comparing
+                visible: details.mode === DetailsFrame.Compare
                 panel: shell.appState.comparePanel
                 display: shell.appState.displaySetting
                 onMeasureChosen: index => compareContent.showMeasure(index)
@@ -465,7 +470,7 @@ Item {
 
             objectName: "detailsPanel"
             Layout.fillWidth: true
-            visible: !details.comparing
+            visible: details.mode === DetailsFrame.Station
             details: shell.appState.details
             chartName: shell.stationShown.chartName
             lag: details.growth.plotsLag
@@ -475,12 +480,19 @@ Item {
             onExpandRequested: expandedChart.open()
         }
 
+        HwmPanel {
+            objectName: "hwmPanel"
+            Layout.fillWidth: true
+            visible: details.mode === DetailsFrame.Mark
+            mark: shell.appState.hwmCard
+        }
+
         CompareContent {
             id: compareContent
 
             objectName: "compareContent"
             Layout.fillWidth: true
-            visible: details.comparing
+            visible: details.mode === DetailsFrame.Compare
             panel: shell.appState.comparePanel
             chartName: shell.compareShown.chartName
             lag: details.growth.plotsLag
@@ -617,6 +629,12 @@ Item {
         id: shiftDialog
 
         form: shell.appState.shiftForm
+        focusFallback: shell.focusFallback
+    }
+    ClassesDialog {
+        id: classesDialog
+
+        form: shell.appState.hwmClassesForm
         focusFallback: shell.focusFallback
     }
 

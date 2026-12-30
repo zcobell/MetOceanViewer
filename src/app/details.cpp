@@ -28,6 +28,7 @@
 #include "mov/app/layer_color.hpp"
 #include "mov/app/message.hpp"
 #include "mov/app/place_words.hpp"
+#include "mov/app/position_text.hpp"
 #include "mov/app/saved_answers.hpp"
 #include "mov/app/station_facts.hpp"
 #include "mov/core/geo.hpp"
@@ -160,7 +161,7 @@ void Details::on_outcome(FetchGeneration /*generation*/,
           [this](const Idle&) { set_state(Empty{}); },
           [this](const InMemory& memory) { show_project(memory.station); },
           [this](const Fetched& fetched) {
-            const auto& station = selection_->current();
+            const auto station = selection_->station();
             const auto& sent = fetch_->sent();  // what these series answer
             const auto requested = core::range_at(
                 query_->request().range, sent ? sent->now : clock_->now());
@@ -317,7 +318,7 @@ void Details::on_cancelled() {
 }
 
 void Details::on_restored(const Restored& restored) {
-  const auto& station = selection_->current();
+  const auto station = selection_->station();
   if (not station) {
     set_state(Empty{});  // unreachable: no question without a selection
     return;
@@ -656,7 +657,7 @@ Severity::Level Details::severity() const {
 }
 
 StationFacts Details::header() const {
-  const auto& current = selection_->current();
+  const auto current = selection_->station();
   if (not current) {
     return {};
   }

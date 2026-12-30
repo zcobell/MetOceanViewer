@@ -6,9 +6,12 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 
+#include "mov/core/hwm.hpp"
 #include "mov/view/ring_step.hpp"
 #include "mov/view/view_scale.hpp"
 
@@ -95,13 +98,11 @@ static_assert(std::ranges::all_of(every_marker_kind, [](MarkerKind k) {
   return is_radius_table(radius_stops(k));
 }));
 
-/// The radius the map draws a marker of `kind` at `zoom` with: the table
-/// interpolated linearly in zoom, held at the first radius below the first
-/// stop and at the last above the last, as MapLibre's linear interpolate
-/// does.
-[[nodiscard]] constexpr Pixels marker_radius(MarkerKind kind,
-                                             StyleZoom zoom) noexcept {
-  const std::span<const RadiusStop> stops = radius_stops(kind);
+/// The radius at `zoom` of a table of `stops` (is_radius_table): interpolated
+/// linearly in zoom, held at the first radius below the first stop and at the
+/// last above the last, as MapLibre's linear interpolate does.
+[[nodiscard]] constexpr Pixels radius_at(std::span<const RadiusStop> stops,
+                                         StyleZoom zoom) noexcept {
   const auto above =
       std::ranges::upper_bound(stops, zoom, {}, &RadiusStop::zoom);
   if (above == stops.begin()) {
@@ -117,6 +118,67 @@ static_assert(std::ranges::all_of(every_marker_kind, [](MarkerKind k) {
   // t is in [0, 1) and both radii are finite, so std::lerp stays between
   // them (it is monotonic and exact at the ends): finite, not negative.
   return *Pixels::make(std::lerp(low.radius.value(), high.radius.value(), t));
+}
+
+/// The radius the map draws a marker of `kind` at `zoom` with.
+[[nodiscard]] constexpr Pixels marker_radius(MarkerKind kind,
+                                             StyleZoom zoom) noexcept {
+  return radius_at(radius_stops(kind), zoom);
+}
+
+/// How far a mark's class is from the middle of the eight: 0 for the two next
+/// to it, 3 for the outer ones; 0 for a dry mark. A high-water mark is drawn
+/// larger the farther it is, so that the size of an error does not rest on
+/// color alone.
+[[nodiscard]] constexpr std::size_t steps_from_middle(
+    core::HwmCategory category) noexcept {
+  constexpr std::size_t half = 4;
+  const std::optional<std::size_t> index = core::class_index(category);
+  if (not index) {
+    return 0;
+  }
+  return *index < half ? half - 1 - *index : *index - half;
+}
+
+/// How much wider a mark of `category` is than one in the middle: a fifth for
+/// each step, so that two neighboring classes are told apart next to each
+/// other.
+[[nodiscard]] constexpr double hwm_growth(core::HwmCategory category) noexcept {
+  return 1.0 + (0.2 * static_cast<double>(steps_from_middle(category)));
+}
+
+/// A mark's radius as a share of the largest one's, at every zoom: a key's
+/// discs keep the map's proportions by it.
+[[nodiscard]] constexpr double hwm_size_share(
+    core::HwmCategory category) noexcept {
+  return hwm_growth(category) / hwm_growth(core::HwmCategory::bin7);
+}
+
+/// The radius table of a high-water mark, outline included. The base is a
+/// project station's or less.
+[[nodiscard]] constexpr std::array<RadiusStop, 5> hwm_radius_stops(
+    core::HwmCategory category) noexcept {
+  constexpr std::array base{detail::stop(0, 2.5), detail::stop(4, 3),
+                            detail::stop(8, 5), detail::stop(12, 6),
+                            detail::stop(16, 7.5)};
+  const double grown = hwm_growth(category);
+  std::array<RadiusStop, 5> stops = base;
+  std::ranges::transform(base, stops.begin(), [grown](const RadiusStop& s) {
+    return RadiusStop{.zoom = s.zoom,
+                      .radius = *Pixels::make(s.radius.value() * grown)};
+  });
+  return stops;
+}
+static_assert(std::ranges::all_of(core::every_hwm_category,
+                                  [](core::HwmCategory category) {
+                                    return is_radius_table(
+                                        hwm_radius_stops(category));
+                                  }));
+
+/// The radius the map draws a mark of `category` at `zoom` with.
+[[nodiscard]] constexpr Pixels hwm_radius(core::HwmCategory category,
+                                          StyleZoom zoom) noexcept {
+  return radius_at(hwm_radius_stops(category), zoom);
 }
 
 /// How much wider each ring of a nest is than the one inside it: a project

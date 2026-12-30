@@ -61,6 +61,7 @@ mov_add_test(
         test_locale_country.cpp
         test_map_camera.cpp
         test_map_marks.cpp
+        test_marks.cpp
         test_map_pointer.cpp
         test_map_scale.cpp
         test_map_settings.cpp

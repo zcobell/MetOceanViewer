@@ -136,7 +136,12 @@ TEST_CASE("Add data: a 50-file drop beside a Details display",
   const mov::test::FakeZones zones{{"UTC"}};
   mov::app::SettingsStore settings{mov::view::UserSettings{}};
   const mov::app::DisplaySetting display{settings, zones, time};
-  mov::app::AddData add{queue, projects, toasts, timers, display};
+  mov::app::AddData add{{.queue = queue,
+                         .projects = projects,
+                         .toasts = toasts,
+                         .timers = timers,
+                         .display = display,
+                         .settings = settings}};
 
   // The layer the selection is of.
   add.addFiles({urls.front()});
@@ -185,7 +190,12 @@ TEST_CASE("Add data: a key typed in one of 100 files of a run",
   const mov::test::FakeZones zones{{"UTC"}};
   mov::app::SettingsStore settings{mov::view::UserSettings{}};
   const mov::app::DisplaySetting display{settings, zones, time};
-  mov::app::AddData add{queue, projects, toasts, time, display};
+  mov::app::AddData add{{.queue = queue,
+                         .projects = projects,
+                         .toasts = toasts,
+                         .timers = time,
+                         .display = display,
+                         .settings = settings}};
   mov::app::RunOptions& run = *add.run();
   add.addFiles(urls);
   REQUIRE(

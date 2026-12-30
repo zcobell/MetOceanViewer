@@ -363,7 +363,7 @@ TEST_CASE("Ctrl Enter and a double click open the station's Details",
     CHECK(rig.state().compare().set().highlighted() == before);
   }
   CHECK_FALSE(rig.panel().comparing());
-  CHECK(rig.state().selection()->current() == gauge(2));
+  CHECK(rig.state().selection()->station() == gauge(2));
   CHECK(rig.station() == "Birch");
 }
 

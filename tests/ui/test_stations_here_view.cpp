@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
-// The stations that lie on each other, as the user picks one
-// (docs/gui-design.md §5.5, decision 161): the selected station's label with
+// The stations and high-water marks that lie on each other, as the user picks
+// one: the selected station's label with
 // its "+2" (MapStationLabel.qml) and the list (StationChoiceList.qml), wired by
 // StationsHereView.qml and MapPointerArea.qml as in StationMap.qml, over the
 // composition's view-models.
@@ -18,6 +18,7 @@
 #include <QString>
 #include <QStringList>
 #include <QVariant>
+#include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <chrono>
@@ -29,11 +30,13 @@
 #include <utility>
 #include <variant>
 
+#include "../app/hwm_fixtures.hpp"
 #include "control_checklist.hpp"
 #include "mov/app/app_services.hpp"
 #include "mov/app/app_state.hpp"
 #include "mov/app/compare_set.hpp"
 #include "mov/app/map_pointer.hpp"
+#include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/provider_layer.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/station_layers.hpp"
@@ -50,6 +53,8 @@
 #include "mov/test/quick_harness.hpp"
 #include "mov/test/scratch_dir.hpp"
 #include "mov/ui/application.hpp"
+#include "mov/view/hwm_ref.hpp"
+#include "mov/view/layer_id.hpp"
 #include "mov/view/station_ref.hpp"
 
 using namespace mov::test;
@@ -202,9 +207,7 @@ struct HereRig {
   [[nodiscard]] mov::app::StationsHere& here() {
     return *state().stationsHere();
   }
-  [[nodiscard]] const auto& selected() {
-    return state().selection()->current();
-  }
+  [[nodiscard]] auto selected() { return state().selection()->station(); }
   [[nodiscard]] QPointF middle() const { return view.pixel_of(pensacola); }
   [[nodiscard]] QQuickItem* pill() const {
     return item_named(harness, "stationsHereButton");
@@ -546,4 +549,36 @@ TEST_CASE("without a selected station here the list is under the marker",
   rig.harness.press_key(Qt::Key_Down);
   rig.harness.press_key(Qt::Key_Return);
   CHECK(rig.selected() == buoy(0));
+}
+
+TEST_CASE("the list shows a mark as the map does, and offers no comparing",
+          "[ui][here][marks]") {
+  const ScratchDir dir;
+  HereRig rig{dir.path(), 1};
+  auto& layers = *rig.state().stationLayers();
+  layers.set_shown(layers.shown() -
+                   mov::core::TypeSet{mov::core::StationType::ndbc_buoy});
+  const mov::core::LatLon place{.lat = pensacola.lat(), .lon = pensacola.lon()};
+  const mov::view::LayerId layer = mov::test::app::add_marks(
+      *rig.state().projectLayers(), QStringLiteral("Ivan"),
+      {mov::test::app::mark_at(place, 3.32),
+       mov::test::app::mark_at(place, 2.07)});
+  static_cast<void>(rig.open());
+  const QString tree = rig.harness.accessibility_tree();
+  INFO(tree.toStdString());
+  CHECK(tree.contains(QStringLiteral("List \"1 station and 2 marks here\"")));
+  CHECK(tree.contains(QStringLiteral("ListItem \"Mark 1 · +0.55 m\"")));
+  CHECK(tree.contains(QStringLiteral("ListItem \"Mark 2 · −0.70 m\"")));
+  CHECK(item_in(*rig.row(0), "markSwatch")->isVisible());
+  CHECK_FALSE(item_in(*rig.row(2), "markSwatch")->isVisible());
+  // With Shift nothing happens on a mark, and the list stays.
+  rig.harness.click(scene_rect(*rig.row(1)).center(), Qt::LeftButton,
+                    Qt::ShiftModifier);
+  CHECK(rig.here().isOpen());
+  CHECK(std::ranges::none_of(
+      rig.state().compare().set().members(),
+      [](const auto& member) { return member.has_value(); }));
+  rig.harness.click(*rig.row(1));
+  CHECK(rig.state().selection()->mark() ==
+        mov::view::HwmRef{.layer = layer, .mark = 1});
 }

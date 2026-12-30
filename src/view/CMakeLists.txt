@@ -16,11 +16,14 @@ mov_add_module(
         add_data.cpp
         add_form.cpp
         adjusted_table.cpp
+        hwm_content.cpp
+        hwm_payload.cpp
         run_answers.cpp
         run_form.cpp
         run_sharing.cpp
         axis_key.cpp
         chart_facts.cpp
+        class_limits.cpp
         compare.cpp
         compare_mark.cpp
         coops_choice.cpp
@@ -35,7 +38,6 @@ mov_add_module(
         layer_color.cpp
         letter_column.cpp
         map_description.cpp
-        mark_content.cpp
         nested_rings.cpp
         network_tree.cpp
         observed_choice.cpp

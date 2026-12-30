@@ -19,11 +19,13 @@
 #include "mov/app/station_facts.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/app/stations_here.hpp"
+#include "mov/core/filter_map.hpp"
 #include "mov/core/mercator.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/to_vector.hpp"
 #include "mov/view/camera_view.hpp"
 #include "mov/view/compare_mark.hpp"
+#include "mov/view/hwm_ref.hpp"
 #include "mov/view/pick.hpp"
 #include "mov/view/station_ref.hpp"
 
@@ -63,47 +65,59 @@ void MapPointer::tapAt(QPointF point, int modifiers, Press press,
     }
     return;
   }
-  const auto& [station, by_letter] = *picked;
+  tap(*picked, shift, press, tapCount);
+}
+
+void MapPointer::tap(const Picked& picked, bool shift, Press press,
+                     int tap_count) {
+  const auto& [what, by_letter] = picked;
   if (not by_letter and press == Press::ClosedStations and
-      here_.rows()->contains(station)) {
-    if (tapCount == 2) {
-      here_.open_at(station);  // a double click opened them, and leaves them so
+      here_.rows()->contains(what)) {
+    if (tap_count == 2) {
+      here_.open_at(what);  // a double click opened them, and leaves them so
     }
     return;
   }
-  if (not by_letter and opens_stations(station, shift, tapCount)) {
-    here_.open_at(station);
+  if (not by_letter and opens_list(what, shift, tap_count)) {
+    here_.open_at(what);
     return;
   }
-  if (shift) {
-    set_.toggle(station);
-    return;
+  if (not shift) {
+    selection_.select(what);
+    Q_EMIT stationTapped();
+  } else if (const auto station = view::selected_station(what)) {
+    set_.toggle(*station);
   }
-  selection_.select(station);
-  Q_EMIT stationTapped();
 }
 
-bool MapPointer::opens_stations(const view::StationRef& station, bool shift,
-                                int tap_count) const {
+bool MapPointer::opens_list(const view::Selected& what, bool shift,
+                            int tap_count) const {
   if (tap_count == 2) {
     return false;
   }
-  const std::vector<view::StationRef> here = here_.around(station);
+  const std::vector<view::Selected> here = here_.around(what);
   if (here.size() < 2) {
     return false;
   }
   if (shift) {
-    return std::ranges::any_of(here, [this](const view::StationRef& ref) {
-      return set_.slot_of(ref).has_value();
-    });
+    // Over a station, a mark cannot be what is to be compared.
+    const std::vector<view::StationRef> stations =
+        core::filter_map(here, [](const view::Selected& other) {
+          return view::selected_station(other);
+        });
+    return std::ranges::any_of(stations,
+                               [this](const view::StationRef& ref) {
+                                 return set_.slot_of(ref).has_value();
+                               }) or
+           (not view::selected_station(what) and not stations.empty());
   }
-  return selection_.current() and
-         std::ranges::contains(here, *selection_.current());
+  const std::optional<view::Selected>& selected = selection_.current();
+  return selected and std::ranges::contains(here, *selected);
 }
 
 void MapPointer::hoverAt(QPointF point) {
   hover_point_ = point;
-  set_hovered(station_at(point));
+  set_hovered(hovered_at(point));
 }
 
 void MapPointer::hoverExited() {
@@ -113,13 +127,13 @@ void MapPointer::hoverExited() {
 
 void MapPointer::repick_hover() {
   if (hover_point_) {
-    set_hovered(station_at(*hover_point_));
+    set_hovered(hovered_at(*hover_point_));
   }
 }
 
-std::optional<view::StationRef> MapPointer::station_at(QPointF point) const {
+std::optional<view::Selected> MapPointer::hovered_at(QPointF point) const {
   return pick_at(point).transform(
-      [](const Picked& picked) { return picked.station; });
+      [](const Picked& picked) { return picked.what; });
 }
 
 std::optional<MapPointer::Picked> MapPointer::pick_at(QPointF point) const {
@@ -144,8 +158,8 @@ std::optional<MapPointer::Picked> MapPointer::pick_at(QPointF point) const {
                                    .level = mark.level};
       }));
   const auto picked = [](bool by_letter) {
-    return [by_letter](const view::StationRef& station) {
-      return Picked{.station = station, .by_letter = by_letter};
+    return [by_letter](const view::Selected& what) {
+      return Picked{.what = what, .by_letter = by_letter};
     };
   };
   if (const auto lettered = view::pick_letter(letters, *pointer, view->scale)) {
@@ -156,7 +170,7 @@ std::optional<MapPointer::Picked> MapPointer::pick_at(QPointF point) const {
       .transform(picked(false));
 }
 
-void MapPointer::set_hovered(std::optional<view::StationRef> hovered) {
+void MapPointer::set_hovered(std::optional<view::Selected> hovered) {
   if (hovered == hovered_) {
     return;
   }

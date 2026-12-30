@@ -15,6 +15,7 @@
 #include "mov/app/selection.hpp"
 #include "mov/app/station_facts.hpp"
 #include "mov/app/station_layers.hpp"
+#include "mov/view/hwm_ref.hpp"
 #include "mov/view/station_ref.hpp"
 
 namespace {
@@ -36,12 +37,12 @@ TEST_CASE("a selection changes when another station is selected",
   QObject::connect(&selection, &Selection::changed, &selection,
                    [&] { ++changes; });
   CHECK(not selection.active());
-  CHECK(not selection.current());
+  CHECK(not selection.station());
 
   selection.select(ref<Ndbc>("42040"));
   CHECK(changes == 1);
   CHECK(selection.active());
-  CHECK(selection.current() == ref<Ndbc>("42040"));
+  CHECK(selection.station() == ref<Ndbc>("42040"));
 
   selection.select(ref<Ndbc>("42040"));  // the same: nothing
   CHECK(changes == 1);
@@ -65,7 +66,7 @@ TEST_CASE("a selection made away from the map asks to reveal the station",
                    [&] { ++changes; });
   QObject::connect(&selection, &Selection::revealRequested, &selection, [&] {
     // After changed(): current() is the station to fly to.
-    CHECK(selection.current() == ref<Ndbc>("42040"));
+    CHECK(selection.station() == ref<Ndbc>("42040"));
     ++reveals;
   });
 
@@ -96,7 +97,7 @@ TEST_CASE("the selection is kept over a catalog swap", "[app][selection]") {
   // The station a selection names: whether it is in the catalog in use.
   const mov::app::ProjectLayerListModel no_projects;
   const auto selected_in_catalog = [&] {
-    const auto& current = selection.current();
+    const auto& current = selection.station();
     return current.has_value() and
            mov::app::facts_of(layers, no_projects, *current).at.has_value();
   };
@@ -107,7 +108,7 @@ TEST_CASE("the selection is kept over a catalog swap", "[app][selection]") {
       "ndbc", "2026-11-01T00:00:00Z",
       R"({"id":"41002","name":"a","lon":-76.3382,"lat":33.3606,"ndbc":{"platform_type":"buoy"}})"))));
   CHECK(changes == 1);
-  CHECK(selection.current() == ref<Ndbc>("ZZZZ1"));
+  CHECK(selection.station() == ref<Ndbc>("ZZZZ1"));
   CHECK(not selected_in_catalog());
 
   // And one with it again: back in the catalog, the selection untouched.
@@ -126,11 +127,25 @@ TEST_CASE("a removed project layer's station is let go", "[app][selection]") {
   selection.select(station);
   // Another layer, or a catalog station: kept.
   selection.forget_layer(mov::view::LayerId{1});
-  CHECK(selection.current() == station);
+  CHECK(selection.station() == station);
   selection.forget_layer(mov::view::LayerId{2});
-  CHECK_FALSE(selection.current().has_value());
+  CHECK_FALSE(selection.station().has_value());
   CHECK(changes == 2);
   selection.select(ref<Ndbc>("41002"));
   selection.forget_layer(mov::view::LayerId{2});
-  CHECK(selection.current() == ref<Ndbc>("41002"));
+  CHECK(selection.station() == ref<Ndbc>("41002"));
+}
+
+TEST_CASE("a mark is selected as a station is, and is none",
+          "[app][selection]") {
+  Selection selection;
+  const mov::view::HwmRef mark{.layer = mov::view::LayerId{2}, .mark = 7};
+  selection.select(mark);
+  CHECK(selection.active());
+  CHECK(selection.mark() == mark);
+  CHECK_FALSE(selection.station());
+  selection.forget_layer(mov::view::LayerId{1});
+  CHECK(selection.active());
+  selection.forget_layer(mov::view::LayerId{2});
+  CHECK_FALSE(selection.active());
 }

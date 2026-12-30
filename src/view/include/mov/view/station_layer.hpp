@@ -106,11 +106,17 @@ inline constexpr auto every_catalog_layer =
 /// given to pick.
 inline constexpr std::size_t project_layer_rank = 0;
 
+/// The rank every layer of high-water marks shares: above the catalogs, as all
+/// project data are, and under the project stations, since a ring about a mark
+/// leaves it to be seen and a disc over a ring would hide it. Where the rings
+/// are filled, over imagery, the map draws the fill under the marks.
+inline constexpr std::size_t hwm_layer_rank = project_layer_rank + 1;
+
 /// Where a layer sits in the stack, counted from the top: 0 is drawn above
 /// every other layer, and pick tries the lower ranks first. The catalog
-/// layers follow the project layers, in the table's order.
+/// layers follow the project's, in the table's order.
 [[nodiscard]] constexpr std::size_t rank_of(CatalogLayer layer) noexcept {
-  return project_layer_rank + 1 + static_cast<std::size_t>(layer);
+  return hwm_layer_rank + 1 + static_cast<std::size_t>(layer);
 }
 
 namespace detail {

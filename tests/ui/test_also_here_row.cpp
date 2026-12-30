@@ -77,13 +77,13 @@ TEST_CASE("Details names the one other station here and selects it",
   tab_to(rig.harness, button);
   CHECK(focus_ring_shown(button));
   rig.harness.press_key(Qt::Key_Return);
-  CHECK(rig.state().selection()->current() == ndbc("PCLF1"));
+  CHECK(rig.state().selection()->station() == ndbc("PCLF1"));
   // The way back, on the same button, which keeps the focus.
   CHECK(button.property("text").toString().startsWith(
       QStringLiteral("NOAA CO-OPS 8729840")));
   CHECK(button.hasActiveFocus());
   rig.harness.click(button);
-  CHECK(rig.state().selection()->current() != ndbc("PCLF1"));
+  CHECK(rig.state().selection()->station() != ndbc("PCLF1"));
 }
 
 TEST_CASE("Details lists two or more other stations here",
@@ -101,7 +101,7 @@ TEST_CASE("Details lists two or more other stations here",
   check_drawn_in_window(rig.harness, list);
   rig.harness.press_key(Qt::Key_Down);
   rig.harness.press_key(Qt::Key_Return);
-  CHECK(rig.state().selection()->current() == ndbc("PNSB1"));
+  CHECK(rig.state().selection()->station() == ndbc("PNSB1"));
   CHECK(wait_until_closed(list));
 }
 

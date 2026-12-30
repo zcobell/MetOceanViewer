@@ -14,6 +14,8 @@ mov_add_test(
         test_add_data.cpp
         test_add_form.cpp
         test_adjusted_table.cpp
+        test_hwm_content.cpp
+        test_hwm_payload.cpp
         test_run_form.cpp
         test_axis_key.cpp
         test_camera_position.cpp
@@ -21,6 +23,7 @@ mov_add_test(
         test_civil_time.cpp
         test_chart_facts.cpp
         test_chart_span.cpp
+        test_class_limits.cpp
         test_column_grid.cpp
         test_compare.cpp
         test_compare_mark.cpp
@@ -35,7 +38,6 @@ mov_add_test(
         test_menu_rows.cpp
         test_in_view.cpp
         test_map_description.cpp
-        test_mark_content.cpp
         test_nested_rings.cpp
         test_network_tree.cpp
         test_type_states.cpp

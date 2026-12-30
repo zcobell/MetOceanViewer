@@ -8,10 +8,10 @@
 #include <QHash>
 #include <QList>
 #include <QLocale>
-#include <QMetaObject>
 #include <QModelIndex>
 #include <QObject>
 #include <QString>
+#include <QStringList>
 #include <QVariant>
 #include <QVariantList>
 #include <QVariantMap>
@@ -25,6 +25,7 @@
 #include <variant>
 #include <vector>
 
+#include "mov/app/hwm_legend.hpp"
 #include "mov/app/layer_color.hpp"
 #include "mov/app/layer_key.hpp"
 #include "mov/app/layer_words.hpp"
@@ -33,12 +34,18 @@
 #include "mov/app/to_list.hpp"
 #include "mov/app/to_qstring.hpp"
 #include "mov/core/filter_map.hpp"
+#include "mov/core/hwm.hpp"
+#include "mov/core/overloaded.hpp"
 #include "mov/core/series_settings.hpp"
+#include "mov/core/shared.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/core/unit_system.hpp"
 #include "mov/io/geojson.hpp"
+#include "mov/view/hwm_payload.hpp"
+#include "mov/view/hwm_ref.hpp"
 #include "mov/view/layer_color.hpp"
+#include "mov/view/layer_id.hpp"
 #include "mov/view/line_style.hpp"
 #include "mov/view/nested_rings.hpp"
 #include "mov/view/palette.hpp"
@@ -54,6 +61,20 @@ namespace {
 /// The color of a layer's stations; none for a layer of marks.
 [[nodiscard]] LayerColor color_of(const StationLayer* stations) {
   return stations != nullptr ? LayerColor{stations->set().color} : LayerColor{};
+}
+
+/// The legend of a layer of marks; none for a layer of stations.
+[[nodiscard]] QList<HwmLegendRow> legend(const QLocale& locale,
+                                         const ProjectLayer& layer,
+                                         core::UnitSystem units) {
+  return std::visit(
+      core::Overloaded{
+          [](const StationLayer&) { return QList<HwmLegendRow>{}; },
+          [&](const HwmLayer& marks) {
+            return legend_of(locale, marks.payload(),
+                             core::units_of(units).length);
+          }},
+      layer.content);
 }
 
 [[nodiscard]] view::LineStyle line_of(const StationLayer* stations) {
@@ -86,7 +107,8 @@ namespace {
 
 ProjectLayerListModel::ProjectLayerListModel(QObject* parent)
     : QAbstractListModel{parent},
-      geojson_{to_qstring(view::project_source({}))} {}
+      geojson_{to_qstring(view::project_source({}))},
+      hwm_geojson_{to_qstring(view::hwm_source({}))} {}
 
 ProjectLayerListModel::~ProjectLayerListModel() = default;
 
@@ -120,6 +142,8 @@ QVariant ProjectLayerListModel::data(const QModelIndex& index, int role) const {
       return bounds_of(layer).has_value();
     case ShiftRole:
       return layer_words::menu_shift(locale, layer, units_);
+    case LegendRole:
+      return QVariant::fromValue(legend(locale, layer, units_));
     default:
       return of_stations(stations, role);
   }
@@ -139,7 +163,8 @@ QHash<int, QByteArray> ProjectLayerListModel::roleNames() const {
           {CanZoomRole, "canZoom"},
           {HasStationsRole, "hasStations"},
           {IsModelRole, "isModel"},
-          {ShiftRole, "shift"}};
+          {ShiftRole, "shift"},
+          {LegendRole, "legend"}};
 }
 
 view::LayerId ProjectLayerListModel::reserve_id() noexcept {
@@ -150,12 +175,18 @@ view::PaletteSlot ProjectLayerListModel::next_color() const {
   return view::next_palette_slot(core::filter_map(
       layers_,
       [](const ProjectLayer& layer) -> std::optional<view::PaletteSlot> {
-        const StationLayer* const stations = stations_of(layer);
-        const auto* const slot =
-            stations != nullptr
-                ? std::get_if<view::PaletteSlot>(&stations->set().color)
-                : nullptr;
-        return slot != nullptr ? std::optional{*slot} : std::nullopt;
+        return std::visit(
+            core::Overloaded{
+                [](const StationLayer& stations) {
+                  const auto* const slot =
+                      std::get_if<view::PaletteSlot>(&stations.set().color);
+                  return slot != nullptr ? std::optional{*slot} : std::nullopt;
+                },
+                // Its colors are its classes'.
+                [](const HwmLayer&) {
+                  return std::optional<view::PaletteSlot>{};
+                }},
+            layer.content);
       }));
 }
 
@@ -168,7 +199,7 @@ void ProjectLayerListModel::append(ProjectLayer layer) {
   endInsertRows();
   tell_rings(nested);
   Q_EMIT countChanged();
-  rejoin_source();
+  rejoin_source_of(layers_.back());
   Q_EMIT layersChanged();
 }
 
@@ -180,8 +211,8 @@ void ProjectLayerListModel::add(QString name, StationLayer layer) {
                       .content = std::move(layer)});
 }
 
-void ProjectLayerListModel::add(view::LayerId id, QString name,
-                                MarkLayer layer) {
+void ProjectLayerListModel::add(QString name, HwmLayer layer) {
+  const view::LayerId id = layer.id();
   append(ProjectLayer{.id = id,
                       .name = std::move(name),
                       .shown = true,
@@ -205,13 +236,13 @@ void ProjectLayerListModel::remove(int row) {
     return;
   }
   const view::LayerId id = layer->id;
+  rejoin_source_of(*layer);  // on the next turn, without it
   beginRemoveRows({}, row, row);
   layers_.erase(layers_.begin() + row);
   const bool nested = nest();
   endRemoveRows();
   tell_rings(nested);
   Q_EMIT countChanged();
-  rejoin_source();
   Q_EMIT removed(id);
   Q_EMIT layersChanged();
 }
@@ -223,7 +254,7 @@ void ProjectLayerListModel::setShown(int row, bool shown) {
   }
   layer->shown = shown;
   if (nest()) {
-    rejoin_source();
+    source_.ask();
     tell_rings(true);
   }
   tell_row(row, {ShownRole});
@@ -314,6 +345,36 @@ std::expected<void, core::SettingsError> ProjectLayerListModel::set_series(
   return done;
 }
 
+void ProjectLayerListModel::set_classes(view::LayerId layer,
+                                        const core::ErrorClasses& classes) {
+  if (HwmLayer* const marks = marks_in(layer)) {
+    marks->set_classes(classes);
+  }
+}
+
+void ProjectLayerListModel::set_payload(
+    const core::Shared<view::HwmPayload>& sorted) {
+  const view::LayerId id = sorted->layer();
+  HwmLayer* const marks = marks_in(id);
+  if (marks == nullptr or not marks->set_payload(sorted)) {
+    return;
+  }
+  // Now, not on the next turn: the legend changes in this one.
+  hwm_source_.run();
+  tell_row(row_of(id), {LegendRole});
+  Q_EMIT layersChanged();
+}
+
+bool ProjectLayerListModel::give_up_classes(view::LayerId layer,
+                                            const core::ErrorClasses& classes) {
+  HwmLayer* const marks = marks_in(layer);
+  if (marks == nullptr or marks->classes() != classes) {
+    return false;
+  }
+  marks->keep_payload_classes();
+  return true;
+}
+
 void ProjectLayerListModel::set_units(core::UnitSystem units) {
   if (units_ == units) {
     return;
@@ -321,8 +382,9 @@ void ProjectLayerListModel::set_units(core::UnitSystem units) {
   units_ = units;
   if (count() > 0) {
     Q_EMIT dataChanged(index(0), index(count() - 1),
-                       {DetailRole, SpokenRole, ShiftRole});
+                       {DetailRole, SpokenRole, ShiftRole, LegendRole});
   }
+  Q_EMIT unitsChanged();
 }
 
 void ProjectLayerListModel::tell_rings(bool changed) {
@@ -342,11 +404,17 @@ bool ProjectLayerListModel::nest() {
   std::vector<std::size_t> rows;
   // A loop: two lists of the same layers.
   for (std::size_t row = 0; row < layers_.size(); ++row) {
-    const StationLayer* const stations = stations_of(layers_[row]);
-    if (stations != nullptr and layers_[row].shown) {
-      drawn.push_back(&stations->data()->payload);
-      rows.push_back(row);
+    if (not layers_[row].shown) {
+      continue;
     }
+    std::visit(
+        core::Overloaded{[&](const StationLayer& stations) {
+                           drawn.push_back(&stations.data()->payload);
+                           rows.push_back(row);
+                         },
+                         // No station: it has a disc, and no ring to nest.
+                         [](const HwmLayer&) {}},
+        layers_[row].content);
   }
   std::vector<view::LayerRings> nested = view::nest_rings(drawn);
   std::vector<view::LayerRings> rings(layers_.size());
@@ -374,17 +442,50 @@ QVariantList ProjectLayerListModel::mapLayers() const {
   return to_list(core::filter_map(
       layers_, [](const ProjectLayer& layer) -> std::optional<QVariant> {
         namespace key = view::project_map_layer;
-        const StationLayer* const stations = stations_of(layer);
-        if (stations == nullptr) {
+        return std::visit(
+            core::Overloaded{
+                [&layer](const StationLayer& stations) {
+                  const io::PropertyName name =
+                      view::project_property(layer.id);
+                  return std::optional<QVariant>{QVariantMap{
+                      {to_qstring(key::property), to_qstring(name.view())},
+                      {to_qstring(key::color),
+                       QVariant::fromValue(LayerColor{stations.set().color})},
+                      {to_qstring(key::shown), layer.shown}}};
+                },
+                [](const HwmLayer&) {  // in shownMarks
+                  return std::optional<QVariant>{};
+                }},
+            layer.content);
+      }));
+}
+
+QStringList ProjectLayerListModel::shownMarks() const {
+  return to_list(core::filter_map(
+      layers_, [](const ProjectLayer& layer) -> std::optional<QString> {
+        if (not layer.shown or marks_of(layer) == nullptr) {
           return std::nullopt;
         }
         const io::PropertyName name = view::project_property(layer.id);
-        return QVariantMap{
-            {to_qstring(key::property), to_qstring(name.view())},
-            {to_qstring(key::color),
-             QVariant::fromValue(LayerColor{stations->set().color})},
-            {to_qstring(key::shown), layer.shown}};
+        return to_qstring(name.view());
       }));
+}
+
+std::optional<HwmAt> ProjectLayerListModel::mark(
+    const view::HwmRef& ref) const noexcept {
+  const HwmLayer* const layer = marks(LayerKey{ref.layer});
+  if (layer == nullptr or ref.mark >= layer->data()->content.marks.size()) {
+    return std::nullopt;
+  }
+  return HwmAt{.mark = &layer->data()->content.marks[ref.mark],
+               .category = layer->payload().categories()[ref.mark],
+               .layer = layer};
+}
+
+const HwmLayer* ProjectLayerListModel::marks(
+    const LayerKey& key) const noexcept {
+  const ProjectLayer* const layer = at(row_of(key));
+  return layer != nullptr ? marks_of(*layer) : nullptr;
 }
 
 const ProjectLayer* ProjectLayerListModel::find(
@@ -441,30 +542,46 @@ StationLayer* ProjectLayerListModel::stations_at(int row) noexcept {
                           : nullptr;
 }
 
+HwmLayer* ProjectLayerListModel::marks_in(view::LayerId id) noexcept {
+  ProjectLayer* const layer = at(row_of(id));
+  return layer != nullptr ? std::get_if<HwmLayer>(&layer->content) : nullptr;
+}
+
 int ProjectLayerListModel::row_of(const LayerKey& key) const noexcept {
   const auto found = std::ranges::find(layers_, key.id(), &ProjectLayer::id);
   return found != layers_.end() ? static_cast<int>(found - layers_.begin())
                                 : -1;
 }
 
-void ProjectLayerListModel::rejoin_source() {
-  if (join_due_) {
-    return;
-  }
-  join_due_ = true;
-  QMetaObject::invokeMethod(this, &ProjectLayerListModel::join_source,
-                            Qt::QueuedConnection);
+void ProjectLayerListModel::rejoin_source_of(const ProjectLayer& layer) {
+  std::visit(core::Overloaded{[this](const StationLayer&) { source_.ask(); },
+                              [this](const HwmLayer&) { hwm_source_.ask(); }},
+             layer.content);
+}
+
+void ProjectLayerListModel::join_marks() {
+  hwm_geojson_ = QString::fromStdString(view::hwm_source(core::filter_map(
+      layers_,
+      [](const ProjectLayer& layer) -> std::optional<const view::HwmPayload*> {
+        const HwmLayer* const marks = marks_of(layer);
+        return marks != nullptr ? std::optional{&marks->payload()}
+                                : std::nullopt;
+      })));
+  Q_EMIT hwmGeoJsonChanged();
 }
 
 void ProjectLayerListModel::join_source() {
-  join_due_ = false;
   // A loop: layers and rings side by side, the marks' skipped.
   std::vector<view::SourceLayer> layers;
   for (std::size_t row = 0; row < layers_.size(); ++row) {
-    if (const StationLayer* const stations = stations_of(layers_[row])) {
-      layers.push_back(
-          {.payload = &stations->data()->payload, .rings = rings_[row]});
-    }
+    std::visit(core::Overloaded{[&](const StationLayer& stations) {
+                                  layers.push_back(
+                                      {.payload = &stations.data()->payload,
+                                       .rings = rings_[row]});
+                                },
+                                // They have a source of their own (join_marks).
+                                [](const HwmLayer&) {}},
+               layers_[row].content);
   }
   geojson_ = QString::fromStdString(view::project_source(layers));
   Q_EMIT geoJsonChanged();

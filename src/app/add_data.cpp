@@ -33,9 +33,9 @@
 #include <vector>
 
 #include "mov/app/display_setting.hpp"
+#include "mov/app/hwm_options.hpp"
 #include "mov/app/layer_words.hpp"
 #include "mov/app/list_row.hpp"
-#include "mov/app/marks_options.hpp"
 #include "mov/app/message.hpp"
 #include "mov/app/model_inspection.hpp"
 #include "mov/app/netcdf_queue.hpp"
@@ -46,6 +46,7 @@
 #include "mov/app/read_error.hpp"
 #include "mov/app/run_options.hpp"
 #include "mov/app/selected_file.hpp"
+#include "mov/app/settings_store.hpp"
 #include "mov/app/task_watch.hpp"
 #include "mov/app/timer.hpp"
 #include "mov/app/to_list.hpp"
@@ -73,10 +74,10 @@
 #include "mov/providers/take_finished.hpp"
 #include "mov/view/add_data.hpp"
 #include "mov/view/add_form.hpp"
+#include "mov/view/hwm_content.hpp"
 #include "mov/view/layer_color.hpp"
 #include "mov/view/layer_id.hpp"
 #include "mov/view/line_style.hpp"
-#include "mov/view/mark_content.hpp"
 #include "mov/view/palette.hpp"
 #include "mov/view/run_form.hpp"
 #include "mov/view/station_settings.hpp"
@@ -452,20 +453,19 @@ std::size_t AddData::text_read_limit() noexcept {
   return std::max<std::size_t>(2, static_cast<std::size_t>(threads) / 2);
 }
 
-AddData::AddData(NetcdfQueue& queue, ProjectLayerListModel& projects,
-                 NotificationListModel& toasts, TimerSource& timers,
-                 const DisplaySetting& display, QObject* parent)
+AddData::AddData(const AddDataServices& services, QObject* parent)
     : ToastSource{parent},
-      queue_{queue},
-      projects_{projects},
-      toasts_{toasts},
-      timers_{timers},
-      display_{display},
-      looks_{files_, queue, timers},
+      queue_{services.queue},
+      projects_{services.projects},
+      toasts_{services.toasts},
+      timers_{services.timers},
+      display_{services.display},
+      settings_{services.settings},
+      looks_{files_, services.queue, services.timers},
       selected_{files_},
-      marks_{selected_},
+      marks_{selected_, services.settings},
       run_{files_, selected_},
-      progress_timer_{timers.make_timer([this] {
+      progress_timer_{services.timers.make_timer([this] {
         if (pendingCount() > 0 and not dialog_open_) {
           progress_shown_ = true;
           toasts_.post(progress_toast());
@@ -775,7 +775,8 @@ void AddData::on_detected(std::uint64_t key,
       read(key, view::AsDetected{kind});
       return;
     case view::AddRoute::read_marks:
-      ask(key, view::marks_form(display_.units()));
+      ask(key, view::hwm_form(display_.units(),
+                              settings_.current().preferences.hwm_classes));
       return;
     case view::AddRoute::inspect_netcdf:
     case view::AddRoute::inspect_text:
@@ -810,13 +811,14 @@ std::expected<AddData::FileRead, io::Error> AddData::read_file(
             return reader_of(as.kind)(path, ctx).transform(
                 stations_of(as.kind));
           },
-          [&](const view::MarksPlan& marks) {
-            return io::read_hwm_csv(path, marks.unit, ctx)
+          [&](const view::HwmPlan& marks) {
+            return io::read_hwm_csv(path, core::length_unit(marks.unit), ctx)
                 .transform(
                     [&](io::Read<std::vector<core::HighWaterMark>> read) {
                       return FileRead{
-                          .content = std::make_shared<const view::MarkContent>(
-                              std::move(read.value), marks.unit),
+                          .content = HwmRead{.marks = std::move(read.value),
+                                             .unit = marks.unit,
+                                             .classes = marks.classes},
                           .warnings = std::move(read.warnings)};
                     });
           },
@@ -994,20 +996,36 @@ void AddData::on_read(std::uint64_t key, const view::LayerPlan& plan,
   std::visit(
       core::Overloaded{
           [&](StationsOfKind stations) {
-            build(key, plan, std::move(stations));
+            build(
+                key, plan,
+                [id = file->layer,
+                 stations = std::move(stations)]() mutable noexcept {
+                  return build_station_content(id, stations.kind,
+                                               std::move(stations.table));
+                },
+                [this, key, plan](std::shared_ptr<const StationContent> made) {
+                  on_stations(key, plan, std::move(made));
+                });
           },
-          // Nothing more is made of marks.
-          [&](std::shared_ptr<const view::MarkContent> marks) {
-            on_built(
-                key,
-                MarkLayer{.data = std::move(marks),
-                          .classes = std::get<view::MarksPlan>(plan).classes});
+          [&](HwmRead marks) {
+            build(
+                key, plan,
+                [id = file->layer, name = file->name.toStdString(),
+                 marks = std::move(marks)]() mutable noexcept {
+                  return HwmLayer::make(id,
+                                        {.file = std::move(name),
+                                         .marks = std::move(marks.marks),
+                                         .unit = marks.unit},
+                                        marks.classes);
+                },
+                [this, key](HwmLayer made) { on_built(key, std::move(made)); });
           }},
       std::move(read->content));
 }
 
-void AddData::build(std::uint64_t key, const view::LayerPlan& plan,
-                    StationsOfKind stations) {
+template <class Make, class OnMade>
+void AddData::build(std::uint64_t key, const view::LayerPlan& plan, Make make,
+                    OnMade on_made) {
   AddFile* const file = files_.find(key);
   const std::uint64_t stage = ++file->stage;
   file->building = true;
@@ -1016,17 +1034,20 @@ void AddData::build(std::uint64_t key, const view::LayerPlan& plan,
   if (has_slot) {
     ++running_reads_;
   }
-  const QFuture<StationContentBuild> build = QtConcurrent::run(
-      QThreadPool::globalInstance(),
-      [id = file->layer, stations = std::move(stations)]() mutable noexcept {
-        return build_station_content(id, stations.kind,
-                                     std::move(stations.table));
-      });
+  using Made = std::invoke_result_t<Make&>;
+  const QFuture<Made> build =
+      QtConcurrent::run(QThreadPool::globalInstance(), std::move(make));
   watch(
       *this, build, [] {},
-      [this, key, stage, plan, has_slot](QFuture<StationContentBuild> future) {
+      [this, key, stage, has_slot,
+       on_made = std::move(on_made)](QFuture<Made> future) {
         if (is_at(key, stage)) {  // else cancelled while it was built
-          on_content(key, plan, providers::take_finished(future));
+          if (Made made = providers::take_finished(future)) {
+            on_made(*std::move(made));
+          } else {
+            finish(key, AddStatus::unreadable,
+                   one_line(to_message(ReadError{made.error()})));
+          }
         }
         if (has_slot) {
           free_pool_slot();
@@ -1036,14 +1057,9 @@ void AddData::build(std::uint64_t key, const view::LayerPlan& plan,
   files_.changed(key);  // "Preparing the layer…"
 }
 
-void AddData::on_content(std::uint64_t key, const view::LayerPlan& plan,
-                         StationContentBuild content) {
-  if (not content) {
-    finish(key, AddStatus::unreadable,
-           one_line(to_message(ReadError{content.error()})));
-    return;
-  }
-  auto layer = layer_of(*std::move(content), plan);
+void AddData::on_stations(std::uint64_t key, const view::LayerPlan& plan,
+                          std::shared_ptr<const StationContent> stations) {
+  auto layer = layer_of(std::move(stations), plan);
   if (not layer) {
     finish(key, AddStatus::unreadable, std::move(layer).error());
     return;
@@ -1073,7 +1089,6 @@ void AddData::commit_in_order() {
     if (not built) {
       return;  // the first file under way is not built yet
     }
-    const view::LayerId id = file->layer;
     QString name = file->name;
     QString message = file->message;
     const std::size_t warnings = file->warnings;
@@ -1084,8 +1099,8 @@ void AddData::commit_in_order() {
                            stations.set_color(projects_.next_color());
                            projects_.add(std::move(name), std::move(stations));
                          },
-                         [&](MarkLayer marks) {
-                           projects_.add(id, std::move(name), std::move(marks));
+                         [&](HwmLayer marks) {
+                           projects_.add(std::move(name), std::move(marks));
                          }},
         *std::move(built));
   }

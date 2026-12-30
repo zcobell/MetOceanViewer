@@ -10,11 +10,14 @@ import MetOceanViewer.Design
 // The Details card (docs/gui-design.md §4.7, §6.6), on the right while a
 // station is selected, and in Compare mode with or without one
 // (docs/chart-design.md §7.3). Its header names what the content is of: the
-// station (StationHeading), or the compared stations (CompareHeading). Beside
-// it are buttons that stay in both modes: Compare, with the number of compared
-// stations; Refresh, which fetches what is shown again; Export, which asks for the export dialog; Expand, which asks for the
-// chart over the window, once there is one; and Close, which clears the
-// selection and ends Compare mode. The favorite star is the station's alone. In
+// station (StationHeading), the selected high-water mark (HwmHeading), or the
+// compared stations (CompareHeading): `mode` says which, and each part of the
+// frame the modes that it is for. Beside
+// it are buttons that stations and Compare have: Compare, with the number of
+// compared stations; Refresh, which fetches what is shown again; Export, which
+// asks for the export dialog; Expand, which asks for the chart over the window,
+// once there is one; and Close, which clears the selection and ends Compare mode,
+// and is all that a mark has. The favorite star is the station's alone. In
 // its place Compare mode has the button that takes every station out, once there
 // are two (at one, the row's cross does the same).
 //
@@ -30,20 +33,35 @@ import MetOceanViewer.Design
 Card {
     id: frame
 
-    readonly property bool comparing: frame.comparePanel?.comparing ?? false
+    // What the card is of. A high-water mark has no series: of the buttons only
+    // Close is left.
+    enum Mode {
+        Station,
+        Mark,
+        Compare
+    }
+    readonly property int mode: {
+        if (frame.comparePanel?.comparing ?? false)
+            return DetailsFrame.Compare;
+        return frame.hwmCard?.active ? DetailsFrame.Mark : DetailsFrame.Station;
+    }
+    // Where Compare goes back to; none without a selection.
+    readonly property string selectedName: frame.hwmCard?.active ? frame.hwmCard.title : frame.details.stationName
 
     required property Selection selection
     required property Details details
     // Compare mode: the frame shows the compared stations. Without a panel
     // there is no such mode, and no button for it.
     property ComparePanel comparePanel: null
+    // The selected high-water mark; null for a frame of stations only.
+    property HwmCard hwmCard: null
     // The other stations at the selected one's place; null shows none.
     property AlsoHere alsoHere: null
     // The star's favorites; without them the star is disabled.
     property Favorites favorites: null
     // Where the focus goes when Compare mode's or Station mode's content hides
     // with it.
-    readonly property alias modeButton: compareButton
+    readonly property Item modeButton: frame.mode === DetailsFrame.Mark ? closeButton : compareButton
     // There is something to export, or an export to cancel: its button is
     // enabled.
     property bool exportOffered: false
@@ -82,7 +100,7 @@ Card {
 
     implicitWidth: Tokens.detailsPanelWidth
     padding: Tokens.space5
-    Accessible.name: frame.comparing ? qsTr("Compare") : qsTr("Details")
+    Accessible.name: frame.mode === DetailsFrame.Compare ? qsTr("Compare") : qsTr("Details")
 
     readonly property QtObject painted: QtObject {
         id: own
@@ -119,14 +137,24 @@ Card {
             StationHeading {
                 objectName: "stationHeading"
                 Layout.fillWidth: true
-                visible: !frame.comparing
+                visible: frame.mode === DetailsFrame.Station
                 details: frame.details
             }
 
             Loader {
                 Layout.fillWidth: true
-                active: frame.comparing
-                visible: frame.comparing
+                active: frame.mode === DetailsFrame.Mark
+                visible: active
+                sourceComponent: HwmHeading {
+                    objectName: "hwmHeading"
+                    mark: frame.hwmCard
+                }
+            }
+
+            Loader {
+                Layout.fillWidth: true
+                active: frame.mode === DetailsFrame.Compare
+                visible: active
                 sourceComponent: CompareHeading {
                     objectName: "compareHeading"
                     panel: frame.comparePanel
@@ -141,7 +169,7 @@ Card {
                     id: star
 
                     objectName: "favoriteButton"
-                    visible: !frame.comparing
+                    visible: frame.mode === DetailsFrame.Station
                     glyph: Icons.star
                     checkable: true
                     // Outline, or filled when the station is a favorite.
@@ -164,7 +192,7 @@ Card {
                     readonly property int stations: frame.comparePanel?.count ?? 0
 
                     objectName: "compareClearButton"
-                    visible: frame.comparing && clearButton.stations >= 2
+                    visible: frame.mode === DetailsFrame.Compare && clearButton.stations >= 2
                     glyph: Icons.playlist_remove
                     text: qsTr("Remove all %1 stations from compare").arg(clearButton.stations)
                     onClicked: frame.clearCompareRequested(clearButton.visualFocus)
@@ -176,11 +204,11 @@ Card {
                     id: compareButton
 
                     objectName: "compareButton"
-                    visible: frame.comparePanel !== null
+                    visible: frame.comparePanel !== null && frame.mode !== DetailsFrame.Mark
                     glyph: Icons.stacked_line_chart
                     checkable: true
                     badge: frame.comparePanel?.count ?? 0
-                    text: !frame.comparing ? qsTr("Compare") : frame.selection.active ? qsTr("Back to %1").arg(frame.details.stationName) : qsTr("Leave compare")
+                    text: frame.mode !== DetailsFrame.Compare ? qsTr("Compare") : frame.selection.active ? qsTr("Back to %1").arg(frame.selectedName) : qsTr("Leave compare")
                     Accessible.description: qsTr("%1 compared").arg(compareButton.badge)
                     onToggled: {
                         frame.comparePanel.comparing = compareButton.checked;
@@ -188,12 +216,13 @@ Card {
 
                     // Not a plain binding, which a click would break.
                     Binding {
-                        compareButton.checked: frame.comparing
+                        compareButton.checked: frame.mode === DetailsFrame.Compare
                     }
                 }
 
                 IconButton {
                     objectName: "refreshButton"
+                    visible: frame.mode !== DetailsFrame.Mark
                     glyph: Icons.refresh
                     text: qsTr("Refresh")
                     unavailableReason: frame.refreshNote
@@ -204,6 +233,7 @@ Card {
 
                 IconButton {
                     objectName: "downloadDataButton"
+                    visible: frame.mode !== DetailsFrame.Mark
                     glyph: Icons.download
                     text: qsTr("Export data")
                     enabled: frame.exportOffered
@@ -212,6 +242,7 @@ Card {
 
                 IconButton {
                     objectName: "expandButton"
+                    visible: frame.mode !== DetailsFrame.Mark
                     glyph: Icons.open_in_full
                     text: qsTr("Expand chart")
                     enabled: frame.expandOffered
@@ -223,7 +254,7 @@ Card {
 
                     objectName: "detailsCloseButton"
                     glyph: Icons.close
-                    text: frame.comparing ? qsTr("Close compare") : qsTr("Close details")
+                    text: frame.mode === DetailsFrame.Compare ? qsTr("Close compare") : qsTr("Close details")
                     onClicked: {
                         if (frame.comparePanel)
                             frame.comparePanel.close();
@@ -237,7 +268,7 @@ Card {
         Loader {
             Layout.fillWidth: true
             active: frame.alsoHere !== null
-            visible: !frame.comparing && (frame.alsoHere?.rows.count ?? 0) > 0
+            visible: frame.mode === DetailsFrame.Station && (frame.alsoHere?.rows.count ?? 0) > 0
             sourceComponent: AlsoHereRow {
                 objectName: "alsoHereRow"
                 alsoHere: frame.alsoHere
@@ -249,7 +280,7 @@ Card {
             id: pinnedSlot
 
             Layout.fillWidth: true
-            visible: pinnedSlot.children.length > 0
+            visible: pinnedSlot.children.length > 0 && frame.mode !== DetailsFrame.Mark
             spacing: Tokens.space2
         }
 
@@ -279,7 +310,7 @@ Card {
     readonly property ProgressBar refreshProgress: ProgressBar {
         objectName: "detailsRefreshProgress"
         parent: scroller
-        visible: !frame.comparing && frame.details.refreshing
+        visible: frame.mode === DetailsFrame.Station && frame.details.refreshing
         x: scroller.room
         width: scroller.width - 2 * scroller.room
         // An empty bar would not show that anything is under way.

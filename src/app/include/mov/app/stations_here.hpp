@@ -4,14 +4,15 @@
 #pragma once
 
 #include <QObject>
+#include <QString>
 #include <optional>
 #include <vector>
 
 #include "mov/app/geo_point.hpp"
 #include "mov/app/station_choices.hpp"
 #include "mov/app/station_facts.hpp"
+#include "mov/view/hwm_ref.hpp"
 #include "mov/view/project_summary.hpp"
-#include "mov/view/station_ref.hpp"
 
 namespace mov::app {
 
@@ -19,10 +20,10 @@ class CompareSet;
 class MapCamera;
 class Selection;
 
-/// The stations that lie on each other at one point of the map, while the user
-/// picks one of them (docs/gui-design.md §5.5, decision 161): the list shows
-/// `rows`, and asks here for what a row does. MapPointer opens it, by its rules
-/// for a tap, and so does the selected station's label.
+/// The stations and high-water marks that lie on each other at one point of the
+/// map, while the user picks one of them: the list shows `rows`, and asks here
+/// for what a row does. MapPointer opens it, by its rules for a tap, and so
+/// does the selected station's label.
 ///
 /// It closes by itself when the map moves (MapCamera::viewChanged), as the
 /// markers may no longer lie on each other; when the selection changes; and
@@ -35,14 +36,18 @@ class Selection;
 class StationsHere : public QObject {
   Q_OBJECT
   Q_PROPERTY(bool open READ isOpen NOTIFY openChanged FINAL)
-  /// By layer from the top as drawn, then by name, then by id.
+  /// By layer from the top as drawn, then by name, then by id; the marks of a
+  /// file as they are in it.
   Q_PROPERTY(mov::app::StationChoices* rows READ rows CONSTANT FINAL)
   /// Where they are: the selected station's place, or, when that is not one of
   /// them, the picked one's. For these two, read them once it is open.
   Q_PROPERTY(mov::app::GeoPoint at READ at NOTIFY openChanged FINAL)
   Q_PROPERTY(bool aroundSelected READ aroundSelected NOTIFY openChanged FINAL)
-  /// Zooming in would part them (view::parting_box).
-  Q_PROPERTY(bool zoomParts READ zoomParts NOTIFY openChanged FINAL)
+  /// "2 stations here", "1 station and 2 marks here".
+  Q_PROPERTY(QString heading READ heading NOTIFY openChanged FINAL)
+  /// "Zoom in to these 2 stations", where that would part them
+  /// (view::parting_box); else empty.
+  Q_PROPERTY(QString zoomText READ zoomText NOTIFY openChanged FINAL)
 
  public:
   /// Each reference must outlive the object.
@@ -55,21 +60,21 @@ class StationsHere : public QObject {
   StationsHere& operator=(StationsHere&&) = delete;
   ~StationsHere() override;
 
-  /// The stations on `station`'s marker now, itself among them.
-  [[nodiscard]] std::vector<view::StationRef> around(
-      const view::StationRef& station) const;
+  /// What lies on the marker of `what` now, itself among them.
+  [[nodiscard]] std::vector<view::Selected> around(
+      const view::Selected& what) const;
 
-  /// Opens with the stations here: on the selected station's marker if that is
-  /// one of those on `station`'s, else on `station`'s. Nothing for fewer than
-  /// two.
-  void open_at(const view::StationRef& station);
-  /// The selected station's label was pressed: opens, or closes if open.
+  /// Opens with what is here: on the selected marker if that is one of those on
+  /// that of `what`, else on the latter. Nothing for fewer than two.
+  void open_at(const view::Selected& what);
+  /// The selected one's label was pressed: opens, or closes if open.
   Q_INVOKABLE void toggleSelected();
   Q_INVOKABLE void close();
 
-  /// Closes, selects the station of `row` where it is, and emits chosen().
+  /// Closes, selects what `row` is of where it is, and emits chosen().
   Q_INVOKABLE void choose(int row);
   /// Adds the station of `row` to the compare set, or takes it out; stays open.
+  /// Nothing for a mark, which has no series to compare.
   Q_INVOKABLE void toggleCompared(int row);
   /// Closes and asks the map to fly in, where that parts them.
   Q_INVOKABLE void zoomIn();
@@ -80,14 +85,13 @@ class StationsHere : public QObject {
   [[nodiscard]] bool aroundSelected() const noexcept {
     return around_selected_;
   }
-  [[nodiscard]] bool zoomParts() const noexcept {
-    return parting_box_.has_value();
-  }
+  [[nodiscard]] QString heading() const;
+  [[nodiscard]] QString zoomText() const;
 
  Q_SIGNALS:
   void openChanged();
-  /// choose() selected a station: the map treats it as one tapped on it
-  /// (MapPointer::stationTapped).
+  /// choose() selected a station or a mark: the map treats it as one tapped on
+  /// it (MapPointer::stationTapped).
   void chosen();
   /// The map flies to the box, as for a project layer
   /// (ProjectLayerListModel::zoomRequested).
@@ -95,7 +99,7 @@ class StationsHere : public QObject {
                      mov::app::GeoPoint northEast);
 
  private:
-  /// What is drawn changed: closes unless the same stations are here.
+  /// What is drawn changed: closes unless the same ones are here.
   void follow();
 
   const MapCamera& camera_;
@@ -103,8 +107,8 @@ class StationsHere : public QObject {
   Selection& selection_;
   CompareSet& set_;
   StationChoices rows_;
-  /// The station whose marker the others lie on, while open.
-  std::optional<view::StationRef> anchor_;
+  /// What the others lie on, while open.
+  std::optional<view::Selected> anchor_;
   GeoPoint at_;
   bool open_ = false;
   bool around_selected_ = false;

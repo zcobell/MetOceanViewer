@@ -19,6 +19,9 @@
 #include "mov/app/display_setting.hpp"
 #include "mov/app/export.hpp"
 #include "mov/app/first_run.hpp"
+#include "mov/app/hwm_card.hpp"
+#include "mov/app/hwm_classes_form.hpp"
+#include "mov/app/hwm_walk.hpp"
 #include "mov/app/image_page.hpp"
 #include "mov/app/map_camera.hpp"
 #include "mov/app/map_marks.hpp"
@@ -164,6 +167,12 @@ class AppState : public QObject {
   /// What the dialogs of a project layer's menu edit.
   Q_PROPERTY(mov::app::ShiftForm* shiftForm READ shiftForm CONSTANT FINAL)
   Q_PROPERTY(mov::app::UnitsForm* unitsForm READ unitsForm CONSTANT FINAL)
+  Q_PROPERTY(mov::app::HwmClassesForm* hwmClassesForm READ hwmClassesForm
+                 CONSTANT FINAL)
+  /// The selected high-water mark.
+  Q_PROPERTY(mov::app::HwmCard* hwmCard READ hwmCard CONSTANT FINAL)
+  /// From a legend's row to its marks.
+  Q_PROPERTY(mov::app::HwmWalk* hwmWalk READ hwmWalk CONSTANT FINAL)
   Q_PROPERTY(mov::app::AddData* addData READ addData CONSTANT FINAL)
 
  public:
@@ -225,6 +234,11 @@ class AppState : public QObject {
   }
   [[nodiscard]] ShiftForm* shiftForm() noexcept { return &shift_form_; }
   [[nodiscard]] UnitsForm* unitsForm() noexcept { return &units_form_; }
+  [[nodiscard]] HwmClassesForm* hwmClassesForm() noexcept {
+    return &hwm_classes_form_;
+  }
+  [[nodiscard]] HwmCard* hwmCard() noexcept { return &hwm_card_; }
+  [[nodiscard]] HwmWalk* hwmWalk() noexcept { return &hwm_walk_; }
   [[nodiscard]] AddData* addData() noexcept { return &add_data_; }
   /// The selected station's fetch (§4.3); Details shows it.
   [[nodiscard]] SelectionFetch& selection_fetch() noexcept {
@@ -287,6 +301,9 @@ class AppState : public QObject {
   UsgsKeySetting usgs_key_;
   ShiftForm shift_form_;
   UnitsForm units_form_;
+  HwmClassesForm hwm_classes_form_;
+  HwmCard hwm_card_;
+  HwmWalk hwm_walk_;
   AddData add_data_;
 };
 

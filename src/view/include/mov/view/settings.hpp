@@ -37,6 +37,7 @@
 #include <utility>
 #include <vector>
 
+#include "mov/core/hwm.hpp"
 #include "mov/core/joined.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/version.hpp"
@@ -391,6 +392,29 @@ static_assert(tile_cache_presets_mib.front() >= TileCacheMiB::min and
 /// file by hand), so the picker always shows the size in use.
 [[nodiscard]] std::vector<TileCacheMiB> tile_cache_menu(TileCacheMiB current);
 
+/// The classes that a new layer of high-water marks starts with, one set for
+/// each unit a file may be in ("Use for new layers").
+struct HwmClassDefaults {
+  /// None: core::ErrorClasses' own for that unit.
+  std::optional<core::ErrorClasses> meters;
+  std::optional<core::ErrorClasses> feet;
+
+  /// Those of a file whose heights are in `unit`.
+  [[nodiscard]] core::ErrorClasses for_unit(core::MarkUnit unit) const {
+    return (unit == core::MarkUnit::foot ? feet : meters)
+        .value_or(core::ErrorClasses::defaults(unit));
+  }
+  /// Those of `unit` are `classes` from now on; none are stored for
+  /// core::ErrorClasses' own.
+  void set(core::MarkUnit unit, const core::ErrorClasses& classes) {
+    (unit == core::MarkUnit::foot ? feet : meters) =
+        classes == core::ErrorClasses::defaults(unit) ? std::nullopt
+                                                      : std::optional{classes};
+  }
+  friend bool operator==(const HwmClassDefaults&,
+                         const HwmClassDefaults&) = default;
+};
+
 /// What the user chose. Each member's initializer is its key's default.
 struct Preferences {
   /// `appearance/theme`: light, dark, or the system's scheme (decision 49;
@@ -417,6 +441,8 @@ struct Preferences {
   /// default, decision 98). Read when the map is made, so a change takes
   /// effect at the next start.
   TileCacheMiB tile_cache = *TileCacheMiB::make(1024);
+  /// `defaults/hwmBreaksMeters` and `defaults/hwmBreaksFeet`.
+  HwmClassDefaults hwm_classes{};
   friend bool operator==(const Preferences&, const Preferences&) = default;
 };
 

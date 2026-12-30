@@ -146,9 +146,9 @@ shift, and the user's settings leave the immutable data:
 
 ```cpp
 class  StationLayer;   // StationContent, shared, and StationSettings that fit it: only by make
-struct MarkLayer    { std::shared_ptr<const MarkContent> data; core::ErrorClasses classes; };
+class  HwmLayer;      // HwmData, shared, and its marks sorted into core::ErrorClasses (§4.5)
 struct ProjectLayer { view::LayerId id; QString name; bool shown;
-                      std::variant<StationLayer, MarkLayer> content; };
+                      std::variant<StationLayer, HwmLayer> content; };
 
 struct Raise { core::Length by; };                                 // the datum stays
 struct Rebase { core::VerticalDatum from; core::Length by; core::VerticalDatum onto; };
@@ -189,7 +189,7 @@ The types below are the plan; §2.7 has those that were built (one form for both
 the netCDF queue, the ASCII header on the pool. What it finds makes the form.
 
 ```cpp
-using AddForm = std::variant<AdcircAsciiForm, AdcircNcForm, MarksForm>; // each with what was found
+using AddForm = std::variant<AdcircAsciiForm, AdcircNcForm, HwmForm>; // each with what was found
 std::expected<LayerPlan, std::vector<MissingOption>> complete(const AddForm&);
 struct LayerPlan { ReadRequest read; std::optional<core::VerticalDatum> datum; LayerRole role; };
 ```
@@ -256,8 +256,8 @@ struct LayerPlan { ReadRequest read; std::optional<core::VerticalDatum> datum; L
 - **The statement of a quantity** is possible only for a series the file calls `value`, a unit and a
   datum only where the file has none. A statement that the layer's shift stands on cannot be taken
   back before the shift.
-- **"Compare all stations…"** comes with P19, and the drawing of a `MarkLayer`, its menu's rows and
-  its settings with P12.
+- **"Compare all stations…"** comes with P19, and a layer of marks' drawing, menu and
+  classes came with P12 (§4.5).
 - **The Shift dialog** asks for heights in the display units and for anything else in the series' own.
   A field that was not edited keeps the exact amount, of which it shows three decimals. A shift in
   time has a unit to choose (decision 155, `docs/gui-design.md` §4.9).
@@ -275,10 +275,10 @@ a click on the outermost.
 
 ### 2.7 As built (P8)
 
-- **One form for ADCIRC**, not one for each format: `AddForm` is `variant<MarksForm, RunForm>`
+- **One form for ADCIRC**, not one for each format: `AddForm` is `variant<HwmForm, RunForm>`
   (`mov/view/add_form.hpp`, `mov/view/run_form.hpp`). Most of what is asked is the same, and
   `RunForm::file` (`variant<AsciiRun, NetcdfRun>`) has what is not. `view::plan_of(form)` is the plan
-  (`AsDetected`, `MarksPlan` or `RunPlan`), or what is missing; `view::state_of(form)` says
+  (`AsDetected`, `HwmPlan` or `RunPlan`), or what is missing; `view::state_of(form)` says
   whether it is complete, open, or has an answer that is wrong. The list says "Check the options" of
   the last, in the color of a danger.
 - **Nothing is asked when nothing needs asking, and nothing goes unseen that somebody should see.**
@@ -338,7 +338,7 @@ a click on the outermost.
   unit of time without a date.
 - **Closing the dialog** drops the files that still need options, and a toast says how many
   ("2 files were not added"). Those under way go on.
-- **`app::SelectedFile`** is the file in the pane; `MarksOptions` and `RunOptions` are the objects
+- **`app::SelectedFile`** is the file in the pane; `HwmOptions` and `RunOptions` are the objects
   of the two forms, each `active` while the pane shows one of its files.
 - **The places of another kind of form**, in the order the compiler and the tests lead to them:
   1. `view/add_form.hpp`: an alternative of `AddForm` with its `state_of`, `plan_of` and
@@ -346,9 +346,9 @@ a click on the outermost.
   2. `view/add_data.hpp`: the `AddRoute` of its files in `file_kind_table`.
   3. `app/add_data.cpp`: the route in the switch of `on_detected`, the read in `read_file`, and, for
      what is not a layer of stations, `on_read` and `BuiltLayer`.
-  4. `app/selected_file.cpp`: its `facts`. An options class like `MarksOptions`, a member of `AddData`
+  4. `app/selected_file.cpp`: its `facts`. An options class like `HwmOptions`, a member of `AddData`
      and a property.
-  5. `ui`: its registration in `src/ui/qml_types/`, its fields (`MarksFields.qml`), and those in
+  5. `ui`: its registration in `src/ui/qml_types/`, its fields (`HwmFields.qml`), and those in
      `AddDataPane.qml`.
 
 ---
@@ -685,24 +685,26 @@ fails is a row with the reason.
 ### 4.1 What the user sees
 
 **On the map** each mark is a disc in the color of its error class, the ramp `Tokens.hwmClasses`
-(`Tokens.qml:158`) from blue (model too low) to red (too high). A dry mark is an empty ring. The
+from blue (model too low) to red (too high). A dry mark is an empty ring. The
 layer's row opens to show the legend, all eight classes, with the count in each: "−1.0 to −0.5 m ·
-14". The discs lie above the network layers, like all project data (D108).
+14". The highest is "1.5 m or more", since an error on the limit is in it, and the lowest "below
+−1.5 m". The discs lie above the network layers, like all project data (D108).
 
-**The ramp's ends must change before the first QML** (P12). Its lowest class has nearly the blue of
-CO-OPS, and its highest nearly the orange of NDBC, whose discs stand beside the marks. The networks'
-colors stay.
+**The ramp's ends** were changed (P12): its lowest class had nearly the blue of CO-OPS, and its
+highest nearly the orange of NDBC, whose discs stand beside the marks. The networks' colors stay.
 
-| | Today | Distance to the network | Proposed | Distance |
-|---|---|---|---|---|
-| light, lowest | `#1f5fbf` | 4.2 from `#0d6dcf` | `#1c3f94` | 14.8 |
-| light, highest | `#c8452c` | 2.7 from `#c24400` | `#9c1236` | 13.3 |
-| dark, lowest | `#4f8fe8` | 2.5 from `#338ced` | `#3b63d6` | 10.7 |
-| dark, highest | `#e2654a` | 3.3 from `#e76624` | `#d63a5e` | 12.3 |
+| | Before | Distance to the network | Now | Least distance, usual sight | Least of all three |
+|---|---|---|---|---|---|
+| light, lowest | `#1f5fbf` | 4.2 from `#0d6dcf` | `#1c3f94` | 14.8 | 13.6 |
+| light, highest | `#c8452c` | 2.7 from `#c24400` | `#96001e` | 14.3 | 10.4 |
+| dark, lowest | `#4f8fe8` | 2.5 from `#338ced` | `#3c60d3` | 11.5 | 10.2 |
+| dark, highest | `#e2654a` | 3.3 from `#e76624` | `#d02246` | 13.9 | 10.4 |
 
-The distance is Euclidean in OKLab, times 100. The proposed ones also keep 10 for the two common forms of
-red-green color blindness, and 3:1 on the map. `tests/ui/test_tokens.cpp` measures contrast only: it
-gains this distance, at least 10 between an end class and each network's color.
+The distance is Euclidean in OKLab, times 100. "All three" are the usual sight and the two common
+forms of red-green color blindness, complete (Machado et al. 2009). The three colors this design
+first proposed for the light highest, dark lowest and dark highest class had 7.4, 9.5 and 6.8 there.
+`tests/ui/test_tokens.cpp` requires 10 between an end class and each network's color for all three,
+and 3:1 on the map and on the card.
 
 **Choosing a mark** shows its card: observed, modeled, error, ground, the water's depth over the
 ground, the class, the position, and "Mark 37 of gustav.csv" (the file has no names). Nothing asks for or
@@ -727,11 +729,13 @@ own (D54).
 
 ### 4.2 Types and layers
 
+What P12 built of this, and how it differs, is §4.5.
+
 | Layer | New |
 |---|---|
-| `view` | `MarkContent`: the marks and the file's unit. `hwm_payload(marks, classes)`: a feature per mark, its class a property. `MarkRef{LayerId, uint32}` and `Selected = variant<StationRef, MarkRef>`. `HwmPlotSettings{Intercept, optional<BandWidth>}`, `BandWidth` an enum of one, two, three. `HwmPlot`: `expected<HwmStats, HwmStatsError>`, the common range if there is a wet mark, ticks, the lines clipped to it, the band if σ exists, the discs by class |
-| `app` | `HwmLayerModel` (legend, breaks, statistics), `HwmPlotSurface` (size in, drawing and readout out, as `ChartSurface`) |
-| `ui` | `ScatterPlot.qml`, `MarkCard.qml`, `ClassesDialog.qml`; the marks' layer in `StationMapStyle.qml` |
+| `view` | `HwmContent`: the marks, the file's unit and its name. `hwm_payload(id, marks, classes)`: a feature per mark, its class a property. `HwmRef{LayerId, uint32}` and `Selected = variant<StationRef, HwmRef>`. `HwmPlotSettings{Intercept, optional<BandWidth>}`, `BandWidth` an enum of one, two, three. `HwmPlot`: `expected<HwmStats, HwmStatsError>`, the common range if there is a wet mark, ticks, the lines clipped to it, the band if σ exists, the discs by class |
+| `app` | `HwmLayer`, `HwmClassesForm`, `HwmCard`, `HwmWalk` (built, §4.5); `HwmPlotSurface` (size in, drawing and readout out, as `ChartSurface`) |
+| `ui` | `ScatterPlot.qml`; built: `HwmPanel.qml`, `HwmLegend.qml`, `ClassesDialog.qml`, the marks' layers in `StationMapStyle.qml` |
 
 - The class on the map, in the plot and in the legend is `core::classify`'s and nothing else's:
   its ties go by a decimal grid (CD §3), which a comparison in the map's style would not repeat.
@@ -759,6 +763,81 @@ golden file's fit through two points of the drawn line; no wet mark, one, all eq
 `app`: legend counts add up; an edit moves map, plot and legend in one turn; new units recolor
 nothing (L6). `qt`: keys, names, the refused break. `gui`: pixels of a disc, a dry ring and the 1:1
 line, in both themes. The CLI's `hwm-stats` and the application give equal numbers for one file.
+
+### 4.5 As built (P12)
+
+- **The unit** of a layer of marks is `core::MarkUnit`, the unit of its file's heights as the user
+  said it: the breaks are edited in it, and an export is written in it. It is not the unit shown,
+  which is the application's. `io::SessionMarks::unit` is the same type and the same thing. Another
+  unit means that the file is read again. `HwmContent` has the file's name too, for the card.
+- **Types.** `view::HwmPayload` holds the classes, each mark's `HwmCategory`, the counts and the
+  features. `app::HwmLayer` is a value: shared `HwmData` (the marks, their `PointIndex`), the classes
+  the user gave it, and the payload shown. `HwmLayer::make` and `sort_marks(data, classes)` belong on
+  the pool. New layers take `Preferences::hwm_classes.for_unit(unit)`.
+- **New classes** are the layer's at once (`ProjectLayerListModel::set_classes`), so that whoever reads
+  the project meanwhile, as a session's save does, has what the user chose. The pool then returns a
+  payload, and `set_payload` takes it if the layer still wants its classes. When the sorting fails,
+  the layer keeps the classes that it shows.
+- **No model of its own for a layer.** The legend is a role of `ProjectLayerListModel` (`legend`), so
+  that it changes in the turn in which the map's source does. `HwmCard` is the selected mark's,
+  `HwmClassesForm` the dialog's, and `HwmWalk` goes from mark to mark (`view::next_mark`).
+- **The limits as typed** are `view::ClassLimits`: seven, each the exact break it was, or the text that
+  was typed over it with the number that it is, if any. A limit that nobody typed over is thus never
+  read back from what its field shows. `HwmBreaks` has them for QML, one for the dialog and one for
+  Add data's pane (`HwmOptions`), with the same fields (`LimitFields.qml`).
+- **In Add data** the classes are under "More". They start as those of new layers for the unit, and
+  choosing another unit enters that unit's. The file cannot be added while a limit is wrong, and "More"
+  stays open then. What is typed stays with its file (`view::HwmForm`), right or wrong, while the
+  user looks at another.
+- **On the map** the marks have one source of their own, and two circle layers under the project
+  stations' rings and over the networks' (`view::hwm_layer_rank`). Of marks at one place the first of
+  the file is on top, and the first layer over the later ones, and a click selects that one. Over
+  satellite imagery the rings of project stations are filled; the fill is a layer under the marks, so
+  that a mark in a ring is seen as well as the ring. Color is not the only sign of an
+  error's size: a disc is a fifth larger for each class that it is farther from the middle, 6 px at
+  style zoom 12 for the two middle classes and 9.6 px for the outer two (`view::hwm_radius_stops`).
+  The legend's swatches differ in the same way.
+- **Contrast.** The six classes between the ends have 1.3:1 to 3.0:1 on the light basemap. So a disc's light outline
+  has a thin dark edge round it (`MapPalette.hwmEdge`), which has 3:1. In the dark theme every class has
+  3:1 itself.
+- **A click** selects a mark. Marks are in the list of what lies on each other (`StationsHere`,
+  `view::markers_here`), by the same rules as stations: the next click on the selected mark, or on its
+  label's "+1", opens it, with a gauge under a mark, a mark in the ring of a project station, or the
+  second mark at a point. A mark's row has its label, its file and its class's swatch. A mark has no
+  series, so Shift does nothing on it; over a station, Shift opens the list, where the station can be
+  compared. The ring goes round the mark's own disc, and its label is "Mark 74 ·
+  +0.55 m".
+- **The legend** shows while the layer is shown. A click on a row, or Enter, goes to the next mark of
+  its class: without the pointer this is the way to a mark.
+- **The card** has only Close. While stations are compared, the card stays Compare's; the selected
+  mark's label on the map tells its error, and the card's button leads to the mark ("Back to Mark 74
+  of ivan_marks.csv"). A mark whose ground is above the observed water has no depth: the card says
+  "Ground is above the observed water".
+- **Hidden, a layer keeps the selection:** the ring and the card of its mark stay, as those of a
+  project station do.
+- **The menu** has "Rename…", "Classes…", "Zoom to" and "Remove".
+- **Cost.** Of 20,000 marks: 8.7 ms to sort them into classes and write their features, on the pool,
+  as the layer comes and after each edit of its classes; 0.19 ms to join the map's source on the GUI
+  thread; under 3 µs for a pick (`tests/view/bench_view.cpp`, hidden; release preset, dev container,
+  Xeon E5-2696 v4). In the window (`tests/ui/bench_map_layers.cpp`, hidden; Release, Xvfb, Mesa's
+  software renderer):
+
+  | | GUI-thread call | first frame's sync, which blocks the GUI thread | seen after |
+  |---|---|---|---|
+  | layer added | 28 ms | 58 ms | 104 ms |
+  | classes changed | 4.7 ms | 55 ms | 0.32 s |
+  | hidden | 1.2 ms | 3.0 ms | 33 ms |
+  | shown again | 6.2 ms | 10 ms | 21 ms |
+
+  Two runs; of the classes the median of ten changes on a map that stands still. The slowest of twenty,
+  ten of them on a moving map, blocked the GUI thread for 99 ms. The first frame after a change (at 87 ms) still has the old colors: the map's workers lay the
+  tiles out again first, which took 0.3 s, and 0.5 s for the first change of a run.
+
+  Panning at zoom 11 with the 20,000 marks shown takes 29 ms per frame (the median; six runs, 26 to
+  32 ms), 22 ms without the layer of dark edges, and 11 ms without marks. 11 ms of the marks' 18 ms are
+  the software renderer's drawing, and of the edges' 7 ms it is 5 ms. So the edges stay a layer of
+  their own until a machine with a graphics card shows that they cost something there; a circle has
+  only one stroke, which is the light outline.
 
 ---
 
@@ -1209,7 +1288,7 @@ one leads.
 | P9 | Pairing and the request table, in `view` | M | P2, P4 | ben-deane, conor-hoekstra |
 | P10 | `ModelComparison`, `PairFetch`, Details' composed chart and its export under each series' own station (§8), the gauge's datum | L | P7, P9 | bryce-lelbach, architecture-clarity-reviewer, ben-deane |
 | P11 | The comparison in Details, all measures, changing a pair, statistics of the window | M | P10 | architecture-clarity-reviewer, uncle-bob-martin |
-| P12 | HWM layer: payload, map style, legend, `MarkRef`, the mark's card, classes, the ramp's ends | M | P4; the unit's option needs P8 | architecture-clarity-reviewer, ben-deane, uncle-bob-martin |
+| P12 | HWM layer: payload, map style, legend, `HwmRef`, the mark's card, classes, the ramp's ends | M | P4; the unit's option needs P8 | architecture-clarity-reviewer, ben-deane, uncle-bob-martin |
 | P13 | HWM scatter plot and statistics; the CLI's default (D137) | M | P12 | architecture-clarity-reviewer, conor-hoekstra, neckbeard-nate |
 | P14 | `Sessions`: snapshot, restore, what changed, open files | L | P3, P5, P9, P13's settings | bryce-lelbach, neckbeard-nate, ben-deane, architecture-clarity-reviewer |
 | P15 | Session commands, recent files, the question at New, Open and Quit | M | P14 | architecture-clarity-reviewer, uncle-bob-martin, neckbeard-nate |
@@ -1241,11 +1320,7 @@ one leads.
   `StationLayer` should offer the only way: a station's adjusted series, the adjusted meta, and
   `column_of` an adjusted quantity. A layer's role is no part of a display's identity, so pairing
   listens to `settingsChanged` itself.
-- **For P12:** search, pick, "Also here" and the map leave a layer of marks out by
-  `stations_of(…) == nullptr`, so the compiler does not list these places; use `std::visit` there.
-  `MarkContent::unit` is the unit the file was read in, which `io::SessionMarks` calls the one shown.
-  Decide which: another unit of the file means to read it again.
-- **For P14:** `StationLayer`, `MarkLayer` and `ProjectLayer` have no `==`, which "changed" (§6.5)
+- **For P14:** `StationLayer`, `HwmLayer` and `ProjectLayer` have no `==`, which "changed" (§6.5)
   needs. A scale that is imported (P16) has to be told in the row and the legend, "× 1.05" (§7).
 - **For P16:** a column's settings get a bare factor, `scale`, in `core::ColumnSettings` and in the
   session format: finite, not 0, applied between `stated` and `shift`, and refused for a direction.
@@ -1305,12 +1380,13 @@ files. Of v4 sessions and HWM files only v4's own test files are there, with tho
 To change as the packages are built. Done: `packaging.md` with `packaging/` for
 `.movs`, and `cli.md` on session files (P1); `session-format.md` with its schema, and the session in
 `core-design.md` §5.11 and `adding-a-network.md` §3 (P3); `ObservedOf` in
-`adding-a-network.md` §5 (P9).
+`adding-a-network.md` §5 (P9); the keys `defaults/hwmBreaksMeters` and `…Feet` in
+`gui-design.md` §4.10 (P12).
 
 | Page | What |
 |---|---|
 | `docs/packaging.md` and `packaging/` | `.movs` as the session type (§6.6); `.mvs` as a file that can be opened (P16, §9) |
-| `docs/gui-design.md` §1.2, §4.9, §4.10 | the options pane; the keys `defaults/pairingToleranceMeters`, `defaults/hwmBreaksMeters` and `…Feet`, `state/recentSessions`; what a session holds |
+| `docs/gui-design.md` §1.2, §4.9, §4.10 | the options pane; the keys `defaults/pairingToleranceMeters` and `state/recentSessions`; what a session holds |
 | `docs/chart-design.md` §1.3, §6.2, §6.3 | a layer's color, the composed chart, the `Measure` variant, questions in place of requests |
 | `docs/core-design.md` §3, §5, §9.3 | `skill.hpp`, `PairMoments`, `rebase`; the importer |
 | `docs/v5-extras.md` item C | it says no interpolation in v5.0, and that `residual` serves model minus observed: §3.2 replaces both |

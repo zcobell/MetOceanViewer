@@ -172,9 +172,15 @@ QtObject {
     readonly property list<string> projectColorNames: tokens._shownMap.projectColorNames
 
     // ---- high-water marks: one per class of core::ErrorClasses,
-    // lowest first, blue through gray to red (decision 54) -------------------
+    // lowest first, blue through gray to red ----------------------------------
 
-    readonly property list<color> hwmClasses: tokens.dark ? ["#4f8fe8", "#74a9ed", "#8fb6e4", "#8c9db4", "#a99795", "#e3a083", "#ec8968", "#e2654a"] : ["#1f5fbf", "#578ed7", "#85afe1", "#9aabc2", "#bba8a4", "#e6a283", "#e07b59", "#c8452c"]
+    readonly property list<color> hwmClasses: tokens._shownMap.hwmClasses
+    readonly property color hwmDry: tokens._shownMap.hwmDry
+    readonly property color hwmEdge: tokens._shownMap.hwmEdge
+    // The color a class of marks (hwmClass) is told by.
+    function hwmColor(hwmClass: var): color {
+        return hwmClass.dry ? tokens.hwmDry : tokens.hwmClasses[hwmClass.ramp];
+    }
 
     // ---- map (MapPalette) --------------------------------------------------
 
@@ -305,6 +311,9 @@ QtObject {
     readonly property int fileRowHeight: 52
     // A provider's color dot in the Data panel.
     readonly property int providerDotSize: 12
+    // The largest class of high-water marks in a legend, and a legend's row.
+    readonly property int hwmSwatchSize: 16
+    readonly property int legendRowHeight: 24
     // The Data panel's network tree (decision 113): the indent of each level.
     readonly property int treeIndent: 16
     // The Data panel's drop zone: the hint, and the line it is under projects.

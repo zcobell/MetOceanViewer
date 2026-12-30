@@ -10,7 +10,10 @@
 #include <vector>
 
 #include "mov/core/mercator.hpp"
+#include "mov/core/point_index.hpp"
 #include "mov/core/provider/station_type.hpp"
+#include "mov/view/hwm_payload.hpp"
+#include "mov/view/hwm_ref.hpp"
 #include "mov/view/project_payload.hpp"
 #include "mov/view/ring_step.hpp"
 #include "mov/view/station_layer.hpp"
@@ -18,8 +21,8 @@
 #include "mov/view/station_ref.hpp"
 #include "mov/view/view_scale.hpp"
 
-/// Which station the pointer is on, and which others lie under it
-/// (docs/gui-design.md section 5.3, S6 and decision 161).
+/// Which station or mark the pointer is on, and which other stations lie under
+/// it.
 ///
 /// The caller (app::MapPointer) builds the PickLayers for each pick from the
 /// layers that are visible at that moment, and does not keep them: they
@@ -48,7 +51,17 @@ struct ProjectPickLayer {
   std::span<const RingPlace> rings{};
 };
 
-using PickLayer = std::variant<CatalogPickLayer, ProjectPickLayer>;
+/// A visible layer of high-water marks: every mark is drawn, at
+/// hwm_layer_rank, as large as its category says (hwm_radius).
+struct HwmPickLayer {
+  /// Of the payload's marks, in the file's order as its categories() are, so
+  /// of their number.
+  const core::PointIndex& index;
+  const HwmPayload& payload;
+};
+
+using PickLayer =
+    std::variant<CatalogPickLayer, ProjectPickLayer, HwmPickLayer>;
 
 /// The pick tolerance, for a click and for hover alike: a pointer this
 /// near a marker's center selects it when it hits no marker. Callers pass
@@ -56,54 +69,56 @@ using PickLayer = std::variant<CatalogPickLayer, ProjectPickLayer>;
 /// (docs/gui-design.md section 9).
 inline constexpr Pixels pick_tolerance = *Pixels::make(8.0);
 
-/// The station under `pointer`, in a view of `scale`, over `layers` in any
-/// order: pick ranks them by rank_of (project layers at project_layer_rank,
-/// in the order given). Distances are on the Mercator plane, the shorter
+/// What is under `pointer`, in a view of `scale`, over `layers` in any order:
+/// pick ranks them by rank_of (project layers at project_layer_rank and layers
+/// of marks at hwm_layer_rank, in the order given). What is said of stations
+/// here holds for marks too. Distances are on the Mercator plane, the shorter
 /// way round across the antimeridian, as the map draws markers.
 /// 1. A hit is a station whose drawn disc (marker_radius of its layer's
-///    marker at scale.zoom(), or project_radius of its ring) holds the
-///    pointer, edge included. The first layer by (rank, position in
+///    marker at scale.zoom(), project_radius of its ring, or hwm_radius) holds
+///    the pointer, edge included. The first layer by (rank, position in
 ///    `layers`) with a hit wins, and in it the hit by (distance, position in
 ///    the payload). Of nested rings the innermost that holds the pointer
-///    wins, since its layer is the first of theirs.
+///    wins, since its layer is the first of theirs. Of marks at one place the
+///    first wins, which the map draws over the others (hwm_source).
 /// 2. With no hit, the station by (distance, rank, position in `layers`,
 ///    position in the payload) within `tolerance` of its center wins.
 /// nullopt when neither finds one.
-[[nodiscard]] std::optional<StationRef> pick(std::span<const PickLayer> layers,
-                                             core::MercatorPoint pointer,
-                                             ViewScale scale, Pixels tolerance);
+[[nodiscard]] std::optional<Selected> pick(std::span<const PickLayer> layers,
+                                           core::MercatorPoint pointer,
+                                           ViewScale scale, Pixels tolerance);
 
 /// How far apart two markers' centers may be, beside the difference of their
 /// radii, for the markers to lie on each other: less than this, and too
 /// little of the lower one shows to aim at.
 inline constexpr Pixels here_tolerance = *Pixels::make(4.0);
 
-/// A station that is here (stations_here), and where its marker is in the
-/// stack.
-struct StationHere {
-  StationRef ref;
+/// A station or a high-water mark that is here (markers_here), and where its
+/// marker is in the stack.
+struct MarkerHere {
+  Selected what;
   /// Its layer's place among `layers`, counted from the top: 0 is drawn over
   /// every other.
   std::size_t layer;
-  friend bool operator==(const StationHere&, const StationHere&) = default;
+  friend bool operator==(const MarkerHere&, const MarkerHere&) = default;
 };
 
-/// The stations whose markers lie on `station`'s, itself among them, in a view
-/// of `scale`: each shown station S with
+/// The stations and marks whose markers lie on that of `what`, itself among
+/// them, in a view of `scale`: each shown one S with
 ///
-///     distance(station, S) < here_tolerance + |radius(station) - radius(S)|
+///     distance(what, S) < here_tolerance + |radius(what) - radius(S)|
 ///
 /// between centers, the radii those the map draws at scale.zoom(). A project
 /// station whose ring later layers cover (RingPlace::step) is shown too, with
 /// the first ring's radius: the list is where a click finds it. So "here"
 /// is mutual, but does not chain: A and C may each lie on B and not on each
-/// other. By layer from the top, then by position in the payload; the layers
-/// rank as in pick.
+/// other. By layer from the top, then by position in the payload, so of marks
+/// the one on top first; the layers rank as in pick.
 ///
-/// `place` is where `station` is. A `station` that no layer draws (its type
-/// is hidden) leads the list, and counts as a gauge.
-[[nodiscard]] std::vector<StationHere> stations_here(
-    std::span<const PickLayer> layers, const StationRef& station,
+/// `place` is where `what` is. One that no layer draws (its type or its layer
+/// is hidden) leads the list, and counts as large as a gauge.
+[[nodiscard]] std::vector<MarkerHere> markers_here(
+    std::span<const PickLayer> layers, const Selected& what,
     core::MercatorPoint place, ViewScale scale);
 
 }  // namespace mov::view

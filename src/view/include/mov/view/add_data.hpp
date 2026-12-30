@@ -33,7 +33,7 @@ enum class AddRoute : std::uint8_t {
   /// Read on the pool, as a project layer: a reader of text.
   read_text,
   /// Read on the pool as a layer of marks, once the user has said the unit of
-  /// its heights (MarksForm).
+  /// its heights (HwmForm).
   read_marks,
   /// Looked into on the netCDF queue, and on the pool, before it is read: an
   /// output of ADCIRC, which leaves out some of what its layer needs
