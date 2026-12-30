@@ -212,12 +212,12 @@ endif()
 # the chart's is tools/bench/chart_bench.
 # In parts of about a minute or less: the chart's motion, whose clock has to be
 # there before Qt's (mov/test/manual_animation.hpp), the review pictures (of the
-# chart, then the others), the map's stillness, its layers, its keys, and the
-# rest.
+# chart, of compared stations, then the others), the map's stillness, its layers,
+# its keys, and the rest.
 mov_add_test(
     mov_ui_tests
     GUI
-    PARTS chart_motion chart_window screenshot map-still map-layers map-keys
+    PARTS chart_motion chart_window compare_window screenshot map-still map-layers map-keys
     SOURCES
         main.cpp
         test_main_window.cpp
