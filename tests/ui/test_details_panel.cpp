@@ -633,9 +633,6 @@ TEST_CASE("Details keep their data while newer ones are fetched",
   rig.time.advance(0ms);
   REQUIRE(lands());
   CHECK(text_of(harness, "detailsFetchAge").startsWith(u"Saved "));
-  CHECK(mov::test::item_named(harness, "detailsFetchAge")
-            ->property("lineCount")
-            .toInt() == 1);  // the row has room for it
   CHECK_FALSE(shown(harness, "detailsRefreshProgress"));
   CHECK_FALSE(shown(harness, "detailsCancelRefreshButton"));
   CHECK_FALSE(shown(harness, "detailsNotRefreshed"));
@@ -650,6 +647,9 @@ TEST_CASE("Details keep their data while newer ones are fetched",
     return mov::test::item_named(harness, "detailsPanel")->implicitHeight();
   };
   const double before = height();
+  CHECK(mov::test::item_named(harness, "detailsFetchAge")
+            ->property("lineCount")
+            .toInt() == 1);  // the row has room for it
   const auto tiles_at = [&harness] {
     return mov::test::item_named(harness, "detailsStats")->mapToScene({}).y();
   };
