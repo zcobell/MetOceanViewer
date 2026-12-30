@@ -23,6 +23,7 @@
 #include "mov/fetch/thrown.hpp"
 #include "mov/view/line_style.hpp"
 #include "mov/view/mark_content.hpp"
+#include "mov/view/pairing.hpp"
 #include "mov/view/project_payload.hpp"
 #include "mov/view/project_summary.hpp"
 #include "mov/view/search.hpp"
@@ -65,6 +66,22 @@ bool only_predictions(const StationLayer& layer) {
 
 const StationLayer* stations_of(const ProjectLayer& layer) {
   return std::get_if<StationLayer>(&layer.content);
+}
+
+std::optional<view::PairingLayer> pairing_layer(const ProjectLayer& layer) {
+  const StationLayer* const stations = stations_of(layer);
+  if (stations == nullptr) {
+    return std::nullopt;
+  }
+  const std::shared_ptr<const StationContent>& data = stations->data();
+  return view::PairingLayer{
+      .id = layer.id,
+      .role = stations->set().role,
+      .shown = layer.shown,
+      // The payload within the content, which it keeps.
+      .placed = {
+          stations->adjusted(),
+          std::shared_ptr<const view::ProjectPayload>{data, &data->payload}}};
 }
 
 std::optional<view::GeoBounds> bounds_of(const ProjectLayer& layer) {

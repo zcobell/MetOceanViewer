@@ -227,9 +227,11 @@ std::optional<MemberChoice> adopt_member(const MemberChoice& current,
           [](const UsgsPending& pending) { return pending.wish; },
           [](const UsgsSeriesMenu& menu) { return menu.chosen_series(); }},
       usgs->series);
-  return UsgsChoice{
-      .station = station,
-      .series = UsgsSeriesMenu::adopt(std::move(site), keep, today)};
+  UsgsSeriesMenu menu = UsgsSeriesMenu::adopt(std::move(site), keep, today);
+  const bool kept = keep and menu.chosen_series() == keep;
+  return UsgsChoice{.station = station,
+                    .series = std::move(menu),
+                    .datum_by = kept ? usgs->datum_by : DatumBy::by_default};
 }
 
 std::optional<StationChoice> adopt_series(const StationChoice& current,
@@ -253,8 +255,9 @@ EditEffect choose_product(RequestState& request, std::size_t row) {
           [row](CoopsChoice& choice) { return choice.choose_product(row); },
           [row](UsgsChoice& choice) {
             auto* const menu = std::get_if<UsgsSeriesMenu>(&choice.series);
-            return menu != nullptr ? menu->choose(row)
-                                   : EditEffect::no_such_row;
+            return chosen_by_user(
+                choice.datum_by,
+                menu != nullptr ? menu->choose(row) : EditEffect::no_such_row);
           },
           [row](NdbcChoice& choice) {
             if (row >= ndbc_column_menu.size()) {

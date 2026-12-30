@@ -107,18 +107,10 @@ EditEffect CoopsChoice::choose_product(std::size_t row) noexcept {
 }
 
 EditEffect CoopsChoice::choose_datum(std::size_t row) noexcept {
-  const EditEffect effect =
-      choose_row(datum_, row, datums_.size(),
-                 datum_applies() ? EditEffect::request_edited
-                                 : EditEffect::choice_changed);
-  if (effect == EditEffect::no_such_row) {
-    return effect;
-  }
-  const bool confirmed =
-      std::exchange(datum_by_, DatumBy::user) != DatumBy::user;
-  return effect == EditEffect::unchanged and confirmed
-             ? EditEffect::choice_changed
-             : effect;
+  return chosen_by_user(
+      datum_by_, choose_row(datum_, row, datums_.size(),
+                            datum_applies() ? EditEffect::request_edited
+                                            : EditEffect::choice_changed));
 }
 
 core::coops::Query CoopsChoice::core_query(

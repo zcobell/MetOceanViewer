@@ -26,6 +26,7 @@
 #include "mov/app/to_qstring.hpp"
 #include "mov/app/zone_offsets.hpp"
 #include "mov/core/daily_series.hpp"
+#include "mov/core/meta.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/provider/query_defaults.hpp"
 #include "mov/core/quantity.hpp"
@@ -35,11 +36,11 @@
 #include "mov/core/timeseries.hpp"
 #include "mov/core/to_vector.hpp"
 #include "mov/core/unit_system.hpp"
-#include "mov/core/vector_columns.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/fetch/spec/coops.hpp"
 #include "mov/io/part.hpp"
 #include "mov/providers/data_providers.hpp"
+#include "mov/view/adjusted_table.hpp"
 #include "mov/view/chart_span.hpp"
 #include "mov/view/ndbc_column_menu.hpp"
 #include "mov/view/query_state.hpp"
@@ -234,48 +235,39 @@ namespace {
   const core::StationTable& table = *project.layer->table;
   const core::StationIndex station{project.station};
   const QLocale locale;
-  std::vector<SeriesInput> inputs = core::to_vector(
-      std::views::iota(std::size_t{0}, table.schema().size()) |
-      std::views::transform([&](std::size_t k) {
-        const core::ColumnIndex column{k};
-        // Neither a table's times nor a shift reach the end of the times. If
-        // one ever did, this throws and the display ends Failed.
-        const core::TimeSeries& read = table.series(station, column);
-        SeriesInput out =
-            input(core::adjusted(read, project.settings, column).value());
-        out.note = layer_words::series_note(locale, table.schema()[k],
-                                            project.settings, column, units);
-        // Of the values as read: the sums have the noise of their addition. An
-        // adjusted series is in the unit that the file or the user gives it.
-        out.digits = view::adjusted_digits(
-            view::file_digits(view::digits_of(read), out.series.meta().unit()),
-            table.schema()[k], project.settings.column(column));
-        return out;
-      }));
-  // Computed here, for the station shown, and not when the file is read: the
-  // layer holds what its file does. From the file's own components, in the
-  // units that the user states, and later as the layer is: to add to one
-  // component says nothing of the wind.
+  // What pairing and a comparison take too, so a gauge stands beside the series
+  // that is drawn. Its computed ones are computed here, for the station shown,
+  // and not when the file is read: the layer holds what its file does.
+  const view::AdjustedTable stations{project.layer->table, project.settings};
   const view::SeriesNote note{
       .moved =
           layer_words::later(locale, project.settings.later()).toStdString()};
-  std::ranges::transform(
-      core::derived_columns(
-          core::stated_schema(table.schema(), project.settings)),
-      std::back_inserter(inputs), [&](const core::DerivedColumn& column) {
-        core::TimeSeries series =
-            core::shift_time(core::derive(table, station, column),
-                             project.settings.later())
-                .value();
-        const view::ValueDigits digits =
-            view::file_digits(view::digits_of(series), series.meta().unit());
-        return SeriesInput{.series = std::move(series),
-                           .role = InputRole::other,
-                           .note = note,
-                           .origin = view::SeriesOrigin::components,
-                           .digits = digits};
-      });
-  return inputs;
+  return core::to_vector(
+      stations.series() |
+      std::views::transform([&](const view::AdjustedSeries& series) {
+        const std::optional<core::ColumnIndex> column = series.column();
+        if (not column) {
+          core::TimeSeries computed = stations.values(station, series);
+          const view::ValueDigits digits = view::file_digits(
+              view::digits_of(computed), computed.meta().unit());
+          return SeriesInput{.series = std::move(computed),
+                             .role = InputRole::other,
+                             .note = note,
+                             .origin = view::SeriesOrigin::components,
+                             .digits = digits};
+        }
+        const core::SeriesMeta& said = table.schema()[column->value()];
+        SeriesInput out = input(stations.values(station, series));
+        out.note = layer_words::series_note(locale, said, project.settings,
+                                            *column, units);
+        // Of the values as read: the sums have the noise of their addition. An
+        // adjusted series is in the unit that the file or the user gives it.
+        out.digits = view::adjusted_digits(
+            view::file_digits(view::digits_of(table.series(station, *column)),
+                              out.series.meta().unit()),
+            said, project.settings.column(*column));
+        return out;
+      }));
 }
 
 /// The chart of `series`, of which each ChartSeries is a part.

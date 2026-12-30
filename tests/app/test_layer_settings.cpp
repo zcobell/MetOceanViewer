@@ -30,8 +30,10 @@
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/core/hwm.hpp"
 #include "mov/core/provider/station_type.hpp"
+#include "mov/core/quantity.hpp"
 #include "mov/core/series_settings.hpp"
 #include "mov/core/station_table.hpp"
+#include "mov/core/timeseries.hpp"
 #include "mov/core/to_vector.hpp"
 #include "mov/core/unit_system.hpp"
 #include "mov/core/units.hpp"
@@ -42,7 +44,9 @@
 #include "mov/view/layer_id.hpp"
 #include "mov/view/line_style.hpp"
 #include "mov/view/mark_content.hpp"
+#include "mov/view/pairing.hpp"
 #include "mov/view/station_ref.hpp"
+#include "mov/view/station_settings.hpp"
 #include "mov/view/viewport.hpp"
 #include "project_layer_fixtures.hpp"
 
@@ -201,6 +205,47 @@ TEST_CASE("a layer is used as a model's or as observations",
   CHECK(told.settings == std::vector{id});
 }
 
+TEST_CASE("what pairing needs of a layer, and what is none of it",
+          "[app][project_layers][pairing]") {
+  ProjectLayerListModel projects;
+  const auto id = add_run(projects, QStringLiteral("run"));
+  const auto now = [&] {
+    return mov::test::must(mov::app::pairing_layer(*projects.find(id)));
+  };
+  const view::PairingLayer before = now();
+  CHECK(before.id == id);
+  CHECK(before.role == view::LayerRole::observations);
+  CHECK(before.shown);
+  CHECK(&before.placed.places() ==
+        &stations_of(*projects.find(id))->data()->payload);
+  CHECK(now() == before);
+
+  projects.rename(mov::app::LayerKey{id}, QStringLiteral("Coarse mesh"));
+  projects.setPaletteSlot(0, 3);
+  CHECK(now() == before);
+
+  // The role is in no display's identity: only settingsChanged tells of it.
+  projects.setModel(0, true);
+  const view::PairingLayer as_run = now();
+  CHECK(as_run.role == view::LayerRole::model);
+  CHECK_FALSE(as_run == before);
+
+  shift(projects, id, 0.25, 1h);
+  const view::PairingLayer moved = now();
+  CHECK_FALSE(moved == as_run);
+  const auto* const level = moved.stations().find(core::Quantity::water_level);
+  REQUIRE(level != nullptr);
+  const core::TimeSeries raised =
+      moved.stations().values(core::StationIndex{0}, *level);
+  const core::TimeSeries read =
+      stations_of(*projects.find(id))
+          ->data()
+          ->table->series(core::StationIndex{0}, core::ColumnIndex{0});
+  CHECK(raised.times().front() == read.times().front() + 1h);
+  CHECK(mov::test::must(raised.samples().front().value()) ==
+        Approx(mov::test::must(read.samples().front().value()) + 0.25));
+}
+
 TEST_CASE("the row tells a shift in the display units",
           "[app][project_layers]") {
   ProjectLayerListModel projects;
@@ -314,6 +359,7 @@ TEST_CASE("a layer of marks is a row without stations",
   CHECK(color(projects, 1) == mov::app::LayerColor{});
   CHECK(projects.mapLayers().size() == 1);
   CHECK(projects.station({.layer = id, .station = 0}) == nullptr);
+  CHECK(mov::app::pairing_layer(projects.layers()[1]) == std::nullopt);
   const Told told{projects};
   projects.setPaletteSlot(1, 3);
   projects.setModel(1, true);

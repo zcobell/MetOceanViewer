@@ -266,6 +266,15 @@ TEST_CASE("comparable refuses what has no comparison", "[core][skill]") {
                                             GenericQuantity::value())) ==
           ComparisonErrc::quantities_differ);
   }
+  SECTION("the predicted tide is compared with, and is no model") {
+    const SeriesMeta tide = level_meta(meter, VerticalDatum::navd88, "tide",
+                                       Quantity::water_level_prediction);
+    CHECK(refusal(tide, navd_meters()) == std::nullopt);
+    CHECK(refusal(tide, level(VerticalDatum::mllw)) ==
+          ComparisonErrc::datums_differ);
+    CHECK(refusal(navd_meters(), tide) == ComparisonErrc::quantities_differ);
+    CHECK(refusal(tide, wind) == ComparisonErrc::quantities_differ);
+  }
   SECTION("directions, by quantity or by unit") {
     const SeriesMeta from = meta_of(Quantity::wind_direction, core::degree());
     CHECK(refusal(from, from) == ComparisonErrc::direction);

@@ -15,6 +15,7 @@ mov_add_module(
         civil_time.cpp
         add_data.cpp
         add_form.cpp
+        adjusted_table.cpp
         run_answers.cpp
         run_form.cpp
         run_sharing.cpp
@@ -38,6 +39,8 @@ mov_add_module(
         mark_content.cpp
         nested_rings.cpp
         network_tree.cpp
+        observed_choice.cpp
+        pairing.cpp
         parting_box.cpp
         pick.cpp
         plot_series.cpp

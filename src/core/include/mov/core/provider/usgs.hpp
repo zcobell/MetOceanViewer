@@ -303,6 +303,15 @@ struct SeriesKey {
 
 [[nodiscard]] SeriesKey key_of(const SeriesInfo& series);
 
+/// The part of `request` for which a series of `validity` is asked: within its
+/// days, widened by one at each known end, as they are advisory: the whole UTC
+/// days of the first and last value, whose local days may differ. nullopt when
+/// the two do not meet.
+[[nodiscard]] std::optional<TimeRange> sub_range(const ValidRange& validity,
+                                                 const TimeRange& request);
+[[nodiscard]] std::optional<DayRange> sub_range(const ValidRange& validity,
+                                                const DayRange& request);
+
 /// Two rows with one id.
 struct DuplicateSeriesId {
   TimeSeriesId id;
@@ -373,6 +382,12 @@ class SeriesSet {
     const SeriesSet& site, const ParameterCode& parameter,
     const StatisticId& statistic);
 
+/// Every group of the parameter and statistic, the one whose data reach latest
+/// first: map_default, then what stands in for it where it has no data.
+[[nodiscard]] std::vector<SeriesKey> keys_by_reach(
+    const SeriesSet& site, const ParameterCode& parameter,
+    const StatisticId& statistic);
+
 /// No series answers the request: a missing id, a parameter (or
 /// sublocation) the site has no Primary series of, or epochs none of which
 /// meets the request's range. The fetch's NoData.
@@ -406,10 +421,7 @@ struct RangeOf<Daily> {
 };
 
 /// One epoch of a resolved series and the part of the request's range it
-/// is fetched for: the request's range within the epoch's validity, widened
-/// by a day at each known end (validity is advisory: the whole UTC days of
-/// the first and last value, whose local days may differ). Made only by
-/// resolve (the key is core's).
+/// is fetched for (sub_range). Made only by resolve (the key is core's).
 template <class C>
   requires std::same_as<C, Continuous> or std::same_as<C, Daily>
 class Epoch {

@@ -483,24 +483,57 @@ where observations stop is there whenever rule 4 fires.
 ### 3.4 Pairing, and what is asked of the gauge
 
 **Which station.** For a model station and its quantity, in this order; the first that exists wins:
-1. the user's own choice, or "None";
+1. the user's own choice: "None", or a station that has the quantity;
 2. a station of an Observations layer that has the quantity (L3, D134);
-3. a gauge *known* to offer it: a CO-OPS station by its catalog entry, a USGS site by the
-   parameters in its entry;
-4. a gauge that *may* offer it: an NDBC station, whose entry says only what platform it is.
+3. a gauge *known* to have it at the run's time: a CO-OPS station by its catalog entry, a USGS site
+   by the series in its entry, which are dated;
+4. a gauge that *may* have it: an NDBC station, whose entry says only what platform it is.
 
-Within a step the nearest wins, inside the tolerance. When a gauge of step 4 turns out to have
-none, the next candidate is taken. The order matters: 239 of the 1,398 CO-OPS stations in our
+Within a step the nearest wins, inside the tolerance; but in steps 3 and 4 a gauge that has the
+heights on the run's datum goes before a nearer one that has not (D157), since without a common datum
+there are no statistics (D135). At Brazos Santiago Pass a USGS site with gage heights alone is 7 m
+from a CO-OPS gauge that has NAVD88: a run on NAVD88 is compared with CO-OPS. A run whose datum is
+not stated, or is STND, takes the nearest. When a gauge turns out to have none at that
+time, the next candidate is taken. The user's choice is of a station for every quantity: one that
+does not have a quantity leaves it to the rule.
+
+**Against the predicted tide (D160).** A run of tides alone has no weather in it, so against a
+measurement the weather counts as its error. The user may compare such a run's water level with
+NOAA's predicted tide; the measured level stays the default. The partner is then a CO-OPS station
+that predicts the tide, by the same rule: the nearest, but one with the run's datum first. It need
+not measure anything. The run's time rules none out, as a prediction exists for any time. Neither a
+file nor another network has the tide, and a station that the user chose and that does not predict it
+leaves it to the rule. For every other quantity the run is compared as before. Of the 1,398 CO-OPS
+stations in our catalog 1,260 predict at every interval, and 1,026 of those measure no water level;
+these are partners for the tide only. The four that give only high and low waters are not.
+
+**The run's time matters.** Of the 13,127 USGS sites with a water level, 5,834 have none on the day
+of Ike (12 September 2008). So the time of the run's station decides which site is known to have the
+quantity, and which of its parameters and sublocations is asked for, by the rule that the fetch
+resolves a series with (`core::usgs::sub_range`: the series' days and one more at each end). A site
+that has the quantity at other times only is no partner by the rule; it is named with its days, and
+the user may pick it. The catalog gives a last day to series that still report, too: one that is at
+most 30 days (`core::usgs_current_within`, D92) older than the catalog counts as none. Of the
+19,976 instantaneous series that this takes in, 19,724 had reported within a day of our catalog; the
+30 days are for a sensor that is silent for some weeks.
+To ask a gauge that did not come back costs one request, and to pass over one that did would go
+unnoticed. CO-OPS gives no dates at all: see below.
+
+The order of the steps matters: 239 of the 1,398 CO-OPS stations in our
 catalog have an NDBC entry within 100 m, often the same gauge listed again, and by meters alone it
 could win and then have no water level. From a gauge's side, the runs shown are those whose stations
 have *it* as their pair: the inverse of the same rule, never a search of its own.
 
-**What is asked.** `view::observed_choice(gauge, Quantity, optional<VerticalDatum>) ->
-optional<MemberChoice>` is one table with a row per network: the CO-OPS product, the USGS parameter,
-the NDBC column. A new network needs a row, which `docs/adding-a-network.md` lists (D105).
+**What is asked.** `view::observed_choice(inputs, partner, quantity, range, picked)` works it out,
+from both sides, by one table with a row per network: the CO-OPS product, the USGS parameter, the
+NDBC column. A new network needs a row, which `docs/adding-a-network.md` lists (D105). Where a CO-OPS
+gauge is asked for six-minute water levels, the hourly ones follow if there are none: the six-minute
+ones begin in the mid-1990s, at a date of each station's own that NOAA states nowhere
+(`docs/provider-apis.md` §2.1).
 
-**The datum (L4).** The first shown run in the layers' order decides it, before the first request
-is made, so nothing is fetched twice. `CoopsChoice` and `UsgsChoice` keep who chose the datum:
+**The datum (L4).** Of the shown runs, in the layers' order, the first on a datum that the gauge has
+at that time decides it, before the first request is made, so nothing is fetched twice. A run without
+a datum, on a station's own zero (STND), or on one that the gauge lacks leaves it to the next. `CoopsChoice` and `UsgsChoice` keep who chose the datum:
 `default`, `follows_run` or `user`. A user's choice is never changed for them. Runs on other datums
 say so in their row. Of 295 CO-OPS stations with observed levels, 168 offer NAVD88. For USGS a datum
 is a parameter: 144 sites give heights above a common datum (62620, 62619); 13,112 others give only
@@ -522,7 +555,8 @@ using PeakResult = std::variant<PeakDifference, PeakWithheld>;              // �
 PeakResult peaks(const ObsVsModel&, const TimeRange& asked);
 // view
 using ComparisonRow = std::variant<Waiting, Compared{Skill, MatchCounts, PeakResult}, NotCompared>;
-using Pairing = std::variant<Paired{StationRef, Length, PairedBy}, NoneNear{…}, PairGone, UnpairedByUser>;
+using Pairing = std::variant<Paired{StationRef, Length, PairedBy}, NoneNear, Undecided, PairGone,
+                             UnpairedByUser>;
 ```
 
 - `ComparisonErrc` and `MatchError` are their own types: `ResidualErrc` would refuse a temperature
@@ -560,6 +594,63 @@ using Pairing = std::variant<Paired{StationRef, Length, PairedBy}, NoneNear{…}
 Such a line needs a second source, the pair in that layer; a member without one sits out with the
 reason. A member that is itself a station of that layer shows its own series. When the layer goes,
 the measure is Observed again.
+
+**As built (P9).** All of it is Qt-free, in `view`:
+- `adjusted_table.hpp`: an `AdjustedTable` is a layer's table with its settings, and the one way to
+  its series: by the quantity, unit, datum and shift that the user gave, the computed wind speed
+  included. Details draws from it, and pairing and P10 read from it.
+- `observed_choice.hpp`: §3.4's table, an `ObservedOf<P>` per network. Its `Offer` for a gauge, a
+  quantity and a time is `Offered`, `NotThen` with the days it has, or `NotOffered`; `catalog_knows`
+  is false for NDBC, where `Offered` is only a chance. `WantedDatum` holds the CO-OPS datum that the
+  user picked last (D153), which goes first, and the runs'; a `RunDatum` is never STND. USGS has
+  what its catalog lists: four parameters, so only water levels and discharge, and no others are
+  added. What is asked for is a `GaugeSeries`: a registered quantity that was measured, or
+  `PredictedTide`, whose one row is CO-OPS's six-minute predictions.
+- `pairing.hpp`: `PairingInputs` is all that a pair depends on, compared with `==`: each layer's id,
+  role, shown and `PlacedStations`; the gauges; the tolerance; the user's pairs; what gauges had none
+  of when asked; and the order of the networks. A layer's name and color are not in it.
+  `app::pairing_layer` makes a layer's part. `pairing_of` goes from a run's station to its partner,
+  `runs_beside` back. The second asks the first of each station near the gauge, so the two cannot
+  disagree.
+- Each network is `Pending`, `Unavailable` or has its `SharedGauges`. While a network is pending that
+  could have a partner at least as good, the pair is `Undecided`, and nothing is asked for: a pair
+  with the user's own file, or "None", does not wait, and a known gauge does not wait for NDBC.
+- `Paired` says by which step, and in `nearest_with` the run's datum where a nearer gauge was passed
+  over for it: "nearest with NAVD88". The rule asks `ObservedOf<P>::has_datum`, by which the gauge's
+  datum is chosen too. `PairGone` says why the user's choice is no partner: its layer was
+  removed or is a run's now, or the catalog could not be read or does not list it.
+- `PairingInputs::against_tide` holds the runs that the user compares with the tide. `compared_with`
+  makes a `ComparedWith` of a run and a quantity: the same quantity, or `PredictedTide`. So the tide
+  is never beside another quantity. `Paired::against` and `RunBeside::against` carry it, and
+  `observed_choice` takes it.
+- Ties in distance: the layer added first, then the network that is listed first, then the first station. The
+  order of the layers decides no pair, only the order of the runs beside a gauge and whose datum
+  leads. `goes_before` in `pairing.cpp` is the one place that orders candidates.
+- A station whose column holds no value has not the quantity, and one that is only `value` pairs with
+  nothing until the user says what it is. A hidden layer of observations still pairs.
+- **For P10.** `run_times` is the range to ask for from a run's side. When `ObservedChoice::first`
+  comes back with no data, ask for `if_none`; when that has none either, or there is no such, add the
+  range to `PairingInputs::without`, and the next candidate is the pair. Never after a request that
+  failed. A range in `without` counts for the stations whose time lies within it.
+- **For P10, the tide.** Pass `Paired::against` on to `observed_choice`. For the tide that is a
+  `PredictedLevel` with no `if_none`; it is asked for on the same datum as the measured level, that
+  of the first run beside the gauge that it serves. The key of `without` names the series, so a
+  gauge without measurements keeps its tide.
+- **For P11, the tide.** The choice puts the run's layer into `against_tide`; the session's format
+  (§6.3) has no place for it yet. The row says "against the predicted tide" where `against` holds a
+  `PredictedTide`; with `NoneNear`, ask `compared_with`. Beside one gauge some runs can be against the level and others
+  against the tide: `ObservedVsPredicted`, which a gauge that has both is asked for, has both series.
+  `core::comparable` takes the prediction as the observed side of a modeled water level, and never
+  the other way round. The measures and the peak rule are the same.
+- **For P11.** `NoneNear` does not name a neighbor: `nearest_beyond` does, for the shown station
+  alone. The table of all stations (§3.6) says "no gauge near". The neighbor can be a gauge near by
+  that is `NotThen`: the row gives its days in place of its distance.
+- Measured (release, one core of a 2.2 GHz Xeon E5-2696 v4; `[benchmark]` in
+  `tests/view/bench_view.cpp`): the pairs of a run's 3,000 stations with the 19,617 gauges that we
+  ship take 6 ms, and 5 ms where the run is far from all of them. With a file of observations that
+  has a station at every one of the run's, the best case, they take 3 ms. One station takes 1.5 µs,
+  and so do the runs beside one gauge. `nearest_beyond` takes 7 µs with a gauge 4 km away and 12 µs
+  in the middle of the South Atlantic. An index of the 16,902 USGS sites takes 2.5 ms to build.
 
 ### 3.6 All stations of a run (D136)
 
@@ -799,8 +890,9 @@ with its own answer; Refresh, its failure, and the way back; a product that is g
   computed for display belongs to a project station, and is in no answer); and an NDBC column that
   the menu does not have, which the file may name and which reads as none.
 - The footer uses the app's own date style, "Saved Dec 20, 14:05", with the year when it is another.
-- `DatumBy::follows_run` is stored and compared like the others; nothing sets it before P9. The USGS
-  choice has no `DatumBy` yet.
+- `DatumBy::follows_run` is stored and compared like the others; P10 is the first to set it. The
+  USGS choice has one since P9. An answer's `UsgsAnswer` does not name it, and `io::UsgsPick` can: P14
+  carries it over.
 - **A save while newer data are being asked for** (P14) writes the saved answers of what is asked, as
   they are what can be shown. It may also share the `RawSeries` instead of copying it.
 - `PairFetch` (P10) is to ask the table as the other two do.
@@ -1199,6 +1291,8 @@ Asked and answered on 2026-12-25, D130 to D141 as recommended. The text is in th
 | D141 | the question before unsaved work is lost | §6.1 |
 | D142 | D-Flow FM and Delft3D wait for a real file | §1 |
 | D143 | the drawings; the comparison above the chart | §3.1, §9 |
+| D157 | a gauge on the run's datum before a nearer one without (2026-12-29) | §3.4 |
+| D160 | a run of tides alone against NOAA's predicted tide, as a choice (2026-12-29) | §3.4 |
 
 **Real files.** The sources of ADCIRC and Cocoa, read-only beside this repository, stand in for model
 files. Of v4 sessions and HWM files only v4's own test files are there, with those of
@@ -1210,7 +1304,8 @@ files. Of v4 sessions and HWM files only v4's own test files are there, with tho
 
 To change as the packages are built. Done: `packaging.md` with `packaging/` for
 `.movs`, and `cli.md` on session files (P1); `session-format.md` with its schema, and the session in
-`core-design.md` §5.11 and `adding-a-network.md` §3 (P3).
+`core-design.md` §5.11 and `adding-a-network.md` §3 (P3); `ObservedOf` in
+`adding-a-network.md` §5 (P9).
 
 | Page | What |
 |---|---|
@@ -1218,7 +1313,6 @@ To change as the packages are built. Done: `packaging.md` with `packaging/` for
 | `docs/gui-design.md` §1.2, §4.9, §4.10 | the options pane; the keys `defaults/pairingToleranceMeters`, `defaults/hwmBreaksMeters` and `…Feet`, `state/recentSessions`; what a session holds |
 | `docs/chart-design.md` §1.3, §6.2, §6.3 | a layer's color, the composed chart, the `Measure` variant, questions in place of requests |
 | `docs/core-design.md` §3, §5, §9.3 | `skill.hpp`, `PairMoments`, `rebase`; the importer |
-| `docs/adding-a-network.md` | the row of `observed_choice` |
 | `docs/v5-extras.md` item C | it says no interpolation in v5.0, and that `residual` serves model minus observed: §3.2 replaces both |
 | `docs/cli.md` | `convert` refuses session files; `hwm-stats`' default (D137) |
 | `docs/legacy-formats.md` §10 | the importer's defaults, once built |

@@ -18,6 +18,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
+#include <memory>
 #include <optional>
 #include <random>
 #include <ranges>
@@ -44,6 +45,8 @@
 #include "mov/view/layer_id.hpp"
 #include "mov/view/min_max_index.hpp"
 #include "mov/view/nested_rings.hpp"
+#include "mov/view/network_table.hpp"
+#include "mov/view/pairing.hpp"
 #include "mov/view/pick.hpp"
 #include "mov/view/plot_series.hpp"
 #include "mov/view/project_payload.hpp"
@@ -51,6 +54,8 @@
 #include "mov/view/search.hpp"
 #include "mov/view/series_display.hpp"
 #include "mov/view/station_payload.hpp"
+#include "pairing_support.hpp"
+#include "snapshot_gauges.hpp"
 #include "snapshot_layers.hpp"
 #include "view_test_support.hpp"
 
@@ -349,4 +354,84 @@ TEST_CASE("display_series over a one-minute year", "[.][benchmark][view]") {
       return repacked(drawn, *converted);
     };
   }
+}
+
+TEST_CASE("a run of 3000 stations beside every gauge", "[.][benchmark][view]") {
+  namespace t = mov::test::pairing;
+  // One in ten is 30 m from a gauge, the others are 4 km from one.
+  constexpr std::size_t stations = 3'000;
+  view::PairingInputs inputs{.gauges = mov::test::view::snapshot_gauges()};
+  std::vector<core::Location> gauges;
+  view::for_each_catalog_provider([&]<class P>() {
+    const auto& network = t::installed_of<P>(inputs.gauges);
+    WARN(network.catalog().size() << " gauges");
+    std::ranges::transform(
+        network.catalog().entries(), std::back_inserter(gauges),
+        [](const auto& entry) { return entry.station.location; });
+  });
+  std::mt19937_64 random{7};  // NOLINT(cert-msc51-cpp): the same every time
+  std::vector<core::Location> places;
+  std::ranges::generate_n(
+      std::back_inserter(places), static_cast<std::ptrdiff_t>(stations), [&] {
+        const core::Location gauge = gauges[random() % gauges.size()];
+        return t::north_of(gauge, random() % 10 == 0 ? 30.0 : -4000.0);
+      });
+  inputs.layers.push_back(t::run(1, places));
+  inputs.layers.push_back(t::observations(2, places));
+  view::PairingInputs without_file = inputs;
+  without_file.layers.pop_back();
+
+  const auto pair_all = [](const view::PairingInputs& of) {
+    std::size_t paired = 0;
+    for (std::uint32_t i = 0; i < stations; ++i) {
+      const auto pairing =
+          view::pairing_of(of, t::station(1, i), t::water_level);
+      paired += pairing and std::holds_alternative<view::Paired>(*pairing);
+    }
+    return paired;
+  };
+  WARN(pair_all(without_file) << " of " << stations << " with a gauge");
+  BENCHMARK("pairing_of, every station, gauges only") {
+    return pair_all(without_file);
+  };
+  BENCHMARK("pairing_of, every station, a file of observations first") {
+    return pair_all(inputs);
+  };
+  BENCHMARK("pairing_of, one station") {
+    return view::pairing_of(without_file, t::station(1), t::water_level);
+  };
+  // A run far from every gauge, in the middle of the South Atlantic.
+  view::PairingInputs far = without_file;
+  far.layers = {t::run(
+      1, core::to_vector(std::views::iota(0U, stations) |
+                         std::views::transform([](std::size_t i) {
+                           return t::north_of(t::at(-35.0, -15.0),
+                                              static_cast<double>(i) * 500.0);
+                         })))};
+  REQUIRE(pair_all(far) == 0);
+  BENCHMARK("pairing_of, every station, far from every gauge") {
+    return pair_all(far);
+  };
+  const auto beyond = [](const view::PairingInputs& of) {
+    return view::nearest_beyond(of, t::station(1), t::water_level);
+  };
+  REQUIRE(beyond(far));
+  BENCHMARK("nearest_beyond, one station 4 km from a gauge") {
+    return beyond(without_file);
+  };
+  BENCHMARK("nearest_beyond, one station far from every gauge") {
+    return beyond(far);
+  };
+  BENCHMARK("runs_beside, one gauge of the file") {
+    return view::runs_beside(inputs, t::station(2), t::water_level);
+  };
+  const view::PairingInputs again = inputs;
+  BENCHMARK("the inputs are the same") { return inputs == again; };
+  view::for_each_catalog_provider([&]<class P>() {
+    const io::Catalog<P>& catalog = t::installed_of<P>(inputs.gauges).catalog();
+    const auto shared = std::make_shared<const io::Catalog<P>>(catalog);
+    BENCHMARK("an index of " + std::to_string(catalog.size()) + " gauges") {
+      return view::SharedGauges<P>{shared};
+    };
+  });
 }
