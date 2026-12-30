@@ -228,6 +228,10 @@ ValueDigits file_digits(ValueDigits as_read,
 
 ValueDigits adjusted_digits(ValueDigits as_read, const core::SeriesMeta& meta,
                             const core::ColumnSettings& settings) {
+  if (settings.scale) {
+    as_read = {.decimals = scaled(as_read, std::abs(*settings.scale)).decimals,
+               .computed = true};
+  }
   if (not settings.shift) {
     return as_read;
   }

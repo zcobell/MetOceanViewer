@@ -275,10 +275,40 @@ TEST_CASE("a shift by nothing is none", "[core][settings]") {
             .has_value());
 }
 
+TEST_CASE("a scale is a number that leaves something", "[core][settings]") {
+  const auto by = [](double scale) {
+    return core::ColumnSettings{.scale = scale};
+  };
+  CHECK_FALSE(fault(level, by(1.05)));
+  CHECK_FALSE(fault(wind, by(-1.0)));
+  CHECK_FALSE(fault(unnamed, by(2.0)));
+  CHECK(fault(level, by(0.0)) == Fault::scale_is_zero);
+  CHECK(fault(level, by(infinite)) == Fault::not_finite);
+  CHECK(fault(level, by(std::numeric_limits<double>::quiet_NaN())) ==
+        Fault::not_finite);
+  const core::SeriesMeta direction =
+      meta(core::Quantity::wind_direction, core::degree());
+  CHECK(fault(direction, by(1.05)) == Fault::scale_of_direction);
+  // Also of one that is a direction only by what the user says.
+  CHECK(fault(unnamed, {.stated = {.quantity = core::Quantity::wind_direction},
+                        .scale = 1.05}) == Fault::scale_of_direction);
+  CHECK_FALSE(core::is_of_shift(Fault::scale_of_direction));
+}
+
+TEST_CASE("a scale of 1 is none", "[core][settings]") {
+  const core::SeriesSettings settings = settings_of(level, {.scale = 1.0});
+  CHECK(settings == settings_of(level, {}));
+  const core::SeriesSettings scaled = settings_of(level, {.scale = 1.05});
+  CHECK(scaled.column(core::ColumnIndex{0}).scale == 1.05);
+}
+
 TEST_CASE("each fault has its own name", "[core][settings]") {
   CHECK(core::to_token(Fault::column_count) == "column_count");
   CHECK(core::to_token(Fault::not_a_height) == "not_a_height");
   CHECK(core::to_token(Fault::leaves_another_datum) == "leaves_another_datum");
+  CHECK(core::to_token(Fault::not_finite) == "not_finite");
+  CHECK(core::to_token(Fault::scale_is_zero) == "scale_is_zero");
+  CHECK(core::to_token(Fault::scale_of_direction) == "scale_of_direction");
   CHECK(core::to_token(Fault::time_out_of_range) == "time_out_of_range");
 }
 
@@ -403,9 +433,27 @@ TEST_CASE("adjusted series are what the core operations make",
                                         .onto = core::VerticalDatum::mllw})) ==
         core::rebase(was, meters(0.5), core::VerticalDatum::mllw));
   }
+  SECTION("scaled: the datum and the unit stay") {
+    CHECK(apply(level, {.scale = 1.05}) ==
+          core::scale_offset(was, must(core::Calibration::make(
+                                      {.scale = 1.05, .offset = 0}))));
+  }
   SECTION("later") {
     CHECK(apply(level, {}, 90min) == core::shift_time(was, 90min));
   }
+}
+
+TEST_CASE("the scale comes before the shift", "[core][settings]") {
+  // As MetOceanViewer 4 had it: value * factor + shift.
+  const core::ColumnSettings both{.scale = 2.0,
+                                  .shift = core::Raise{meters(0.5)}};
+  const core::TimeSeries out = apply(level, both);
+  CHECK(out.samples()[0].value() == 2.5);
+  CHECK_FALSE(out.samples()[1].value().has_value());
+  CHECK(out.samples()[2].value() == -4.5);
+  CHECK(core::adjusted_value(-2.5, level, both) == -4.5);
+  CHECK(core::adjusted_value(-2.5, level, {.scale = 2.0}) == -5.0);
+  CHECK(core::adjusted_meta(level, both) == level);
 }
 
 TEST_CASE("the statement, the shift and the time are applied in this order",

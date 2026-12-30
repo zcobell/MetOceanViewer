@@ -289,6 +289,9 @@ void append_column(std::string& out, const core::SeriesMeta& meta,
   if (column.stated != core::ColumnStatement{}) {
     append_stated(m.member("stated"), column.stated);
   }
+  if (column.scale) {
+    append_number(m.member("scale"), *column.scale);
+  }
   if (column.shift) {
     Members shift{m.member("shift")};
     std::visit(ShiftMembers{shift}, *column.shift);

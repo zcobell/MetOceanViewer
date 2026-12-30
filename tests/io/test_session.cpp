@@ -522,6 +522,7 @@ TEST_CASE("a layer whose settings do not fit its columns is left out",
            R"({"quantity":"water_level","unit":"ft"})"},
       Case{"value: unit_of_another_kind", stated,
            R"({"quantity":"water_level_prediction","unit":"kt"})"},
+      Case{"value: scale_is_zero", R"("scale":1.05)", R"("scale":0)"},
       Case{"value: not_finite", R"({"raise_m":-0.5})",
            R"({"raise_m":1.7e308})"});
   CAPTURE(c.what);
