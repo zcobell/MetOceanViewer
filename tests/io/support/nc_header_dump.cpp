@@ -375,7 +375,7 @@ void make_ncdump_probe(const std::filesystem::path& path) {
 
 std::string without_app_version(std::string_view cdl) {
   static const std::regex version{
-      R"(MetOceanViewer [0-9]+\.[0-9]+\.[0-9]+(-[a-z]+\.[0-9]+)?)"};
+      R"(MetOceanViewer [0-9]+\.[0-9]+\.[0-9]+(-(dev(\+[0-9a-f]+)?|[a-z]+\.[0-9]+))?)"};
   return std::regex_replace(std::string{cdl}, version, "MetOceanViewer X.Y.Z");
 }
 

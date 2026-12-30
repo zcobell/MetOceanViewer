@@ -38,8 +38,8 @@ struct ReleaseCheckServices {
   NotificationListModel& toasts;
   Clock& clock;
   TimerSource& timers;
-  /// The running version (core::version_number() in the application).
-  core::VersionNumber running;
+  /// The running version (core::running_version() in the application).
+  core::RunningVersion running;
 };
 
 /// The update check (docs/gui-design.md §4.11, decision 76): GitHub's
@@ -58,8 +58,8 @@ struct ReleaseCheckServices {
 /// - Toasts: a newer release raises one with Details (its notes, as plain
 ///   text, B23: releaseNotesRequested) and Download (its page:
 ///   downloadRequested). Nothing else is told unless the user asked: then
-///   "up to date" (on a beta: that no release is newer), the stored release
-///   again after a 304, or that the check could not run.
+///   "up to date" (on a beta or a development build: that no release is newer),
+///   the stored release again after a 304, or that the check could not run.
 ///
 /// A check while one runs joins it (a request makes it told). Each check
 /// withdraws the toasts of the one before. GUI thread (the Network's).
@@ -72,11 +72,11 @@ class ReleaseCheck : public ToastSource {
   /// A check is under way.
   Q_PROPERTY(bool checking READ checking NOTIFY changed FINAL)
   Q_PROPERTY(Status status READ status NOTIFY changed FINAL)
-  /// "5.0.0", "5.0.0-beta.1".
+  /// "5.0.0", "5.0.0-beta.1", "5.0.0-dev+abc1234".
   Q_PROPERTY(QString runningVersion READ runningVersion CONSTANT FINAL)
-  /// The running version is a pre-release. Status::Current then says only that
+  /// The running version is a release. If not, Status::Current says only that
   /// no release is newer: GitHub's latest is never a newer beta.
-  Q_PROPERTY(bool runsPreRelease READ runsPreRelease CONSTANT FINAL)
+  Q_PROPERTY(bool runsRelease READ runsRelease CONSTANT FINAL)
   /// The latest release's version, "" when none is known.
   Q_PROPERTY(QString latestVersion READ latestVersion NOTIFY changed FINAL)
   /// The latest release's page, empty when none is known.
@@ -117,8 +117,8 @@ class ReleaseCheck : public ToastSource {
   [[nodiscard]] bool checking() const noexcept { return running_.has_value(); }
   [[nodiscard]] Status status() const noexcept;
   [[nodiscard]] QString runningVersion() const;
-  [[nodiscard]] bool runsPreRelease() const noexcept {
-    return running_version_.pre_release.has_value();
+  [[nodiscard]] bool runsRelease() const noexcept {
+    return core::is_finished(running_version_);
   }
   [[nodiscard]] QString latestVersion() const;
   [[nodiscard]] QUrl releaseUrl() const;
@@ -170,7 +170,7 @@ class ReleaseCheck : public ToastSource {
   SettingsStore* settings_;
   NotificationListModel* toasts_;
   Clock* clock_;
-  core::VersionNumber running_version_;
+  core::RunningVersion running_version_;
   std::unique_ptr<Timer> timeout_;
   std::optional<Running> running_;
   std::uint64_t generation_ = 0;

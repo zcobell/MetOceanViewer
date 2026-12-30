@@ -64,7 +64,8 @@ TEST_CASE("the header dumper prints the probe as ncdump does",
 
 TEST_CASE("without_app_version hides only the application version",
           "[io][station_nc][golden]") {
-  for (const std::string version : {"5.12.3", "5.0.0-beta.1"}) {
+  for (const std::string version :
+       {"5.12.3", "5.0.0-beta.1", "5.0.0-dev", "5.0.0-dev+0a1b2c3"}) {
     CAPTURE(version);
     CHECK(mov::test::ncgen::without_app_version(
               "2026-10-06T12:00:00Z: created by MetOceanViewer " + version +

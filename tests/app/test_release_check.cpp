@@ -91,7 +91,7 @@ view::UpdateRecord stored(std::chrono::milliseconds age, bool newer) {
 struct Rig {
   explicit Rig(FakeTransport::Script script,
                const view::UserSettings& initial = view::UserSettings{},
-               mov::core::VersionNumber version = running)
+               const mov::core::RunningVersion& version = running)
       : time{mov::test::app::mid_november()},
         fake{mov::test::providers::fake_network(
             std::move(script),
@@ -245,7 +245,7 @@ TEST_CASE("someone on a beta is told of the release, not of an older one",
   SECTION("a newer beta, should GitHub name one") {
     Rig rig{
         [](const HttpRequest&) { return release("v5.0.0-beta.2"); }, {}, beta};
-    CHECK(rig.check.runsPreRelease());
+    CHECK_FALSE(rig.check.runsRelease());
     rig.check.start();
     REQUIRE(rig.settle());
     CHECK(rig.check.status() == ReleaseCheck::Status::UpdateAvailable);
@@ -257,7 +257,7 @@ TEST_CASE("someone on a release is never told of a beta",
           "[app][release_check]") {
   SECTION("a fresh answer that names one") {
     Rig rig{[](const HttpRequest&) { return release("v5.1.0-beta.1"); }};
-    CHECK_FALSE(rig.check.runsPreRelease());
+    CHECK(rig.check.runsRelease());
     rig.check.checkNow();
     REQUIRE(rig.settle());
     CHECK(rig.check.status() == ReleaseCheck::Status::Current);
@@ -278,6 +278,47 @@ TEST_CASE("someone on a release is never told of a beta",
     REQUIRE(rig.toasts() == 1);
     CHECK(rig.toast(NotificationListModel::TitleRole).toString() ==
           QStringLiteral("You are up to date"));
+  }
+}
+
+TEST_CASE("someone on a development build is told of releases only",
+          "[app][release_check]") {
+  const auto build =
+      mov::test::must(mov::core::parse_running_version("5.0.0-dev+abc1234"));
+  SECTION("of its own numbers") {
+    Rig rig{[](const HttpRequest&) { return release("v5.0.0"); }, {}, build};
+    CHECK_FALSE(rig.check.runsRelease());
+    CHECK(rig.check.runningVersion() == QStringLiteral("5.0.0-dev+abc1234"));
+    rig.check.start();
+    REQUIRE(rig.settle());
+    CHECK(rig.check.status() == ReleaseCheck::Status::UpdateAvailable);
+    REQUIRE(rig.toasts() == 1);
+    CHECK(rig.toast(NotificationListModel::TitleRole).toString() ==
+          QStringLiteral("Version 5.0.0 is available"));
+  }
+  SECTION("not of a beta") {
+    Rig rig{
+        [](const HttpRequest&) { return release("v5.1.0-beta.1"); }, {}, build};
+    rig.check.checkNow();
+    REQUIRE(rig.settle());
+    CHECK(rig.check.status() == ReleaseCheck::Status::Current);
+    REQUIRE(rig.toasts() == 1);
+    CHECK(rig.toast(NotificationListModel::TitleRole).toString() ==
+          QStringLiteral("No newer release"));
+  }
+  SECTION("nor of a stored one that a 304 confirms") {
+    view::UpdateRecord record = stored(48h, true);
+    record.latest = view::KnownRelease{
+        .version = mov::test::must(mov::core::parse_version("5.1.0-beta.1")),
+        .url = page};
+    Rig rig{[](const HttpRequest&) { return status(304); }, with_record(record),
+            build};
+    CHECK(rig.check.status() == ReleaseCheck::Status::Current);
+    rig.check.checkNow();
+    REQUIRE(rig.settle());
+    REQUIRE(rig.toasts() == 1);
+    CHECK(rig.toast(NotificationListModel::TitleRole).toString() ==
+          QStringLiteral("No newer release"));
   }
 }
 

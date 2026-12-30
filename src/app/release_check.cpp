@@ -24,7 +24,7 @@ namespace mov::app {
 
 namespace {
 
-[[nodiscard]] QString version_text(core::VersionNumber v) {
+[[nodiscard]] QString version_text(const core::RunningVersion& v) {
   return QString::fromStdString(core::to_string(v));
 }
 
@@ -280,8 +280,8 @@ void ReleaseCheck::tell(Toast::Kind kind, Message message) {
 
 void ReleaseCheck::tell_up_to_date() {
   tell(Toast::Kind::success,
-       Message{.title = runsPreRelease() ? QStringLiteral("No newer release")
-                                         : QStringLiteral("You are up to date"),
+       Message{.title = runsRelease() ? QStringLiteral("You are up to date")
+                                      : QStringLiteral("No newer release"),
                .body = QStringLiteral("No release is newer than version %1.")
                            .arg(runningVersion()),
                .details = {}});

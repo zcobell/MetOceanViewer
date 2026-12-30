@@ -13,6 +13,7 @@
 #include <string_view>
 #include <tuple>
 #include <utility>
+#include <variant>
 
 #include "mov/core/ascii.hpp"
 
@@ -52,6 +53,13 @@ class PreRelease {
   int number_;
 };
 
+struct VersionNumber;
+struct DevelopmentBuild;
+
+/// What a program says it is: a release or a pre-release, which a tag names, or
+/// a development build, which none does.
+using RunningVersion = std::variant<VersionNumber, DevelopmentBuild>;
+
 /// A version, ordered as SemVer orders versions: "major.minor.patch", or
 /// with a pre-release behind it, "5.0.0-beta.1", which comes before 5.0.0.
 struct VersionNumber {
@@ -62,12 +70,10 @@ struct VersionNumber {
   std::optional<PreRelease> pre_release = std::nullopt;
 
   /// Whether to tell someone who runs `running` of this version: it is newer,
-  /// and not a pre-release unless they run one.
+  /// and not a pre-release unless they run one. Someone on a development build
+  /// is told of releases only, that of the build's own numbers included.
   [[nodiscard]] constexpr bool is_update_for(
-      const VersionNumber& running) const noexcept {
-    return *this > running and
-           (not pre_release.has_value() or running.pre_release.has_value());
-  }
+      const RunningVersion& running) const noexcept;
 
   friend constexpr bool operator==(const VersionNumber&,
                                    const VersionNumber&) = default;
@@ -87,17 +93,92 @@ struct VersionNumber {
   }
 };
 
+/// The commit a build was made from: the first digits of its hash.
+class Commit {
+ public:
+  static constexpr std::size_t digits = 7;
+
+  /// nullopt unless `text` is `digits` lowercase hexadecimal digits.
+  [[nodiscard]] static constexpr std::optional<Commit> parse(
+      std::string_view text) noexcept {
+    if (text.size() != digits or not std::ranges::all_of(text, [](char c) {
+          return ascii::is_digit(c) or (c >= 'a' and c <= 'f');
+        })) {
+      return std::nullopt;
+    }
+    std::array<char, digits> digits_of_hash{};
+    std::ranges::copy(text, digits_of_hash.begin());
+    return Commit{digits_of_hash};
+  }
+
+  [[nodiscard]] constexpr std::string_view text() const noexcept {
+    return {text_.data(), text_.size()};
+  }
+
+  friend constexpr bool operator==(const Commit&, const Commit&) = default;
+
+ private:
+  explicit constexpr Commit(const std::array<char, digits>& text) noexcept
+      : text_{text} {}
+
+  std::array<char, digits> text_;
+};
+
+/// A build on the way to a version, "5.0.0-dev". It has no place in the order
+/// of versions: it may be of any commit before the release, or after it.
+struct DevelopmentBuild {
+  int major_version = 0;
+  int minor_version = 0;
+  int patch_version = 0;
+  /// Known where the packages are made, "5.0.0-dev+abc1234".
+  std::optional<Commit> commit = std::nullopt;
+
+  /// The release it is on the way to.
+  [[nodiscard]] constexpr VersionNumber release() const noexcept {
+    return {.major_version = major_version,
+            .minor_version = minor_version,
+            .patch_version = patch_version};
+  }
+
+  friend constexpr bool operator==(const DevelopmentBuild&,
+                                   const DevelopmentBuild&) = default;
+};
+
+constexpr bool VersionNumber::is_update_for(
+    const RunningVersion& running) const noexcept {
+  // Not std::visit, which may throw as far as the compiler knows.
+  if (const auto* const version = std::get_if<VersionNumber>(&running)) {
+    return *this > *version and
+           (not pre_release.has_value() or version->pre_release.has_value());
+  }
+  const auto* const build = std::get_if<DevelopmentBuild>(&running);
+  return build != nullptr and *this >= build->release() and
+         not pre_release.has_value();
+}
+
+/// Whether a program says it is a release: neither a pre-release nor a
+/// development build.
+[[nodiscard]] constexpr bool is_finished(
+    const RunningVersion& running) noexcept {
+  const auto* const version = std::get_if<VersionNumber>(&running);
+  return version != nullptr and not version->pre_release.has_value();
+}
+
 /// The MetOceanViewer version, as to_string writes it: project(VERSION) of
-/// the top-level CMakeLists.txt, and the pre-release a package is built for
-/// (MOV_PRERELEASE, cmake/Version.cmake).
+/// the top-level CMakeLists.txt, and what the build is of it (MOV_PRERELEASE,
+/// cmake/Version.cmake).
 [[nodiscard]] std::string_view version() noexcept;
 
 /// The MetOceanViewer version, to compare.
-[[nodiscard]] VersionNumber version_number() noexcept;
+[[nodiscard]] RunningVersion running_version() noexcept;
 
 /// `version` as "major.minor.patch" or "major.minor.patch-stage.number":
 /// what parse_version reads back.
 [[nodiscard]] std::string to_string(VersionNumber version);
+
+/// The same, and "major.minor.patch-dev" or "major.minor.patch-dev+commit" of a
+/// development build: what parse_running_version reads back.
+[[nodiscard]] std::string to_string(const RunningVersion& running);
 
 namespace detail {
 
@@ -172,7 +253,7 @@ inline constexpr std::array stages{
 /// Parses exactly "major.minor.patch", or that and "-alpha.<n>", "-beta.<n>"
 /// or "-rc.<n>" with n from 1 (decimal, no sign, no leading zeros, no
 /// whitespace). SemVer's other pre-releases and its build metadata are refused:
-/// no release of ours has them.
+/// no release of ours has them. So is a development build, which is no release.
 [[nodiscard]] constexpr std::optional<VersionNumber> parse_version(
     std::string_view text) noexcept {
   const std::size_t dash = text.find('-');
@@ -185,6 +266,33 @@ inline constexpr std::array stages{
     return std::nullopt;
   }
   return version;
+}
+
+/// Parses what parse_version does, "major.minor.patch-dev", or that and
+/// "+<commit>".
+[[nodiscard]] constexpr std::optional<RunningVersion> parse_running_version(
+    std::string_view text) noexcept {
+  constexpr std::string_view development = "-dev";
+  const std::size_t dash = text.find('-');
+  const std::string_view suffix =
+      dash == std::string_view::npos ? std::string_view{} : text.substr(dash);
+  const bool has_commit = suffix.starts_with(development) and
+                          suffix.substr(development.size()).starts_with('+');
+  if (suffix != development and not has_commit) {
+    const auto version = parse_version(text);
+    return version ? std::optional<RunningVersion>{*version} : std::nullopt;
+  }
+  const auto release = detail::parse_release(text.substr(0, dash));
+  const auto commit = has_commit
+                          ? Commit::parse(suffix.substr(development.size() + 1))
+                          : std::nullopt;
+  if (not release or has_commit != commit.has_value()) {
+    return std::nullopt;
+  }
+  return DevelopmentBuild{.major_version = release->major_version,
+                          .minor_version = release->minor_version,
+                          .patch_version = release->patch_version,
+                          .commit = commit};
 }
 
 }  // namespace mov::core
