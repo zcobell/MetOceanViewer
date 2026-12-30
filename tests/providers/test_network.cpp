@@ -335,8 +335,7 @@ TEST_CASE("a cached result says when it came from the network",
   };
   CHECK(cached_at() == std::nullopt);  // it has just come
   const auto hit = cached_at();
-  REQUIRE(hit);
-  CHECK(*hit >= start);
+  CHECK(hit >= start);        // nullopt is before every time
   CHECK(cached_at() == hit);  // a hit makes it no younger
 }
 
