@@ -79,8 +79,9 @@ struct NotOffered {
 /// it and keeps it to derive again.
 class Fetched {
  public:
-  explicit Fetched(RawSeries raw)
-      : raw_{std::make_shared<const RawSeries>(std::move(raw))} {}
+  Fetched(RawSeries raw, core::Time arrived)
+      : raw_{std::make_shared<const RawSeries>(std::move(raw))},
+        arrived_{arrived} {}
 
   [[nodiscard]] const RawSeries& raw() const noexcept { return *raw_; }
   /// The same series, to hand to the pool (never null).
@@ -88,9 +89,13 @@ class Fetched {
       const noexcept {
     return raw_;
   }
+  /// When they came from the network: before the fetch began, of data that the
+  /// providers had kept.
+  [[nodiscard]] core::Time arrived() const noexcept { return arrived_; }
 
  private:
   std::shared_ptr<const RawSeries> raw_;
+  core::Time arrived_;
 };
 
 /// The fetch failed (fetch::Failure: the error and the unit, if one).
@@ -201,7 +206,7 @@ using AdoptSeries = std::function<view::EditedRequest(
 /// start(). It knows no Selection and no Query: SelectionFetch drives one
 /// for the selected station, and the compare set one per member.
 ///
-/// - start(request, now) stops the fetch in flight and makes `request`:
+/// - start(request, now, cache) stops the fetch in flight and makes `request`:
 ///   NothingToFetch ends Idle at once, an InMemory InMemory, a
 ///   CoopsUnlisted Unlisted, a QueryProblem NotOffered; a ProviderRequest
 ///   starts loading (started, progressed, then one outcome). A SeriesFirst
@@ -268,8 +273,10 @@ class StationFetch : public QObject {
   ~StationFetch() override;
 
   /// Stops the fetch in flight and makes `request`, made at `now`, which
-  /// becomes sent().
-  void start(view::EditedRequest request, core::Time now);
+  /// becomes sent(). `cache` is how each of its steps uses the providers'
+  /// cache.
+  void start(view::EditedRequest request, core::Time now,
+             providers::CacheUse cache = providers::CacheUse::read);
   /// Stops the fetch in flight, if one is, without an outcome, and moves
   /// to a new generation.
   void stop();
@@ -368,6 +375,8 @@ class StationFetch : public QObject {
   fetch::Priority priority_;
   AdoptSeries adopt_;
   const Clock* clock_;
+  /// Of the fetch in flight.
+  providers::CacheUse cache_ = providers::CacheUse::read;
   /// The fetch in flight, whichever stage (§3.4 rule 2).
   providers::KeptChain pending_;
   FetchGeneration generation_;

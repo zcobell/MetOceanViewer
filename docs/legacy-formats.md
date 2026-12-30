@@ -423,7 +423,7 @@ Table columns (`session.cpp:130-146,770-800`): 0 file base name (+checkbox), 1 n
 - `timeseries_filetype` may be **int** (current) **or NC_STRING** (legacy fixtures, values `"IMEDS"`); intended: inspect `nc_inq_vartype`; map strings `IMEDS`->ASCII_IMEDS(4); unknown strings (`ADCIRC`? `NETCDF`? not observable from repo, A19) -> ERROR kind, row skipped with warning.
 - Strings: read with `nc_get_var1_string`/`nc_get_vara_string`, **always `nc_free_string`** [B21], never `QString(char*)` of a possibly-null pointer (empty NC_STRING can be NULL).
 - Paths: stored relative to the session file directory; open must resolve `abs(session_dir / rel)`; **absolute stored paths must stay absolute** [B20] (legacy always prefixes `currentDirectory + "/"`, `:630`; also `relativeFilePath` across drives on Windows returns absolute).
-- Missing `linestyle` must not show an "Error Saving" dialog while opening [B20] (`NETCDF_ERR` called unconditionally `:487`).
+- Missing `linestyle` must not show an "Error Saving" dialog while opening [B20] (`NETCDF_ERR` called unconditionally `:487`). v5 reads the style: 2 as long dashes, 3 and 4 as dotted, anything else as solid (decision 156).
 - Missing referenced files: skipped rows (UI asks for alternate folder: UI concern); io returns per-row status.
 - Rows whose `ntimeseries` read count differs from var length -> error.
 - Dates: only the date of start/end used (time part dropped); round-trip keep full string.

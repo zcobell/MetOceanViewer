@@ -192,6 +192,56 @@ TEST_CASE("a residual has the digits of the finer of its pair",
         LabelNotation{FixedNotation{.decimals = 3}});
 }
 
+TEST_CASE("a file's values are written to their unit's precision",
+          "[view][value_digits]") {
+  using core::LengthUnit;
+  const auto written = [](const std::vector<double>& values,
+                          const std::optional<core::Unit>& unit) {
+    return view::file_digits(digits(values), unit);
+  };
+  REQUIRE(digits({1.934930585}) == read(9));
+  CHECK(written({1.934930585}, LengthUnit::meter) == computed(3));
+  CHECK(written({1.934930585}, LengthUnit::foot) == computed(2));
+  CHECK(written({1.934930585}, std::nullopt) == computed(3));
+  // A float has seven.
+  CHECK(written({static_cast<double>(1.9349306F)}, LengthUnit::meter) ==
+        computed(3));
+  // A file with fewer keeps them.
+  CHECK(written({1.93, 0.5}, LengthUnit::meter) == read(2));
+  CHECK(written({1.935}, LengthUnit::meter) == read(3));
+  CHECK(written({1.0 / 3.0, 0.5}, LengthUnit::meter) == computed(3));
+
+  const auto notation = [&](const std::vector<double>& values) {
+    return view::ShownSeries::make(series(values), view::SeriesRole::observed,
+                                   0, written(values, LengthUnit::meter))
+        .notation();
+  };
+  CHECK(notation({0.012345678, 1.934930585}) ==
+        LabelNotation{FixedNotation{.decimals = 3}});
+  // Values closer together than that are still told apart.
+  const LabelNotation close = notation({1.934930585, 1.934990585});
+  REQUIRE(std::holds_alternative<FixedNotation>(close));
+  CHECK(std::get<FixedNotation>(close).decimals > 3);
+}
+
+TEST_CASE("every unit has its display precision", "[view][value_digits]") {
+  const auto in = [](const char* unit) {
+    return view::display_decimals(core::parse_unit(unit));
+  };
+  CHECK(in("m") == 3);
+  CHECK(in("ft") == 2);
+  CHECK(in("m s-1") == 2);
+  CHECK(in("hPa") == 1);
+  CHECK(in("Pa") == 0);
+  CHECK(in("m H2O") == 3);
+  CHECK(in("m3 s-1") == 2);
+  CHECK(in("ft3 s-1") == 1);
+  CHECK(in("mS cm-1") == 2);
+  CHECK(in("degC") == 2);
+  CHECK(in("degree") == 1);
+  CHECK(view::display_decimals(std::nullopt) == 3);
+}
+
 TEST_CASE("a shift adds the digits of its amount and no others",
           "[view][value_digits]") {
   const auto meta = [](core::Quantity quantity, core::Unit unit) {

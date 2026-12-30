@@ -31,8 +31,8 @@ set_source_files_properties(
     ChoiceBar.qml
     ChoiceButton.qml
     Divider.qml
-    FieldBackground.qml
     IndicatorLabel.qml
+    PopupCount.qml
     PROPERTIES QT_QML_INTERNAL_TYPE TRUE
 )
 

@@ -7,33 +7,27 @@ import QtQuick
 import MetOceanViewer.Design
 
 // A series' line in little, beside its name: in its color
-// (Tokens.seriesColor), and in two dashes when the chart dashes the line, so
-// that it is told apart without its color.
-Item {
+// (Tokens.seriesColor), and in the bars of its pattern, so that it is told
+// apart without its color.
+Row {
     id: swatch
 
     required property color color
-    required property bool dashed
+    // A LinePattern, as the models have it.
+    required property int linePattern
 
-    // Two dashes leave 2 px between them.
-    readonly property real barWidth: swatch.dashed ? swatch.width / 2 - 1 : swatch.width
-
-    implicitWidth: Tokens.swatchWidth
-    implicitHeight: Tokens.swatchHeight
+    spacing: Tokens.swatchGap
     Accessible.ignored: true
 
-    component Bar: Rectangle {
-        objectName: "swatchBar"
-        width: swatch.barWidth
-        height: swatch.height
-        radius: 1
-        color: swatch.color
-    }
+    Repeater {
+        model: Tokens.swatchBars[swatch.linePattern]
 
-    Bar {}
-
-    Bar {
-        anchors.right: parent.right
-        visible: swatch.dashed
+        Rectangle {
+            objectName: "swatchBar"
+            width: Tokens.swatchBarWidths[swatch.linePattern]
+            height: Tokens.swatchHeight
+            radius: 1
+            color: swatch.color
+        }
     }
 }

@@ -20,8 +20,8 @@ namespace mov::app {
 /// menu: its rows' names and the chosen row, chosen with choose*(row). Every
 /// change goes to the settings, which save it.
 ///
-/// - The basemap is MapSettings::choose (row 0 follows the theme; then
-///   view::basemap_table's rows).
+/// - The basemap is MapSettings::chooseIndex (row 0 follows the theme; then
+///   MapSettings::basemapNames). Satellite's labels are MapSettings' own.
 /// - The tile cache's size takes effect at the next start (decisions 86,
 ///   98): the map reads it when it is made. Clear empties the running
 ///   map's cache at once (decision 103) through a TileCacheClearer, and

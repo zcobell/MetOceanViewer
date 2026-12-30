@@ -355,3 +355,40 @@ TEST_CASE("IconButton's badge shows its count at the icon, and nothing at 0",
         "  Button \"Settings\"\n"
         "  Button \"Help\"\n");
 }
+
+TEST_CASE("An IconButton that is off for a reason says it and does nothing",
+          "[ui][controls]") {
+  QuickHarness harness;
+  QObject* const root = load_controls(harness, R"(
+  property string note: "Data are on their way"
+  IconButton {
+    objectName: "first"
+    glyph: Icons.refresh
+    text: "Refresh"
+    unavailableReason: parent.note
+    onRequested: parent.clicks += 1
+  }
+)");
+  QQuickItem* const first = item_named(harness, "first");
+  tab(harness);
+  // It keeps its tab stop, so its own press does not cost the focus.
+  REQUIRE(first->hasActiveFocus());
+  CHECK(first->opacity() == token(harness, "disabledOpacity").toDouble());
+  CHECK(first->property("text").toString() == QStringLiteral("Refresh"));
+  CHECK(accessible_description(*first) ==
+        QStringLiteral("Data are on their way"));
+  harness.press_key(Qt::Key_Space, Qt::NoModifier, QStringLiteral(" "));
+  harness.click(*first);
+  CHECK(clicks(*root) == 0);
+  CHECK(drive_until([first] { return tool_tip_open(*first); }, 5s));
+  CHECK(tool_tip(*first)->property("text").toString() ==
+        QStringLiteral("Data are on their way"));
+
+  REQUIRE(root->setProperty("note", QString{}));
+  CHECK(first->hasActiveFocus());
+  CHECK(first->opacity() == 1.0);
+  CHECK(accessible_description(*first).isEmpty());
+  press_space_and_enter(harness, *root);
+  // The tooltip is gone: what it says may change with the press.
+  CHECK(drive_until([first] { return not tool_tip_open(*first); }, 5s));
+}

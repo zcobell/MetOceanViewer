@@ -47,7 +47,8 @@ SavedChoice saved_choice(const MemberChoice& choice) {
                                                   [](const UsgsSeriesMenu& m) {
                                                     return m.chosen_series();
                                                   }},
-                                 c.series)};
+                                 c.series),
+                             .datum_by = c.datum_by};
           },
           [](const NdbcChoice& c) -> SavedChoice { return c; },
           [](const ProjectStation& c) -> SavedChoice { return c; }},
@@ -64,7 +65,8 @@ MemberChoice from_saved(const SavedChoice& saved) {
           },
           [](const SavedUsgs& s) -> MemberChoice {
             return UsgsChoice{.station = s.station,
-                              .series = UsgsPending{.wish = s.series}};
+                              .series = UsgsPending{.wish = s.series},
+                              .datum_by = s.datum_by};
           },
           [](const NdbcChoice& s) -> MemberChoice { return s; },
           [](const ProjectStation& s) -> MemberChoice { return s; }},
@@ -73,20 +75,21 @@ MemberChoice from_saved(const SavedChoice& saved) {
 
 bool same_choice(const SavedChoice& a, const SavedChoice& b) {
   return std::visit(
-      core::Overloaded{
-          [](const SavedCoops& x, const SavedCoops& y) {
-            return x.station == y.station and
-                   x.wish.has_value() == y.wish.has_value() and
-                   (not x.wish or same_wish(*x.wish, *y.wish));
-          },
-          [](const SavedUsgs& x, const SavedUsgs& y) { return x == y; },
-          [](const NdbcChoice& x, const NdbcChoice& y) {
-            return x.station == y.station;
-          },
-          [](const ProjectStation& x, const ProjectStation& y) {
-            return x == y;
-          },
-          [](const auto&, const auto&) { return false; }},
+      core::Overloaded{[](const SavedCoops& x, const SavedCoops& y) {
+                         return x.station == y.station and
+                                x.wish.has_value() == y.wish.has_value() and
+                                (not x.wish or same_wish(*x.wish, *y.wish));
+                       },
+                       [](const SavedUsgs& x, const SavedUsgs& y) {
+                         return x.station == y.station and x.series == y.series;
+                       },
+                       [](const NdbcChoice& x, const NdbcChoice& y) {
+                         return x.station == y.station;
+                       },
+                       [](const ProjectStation& x, const ProjectStation& y) {
+                         return x == y;
+                       },
+                       [](const auto&, const auto&) { return false; }},
       a, b);
 }
 

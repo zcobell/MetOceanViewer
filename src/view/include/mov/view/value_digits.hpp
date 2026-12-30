@@ -9,6 +9,7 @@
 #include "mov/core/series_ops.hpp"
 #include "mov/core/series_settings.hpp"
 #include "mov/core/timeseries.hpp"
+#include "mov/core/units.hpp"
 #include "mov/view/value_axis.hpp"
 
 /// The digits of a value that is read by itself, away from any axis
@@ -52,10 +53,25 @@ struct ValueDigits {
 [[nodiscard]] LabelNotation notation_of(
     ValueDigits digits, const std::optional<core::ValueRange>& whole);
 
+/// The most decimals that a file's values in `unit` are written with while
+/// they are not closer together than that: 3 for metres and 2 for feet, as the
+/// networks give them; 3 as well for a unit that is not known.
+[[nodiscard]] int display_decimals(const std::optional<core::Unit>& unit);
+
+/// The digits to write a file's values with, `as_read` being those that they
+/// have and `unit` theirs. A file may hold whatever a model computed: a third,
+/// or 1.934930585 m, which seems to have nine decimals, or a float's seven
+/// digits. Beyond display_decimals they tell a reader nothing, so such values
+/// are written as computed ones (notation_of): with that many decimals, and
+/// more only over a range that needs them.
+[[nodiscard]] ValueDigits file_digits(ValueDigits as_read,
+                                      const std::optional<core::Unit>& unit);
+
 /// The digits of the values of a column of `meta` once adjusted
-/// (core::adjusted), of which `as_read` are those the file has: a shift adds
-/// its own, as an amount of metres or of feet, whichever needs fewer. Asked of
-/// the adjusted values themselves, floats that moved would seem computed.
+/// (core::adjusted), of which `as_read` are the file's (file_digits): a shift
+/// adds its own, as an amount of metres or of feet, whichever needs fewer.
+/// Asked of the adjusted values themselves, floats that moved would seem
+/// computed.
 [[nodiscard]] ValueDigits adjusted_digits(ValueDigits as_read,
                                           const core::SeriesMeta& meta,
                                           const core::ColumnSettings& settings);

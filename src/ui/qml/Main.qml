@@ -279,6 +279,7 @@ Basic.ApplicationWindow {
         actions.keysInMenuBar: Qt.platform.os === "osx"
         onQuitRequested: Qt.quit()
         onAddFilesRequested: fileChooser.open()
+        onStationFileRequested: stationFileChooser.open()
         choosingExportFile: exportFileDialog.visible
         onSaveFileRequested: (file, nameFilter) => exportFileDialog.choose(file, nameFilter)
         // Shell.openLink checked it: a page of the project.
@@ -354,6 +355,17 @@ Basic.ApplicationWindow {
         // From view's file kinds table (view::add_name_filters).
         nameFilters: window.appState.addData.nameFilters
         onAccepted: window.appState.addData.addFiles(fileChooser.selectedFiles)
+    }
+
+    // The station file of a run (Shell.stationFileRequested). It has no usual
+    // ending.
+    Dialogs.FileDialog {
+        id: stationFileChooser
+
+        objectName: "stationFileChooser"
+        title: qsTr("Station file")
+        fileMode: Dialogs.FileDialog.OpenFile
+        onAccepted: window.appState.addData.run.chooseStationFile(stationFileChooser.selectedFile)
     }
 
     // The export's (Shell.saveFileRequested).

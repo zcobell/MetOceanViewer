@@ -2,10 +2,10 @@
 // Copyright (c) 2026 Zach Cobell
 
 // The stations that lie on each other, as the user picks one
-// (docs/gui-design.md §5.5, decision 154): the selected station's label with
-// its "+2" (MapStationLabel.qml), the list (StationChoiceList.qml) and the
-// fly-out (StationFlyOut.qml), wired by StationsHereView.qml and
-// MapPointerArea.qml as in StationMap.qml, over the composition's view-models.
+// (docs/gui-design.md §5.5, decision 161): the selected station's label with
+// its "+2" (MapStationLabel.qml) and the list (StationChoiceList.qml), wired by
+// StationsHereView.qml and MapPointerArea.qml as in StationMap.qml, over the
+// composition's view-models.
 // The map is Qt Location's empty one (itemsoverlay), which draws no station:
 // what the markers do is in test_map_layers.cpp, the rules of the taps in
 // tests/app/test_stations_here.cpp.
@@ -33,10 +33,9 @@
 #include "mov/app/app_services.hpp"
 #include "mov/app/app_state.hpp"
 #include "mov/app/compare_set.hpp"
-#include "mov/app/overlap_trial.hpp"
+#include "mov/app/map_pointer.hpp"
 #include "mov/app/provider_layer.hpp"
 #include "mov/app/selection.hpp"
-#include "mov/app/station_choices.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/app/stations_here.hpp"
 #include "mov/core/geo.hpp"
@@ -58,10 +57,8 @@ using namespace std::chrono_literals;
 
 namespace {
 
-using mov::app::OverlapTrial;
 using mov::core::provider::Coops;
 using mov::core::provider::Ndbc;
-using Version = OverlapTrial::Version;
 
 template <mov::io::CatalogProvider P>
 mov::app::SharedLayer<P> layer_of(std::string_view text) {
@@ -134,14 +131,12 @@ Item {
             anchors.fill: parent
             mapPointer: root.appState.mapPointer
             stationsHere: root.appState.stationsHere
-            hovers: !view.fannedOut
         }
         MapStationLabel {
             id: label
             objectName: "selectionLabel"
             parent: map
             z: 2
-            visible: label.mark.shown && !view.fannedOut
             mark: root.appState.mapMarks.selected
             stationMap: map
             mapLayout: root.mapLayout
@@ -149,10 +144,8 @@ Item {
             onOthersRequested: root.appState.stationsHere.toggleSelected()
         }
         StationsHereView {
-            id: view
             anchors.fill: parent
             here: root.appState.stationsHere
-            trial: root.appState.overlapTrial
             map: map
             mapLayout: root.mapLayout
             label: label
@@ -220,9 +213,6 @@ struct HereRig {
   [[nodiscard]] QObject* list() const {
     return popup_named(harness, "stationsHereList");
   }
-  [[nodiscard]] QObject* fly_out() const {
-    return popup_named(harness, "stationsHereFlyOut");
-  }
   /// The item `name` in `popup`.
   [[nodiscard]] static QQuickItem* in(const QObject& popup,
                                       const QString& name) {
@@ -230,9 +220,6 @@ struct HereRig {
   }
   [[nodiscard]] QQuickItem* row(int i) const {
     return in(*list(), QStringLiteral("stationChoice%1").arg(i));
-  }
-  [[nodiscard]] QQuickItem* disc(int i) const {
-    return in(*fly_out(), QStringLiteral("flyOutDisc%1").arg(i));
   }
   /// Waits until the map has put the selected station's label beside its
   /// marker, a frame after it is shown.
@@ -244,17 +231,13 @@ struct HereRig {
     return item.mapToScene(QPointF{0, item.height() / 2}).y();
   }
   /// Selects the gauge and opens its stations with a second click on it.
-  QObject& open(Version version = Version::List) {
-    state().overlapTrial()->setVersion(version);
+  QObject& open() {
     state().selection()->select(gauge());
     harness.click(middle());
     REQUIRE(here().isOpen());
-    QObject* const popup = version == Version::List ? list() : fly_out();
-    REQUIRE(wait_until_opened(*popup));
-    if (version == Version::List) {
-      wait_for_label();
-    }
-    return *popup;
+    REQUIRE(wait_until_opened(*list()));
+    wait_for_label();
+    return *list();
   }
 
   MapView view;
@@ -415,7 +398,9 @@ TEST_CASE("the list's keys move, compare and select", "[ui][here]") {
   CHECK(rig.state().compare().set().slot_of(buoy(0)).has_value());
   CHECK(is_open(list));
   CHECK(rig.selected() == gauge());
-  rig.harness.press_key(Qt::Key_Return);
+  const Qt::Key key = GENERATE(Qt::Key_Return, Qt::Key_Space);
+  CAPTURE(key);
+  rig.harness.press_key(key);
   CHECK(rig.selected() == buoy(0));
   CHECK(wait_until_closed(list));
   // The mouse opened it: the map has the focus, without a ring.
@@ -441,6 +426,24 @@ TEST_CASE("the list's rows take the mouse", "[ui][here]") {
     // Without Shift it selects.
     rig.harness.click(at);
     CHECK(rig.selected() == buoy(0));
+  }
+  SECTION("the pointer over a row hovers no marker under it") {
+    rig.harness.hover(rig.middle());
+    REQUIRE(rig.state().mapPointer()->hovered());
+    // Where the pointer comes in moves no highlight: the list may have opened
+    // under it.
+    rig.harness.hover(*rig.row(2));
+    CHECK(list.property("highlight") == 0);
+    rig.harness.hover(*rig.row(1));
+    CHECK(list.property("highlight") == 1);
+    CHECK_FALSE(rig.state().mapPointer()->hovered());
+  }
+  SECTION("Escape closes it and gives the map the focus") {
+    rig.harness.press_key(Qt::Key_Escape);
+    CHECK(wait_until_closed(list));
+    CHECK_FALSE(rig.here().isOpen());
+    CHECK(rig.selected() == gauge());
+    CHECK(item_named(rig.harness, "mapItem")->hasActiveFocus());
   }
   SECTION("the last row zooms the map in") {
     rig.harness.click(*HereRig::in(list, QStringLiteral("zoomToStations")));
@@ -470,15 +473,14 @@ TEST_CASE("the list's rows take the mouse", "[ui][here]") {
 }
 
 TEST_CASE("the map's move closes the stations", "[ui][here]") {
-  const Version version = GENERATE(Version::List, Version::FlyOut);
   const ScratchDir dir;
   HereRig rig{dir.path()};
-  const QObject& popup = rig.open(version);
+  const QObject& list = rig.open();
   MapView moved = rig.view;
   moved.zoom = 8.2;
   rig.state().mapCamera()->setView(moved.box());
   CHECK_FALSE(rig.here().isOpen());
-  CHECK(wait_until_closed(popup));
+  CHECK(wait_until_closed(list));
 }
 
 TEST_CASE("a long list scrolls in the room there is", "[ui][here]") {
@@ -514,11 +516,14 @@ TEST_CASE("the list stays clear of the open Details", "[ui][here]") {
   CHECK(face.left() >= 80);
 }
 
-TEST_CASE("the first click opens the stations under the marker", "[ui][here]") {
+TEST_CASE("without a selected station here the list is under the marker",
+          "[ui][here]") {
   const ScratchDir dir;
   HereRig rig{dir.path()};
-  rig.state().overlapTrial()->setOpensOn(OverlapTrial::OpensOn::FirstClick);
-  rig.harness.click(rig.middle());
+  // The first Shift click compares the topmost, the second lists them.
+  rig.harness.click(rig.middle(), Qt::LeftButton, Qt::ShiftModifier);
+  REQUIRE(rig.state().compare().set().slot_of(gauge()).has_value());
+  rig.harness.click(rig.middle(), Qt::LeftButton, Qt::ShiftModifier);
   REQUIRE(wait_until_opened(*rig.list()));
   CHECK_FALSE(rig.state().selection()->active());
   const QRectF face = scene_rect(*part(*rig.list(), "background"));
@@ -527,141 +532,4 @@ TEST_CASE("the first click opens the stations under the marker", "[ui][here]") {
   rig.harness.press_key(Qt::Key_Down);
   rig.harness.press_key(Qt::Key_Return);
   CHECK(rig.selected() == buoy(0));
-}
-
-TEST_CASE("the fly-out stands round the point, each station named",
-          "[ui][here]") {
-  const bool dark = GENERATE(false, true);
-  const ScratchDir dir;
-  HereRig rig{dir.path()};
-  set_token_input(rig.harness, "dark", dark);
-  const QObject& popup = rig.open(Version::FlyOut);
-  const QString tree = rig.harness.accessibility_tree();
-  INFO(tree.toStdString());
-  CHECK(tree.contains(QStringLiteral("List \"3 stations here\"")));
-  CHECK(tree.contains(QStringLiteral("ListItem \"Pensacola, 8729840\"")));
-  CHECK(tree.contains(QStringLiteral("ListItem \"Buoy 1, B101\"")));
-  CHECK_FALSE(is_open(*rig.list()));
-  // The map's veil shows and the label gives way.
-  CHECK(item_named(rig.harness, "flyOutVeil")->isVisible());
-  CHECK_FALSE(item_named(rig.harness, "selectionLabel")->isVisible());
-  for (int i = 0; i < 3; ++i) {
-    const QRectF spot = scene_rect(*rig.disc(i));
-    CHECK(QRectF(0, 0, rig.view.width, rig.view.height).contains(spot));
-    CHECK(spot.height() == 26);
-    CHECK(spot.width() > 60);  // with its name
-  }
-  CHECK_FALSE(HereRig::in(popup, QStringLiteral("flyOutCaption"))->isVisible());
-
-  rig.harness.press_key(Qt::Key_Escape);
-  CHECK(wait_until_closed(popup));
-  CHECK_FALSE(rig.here().isOpen());
-  CHECK_FALSE(item_named(rig.harness, "flyOutVeil")->isVisible());
-  CHECK(item_named(rig.harness, "selectionLabel")->isVisible());
-  CHECK(item_named(rig.harness, "mapItem")->hasActiveFocus());
-}
-
-TEST_CASE("the fly-out's keys go round, compare and select", "[ui][here]") {
-  const ScratchDir dir;
-  HereRig rig{dir.path()};
-  const QObject& popup = rig.open(Version::FlyOut);
-  const auto current = [&] { return popup.property("current").toInt(); };
-  CHECK(current() == 0);
-  rig.harness.press_key(Qt::Key_Left);
-  CHECK(current() == 2);
-  CHECK(rig.disc(2)->hasActiveFocus());
-  CHECK(item_in(*rig.disc(2), "flyOutNamed")->isVisible());
-  rig.harness.press_key(Qt::Key_Right);
-  CHECK(current() == 0);
-  rig.harness.press_key(Qt::Key_Down);
-  CHECK(current() == 1);
-  rig.harness.press_key(Qt::Key_End);
-  CHECK(current() == 2);
-  rig.harness.press_key(Qt::Key_Home);
-  rig.harness.press_key(Qt::Key_Down);
-  rig.harness.press_key(Qt::Key_Return, Qt::ShiftModifier);
-  CHECK(rig.state().compare().set().slot_of(buoy(0)).has_value());
-  CHECK(is_open(popup));
-  const Qt::Key key = GENERATE(Qt::Key_Return, Qt::Key_Space);
-  CAPTURE(key);
-  rig.harness.press_key(key);
-  CHECK(rig.selected() == buoy(0));
-  CHECK(wait_until_closed(popup));
-}
-
-TEST_CASE("the fly-out's discs take the mouse, the map the rest",
-          "[ui][here]") {
-  const ScratchDir dir;
-  HereRig rig{dir.path()};
-  const QObject& popup = rig.open(Version::FlyOut);
-  const QPointF second = scene_rect(*rig.disc(1)).center();
-  SECTION("a click selects") {
-    rig.harness.click(second);
-    CHECK(rig.selected() == buoy(0));
-    CHECK(wait_until_closed(popup));
-  }
-  SECTION("a Shift click compares") {
-    rig.harness.click(second, Qt::LeftButton, Qt::ShiftModifier);
-    CHECK(rig.state().compare().set().slot_of(buoy(0)).has_value());
-    CHECK(rig.selected() == gauge());
-    CHECK(is_open(popup));
-  }
-  SECTION("the pointer rings the disc and hovers no marker") {
-    rig.harness.hover(second);
-    CHECK(popup.property("named") == 1);
-    rig.harness.hover(rig.middle());
-    CHECK(popup.property("named") == -1);
-    CHECK_FALSE(rig.state().mapPointer()->hovered());
-  }
-  SECTION("a click on the point closes it") {
-    rig.harness.click(rig.middle());
-    CHECK(wait_until_closed(popup));
-    CHECK_FALSE(rig.here().isOpen());
-    CHECK(rig.selected() == gauge());
-  }
-  SECTION("a click on empty map closes it and keeps the selection") {
-    rig.harness.click(QPointF{120, 600});
-    CHECK(wait_until_closed(popup));
-    CHECK(rig.selected() == gauge());
-  }
-}
-
-TEST_CASE("a crowd fans out in rings and is named one at a time",
-          "[ui][here]") {
-  const ScratchDir dir;
-  HereRig rig{dir.path(), 35};
-  const QObject& popup = rig.open(Version::FlyOut);
-  const QQuickItem& caption =
-      *HereRig::in(popup, QStringLiteral("flyOutCaption"));
-  CHECK(caption.isVisible());
-  CHECK(caption.property("name") == QStringLiteral("36 stations here"));
-  CHECK(rig.disc(35)->width() <= 26);
-  rig.harness.hover(*rig.disc(35));
-  CHECK(caption.property("name") ==
-        rig.here().rows()->data(rig.here().rows()->index(35, 0),
-                                mov::app::StationChoices::NameRole));
-  CHECK(caption.property("network") == QStringLiteral("NDBC"));
-}
-
-TEST_CASE("too many for the room open as a list", "[ui][here]") {
-  const ScratchDir dir;
-  HereRig rig{dir.path(), 700};
-  rig.state().overlapTrial()->setVersion(Version::FlyOut);
-  rig.state().selection()->select(gauge());
-  rig.harness.click(rig.middle());
-  REQUIRE(wait_until_opened(*rig.list()));
-  CHECK_FALSE(is_open(*rig.fly_out()));
-}
-
-TEST_CASE("the fly-out comes out of the point where motion is on",
-          "[ui][here][motion]") {
-  const ScratchDir dir;
-  HereRig rig{dir.path()};
-  const bool motion = GENERATE(false, true);
-  rig.harness.set_motion(motion);
-  const QObject& popup = rig.open(Version::FlyOut);
-  if (not motion) {
-    CHECK(popup.property("arrived") == 1.0);
-  }
-  CHECK(drive_until([&] { return popup.property("arrived") == 1.0; }, 5s));
 }

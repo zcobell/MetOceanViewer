@@ -241,9 +241,10 @@ class Session : public QObject {
       const StationsFile& file, HelpTopic topic) {
     // A list of ids: 1 MiB is tens of thousands of stations.
     auto text = io::read_text_file(
-        file.path, io::ReadLimits{.max_text_bytes = max_stations_file_bytes});
+        file.path,
+        io::ReadContext{.limits = {.max_text_bytes = max_stations_file_bytes}});
     if (not text) {
-      report(describe(io::Error{text.error()}, file.path));
+      report(describe(text.error(), file.path));
       finish(CommandResult{.outcome = RunOutcome::failed});
       return std::nullopt;
     }

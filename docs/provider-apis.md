@@ -343,6 +343,14 @@ data was found" (HTTP 200).
 2026-11-30 23:00, and a request for December alone gave "No data was found". The app says so when
 these are missing (`view::Published`).
 
+**Six-minute water levels begin in the mid-1990s**, and neither the documentation nor the metadata
+API (`stations/{id}.json`, `details.json`, `products.json`) says when at a station. On 2026-12-29
+`water_level` had its first values in November 1994 at Honolulu, January 1995 at Boston, July 1995 at
+Seattle, December 1995 at The Battery, January 1996 at Galveston and November 1996 at Pensacola
+(looked for by month); before that it answers "No data was found", where `hourly_height` has values.
+`origyear` of `details.json` is another date: 1988 at Boston. So a run of 1992 is asked for in hourly
+heights once the six-minute request has come back empty (`view::ObservedChoice::if_none`).
+
 Chunking rule for v5: split `[begin, end]` into windows of at most 31 days (v4 used 30,
 which is safe but the next window began at the previous end, producing a duplicate
 sample v4 then skipped with `start=1`; v5 should use half-open windows

@@ -14,6 +14,11 @@ mov_add_module(
         camera_view.cpp
         civil_time.cpp
         add_data.cpp
+        add_form.cpp
+        adjusted_table.cpp
+        run_answers.cpp
+        run_form.cpp
+        run_sharing.cpp
         axis_key.cpp
         chart_facts.cpp
         compare.cpp
@@ -24,7 +29,6 @@ mov_add_module(
         decimate.cpp
         display.cpp
         export.cpp
-        fly_out.cpp
         history_limit.cpp
         in_view.cpp
         layer_choices.cpp
@@ -34,6 +38,8 @@ mov_add_module(
         mark_content.cpp
         nested_rings.cpp
         network_tree.cpp
+        observed_choice.cpp
+        pairing.cpp
         parting_box.cpp
         pick.cpp
         plot_series.cpp

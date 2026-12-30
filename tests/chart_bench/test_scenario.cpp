@@ -112,13 +112,31 @@ TEST_CASE("The predictions of a year are solid, and those of 60 days dashed",
     const Scenario& s = scenario(name);
     return view::dashes_show(
         make_series(s, 0).swing(), s.pan.value(),
-        {.width_px = width_px, .min_swing_px = view::min_dashed_swing_px});
+        {.width_px = width_px, .line_px = view::LineWidths{}.other});
   };
   CHECK_FALSE(dashed("predicted", 1280.0));
   // Alone, and with the value labels beside them.
   CHECK(dashed("dashes", 1280.0));
   CHECK(dashed("dashes", 1180.0));
   CHECK_FALSE(dashed("dashes", 1000.0));
+}
+
+TEST_CASE("The runs' scenarios have about the longest windows of their styles",
+          "[chart_bench][data]") {
+  const auto drawn = [](std::string_view name, double width_px) {
+    const Scenario& s = scenario(name);
+    const view::ShownSeries series = make_series(s, 0);
+    return view::drawn_pattern(
+        view::pattern_of(series.role(), s.line), series.swing(), s.pan.value(),
+        {.width_px = width_px, .line_px = view::LineWidths{}.other});
+  };
+  for (const auto& [name, pattern] :
+       {std::pair{"long-dashes", view::LinePattern::long_dashes},
+        std::pair{"dots", view::LinePattern::dotted}}) {
+    CAPTURE(name);
+    CHECK(drawn(name, 1180.0) == pattern);
+    CHECK(drawn(name, 1000.0) == view::LinePattern::solid);
+  }
 }
 
 TEST_CASE("The stations of a scenario share a value axis",

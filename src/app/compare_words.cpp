@@ -124,8 +124,7 @@ namespace {
     const auto ended =
         std::visit([](const auto& end) { return MemberStanding{end}; },
                    *subject.not_refreshed);
-    notes
-        << QStringLiteral("Not refreshed: %1").arg(state_text(ended, subject));
+    notes << not_refreshed_words(state_text(ended, subject));
   }
   if (subject.gone) {
     notes
@@ -142,6 +141,13 @@ namespace {
   if (not state.isEmpty()) {
     return state.contains(subject.source) ? QStringList{state}
                                           : QStringList{subject.source, state};
+  }
+  if (subject.refreshing) {
+    // Without the source: beside the peak there is no room for both.
+    return {
+        state_text(std::visit([](const auto& p) { return MemberStanding{p}; },
+                              *subject.refreshing),
+                   subject)};
   }
   QStringList parts{subject.source};
   if (const auto* const drawn = std::get_if<Drawn>(&subject.standing)) {
@@ -298,6 +304,16 @@ QString saved(core::Time fetched, const QLocale& locale, const QTimeZone& zone,
 
 QString loaded(std::size_t answered, std::size_t members) {
   return QStringLiteral("%1 of %2 loaded").arg(answered).arg(counted(members));
+}
+
+QString not_refreshed(std::size_t stations, std::size_t members) {
+  return QStringLiteral("%1 of %2 not refreshed")
+      .arg(stations)
+      .arg(counted(members));
+}
+
+QString refreshing(std::size_t stations) {
+  return QStringLiteral("Refreshing %1").arg(counted(stations));
 }
 
 QString no_chart(bool loading) {

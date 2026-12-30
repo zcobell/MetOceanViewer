@@ -29,7 +29,6 @@
 #include "mov/app/mapbox_token_check.hpp"
 #include "mov/app/netcdf_queue.hpp"
 #include "mov/app/notification_list_model.hpp"
-#include "mov/app/overlap_trial.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/query.hpp"
 #include "mov/app/quit_guard.hpp"
@@ -138,8 +137,6 @@ class AppState : public QObject {
   Q_PROPERTY(
       mov::app::StationsHere* stationsHere READ stationsHere CONSTANT FINAL)
   Q_PROPERTY(mov::app::AlsoHere* alsoHere READ alsoHere CONSTANT FINAL)
-  Q_PROPERTY(
-      mov::app::OverlapTrial* overlapTrial READ overlapTrial CONSTANT FINAL)
   Q_PROPERTY(mov::app::DisplaySetting* displaySetting READ displaySetting
                  CONSTANT FINAL)
   Q_PROPERTY(mov::app::Query* query READ query CONSTANT FINAL)
@@ -194,9 +191,6 @@ class AppState : public QObject {
     return &stations_here_;
   }
   [[nodiscard]] AlsoHere* alsoHere() noexcept { return &also_here_; }
-  [[nodiscard]] OverlapTrial* overlapTrial() noexcept {
-    return &overlap_trial_;
-  }
   [[nodiscard]] DisplaySetting* displaySetting() noexcept {
     return &display_setting_;
   }
@@ -275,7 +269,6 @@ class AppState : public QObject {
   SelectionFetch selection_fetch_;
   Details details_;
   Compare compare_;
-  OverlapTrial overlap_trial_;
   StationsHere stations_here_;
   AlsoHere also_here_;
   MapPointer map_pointer_;

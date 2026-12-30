@@ -74,7 +74,8 @@ struct CompareChartSources {
 /// members: of each Ready one the series that CompareData::standing_of draws,
 /// in slot order, in its slot's color, named after its station. A prediction
 /// that stands in for the observations a station does not have
-/// (view::is_stand_in) says so in its name: "Shell Beach (predicted)".
+/// (view::is_stand_in) says so in its name: "Shell Beach (predicted)". A
+/// project layer's lines are in its style (ProjectLayerListModel::line_style).
 ///
 /// **The chart spans** the set's range, not all that its lines have: a file's
 /// data can lie years from it (Elsewhere), and would press all the others into

@@ -148,7 +148,8 @@ struct Hits {
     return detail::from_cache<int, int>(
         network,
         detail::Cached<int>{.value = std::make_shared<const int>(7),
-                            .trail = {}},
+                            .trail = {},
+                            .arrived = {}},
         [copies = copies](int v) {
           ++*copies;
           return v;

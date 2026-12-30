@@ -191,16 +191,14 @@ struct Read {
   return core::to_vector(std::views::zip(content.series(), visible) |
                          std::views::transform([](const auto& line) {
                            const auto& [s, shown] = line;
-                           return ReadoutRow{
-                               .label = full_label(s),
-                               .color = s.color,
-                               .predicted = s.series->role() ==
-                                            view::SeriesRole::predicted,
-                               .visible = shown,
-                               .drawn = false,
-                               .state = ReadoutState::none,
-                               .text = {},
-                               .dot = std::nullopt};
+                           return ReadoutRow{.label = full_label(s),
+                                             .color = s.color,
+                                             .pattern = pattern_of(s),
+                                             .visible = shown,
+                                             .drawn = false,
+                                             .state = ReadoutState::none,
+                                             .text = {},
+                                             .dot = std::nullopt};
                          }));
 }
 

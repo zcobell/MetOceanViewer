@@ -71,7 +71,7 @@ struct StationMark {
 ///
 /// - **The selected and the hovered station** (docs/gui-design.md §5.5): a ring
 ///   source and a label each. The hovered one's is not shown while it is the
-///   selected one, or lies on it (decision 154): its label would hide the
+///   selected one, or lies on it (decision 161): its label would hide the
 ///   selected one's, which counts it.
 /// - **The compared stations** (docs/chart-design.md §7.3): one source. Every
 ///   member is marked, one whose row, network or project layer is hidden too:

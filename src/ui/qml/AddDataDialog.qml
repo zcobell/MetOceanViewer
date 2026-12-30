@@ -4,35 +4,62 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Layouts
 import MetOceanViewer.Design
 
-// The Add data dialog (docs/gui-design.md §4.9, decision 55): every file
-// of AddData's list with its kind, its status and, while it is under way,
-// Cancel and, while it runs, a bar; a file not added says why under its
-// name. It opens when AddData asks (a batch that needs the user). Closing
-// it (Done, Close, Escape) tells AddData at once, as the close starts
-// (aboutToHide), not after the exit transition: the files that ended go,
-// and a file that ends meanwhile belongs to the silent batch.
+// The Add data dialog (docs/gui-design.md §4.9, docs/phase6-design.md §2.1,
+// decisions 55 and 143): AddData's files at the left, each with where it is,
+// and at the right the pane of the one selected: what it asks, or what came of
+// it. "Add" reads that file with the options given, "Add all" every file whose
+// options are complete; both show only while a file needs options.
+//
+// It opens when AddData asks (a batch that needs the user). Closing it (Done,
+// Close, Escape) tells AddData at once, as the close starts (aboutToHide), not
+// after the exit transition: the files that ended go, and a file that ends
+// meanwhile belongs to the silent batch.
 DialogFrame {
     id: dialog
 
     required property AddData addData
+    readonly property bool asking: dialog.addData.askingCount > 0
 
     // "Add more…": the Shell opens the file chooser.
     signal addMoreRequested
+    // The same for the station file of a run.
+    signal stationFileRequested
+
+    // Adds, and puts the focus where the user goes on: the button that was
+    // pressed may be gone, or wait for the next file's options.
+    function add(button: Item, start: var) {
+        const reason = (button as Button).focusReason;
+        start();
+        if (!dialog.asking)
+            QuietFocus.give(doneButton, reason);
+        else if (!button.enabled || !button.visible)
+            QuietFocus.give(files.selectedItem(), reason);
+    }
 
     objectName: "addDataDialog"
     title: qsTr("Add data")
     subtitle: {
-        const pending = dialog.addData.pendingCount;
-        if (pending > 0)
-            return pending === 1 ? qsTr("Reading 1 file…") : qsTr("Reading %1 files…").arg(pending);
-        const added = dialog.addData.addedCount;
-        const problems = dialog.addData.problemCount;
-        return problems === 0 ? qsTr("%1 added").arg(added) : qsTr("%1 added · %2 not added or with warnings").arg(added).arg(problems);
+        const {
+            pendingCount,
+            askingCount,
+            addedCount,
+            problemCount
+        } = dialog.addData;
+        const parts = [];
+        if (pendingCount > 0)
+            parts.push(pendingCount === 1 ? qsTr("Reading 1 file…") : qsTr("Reading %1 files…").arg(pendingCount));
+        if (askingCount > 0)
+            parts.push(askingCount === 1 ? qsTr("1 file needs options") : qsTr("%1 files need options").arg(askingCount));
+        if (addedCount > 0)
+            parts.push(qsTr("%1 added").arg(addedCount));
+        if (problemCount > 0)
+            parts.push(qsTr("%1 not added or with warnings").arg(problemCount));
+        return parts.join(qsTr(" · "));
     }
     glyph: Icons.upload_file
+    bodyPadding: 0
 
     onAboutToHide: dialog.addData.closeDialog()
 
@@ -47,111 +74,77 @@ DialogFrame {
         }
     }
 
+    leadingButtons: Button {
+        objectName: "addMoreButton"
+        glyph: Icons.add
+        text: qsTr("Add more…")
+        onClicked: dialog.addMoreRequested()
+    }
     buttons: [
         Button {
-            objectName: "addMoreButton"
-            glyph: Icons.add
-            text: qsTr("Add more…")
-            onClicked: dialog.addMoreRequested()
+            id: doneButton
+
+            objectName: "doneButton"
+            variant: dialog.asking ? Button.Quiet : Button.Primary
+            text: dialog.asking ? qsTr("Close") : qsTr("Done")
+            onClicked: dialog.close()
         },
         Button {
-            objectName: "doneButton"
+            id: addAllButton
+
+            objectName: "addAllButton"
+            visible: dialog.addData.askingCount > 1
+            enabled: dialog.addData.readyCount > 0
+            text: qsTr("Add all")
+            onClicked: dialog.add(addAllButton, () => dialog.addData.addAll())
+        },
+        Button {
+            id: addButton
+
+            objectName: "addButton"
+            visible: dialog.asking
             variant: Button.Primary
-            text: qsTr("Done")
-            onClicked: dialog.close()
+            enabled: dialog.addData.selected.complete
+            text: qsTr("Add")
+            onClicked: dialog.add(addButton, () => dialog.addData.add(dialog.addData.selected.row))
         }
     ]
 
-    ColumnLayout {
-        objectName: "fileList"
-        implicitWidth: 520
-        spacing: Tokens.space3
+    Item {
+        width: parent ? parent.width : implicitWidth
+        height: parent ? parent.height : implicitHeight
+        implicitWidth: Tokens.addDataWidth
+        implicitHeight: Tokens.addDataHeight
 
-        Repeater {
-            model: dialog.addData.files
+        AddFileList {
+            id: files
 
-            delegate: ColumnLayout {
-                id: fileRow
+            objectName: "fileList"
+            anchors.left: parent.left
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            width: Tokens.fileListWidth
+            addData: dialog.addData
+        }
 
-                required property int index
-                required property string name
-                required property string kind
-                required property int status
-                required property string statusText
-                required property string message
-                required property bool pending
-                required property bool running
+        Rectangle {
+            id: divider
 
-                readonly property bool added: fileRow.status === AddFileListModel.Added
-                readonly property bool warned: fileRow.added && fileRow.message !== ""
-                readonly property bool cancelled: fileRow.status === AddFileListModel.Cancelled
+            anchors.left: files.right
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            width: Tokens.outlineWidth
+            color: Tokens.divider
+        }
 
-                objectName: `addFile${fileRow.index}`
-                Layout.fillWidth: true
-                spacing: Tokens.space1
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: Tokens.space3
-
-                    Icon {
-                        Layout.alignment: Qt.AlignTop
-                        glyph: fileRow.pending ? Icons.upload_file : fileRow.warned ? Icons.warning : fileRow.added ? Icons.check_circle : fileRow.cancelled ? Icons.close : fileRow.status === AddFileListModel.Later ? Icons.info : Icons.error
-                        filled: !fileRow.pending
-                        color: fileRow.pending || fileRow.cancelled ? Tokens.textSecondary : fileRow.warned ? Tokens.warning : fileRow.added ? Tokens.textAccent : fileRow.status === AddFileListModel.Later ? Tokens.textSecondary : Tokens.danger
-                    }
-
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: 0
-
-                        TextLabel {
-                            Layout.fillWidth: true
-                            text: fileRow.name
-                            elide: Text.ElideMiddle
-                            font.weight: Tokens.weightMedium
-                        }
-
-                        TextLabel {
-                            objectName: "statusText"
-                            Layout.fillWidth: true
-                            text: fileRow.kind === "" ? fileRow.statusText : qsTr("%1 · %2").arg(fileRow.kind).arg(fileRow.statusText)
-                            color: Tokens.textSecondary
-                            font.pixelSize: Tokens.labelSize
-                        }
-                    }
-
-                    Button {
-                        objectName: "cancelButton"
-                        visible: fileRow.pending
-                        variant: Button.Quiet
-                        text: qsTr("Cancel")
-                        Accessible.name: qsTr("Cancel %1").arg(fileRow.name)
-                        onClicked: dialog.addData.cancel(fileRow.index)
-                    }
-                }
-
-                // Running: a bar running across, as the step's own progress
-                // is not known. A file that waits (its turn on the queue, a
-                // read slot) shows none.
-                ProgressBar {
-                    objectName: "progress"
-                    visible: fileRow.running
-                    Layout.fillWidth: true
-                    indeterminate: true
-                    label: fileRow.statusText
-                }
-
-                TextLabel {
-                    objectName: "message"
-                    visible: fileRow.message !== ""
-                    Layout.fillWidth: true
-                    text: fileRow.message
-                    color: Tokens.textSecondary
-                    font.pixelSize: Tokens.labelSize
-                    wrapMode: Text.Wrap
-                }
-            }
+        AddDataPane {
+            objectName: "addDataPane"
+            anchors.left: divider.right
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            addData: dialog.addData
+            onStationFileRequested: dialog.stationFileRequested()
         }
     }
 }

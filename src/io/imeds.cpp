@@ -667,9 +667,9 @@ std::expected<Read<ImedsFile>, Error> read_imeds(
   if (ctx.stop.stop_requested()) {
     return std::unexpected{Error{Cancelled{}}};
   }
-  const auto text = read_text_file(path, ctx.limits);
+  const auto text = read_text_file(path, ctx);
   if (not text) {
-    return std::unexpected{Error{text.error()}};
+    return std::unexpected{text.error()};
   }
   return drive(*text, ctx);
 }

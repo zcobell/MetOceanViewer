@@ -16,7 +16,6 @@ namespace mov::app {
 
 class CompareSet;
 class MapCamera;
-class OverlapTrial;
 class Selection;
 class StationsHere;
 
@@ -28,7 +27,6 @@ struct MapPointerParts {
   Selection& selection;
   /// Where a tap shows the stations that lie on each other.
   StationsHere& here;
-  const OverlapTrial& trial;
 };
 
 /// The pointer over the map (docs/gui-design.md §4.1, §5.3, §5.5). The map's
@@ -83,11 +81,10 @@ class MapPointer : public QObject {
   /// Where stations lie on each other (view::stations_here), the topmost is
   /// the one picked, and a tap shows them all (StationsHere) instead: on a
   /// marker with the selected station here; with Shift, where one of them is
-  /// compared already. OverlapTrial::FirstClick shows them for every tap. The
-  /// tap whose press closed them, on one of them, does nothing more: so a tap
-  /// shows them and the next one hides them. `tapCount` is 2 for the second tap
-  /// of a double click: it never opens what the first did not, nor hides what
-  /// that opened.
+  /// compared already. The tap whose press closed them, on one of them, does
+  /// nothing more: so a tap shows them and the next one hides them. `tapCount`
+  /// is 2 for the second tap of a double click: it never opens what the first
+  /// did not, nor hides what that opened.
   ///
   /// A compared station's letter names one station, so a tap on it never means
   /// the others: it selects that station, or with Shift takes it out.
@@ -140,7 +137,6 @@ class MapPointer : public QObject {
   CompareSet& set_;
   Selection& selection_;
   StationsHere& here_;
-  const OverlapTrial& trial_;
   std::optional<view::StationRef> hovered_;
   /// The pointer's last position over the map, while it is over the map.
   std::optional<QPointF> hover_point_;

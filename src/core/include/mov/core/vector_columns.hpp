@@ -27,6 +27,8 @@ class DerivedColumn {
       std::span<const SeriesMeta> schema);
   friend TimeSeries derive(const StationTable& table, StationIndex station,
                            const DerivedColumn& column);
+  friend bool has_value(const StationTable& table, StationIndex station,
+                        const DerivedColumn& column);
 
   enum class Kind : std::uint8_t { speed, direction_from };
 
@@ -93,5 +95,10 @@ class DerivedColumn {
 /// derived_columns of the table's columns, and station.value() < table.size().
 [[nodiscard]] TimeSeries derive(const StationTable& table, StationIndex station,
                                 const DerivedColumn& column);
+
+/// Whether derive's series has a value: it stops at the first, and makes no
+/// series. The same preconditions.
+[[nodiscard]] bool has_value(const StationTable& table, StationIndex station,
+                             const DerivedColumn& column);
 
 }  // namespace mov::core

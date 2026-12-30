@@ -11,7 +11,7 @@
 #include "mov/view/view_scale.hpp"
 
 /// Whether zooming in parts stations that lie on each other
-/// (docs/gui-design.md section 5.5, decision 154).
+/// (docs/gui-design.md section 5.5, decision 161).
 namespace mov::view {
 
 /// The style zoom at which the map stops when it zooms in to stations

@@ -326,6 +326,10 @@ void append_stations(std::string& out, const SessionStations& layer,
   jt::append_string(m.member("role"),
                     words::token_of(words::role_tokens, layer.role));
   append_color(m.member("color"), layer.color);
+  if (layer.line != LineStyle::solid) {
+    jt::append_string(m.member("line"),
+                      words::token_of(words::line_tokens, layer.line));
+  }
   append_ms(m.member("time_shift_ms"), layer.settings.later());
   append_array(m.member("columns"),
                std::views::zip(table.schema(), layer.settings.columns()),

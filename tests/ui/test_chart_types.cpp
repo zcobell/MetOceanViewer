@@ -5,6 +5,7 @@
 // surface its size as a JavaScript object, and reads a frame through the
 // roles, the values and the markers.
 
+#include <QList>
 #include <QMetaObject>
 #include <QObject>
 #include <QString>
@@ -34,6 +35,7 @@
 #include "mov/test/quick_harness.hpp"
 #include "mov/view/chart_span.hpp"
 #include "mov/view/compare_slot.hpp"
+#include "mov/view/line_style.hpp"
 #include "mov/view/series_display.hpp"
 #include "mov/view/station_ref.hpp"
 #include "mov/view/zone_offsets.hpp"
@@ -138,6 +140,17 @@ TEST_CASE("QML reads a chart through its registered types",
   CHECK(probe.property("description")
             .toString()
             .startsWith(QStringLiteral("Observed from 0.0")));
+
+  // The names that QML has for view's enumerators.
+  CHECK(probe.property("linePatterns").value<QList<int>>() ==
+        QList<int>{static_cast<int>(view::LinePattern::solid),
+                   static_cast<int>(view::LinePattern::short_dashes),
+                   static_cast<int>(view::LinePattern::long_dashes),
+                   static_cast<int>(view::LinePattern::dotted)});
+  CHECK(probe.property("lineStyles").value<QList<int>>() ==
+        QList<int>{static_cast<int>(view::LineStyle::solid),
+                   static_cast<int>(view::LineStyle::long_dashes),
+                   static_cast<int>(view::LineStyle::dotted)});
 
   CHECK(probe.property("letterCount") == 0);
   chart.set_content(a_day(mov::test::must(view::CompareSlot::make(1))),

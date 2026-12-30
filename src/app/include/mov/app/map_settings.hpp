@@ -120,16 +120,22 @@ class MapSettings : public ToastSource {
   Q_PROPERTY(QString tileCacheSize READ tileCacheSize CONSTANT FINAL)
   /// Where the station sprites are written (§5.5).
   Q_PROPERTY(QString spriteDirectory READ spriteDirectory CONSTANT FINAL)
-  /// Every basemap's name, in the table's order: the map's basemap picker
-  /// (§5.6) lists them after "Follow the theme".
+  /// The names of the styles to choose among (view::map_styles): the map's
+  /// menu of them (§5.6) lists them after "Follow the theme".
   Q_PROPERTY(QStringList basemapNames READ basemapNames CONSTANT FINAL)
-  /// The rows of basemapNames at which a service's basemaps start
-  /// (view::starts_service): the picker sets them apart there.
+  /// The rows of basemapNames at which a service's styles start
+  /// (view::starts_service): the menu sets them apart there.
   Q_PROPERTY(QList<int> serviceRows READ serviceRows CONSTANT FINAL)
-  /// The basemap the user picked (`map/basemap`): its row of basemapNames,
-  /// or -1 while the basemap follows the theme (QML's currentIndex
-  /// convention for "none").
+  /// The row of basemapNames that is Satellite's (view::satellite_row), whose
+  /// labels satelliteLabels turns on and off.
+  Q_PROPERTY(int satelliteRow READ satelliteRow CONSTANT FINAL)
+  /// The style the user picked (`map/basemap`): its row of basemapNames, or -1
+  /// while the map follows the theme (QML's currentIndex convention for
+  /// "none").
   Q_PROPERTY(int chosenIndex READ chosenIndex NOTIFY choiceChanged FINAL)
+  /// Whether Satellite has labels (decision 162), chosen now or not.
+  Q_PROPERTY(bool satelliteLabels READ satelliteLabels WRITE setSatelliteLabels
+                 NOTIFY satelliteLabelsChanged FINAL)
 
  public:
   /// view::BasemapService, for QML; in its order.
@@ -162,9 +168,12 @@ class MapSettings : public ToastSource {
   /// theme; basemapChanged() follows if the shown basemap changes. A pick
   /// that cannot be shown says why, each time.
   void choose(std::optional<view::Basemap> basemap);
-  /// choose() for QML: row `index` of basemapNames, or the theme's for -1.
-  /// Any other index is ignored.
+  /// choose() for the pickers: row `index` of basemapNames, or the theme's for
+  /// -1. Satellite comes with its labels as satelliteLabels says. Any other
+  /// index is ignored.
   Q_INVOKABLE void chooseIndex(int index);
+  /// Stores whether Satellite has labels; the map changes if it shows it.
+  void setSatelliteLabels(bool on);
   /// choose(none): the basemap follows the theme.
   Q_INVOKABLE void followTheme();
 
@@ -189,14 +198,18 @@ class MapSettings : public ToastSource {
   [[nodiscard]] QString spriteDirectory() const { return sprite_dir_; }
   [[nodiscard]] static QStringList basemapNames();
   [[nodiscard]] static QList<int> serviceRows();
+  [[nodiscard]] static int satelliteRow() noexcept;
   [[nodiscard]] int chosenIndex() const noexcept;
+  [[nodiscard]] bool satelliteLabels() const noexcept;
 
   void act(ActionId id, RequestGeneration generation) override;
 
  Q_SIGNALS:
   void basemapChanged();
-  /// The user's pick changed (chosenIndex).
+  /// The user's pick changed: another style, or Satellite with labels for
+  /// Satellite without.
   void choiceChanged();
+  void satelliteLabelsChanged();
   void mapboxTokenChanged();
   void fallbackChanged();
   void basemapSettledChanged();
@@ -205,6 +218,8 @@ class MapSettings : public ToastSource {
   void settingsRequested();
 
  private:
+  /// Stores the user's choice; one that cannot be shown says why.
+  void store(view::BasemapChoice choice);
   /// Resolves the basemap again from the store, the theme and the token.
   void on_inputs_changed();
   /// The user's pick is a basemap whose service needs a token.
@@ -226,7 +241,7 @@ class MapSettings : public ToastSource {
   view::Basemap shown_;
   /// shown_'s map type in the theme (mapTypeIndex).
   int map_type_;
-  std::optional<view::Basemap> chosen_;
+  view::BasemapChoice choice_;
   QString mapbox_token_;
   QString tile_cache_dir_;
   QString tile_cache_size_;

@@ -105,6 +105,7 @@ mov_add_test(
         test_files_to_open.cpp
         test_default_font.cpp
         test_plain_text_check.cpp
+        test_quiet_focus.cpp
         test_text_controls.cpp
         test_tokens.cpp
         test_about_dialog.cpp
@@ -142,6 +143,7 @@ mov_add_test(
         test_shell.cpp
         test_shell_commands.cpp
         test_add_data_drop.cpp
+        test_add_data_dialog.cpp
         test_settings_dialog.cpp
         test_network_tree.cpp
         test_toggle.cpp

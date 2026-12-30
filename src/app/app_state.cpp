@@ -151,8 +151,7 @@ AppState::AppState(AppStateServices services)
                     .stations = stations(),
                     .compared = compare_.set(),
                     .selection = selection_,
-                    .here = stations_here_,
-                    .trial = overlap_trial_}},
+                    .here = stations_here_}},
       map_marks_{selection_, map_pointer_, compare_.set(), stations(),
                  map_camera_},
       export_{{.station = station_source(details_, stations()),
@@ -195,7 +194,7 @@ AppState::AppState(AppStateServices services)
       shift_form_{project_layers_, display_setting_},
       units_form_{project_layers_},
       add_data_{services.netcdf, project_layers_, notifications_,
-                services.timer_source} {
+                services.timer_source, display_setting_} {
   connect_parts(services);
 }
 

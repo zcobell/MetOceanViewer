@@ -63,7 +63,7 @@ namespace {
 /// compared: the chart's flags follow the set's by themselves.
 [[nodiscard]] bool same_line(const ChartSeries& a, const ChartSeries& b) {
   return a.series == b.series and a.owner == b.owner and a.color == b.color and
-         a.label == b.label;
+         a.label == b.label and a.line == b.line;
 }
 
 }  // namespace
@@ -102,6 +102,9 @@ CompareChartFeed::CompareChartFeed(CompareChartSources sources,
   QObject::connect(&sources_.display, &DisplaySetting::changed, this,
                    &CompareChartFeed::follow);
   QObject::connect(&sources_.stations.catalogs, &StationLayers::installed, this,
+                   &CompareChartFeed::follow);
+  QObject::connect(&sources_.stations.projects,
+                   &ProjectLayerListModel::lineStyleChanged, this,
                    &CompareChartFeed::follow);
   QObject::connect(&chart_, &Chart::visibilityChanged, this,
                    &CompareChartFeed::show_in_set);
@@ -221,9 +224,10 @@ std::vector<ChartSeries> CompareChartFeed::held_lines() const {
     if (state == nullptr or not std::holds_alternative<Ready>(*state)) {
       return std::optional<ChartSeries>{};
     }
-    // Hidden or shown since the line was made.
+    // Hidden, shown or drawn in another style since the line was made.
     std::optional same{line};
     same->starts_visible = member->shown;
+    same->line = sources_.stations.projects.line_style(line.owner);
     return same;
   };
   return core::filter_map(chart_.content().series(), held);
@@ -246,8 +250,9 @@ std::optional<ChartSeries> CompareChartFeed::line_of(
       .label = label_of(facts_of(sources_.stations, station).name,
                         *drawn->series, measure_),
       .starts_visible = member.shown,
-      .debut = landed != landed_.end() ? std::optional{landed->debut}
-                                       : std::nullopt};
+      .debut =
+          landed != landed_.end() ? std::optional{landed->debut} : std::nullopt,
+      .line = sources_.stations.projects.line_style(station)};
 }
 
 bool CompareChartFeed::units_are_changing() const {

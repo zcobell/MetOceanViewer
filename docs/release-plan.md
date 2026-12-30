@@ -84,9 +84,35 @@ job has to move to `macos-26` before then.
    complete; the draft stays unpublished meanwhile.
 4. The owner installs the DMG and the Windows installer from the draft, and publishes the beta or
    deletes it.
-5. At 5.0.0: protect `v*` tags, make v5 the default branch, tag, test the draft, publish.
+5. Clean the branch and merge it into `master` (§7).
+6. At 5.0.0: protect `v*` tags, tag, test the draft, publish.
 
-## 7. For the owner to decide
+## 7. Before the merge into `master` (owner, 2026-12-29)
+
+`master` gets a short history of logical commits, without the working documents and without
+decisions made and undone. On 2026-12-29 `v5` is 1,237 commits ahead of it, 353 of them merges.
+
+1. Wait until every open branch is merged and the owner has tested the application.
+2. **Documents.** What a user or a contributor needs stays, shortened: the command line, the file
+   formats and their schemas, building, packaging, adding a network, and the README (decision 168).
+   Every plan, design, research note and decision goes, with `CLAUDE.md` and `.claude/`, and with a
+   private copy for the owner. About 950 files of code, tests and scripts cite them, or a numbered decision, in about
+   2,200 lines. Each such comment gives its reason in its own words or goes. Some
+   tests read the JSON schemas and the worked examples of the format pages, so whatever goes takes its
+   test along or moves the file beside the test.
+3. **History.** Make a new branch from `master` and build it up in some 15 to 25 commits: tooling,
+   core, I/O, fetching, providers, command line, view, application, user interface, packaging,
+   removal of v4. The last commit's files must equal those of the cleaned `v5` exactly
+   (`git diff` empty), and its whole test suite passes. Each commit configures and builds.
+4. Keep the old history as a bundle outside GitHub, and compare once more before anything on GitHub
+   is replaced or deleted. That step needs the owner's word. GitHub may still show an old
+   commit to someone who has its hash.
+5. Merge the new branch into `master` without squashing it further.
+
+From now on, comments in new code give their reason and cite no document or decision number, so
+that step 2 does not grow.
+
+## 8. For the owner to decide
 
 1. The tag first and a draft to publish (§2), or everything public without a last look.
 2. Betas before 5.0.0, and whether others may see them.

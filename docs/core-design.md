@@ -989,7 +989,8 @@ The definitions and their reasons are in `docs/phase6-design.md` §3.2 and §3.3
 contracts in the header. What neither says:
 
 - **One checked pair.** `ObsVsModel::make({.observed, .modeled}, in)` is the only way to a
-  pair: one quantity (by token: a gust is not a wind speed), no direction, two units that
+  pair: one quantity (by token: a gust is not a wind speed), or the predicted tide as the
+  observed side of a modeled water level (plan decision 160); no direction, two units that
   convert, and for a level two stated, equal datums, neither of them STND. `comparable` asks
   that of the metadata alone, before anything is copied or converted. `matched` and `peaks`
   take the pair, so neither has a unit or a datum to refuse, and a peak cannot be worked out

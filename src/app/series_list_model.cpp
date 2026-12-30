@@ -82,8 +82,8 @@ QVariant SeriesListModel::data(const QModelIndex& index, int role) const {
       return QVariant::fromValue(shown.color);
     case VisibleRole:
       return bool{chart_->visibility()[row]};
-    case PredictedRole:
-      return shown.series->role() == view::SeriesRole::predicted;
+    case PatternRole:
+      return static_cast<int>(pattern_of(shown));
     default:
       return {};
   }
@@ -92,7 +92,7 @@ QVariant SeriesListModel::data(const QModelIndex& index, int role) const {
 QHash<int, QByteArray> SeriesListModel::roleNames() const {
   return {{LabelRole, "label"},   {UnitRole, "unit"},
           {DatumRole, "datum"},   {ColorRole, "seriesColor"},
-          {VisibleRole, "shown"}, {PredictedRole, "predicted"}};
+          {VisibleRole, "shown"}, {PatternRole, "linePattern"}};
 }
 
 // ---- StatListModel ----

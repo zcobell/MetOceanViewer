@@ -19,6 +19,7 @@
 #include "mov/app/chart_color.hpp"
 #include "mov/app/chart_content.hpp"
 #include "mov/core/time.hpp"
+#include "mov/view/dash.hpp"
 #include "mov/view/viewport.hpp"
 
 /// The chart laid out as an image or a page (docs/chart-design.md §6.1,
@@ -66,8 +67,8 @@ struct PictureCurves {
   ChartColor color;
   /// The observed series, drawn wider than the others.
   bool observed;
-  /// The predicted series, while its dashes can be seen (SeriesLines::dashed).
-  bool dashed;
+  /// As SeriesLines::pattern.
+  view::LinePattern pattern;
   QList<QList<QPointF>> lines;
   QList<QPointF> markers;
 };
@@ -75,8 +76,7 @@ struct PictureCurves {
 /// A series' mark in the legend, beside its name.
 struct PictureSwatch {
   enum class Shape : std::uint8_t {
-    line,    ///< across the middle of the box
-    dashes,  ///< the same, dashed
+    line,  ///< across the middle of the box, in `pattern`
     /// The whole box: for the series of a pane that has a line too dense to
     /// follow (SeriesLines::dense). There lines are bands of color, and in
     /// print without color of gray, whose tone a block shows better than a
@@ -88,6 +88,9 @@ struct PictureSwatch {
   /// As PictureCurves::observed.
   bool observed;
   Shape shape;
+  /// As the series' line is drawn in this picture: solid where that is too
+  /// dense for its own.
+  view::LinePattern pattern;
 };
 
 /// A compared station's letter on a disc view::letter_disc_px wide, right of
@@ -147,9 +150,9 @@ struct PictureInputs {
   double max_height;
   /// Device units per inch: logical_dpi is one per logical pixel.
   double dpi;
-  /// The least width of a dashed line's swing time (view::DashScale), in
-  /// logical pixels.
-  double min_dashed_swing_px;
+  /// How wide the painter draws the lines, in logical pixels: whether a line
+  /// has its pattern depends on it (view::drawn_pattern).
+  view::LineWidths line_widths;
   /// The title, and the lines of the title block under it; then the line at
   /// the picture's foot. One wider than the picture ends in "…".
   QString title;

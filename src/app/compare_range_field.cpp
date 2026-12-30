@@ -16,6 +16,7 @@
 #include "mov/app/clock.hpp"
 #include "mov/app/compare_data.hpp"
 #include "mov/app/compare_set.hpp"
+#include "mov/app/details_words.hpp"
 #include "mov/app/display_setting.hpp"
 #include "mov/app/query.hpp"
 #include "mov/app/range_field.hpp"
@@ -100,8 +101,7 @@ QString CompareRangeField::rangeNote() const {
                            [](const auto& m) { return m.has_value(); })) {
     return QStringLiteral("Add a station to compare first");
   }
-  return set_->any_fetched() ? QString{}
-                             : QStringLiteral("The data come from a file");
+  return set_->any_fetched() ? QString{} : data_from_a_file();
 }
 
 QString CompareRangeField::historyNote() const {

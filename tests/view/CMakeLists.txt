@@ -12,6 +12,9 @@ mov_add_test(
     mov_view_tests
     SOURCES
         test_add_data.cpp
+        test_add_form.cpp
+        test_adjusted_table.cpp
+        test_run_form.cpp
         test_axis_key.cpp
         test_camera_position.cpp
         test_camera_view.cpp
@@ -27,7 +30,6 @@ mov_add_test(
         test_decimate.cpp
         test_display.cpp
         test_export.cpp
-        test_fly_out.cpp
         test_frosting.cpp
         test_history_limit.cpp
         test_menu_rows.cpp
@@ -38,6 +40,9 @@ mov_add_test(
         test_network_tree.cpp
         test_type_states.cpp
         test_min_max_index.cpp
+        test_observed_choice.cpp
+        test_pairing.cpp
+        test_pairing_snapshot.cpp
         test_pick.cpp
         test_plot_series.cpp
         test_project_payload.cpp
@@ -78,11 +83,13 @@ mov_add_test(
         test_compare_slot_constexpr.cpp
         test_coops_product_menu_constexpr.cpp
         test_dash_constexpr.cpp
+        test_line_style_constexpr.cpp
         test_export_constexpr.cpp
         test_frosting_constexpr.cpp
         test_layer_id_constexpr.cpp
         test_marker_constexpr.cpp
         test_network_table_constexpr.cpp
+        test_observed_choice_constexpr.cpp
         test_palette_constexpr.cpp
         test_plot_series_constexpr.cpp
         test_query_menus_constexpr.cpp
@@ -91,6 +98,7 @@ mov_add_test(
         test_state_keys_constexpr.cpp
         test_station_layer_constexpr.cpp
         test_tick_space_constexpr.cpp
+        test_time_amount_constexpr.cpp
         test_time_span_constexpr.cpp
         test_time_steps_constexpr.cpp
         test_type_visibility_constexpr.cpp

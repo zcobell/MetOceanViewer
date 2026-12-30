@@ -297,6 +297,7 @@ TEST_CASE("legacy session: variables of another type or shape are left out",
              Case{"timeseries_xshift", NC_CHAR, LegacySetting::time_shift},
              Case{"timeseries_units", NC_UINT, LegacySetting::multiplier},
              Case{"timeseries_checkState", NC_UBYTE, LegacySetting::shown},
+             Case{"timeseries_linestyle", NC_STRING, LegacySetting::line_style},
              Case{"timeseries_dflowvar", NC_INT,
                   LegacySetting::dflow_variable}}) {
       INFO(name);

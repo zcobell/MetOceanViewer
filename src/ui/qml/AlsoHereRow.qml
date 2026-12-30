@@ -5,7 +5,7 @@ import QtQuick
 import QtQuick.Layouts
 import MetOceanViewer.Design
 
-// Details' "Also here" (docs/gui-design.md §4.7, decision 154): the other
+// Details' "Also here" (docs/gui-design.md §4.7, decision 161): the other
 // stations at the selected one's place. One of them is on the button, which
 // selects it; of more it says how many and opens the list of them. Its user
 // hides it while there is none.

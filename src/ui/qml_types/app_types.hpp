@@ -40,7 +40,6 @@
 #include "mov/app/display_setting.hpp"
 #include "mov/app/export.hpp"
 #include "mov/app/first_run.hpp"
-#include "mov/app/fly_out_layout.hpp"
 #include "mov/app/geo_point.hpp"
 #include "mov/app/layer_color.hpp"
 #include "mov/app/layer_key.hpp"
@@ -50,16 +49,18 @@
 #include "mov/app/map_scale.hpp"
 #include "mov/app/map_settings.hpp"
 #include "mov/app/mapbox_setting.hpp"
+#include "mov/app/marks_options.hpp"
 #include "mov/app/menu_list_model.hpp"
 #include "mov/app/network_tree_list_model.hpp"
 #include "mov/app/notification_list_model.hpp"
-#include "mov/app/overlap_trial.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/query.hpp"
 #include "mov/app/quit_guard.hpp"
 #include "mov/app/range_field.hpp"
 #include "mov/app/release_check.hpp"
+#include "mov/app/run_options.hpp"
 #include "mov/app/saved_stations.hpp"
+#include "mov/app/selected_file.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/series_list_model.hpp"
 #include "mov/app/settings_page.hpp"
@@ -215,21 +216,6 @@ struct StationChoicesForeign {
   Q_GADGET
   QML_FOREIGN(mov::app::StationChoices)
   QML_NAMED_ELEMENT(StationChoices)
-  QML_UNCREATABLE("Created by the composition")
-};
-
-/// Where the fly-out's discs stand (StationsHere::flyOut).
-struct FlyOutLayoutForeign {
-  Q_GADGET
-  QML_FOREIGN(mov::app::FlyOutLayout)
-  QML_VALUE_TYPE(flyOutLayout)
-};
-
-/// The trial's choices (decision 154; AppState::overlapTrial).
-struct OverlapTrialForeign {
-  Q_GADGET
-  QML_FOREIGN(mov::app::OverlapTrial)
-  QML_NAMED_ELEMENT(OverlapTrial)
   QML_UNCREATABLE("Created by the composition")
 };
 
@@ -460,6 +446,27 @@ struct AddFileListModelForeign {
   Q_GADGET
   QML_FOREIGN(mov::app::AddFileListModel)
   QML_NAMED_ELEMENT(AddFileListModel)
+  QML_UNCREATABLE("Created by the composition")
+};
+
+/// The file that Add data's pane shows, and what it asks of a file of marks.
+struct SelectedFileForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::SelectedFile)
+  QML_NAMED_ELEMENT(SelectedFile)
+  QML_UNCREATABLE("Created by the composition")
+};
+struct MarksOptionsForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::MarksOptions)
+  QML_NAMED_ELEMENT(MarksOptions)
+  QML_UNCREATABLE("Created by the composition")
+};
+/// What it asks of an output of ADCIRC.
+struct RunOptionsForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::RunOptions)
+  QML_NAMED_ELEMENT(RunOptions)
   QML_UNCREATABLE("Created by the composition")
 };
 

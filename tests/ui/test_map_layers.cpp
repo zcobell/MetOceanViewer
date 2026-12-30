@@ -95,7 +95,6 @@
 #include "mov/app/mapbox_setting.hpp"
 #include "mov/app/netcdf_queue.hpp"
 #include "mov/app/notification_list_model.hpp"
-#include "mov/app/overlap_trial.hpp"
 #include "mov/app/project_layer.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/provider_layer.hpp"
@@ -1391,12 +1390,18 @@ TEST_CASE("One map shows each of Mapbox's styles in turn",
   CHECK(shows_gauge_on(mapbox_outdoors_background, "styles-outdoors.png"));
   CHECK(imagery::attribution_of(*attribution) == street_links);
 
-  // From a vector style to a raster one.
+  // From a vector style to a raster one; then the labels alone (decision
+  // 162): the camera stays.
+  settings.chooseIndex(mov::app::MapSettings::satelliteRow());
+  CHECK(settings.shown() == mov::view::Basemap::mapbox_satellite_streets);
   for (const auto basemap : {mov::view::Basemap::mapbox_satellite,
                              mov::view::Basemap::mapbox_satellite_streets}) {
-    INFO(mov::view::info(basemap).name);
-    settings.choose(basemap);
+    INFO(mov::view::info(basemap).setting_value);
     const bool roads = basemap == mov::view::Basemap::mapbox_satellite_streets;
+    const auto centre = rig.map().property("center").value<QGeoCoordinate>();
+    settings.setSatelliteLabels(roads);
+    CHECK(settings.shown() == basemap);
+    CHECK(rig.map().property("center").value<QGeoCoordinate>() == centre);
     for (const auto theme : {mov::app::Appearance::Theme::Light,
                              mov::app::Appearance::Theme::Dark}) {
       rig.state().appearance()->setTheme(theme);
@@ -2615,13 +2620,11 @@ TEST_CASE("The highlighted member's marks lie over a neighbor's",
   }
 }
 
-// Decision 154: a second click on Pilottown's gauge shows the two stations
-// there, under the label's pill as a list or fanned out; the one chosen is
-// then drawn on top.
+// Decision 161: a second click on Pilottown's gauge shows the two stations
+// there; the one chosen is then drawn on top.
 TEST_CASE("Pilottown's two stations can both be picked on the map",
           "[map-layers][here]") {
   mov::test::require_maplibre_provider();
-  using Version = mov::app::OverlapTrial::Version;
   MapRig rig;
   const auto gauge = compare::ref<compare::Coops>("8760721");
   const auto twin = compare::ref<compare::Ndbc>("PILL1");
@@ -2629,57 +2632,46 @@ TEST_CASE("Pilottown's two stations can both be picked on the map",
   // Left of where Details opens.
   const QPointF at{520, 400};
   rig.look_at(where, dot_zoom, at);
-  mov::app::Selection& selection = *rig.state().selection();
+  const mov::app::Selection& selection = *rig.state().selection();
   const mov::app::StationsHere& here = *rig.state().stationsHere();
-  for (const Version version : {Version::List, Version::FlyOut}) {
-    INFO("version " << static_cast<int>(version));
-    rig.state().overlapTrial()->setVersion(version);
-    selection.clear();
-    REQUIRE(rig.wait_for_frame(
-        [&](const QImage& frame) {
-          return count_near(frame, rig.pixel_of(where), dot_half,
-                            rig.token("coops")) >= 9;
-        },
-        "here-before.png"));
-    rig.click_at(rig.scene_of(where));
-    CHECK(selection.current() == gauge);
-    CHECK_FALSE(here.isOpen());
-    CHECK(rig.state().mapMarks()->selected().more == 1);
-    rig.click_at(rig.scene_of(where));
-    REQUIRE(here.isOpen());
-    CHECK(rig.wait_for_settled_frames(20s));
-    // Still open: the map did not move, though Details grew.
-    REQUIRE(here.isOpen());
-    CHECK(std::abs(rig.scene_of(where).x() - at.x()) < 1);
-    rig.state().stationsHere()->choose(1);
-    CHECK(selection.current() == twin);
-    CHECK_FALSE(here.isOpen());
-    CHECK(rig.wait_for_frame(
-        [&](const QImage& frame) {
-          return count_near(frame, rig.pixel_of(where), dot_half,
-                            rig.token("ndbc")) >= 9;
-        },
-        "here-on-top.png"));
-  }
-  // The map's own move closes them.
-  selection.clear();
-  rig.state().overlapTrial()->setOpensOn(
-      mov::app::OverlapTrial::OpensOn::FirstClick);
+  REQUIRE(rig.wait_for_frame(
+      [&](const QImage& frame) {
+        return count_near(frame, rig.pixel_of(where), dot_half,
+                          rig.token("coops")) >= 9;
+      },
+      "here-before.png"));
+  rig.click_at(rig.scene_of(where));
+  CHECK(selection.current() == gauge);
+  CHECK_FALSE(here.isOpen());
+  CHECK(rig.state().mapMarks()->selected().more == 1);
   rig.click_at(rig.scene_of(where));
   REQUIRE(here.isOpen());
-  CHECK_FALSE(selection.active());
+  CHECK(rig.wait_for_settled_frames(20s));
+  // Still open: the map did not move, though Details grew.
+  REQUIRE(here.isOpen());
+  CHECK(std::abs(rig.scene_of(where).x() - at.x()) < 1);
+  rig.state().stationsHere()->choose(1);
+  CHECK(selection.current() == twin);
+  CHECK_FALSE(here.isOpen());
+  CHECK(rig.wait_for_frame(
+      [&](const QImage& frame) {
+        return count_near(frame, rig.pixel_of(where), dot_half,
+                          rig.token("ndbc")) >= 9;
+      },
+      "here-on-top.png"));
+  // The map's own move closes them.
+  rig.click_at(rig.scene_of(where));
+  REQUIRE(here.isOpen());
   rig.look_at(where, dot_zoom + 0.5);
   CHECK(mov::test::drive_until([&] { return not here.isOpen(); }, 5s));
 }
 
-// For a human to look at: both versions of decision 154's trial at Pilottown
-// (2 stations), Fort Morgan (5) and Tampa (36), light and dark, at 1280 x 800
-// and 960 x 600, on OpenFreeMap's basemaps (network, so hidden). Saves
-// here-<place>-<version>-<theme>-<size>.png.
+// For a human to look at: the list at Pilottown (2 stations), Fort Morgan (5)
+// and Tampa (36), light and dark, at 1280 x 800 and 960 x 600, on OpenFreeMap's
+// basemaps (network, so hidden). Saves here-<place>-<theme>-<size>.png.
 TEST_CASE("Screenshots of the stations on top of each other",
           "[.][screenshot][here-screenshot]") {
   mov::test::require_maplibre_provider();
-  using mov::app::OverlapTrial;
   using Theme = mov::app::Appearance::Theme;
   MapRig rig{{.real_basemaps = true, .answer = mov::test::providers::answer}};
   struct Place {
@@ -2703,38 +2695,33 @@ TEST_CASE("Screenshots of the stations on top of each other",
            {Place{.name = "pilottown", .station = "8760721", .zoom_level = 9},
             Place{.name = "5", .station = "8734383", .zoom_level = 5.1},
             Place{.name = "36", .station = "8726674", .zoom_level = 5.1}}) {
-        for (const auto version :
-             {OverlapTrial::Version::List, OverlapTrial::Version::FlyOut}) {
-          const bool list = version == OverlapTrial::Version::List;
-          const std::string name = std::format(
-              "here-{}-{}-{}-{}x{}", place.name, list ? "list" : "flyout",
-              dark ? "dark" : "light", size.width, size.height);
-          INFO(name);
-          rig.state().overlapTrial()->setVersion(version);
-          const auto station = compare::ref<compare::Coops>(place.station);
-          rig.look_at(compare::place_of(rig, station), place.zoom_level,
-                      {size.width * 0.33, size.height * 0.45});
-          selection.select(station);
-          CHECK(mov::test::drive_until(
-              [&] {
-                // Failed is an answer too: the recorded ones have no wind.
-                const auto kind = rig.state().details()->kind();
-                return kind == mov::app::Details::Kind::Ready or
-                       kind == mov::app::Details::Kind::Failed;
-              },
-              30s));
-          CHECK(rig.wait_for_settled_frames(15s));
-          rig.state().stationsHere()->toggleSelected();
-          CHECK(rig.state().stationsHere()->isOpen());
-          if (not rig.wait_for_settled_frames(15s)) {
-            WARN("The map was still changing after 15 s");
-          }
-          WARN("Screenshot: " << MapRig::save(rig.window().grabWindow(),
-                                              (name + ".png").c_str())
-                                     .toStdString());
-          rig.state().stationsHere()->close();
-          selection.clear();
+        const std::string name =
+            std::format("here-{}-{}-{}x{}", place.name, dark ? "dark" : "light",
+                        size.width, size.height);
+        INFO(name);
+        const auto station = compare::ref<compare::Coops>(place.station);
+        rig.look_at(compare::place_of(rig, station), place.zoom_level,
+                    {size.width * 0.33, size.height * 0.45});
+        selection.select(station);
+        CHECK(mov::test::drive_until(
+            [&] {
+              // Failed is an answer too: the recorded ones have no wind.
+              const auto kind = rig.state().details()->kind();
+              return kind == mov::app::Details::Kind::Ready or
+                     kind == mov::app::Details::Kind::Failed;
+            },
+            30s));
+        CHECK(rig.wait_for_settled_frames(15s));
+        rig.state().stationsHere()->toggleSelected();
+        CHECK(rig.state().stationsHere()->isOpen());
+        if (not rig.wait_for_settled_frames(15s)) {
+          WARN("The map was still changing after 15 s");
         }
+        WARN("Screenshot: " << MapRig::save(rig.window().grabWindow(),
+                                            (name + ".png").c_str())
+                                   .toStdString());
+        rig.state().stationsHere()->close();
+        selection.clear();
       }
     }
   }
@@ -3058,7 +3045,7 @@ QQuickItem* shown_item(const QQuickItem& within, const QString& name) {
 
 // For review: the menu of a project layer and the dialogs it opens
 // (docs/phase6-design.md §2.1), as layer-<what>-<size>-<light|dark>.png.
-// Hidden: 28 pictures; run it by name.
+// Hidden: 36 pictures; run it by name.
 TEST_CASE("Screenshots of a project layer's menu and dialogs",
           "[.][screenshot][layer-screenshot]") {
   mov::test::require_maplibre_provider();
@@ -3140,6 +3127,12 @@ TEST_CASE("Screenshots of a project layer's menu and dialogs",
       open(*colors);
       shoot("colors");
       close(*colors);
+      auto* const lines = menu->findChild<QObject*>("lineStyleMenu");
+      REQUIRE(lines != nullptr);
+      REQUIRE(menu->setProperty("currentIndex", 2));
+      open(*lines);
+      shoot("line-styles");
+      close(*lines);
       close(*menu);
       for (const auto& [name, what] : {std::pair{"shiftDialog", "shift"},
                                        std::pair{"unitsDialog", "units"}}) {
@@ -3151,6 +3144,11 @@ TEST_CASE("Screenshots of a project layer's menu and dialogs",
         shoot(what);
         if (std::string_view{what} == "shift") {
           rig.state().shiftForm()->setOnAnotherDatum(true);
+          rig.state().shiftForm()->setAmount(QStringLiteral("0.12"));
+          rig.state().shiftForm()->setDatumIndex(0);
+          rig.state().shiftForm()->setLater(QStringLiteral("-90"));
+          rig.state().shiftForm()->setLaterUnit(1);
+          shoot("shift-filled");
           rig.state().shiftForm()->setAmount(QStringLiteral("0.12 m"));
           shoot("shift-problem");
         } else {
@@ -3395,12 +3393,13 @@ TEST_CASE("Screenshots of the satellite style and the pickers",
                                       Q_ARG(QString, QStringLiteral("map"))));
     REQUIRE(mov::test::drive_until(
         [&] { return settings->property("opened").toBool(); }, 10s));
+    shoot(theme + "-settings");
     auto* const picker =
         rig.window().findChild<QQuickItem*>(QStringLiteral("basemapPicker"));
     REQUIRE(picker != nullptr);
     rig.click_at(
         picker->mapToScene(QPointF{picker->width() / 2, picker->height() / 2}));
-    shoot(theme + "-settings");
+    shoot(theme + "-settings-picker");
     REQUIRE(QMetaObject::invokeMethod(settings, "close"));
     REQUIRE(mov::test::drive_until(
         [&] { return not settings->property("visible").toBool(); }, 10s));

@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <type_traits>
@@ -189,8 +190,7 @@ CompareData::CompareData(CompareDataSources sources, FetchProviders providers,
       clock_{&clock},
       timers_{&timers},
       turn_timer_{timers.make_timer([this] { run_turn(); })},
-      settle_timer_{
-          timers.make_timer([this] { settle(SettledBy::fetch_range); })} {
+      settle_timer_{timers.make_timer([this] { settle(); })} {
   QObject::connect(set_, &CompareSet::added, this, &CompareData::on_added);
   QObject::connect(set_, &CompareSet::removed, this,
                    [this](const Member& member) { on_removed(member.id); });
@@ -203,7 +203,6 @@ CompareData::CompareData(CompareDataSources sources, FetchProviders providers,
   // Another session's instants. What is shown stays until the set changes.
   QObject::connect(saved_, &SavedAnswers::replaced, this, [this] {
     session_range_.reset();
-    leaving_session_ = false;
     past_session_.clear();
   });
   for (const auto& member : set_->members()) {
@@ -249,6 +248,18 @@ const Unanswered* CompareData::not_refreshed(MemberId id) const {
                                                    : nullptr;
 }
 
+const OnItsWay* CompareData::refreshing(MemberId id) const {
+  const auto it = entries_.find(id);
+  return it != entries_.end() and it->second.refresh
+             ? &it->second.refresh->progress
+             : nullptr;
+}
+
+bool CompareData::takes_cancel(MemberId id) const {
+  const MemberState* const s = state(id);
+  return s != nullptr and (can_cancel(*s) or refreshing(id) != nullptr);
+}
+
 bool CompareData::takes_retry(MemberId id) const {
   const MemberState* const s = state(id);
   return s != nullptr and (can_retry(*s) or not_refreshed(id) != nullptr);
@@ -290,11 +301,11 @@ void CompareData::on_added(const Member& member) {
   entries_.emplace(id, Entry{.fetch = fetch});
   QObject::connect(fetch, &StationFetch::started, this,
                    [this, id, fetch](FetchGeneration) {
-                     set_state(id, Fetching{.progress = fetch->progress()});
+                     set_progress(id, Fetching{.progress = fetch->progress()});
                    });
   QObject::connect(fetch, &StationFetch::progressed, this,
                    [this, id](FetchGeneration, const FetchProgress& progress) {
-                     set_state(id, Fetching{.progress = progress});
+                     set_progress(id, Fetching{.progress = progress});
                    });
   QObject::connect(fetch, &StationFetch::outcome, this,
                    [this, id](FetchGeneration, const FetchOutcome& outcome) {
@@ -317,11 +328,9 @@ void CompareData::on_removed(MemberId id) {
                          std::move(left.mapped().display)});
   if (entries_.empty()) {
     range_.reset();
-    leaving_session_ = false;  // nobody is left to bring anything
+    newer_range_.reset();
     turn_timer_->stop();
     settle_timer_->stop();
-  } else {
-    turn_for_saved(AskFirst::session);  // the last to wait for, perhaps
   }
 }
 
@@ -354,14 +363,36 @@ void CompareData::restore_range(const core::ResolvedRange& range) {
     return;
   }
   session_range_ = range;
-  leaving_session_ = false;
   std::erase(past_session_, range.range());
-  settle_at({.asked = range.range(), .at = range.at()}, SettledBy::session);
+  settle_at({.asked = range.range(), .at = range.at()});
+}
+
+bool CompareData::can_refresh() const {
+  return settled() != nullptr and set_->any_fetched() and
+         std::ranges::none_of(entries_, [this](const auto& entry) {
+           return takes_cancel(entry.first);
+         });
 }
 
 void CompareData::refresh() {
   Q_ASSERT(not set_->notifying());
-  settle(SettledBy::refresh);
+  if (not can_refresh()) {
+    return;
+  }
+  set_newer_range();
+  turn_timer_->start(0ms);
+  const bool moves = newer_range_.has_value();
+  tell(core::filter_map(ids(), [&](MemberId id) -> std::optional<Replaced> {
+    Entry& member = *entry(id);
+    // A file has nothing newer.
+    if (not view::is_fetched(set_->find(id)->choice) and
+        not can_retry(member.state)) {
+      return std::nullopt;
+    }
+    return start_again(id, member,
+                       {.first = AskFirst::network, .newer_range = moves},
+                       Meanwhile::what_it_has);
+  }));
 }
 
 void CompareData::retry(MemberId id) {
@@ -370,14 +401,28 @@ void CompareData::retry(MemberId id) {
   if (member == nullptr or not takes_retry(id)) {
     return;
   }
+  StartDue due{.first = AskFirst::network};
+  if (const auto* const old = fetched_in(member->state)) {
+    const SettledRange* const now = settled();
+    // Nobody has newer data than it: it asks for what the refresh asked for.
+    if (now != nullptr and now->at and old->requested == *now->at) {
+      set_newer_range();
+      due.newer_range = newer_range_.has_value();
+    }
+  }
   turn_timer_->start(0ms);
-  tell(one(halt(id, *member, StartDue{.first = AskFirst::network}, Waiting{})));
+  tell(one(start_again(id, *member, std::move(due), Meanwhile::what_it_has)));
 }
 
 void CompareData::cancel(MemberId id) {
   Q_ASSERT(not set_->notifying());
   Entry* const member = entry(id);
-  if (member == nullptr or not can_cancel(member->state)) {
+  if (member == nullptr or not takes_cancel(id)) {
+    return;
+  }
+  if (member->refresh) {
+    member->fetch->stop();
+    keep_older(id, Cancelled{});
     return;
   }
   const Withdrawn withdrawn{.first = first_of(member->question)};
@@ -387,26 +432,68 @@ void CompareData::cancel(MemberId id) {
 
 // ---- The range and the starts ----
 
-void CompareData::settle(SettledBy by) {
-  if (not range_) {
+void CompareData::settle() {
+  if (range_) {
+    settle_at(instants_now(asked_of(*range_)));
+  }
+}
+
+void CompareData::set_newer_range() {
+  const bool in_use = std::ranges::any_of(entries_, [this](const auto& entry) {
+    return asks_newer_range(entry.second);
+  });
+  const SettledRange* const now = settled();
+  if (in_use or now == nullptr) {
     return;
   }
-  const core::QueryRange asked = asked_of(*range_);
-  if (by != SettledBy::refresh) {
-    settle_at(instants_now(asked), by);
-    return;
+  const SettledRange next{.asked = now->asked,
+                          .at = core::range_at(now->asked, clock_->now())};
+  newer_range_ = next != *now ? std::optional{next} : std::nullopt;
+}
+
+bool CompareData::asks_newer_range(const Entry& member) const {
+  if (not newer_range_) {
+    return false;
   }
-  const SettledRange next{.asked = asked,
-                          .at = core::range_at(asked, clock_->now())};
-  const auto session = session_instants();
-  if (session and next.at != *session) {
-    leaving_session_ = true;
+  const bool on_its_way = member.refresh or can_cancel(member.state);
+  return std::visit(
+      core::Overloaded{[](const StartDue& due) { return due.newer_range; },
+                       [&](const Asked& asked) {
+                         return on_its_way and newer_range_->at and
+                                asked.range == *newer_range_->at;
+                       },
+                       [](const Withdrawn&) { return false; }},
+      member.question);
+}
+
+std::vector<CompareData::Replaced> CompareData::move_range(
+    const SettledRange& next) {
+  const std::optional<core::TimeRange> at = instants_of(CompareRange{next});
+  auto* const settling =
+      range_ ? std::get_if<SettlingRange>(&*range_) : nullptr;
+  if (settling != nullptr) {
+    settling->shown = at;
+  } else {
+    range_ = next;
   }
-  settle_at(next, by);
+  turn_timer_->start(0ms);
+  return core::filter_map(ids(), [&](MemberId id) -> std::optional<Replaced> {
+    Entry& member = *entry(id);
+    const auto* const asked = std::get_if<Asked>(&member.question);
+    // What was not refreshed stays as it is, and what has failed.
+    const bool joined_before =
+        asked != nullptr and view::is_fetched(set_->find(id)->choice) and
+        asked->range != at and not asked->not_refreshed and
+        not unanswered(member.state);
+    return joined_before
+               ? std::optional{start_again(id, member, {.first = asked->first},
+                                           Meanwhile::what_it_has)}
+               : std::nullopt;
+  });
 }
 
 void CompareData::turn_for_saved(AskFirst ended) {
-  if (ended == AskFirst::network or leaving_session_) {
+  if (ended == AskFirst::network) {
     turn_timer_->start(0ms);
   }
 }
@@ -423,7 +510,6 @@ bool CompareData::is_answered_by_session() const {
 std::optional<core::TimeRange> CompareData::session_at(
     const core::QueryRange& asked) const {
   const bool given = session_range_ and session_range_->range() == asked and
-                     not leaving_session_ and
                      not std::ranges::contains(past_session_, asked);
   return given and is_answered_by_session()
              ? std::optional{session_range_->at()}
@@ -437,23 +523,6 @@ SettledRange CompareData::instants_now(const core::QueryRange& asked) const {
   return {.asked = asked, .at = core::range_at(asked, clock_->now())};
 }
 
-std::optional<SettledRange> CompareData::back_to_session() const {
-  const CompareRange* const now = range();
-  if (not leaving_session_ or now == nullptr or not session_range_ or
-      asked_of(*now) != session_range_->range() or
-      not is_answered_by_session()) {
-    return std::nullopt;
-  }
-  const bool in_vain = std::ranges::all_of(entries_, [this](const auto& entry) {
-    const auto& [id, member] = entry;
-    return not view::is_fetched(set_->find(id)->choice) or
-           unanswered(member.state).has_value();
-  });
-  return in_vain ? std::optional{SettledRange{.asked = session_range_->range(),
-                                              .at = session_range_->at()}}
-                 : std::nullopt;
-}
-
 bool CompareData::is_saved(const Entry& member) {
   const auto* const asked = std::get_if<Asked>(&member.question);
   return asked != nullptr and asked->saved != nullptr;
@@ -463,28 +532,20 @@ AskFirst CompareData::first_of(const Question& question) {
   return std::visit([](const auto& q) { return q.first; }, question);
 }
 
-bool CompareData::starts_again(const Entry& member, bool is_fetched, bool moved,
-                               SettledBy by) {
-  if (const auto* const withdrawn = std::get_if<Withdrawn>(&member.question)) {
-    // One that was cancelled while it was refreshed goes back with the others.
-    return by == SettledBy::refresh or
-           (by == SettledBy::session and is_fetched and
-            withdrawn->first == AskFirst::network);
-  }
-  if (moved and is_fetched) {
-    return true;
+bool CompareData::starts_again(const Entry& member) {
+  if (member.refresh) {
+    return false;  // it does already
   }
   if (is_saved(member)) {
+    // As SelectionFetch: more of its data may have come since it was saved.
     const view::SavedAnswerParts& kept =
         std::get<Asked>(member.question).saved->parts();
-    // As SelectionFetch: more of its data may have come since it was saved.
-    return by == SettledBy::refresh or (by == SettledBy::fetch_range and
-                                        kept.range.at().end() > kept.fetched);
+    return kept.range.at().end() > kept.fetched;
   }
   return out_of_date(member.state);
 }
 
-void CompareData::settle_at(const SettledRange& next, SettledBy by) {
+void CompareData::settle_at(const SettledRange& next) {
   settle_timer_->stop();
   turn_timer_->start(0ms);  // for what is halted here, and what waited
   const std::optional<core::TimeRange> before =
@@ -492,34 +553,46 @@ void CompareData::settle_at(const SettledRange& next, SettledBy by) {
   const CompareRange now = next;
   const bool moved = not before or instants_of(now) != before;
   const bool changed = std::exchange(range_, now) != now;
+  // A refresh under way is of another range.
+  const bool off_course =
+      moved or (newer_range_ and newer_range_->asked != next.asked);
 
-  std::vector<Replaced> replaced;
-  for (const MemberId id : ids()) {
-    Entry* const member = entry(id);
-    if (member == nullptr) {
-      continue;
-    }
-    if (starts_again(*member, view::is_fetched(set_->find(id)->choice), moved,
-                     by)) {
-      const auto* const old = fetched_in(member->state);
-      // Over the same instants the session would only answer as it did.
-      const bool of_network =
-          by == SettledBy::refresh or
-          (by == SettledBy::fetch_range and not moved and is_saved(*member));
-      StartDue due{.newer_than = old != nullptr and not moved
-                                     ? std::optional{old->fetched}
-                                     : std::nullopt,
-                   .first = of_network ? AskFirst::network : AskFirst::session,
-                   .not_refreshed = by == SettledBy::session
-                                        ? unanswered(member->state)
-                                        : std::nullopt};
-      replaced.push_back(halt(id, *member, std::move(due), Waiting{}));
-    }
+  std::vector<Replaced> replaced = core::filter_map(ids(), [&](MemberId id) {
+    return follow_range(id, {.moved = moved, .off_course = off_course});
+  });
+  if (off_course) {
+    newer_range_.reset();
   }
   if (changed) {
     Q_EMIT rangeChanged();
   }
   tell(std::move(replaced));
+}
+
+std::optional<CompareData::Replaced> CompareData::follow_range(
+    MemberId id, RangeChange change) {
+  Entry& member = *entry(id);
+  const bool out_of_range =
+      (change.moved and view::is_fetched(set_->find(id)->choice)) or
+      (change.off_course and asks_newer_range(member));
+  // The user's Cancel stays.
+  if (std::holds_alternative<Withdrawn>(member.question) or
+      not(out_of_range or starts_again(member))) {
+    return std::nullopt;
+  }
+  if (change.moved) {
+    return start_again(id, member, {.first = AskFirst::session},
+                       Meanwhile::nothing);
+  }
+  const auto* const old = fetched_in(member.state);
+  // Over the same instants the session would only answer as it did.
+  const bool of_network = member.refresh or is_saved(member);
+  return start_again(
+      id, member,
+      {.newer_than =
+           old != nullptr ? std::optional{old->fetched} : std::nullopt,
+       .first = of_network ? AskFirst::network : AskFirst::session},
+      Meanwhile::what_it_has);
 }
 
 bool CompareData::out_of_date(const MemberState& state) {
@@ -581,24 +654,15 @@ void CompareData::run_turn() {
     }
     Q_EMIT rangeChanged();
   }
-  if (const auto session = back_to_session()) {
-    leaving_session_ = false;
-    settle_at(*session, SettledBy::session);  // and a turn of its own
-    return;
-  }
   // Every telling below may lead to another range or another set: what is left
   // to do then has a turn of its own.
   const SettledRange* const over = settled();
   if (over == nullptr) {
     return;
   }
-  std::vector<Replaced> replaced;
-  for (const MemberId id : ids()) {
-    if (auto due = starts_in_turn(id, *over)) {
-      replaced.push_back(halt(id, *entry(id), *std::move(due), Waiting{}));
-    }
-  }
-  tell(std::move(replaced));
+  const SettledRange range_now = *over;
+  tell(core::filter_map(
+      ids(), [&](MemberId id) { return start_in_turn(id, range_now); }));
   for (const MemberId id : ids()) {
     const SettledRange* const range = settled();
     if (range == nullptr) {
@@ -612,26 +676,48 @@ void CompareData::run_turn() {
   }
 }
 
-std::optional<CompareData::StartDue> CompareData::starts_in_turn(
+std::optional<CompareData::Replaced> CompareData::start_in_turn(
     MemberId id, const SettledRange& range) {
   Entry* const member = entry(id);
   if (member == nullptr) {
     return std::nullopt;
   }
-  if (std::exchange(member->choice_due, false) and asks_anew(id)) {
-    // A catalog that lands while the network is asked makes the request
-    // another one; what the user wants to know is the same.
-    const auto& asked = std::get<Asked>(member->question);
-    const bool same_question =
-        question_of(*set_->find(id), range.asked) == asked.question;
-    return StartDue{.first = same_question ? asked.first : AskFirst::session};
+  if (std::exchange(member->choice_due, false)) {
+    if (auto followed = follow_choice(id, *member, range)) {
+      return followed;
+    }
   }
   auto ended = unanswered(member->state);
   if (ended and first_of(member->question) == AskFirst::network and
       answer_for(id, range) != nullptr) {
-    return StartDue{.not_refreshed = std::move(ended)};
+    return halt(id, *member, StartDue{.not_refreshed = std::move(ended)},
+                Waiting{});
   }
   return std::nullopt;
+}
+
+std::optional<CompareData::Replaced> CompareData::follow_choice(
+    MemberId id, Entry& member, const SettledRange& range) {
+  const Member& chosen = *set_->find(id);
+  if (member.refresh) {
+    const view::Question& shown = member.refresh->before.question;
+    if (question_of(chosen, shown.range) != shown) {
+      return halt(id, member, StartDue{}, Waiting{});
+    }
+  }
+  if (not asks_anew(id)) {
+    return std::nullopt;
+  }
+  // A catalog that lands while the network is asked makes the request another
+  // one; what the user wants to know is the same.
+  const auto& asked = std::get<Asked>(member.question);
+  if (question_of(chosen, range.asked) != asked.question) {
+    return halt(id, member, StartDue{}, Waiting{});
+  }
+  return start_again(
+      id, member,
+      {.first = asked.first, .newer_range = asks_newer_range(member)},
+      Meanwhile::what_it_has);
 }
 
 bool CompareData::asks_anew(MemberId id) const {
@@ -649,9 +735,11 @@ bool CompareData::asks_anew(MemberId id) const {
   return view::edited_request(now, asked->sent.now) != asked->sent.request;
 }
 
-void CompareData::start(MemberId id, const SettledRange& range) {
+void CompareData::start(MemberId id, const SettledRange& of_set) {
   Entry& member = *entry(id);
   StartDue due = std::get<StartDue>(member.question);
+  const SettledRange range =
+      due.newer_range and newer_range_ ? *newer_range_ : of_set;
   const SharedAnswer saved =
       due.first == AskFirst::session ? answer_for(id, range) : nullptr;
   const view::MemberChoice& choice = set_->find(id)->choice;
@@ -675,13 +763,13 @@ void CompareData::start(MemberId id, const SettledRange& range) {
     take_saved(id, saved);
     return;
   }
-  if (range.at) {
+  if (range.at and due.first == AskFirst::session) {
     if (const Ready* const seed = seed_for(choice, *range.at, due.newer_than)) {
       take_seed(id, *seed);
       return;
     }
   }
-  member.fetch->start(std::move(sent.request), now);
+  member.fetch->start(std::move(sent.request), now, cache_use(due.first));
 }
 
 view::EditedRequest CompareData::adopt(
@@ -750,12 +838,9 @@ void CompareData::on_outcome(MemberId id, const FetchOutcome& outcome) {
           [&](const InMemory& memory) { show_project(id, memory.station); },
           [&](const Idle&) {  // unreachable: a member names a station
             qWarning("CompareData: a member asked for nothing");
-            set_state(id, task_failed());
+            end(id, task_failed());
           },
-          [&](const auto& ended) {
-            turn_for_saved(first_of(entry(id)->question));
-            set_state(id, ended);
-          }},
+          [&](const auto& ended) { end(id, ended); }},
       outcome);
 }
 
@@ -772,7 +857,7 @@ void CompareData::on_fetched(MemberId id, const Fetched& fetched) {
                             .asked = asked->question.range,
                             .request = asked->state,
                             .requested = *asked->range,
-                            .fetched = clock_->now()},
+                            .fetched = fetched.arrived()},
              std::nullopt);
 }
 
@@ -789,7 +874,6 @@ void CompareData::on_newer(MemberId id) {
     if (not std::ranges::contains(past_session_, range)) {
       past_session_.push_back(range);
     }
-    leaving_session_ = leaving_session_ and not of_session;
   }
   saved_->newer_came(asked.question, *asked.range);
 }
@@ -804,7 +888,7 @@ void CompareData::show_project(MemberId id,
     // Unreachable: AppState has CompareSet::forget_layer follow
     // ProjectLayerListModel::removed, so a layer's members leave with it.
     qWarning("CompareData: a member of no layer");
-    set_state(id, task_failed());
+    end(id, task_failed());
     return;
   }
   if (const Ready* const shown = shown_of(SeriesSource{*raw})) {
@@ -854,9 +938,9 @@ void CompareData::take_seed(MemberId id, const Ready& seed) {
     }
   }
   if (seed.inputs == inputs_of(id)) {
-    set_state(id, Ready{.shown = seed.shown,
-                        .arrival = std::move(arrival),
-                        .inputs = seed.inputs});
+    land(id, Ready{.shown = seed.shown,
+                   .arrival = std::move(arrival),
+                   .inputs = seed.inputs});
     return;
   }
   to_display(id, std::move(arrival), series_at_hand(seed));
@@ -883,6 +967,10 @@ void CompareData::on_display_changed() {
     if (ready == nullptr) {
       continue;  // a display to come reads the inputs then
     }
+    if (member->refresh and
+        std::holds_alternative<Displaying>(member->refresh->progress)) {
+      continue;  // so does that of the newer data
+    }
     if (is_current(id, *ready)) {  // changed back
       drop(take_display(*member));
       continue;
@@ -896,7 +984,7 @@ void CompareData::to_display(MemberId id, Arrival arrival,
                              std::optional<DerivedSeries> held) {
   Entry& member = *entry(id);
   put_due(id, member, std::move(arrival), std::move(held));
-  tell(one(replace(id, member, Displaying{})));
+  set_progress(id, Displaying{});
   pump_displays();
 }
 
@@ -985,15 +1073,24 @@ void CompareData::on_displayed(MemberId id, std::uint64_t key, Arrival arrival,
     return;
   }
   member->display = std::monostate{};
+  // Of the data that wait for newer ones.
+  const bool older = member->refresh and not std::holds_alternative<Displaying>(
+                                             member->refresh->progress);
   if (not shown) {
-    set_state(id, Failed{.failure = {.error = fetch::error_of(shown.error()),
-                                     .unit = std::nullopt}});
+    if (not older) {
+      end(id, Failed{.failure = {.error = fetch::error_of(shown.error()),
+                                 .unit = std::nullopt}});
+    }
   } else {
     Ready ready{.shown = std::make_shared<const Displayed>(*std::move(shown)),
                 .arrival = std::move(arrival),
                 .inputs = inputs};
     if (is_current(id, ready)) {
-      set_state(id, std::move(ready));
+      if (older) {
+        set_state(id, std::move(ready));
+      } else {
+        land(id, std::move(ready));
+      }
     } else {  // the units, the zone or the layer's settings changed meanwhile
       put_due(id, *member, ready.arrival, series_at_hand(ready));
       drop_on_pool(std::move(ready));
@@ -1028,9 +1125,35 @@ CompareData::Replaced CompareData::halt(MemberId id, Entry& entry,
                                         Question question, MemberState state) {
   entry.fetch->stop();
   entry.question = std::move(question);
+  entry.refresh.reset();
   Replaced replaced = replace(id, entry, std::move(state));
   replaced.display = take_display(entry);
   return replaced;
+}
+
+CompareData::Replaced CompareData::start_again(MemberId id, Entry& entry,
+                                               StartDue due, Meanwhile shows) {
+  const auto* const asked = std::get_if<Asked>(&entry.question);
+  if (shows == Meanwhile::nothing or
+      not std::holds_alternative<Ready>(entry.state) or
+      (not entry.refresh and asked == nullptr)) {
+    return halt(id, entry, std::move(due), Waiting{});
+  }
+  entry.fetch->stop();
+  // The display of the older data goes on, if they have one under way.
+  Display given_up;
+  if (entry.refresh and
+      std::holds_alternative<Displaying>(entry.refresh->progress)) {
+    given_up = take_display(entry);
+  }
+  Asked before =
+      entry.refresh ? std::move(entry.refresh->before) : Asked{*asked};
+  entry.refresh = Refresh{.progress = Waiting{}, .before = std::move(before)};
+  entry.question = std::move(due);
+  return {.id = id,
+          .state = Waiting{},
+          .display = std::move(given_up),
+          .changed = true};
 }
 
 std::vector<CompareData::Replaced> CompareData::one(Replaced replaced) {
@@ -1052,6 +1175,63 @@ void CompareData::tell(std::vector<Replaced> replaced) {
   if (std::ranges::any_of(replaced, holds_series)) {
     drop_on_pool(std::move(replaced));
   }
+}
+
+void CompareData::set_progress(MemberId id, OnItsWay progress) {
+  Entry& member = *entry(id);
+  if (not member.refresh) {
+    set_state(id, std::visit([](auto p) { return MemberState{p}; }, progress));
+    return;
+  }
+  const bool changed =
+      std::exchange(member.refresh->progress, progress) != progress;
+  tell(one({.id = id, .state = Waiting{}, .display = {}, .changed = changed}));
+}
+
+void CompareData::end(MemberId id, const Unanswered& ended) {
+  const Entry& member = *entry(id);
+  if (member.refresh) {
+    keep_older(id, ended);
+    return;
+  }
+  turn_for_saved(first_of(member.question));
+  set_state(id,
+            std::visit([](const auto& e) { return MemberState{e}; }, ended));
+}
+
+void CompareData::keep_older(MemberId id, const Unanswered& why) {
+  Entry& member = *entry(id);
+  std::optional<Refresh> refresh = std::exchange(member.refresh, std::nullopt);
+  if (not refresh) {
+    return;  // unreachable: nobody calls it then
+  }
+  if (std::holds_alternative<Displaying>(refresh->progress)) {
+    drop(take_display(member));
+  }
+  refresh->before.not_refreshed = why;
+  member.question = std::move(refresh->before);
+  const Ready& shown = std::get<Ready>(member.state);
+  if (not is_current(id, shown)) {  // other units since
+    put_due(id, member, shown.arrival, series_at_hand(shown));
+  }
+  tell(one({.id = id, .state = Waiting{}, .display = {}, .changed = true}));
+  pump_displays();
+}
+
+void CompareData::land(MemberId id, Ready ready) {
+  Entry& member = *entry(id);
+  const bool moves = asks_newer_range(member);
+  drop(take_display(member));
+  member.refresh.reset();
+  std::vector<Replaced> replaced =
+      one(replace(id, member, MemberState{std::move(ready)}));
+  if (moves and newer_range_) {
+    const SettledRange next = *newer_range_;
+    newer_range_.reset();
+    std::ranges::move(move_range(next), std::back_inserter(replaced));
+    Q_EMIT rangeChanged();
+  }
+  tell(std::move(replaced));
 }
 
 void CompareData::set_state(MemberId id, MemberState state) {

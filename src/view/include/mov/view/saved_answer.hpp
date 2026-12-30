@@ -37,6 +37,8 @@ struct SavedCoops {
 struct SavedUsgs {
   core::StationId<core::provider::Usgs> station;
   std::optional<core::usgs::ByParameter> series;
+  /// UsgsChoice::datum_by.
+  DatumBy datum_by = DatumBy::by_default;
   friend bool operator==(const SavedUsgs&, const SavedUsgs&) = default;
 };
 

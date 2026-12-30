@@ -108,8 +108,8 @@ in another order would put stations in the wrong places without an error.
 
 | Kind | Asked for | Starts as |
 |---|---|---|
-| ADCIRC ASCII | what it holds; the station file; cold start (UTC); coordinate system; datum | the two kinds that fit the header's column count (elevation or pressure; velocity or wind); the station file is never guessed |
-| ADCIRC netCDF | cold start (UTC), only when the file has no usable date; coordinate system; datum | the file's date, shown and editable |
+| ADCIRC ASCII | what it holds; the station file; cold start (UTC); coordinate system; units of the run; datum | a kind that fits the header's column count and the file's name; the station file is never guessed |
+| ADCIRC netCDF | cold start (UTC), only when the file has no usable date; coordinate system; datum | the file's date, shown and not edited (§2.7) |
 | High-water marks | the unit (the file has none); classes, under "More" | feet or meters by the display units |
 
 Cocoa's station files are read as ADCIRC's. What differs between the two is being checked against both
@@ -124,7 +124,9 @@ programs' sources (branch `model-formats`); P8 follows what that finds.
 
 **A layer's row** in the Data tab has its name, a second line ("Model · NAVD88", "Model · raised
 0.12 m", "Observations · datum not stated"), the eye, and a menu button. The menu holds, from the top:
-- Rename…; Color (the eight palette slots, then a color of one's own); Use as (Model, Observations);
+- Rename…; Color (the eight palette slots, then a color of one's own); Line style (solid, long
+  dashes, dotted; decision 156; disabled for a layer of predictions alone, which keep their short
+  dashes); Use as (Model, Observations);
   "Units and datum…" for what the file leaves out (an IMEDS or v4 file calls its series only
   `value`); "Shift…", with the present shift beside it;
 - "Compare all stations…" (§3.6, for a Model layer); Zoom to;
@@ -155,8 +157,8 @@ struct ColumnSettings { ColumnStatement stated;                    // quantity, 
                         std::optional<std::variant<Raise, Rebase, PlainOffset>> shift; };
 ```
 
-- `StationSettings` (`view`) has the role, the color (`variant<PaletteSlot, OwnColor>`) and the
-  `SeriesSettings` (`core`): the time shift and a `ColumnSettings` per column.
+- `StationSettings` (`view`) has the role, the color (`variant<PaletteSlot, OwnColor>`), the
+  `LineStyle` and the `SeriesSettings` (`core`): the time shift and a `ColumnSettings` per column.
   `SeriesSettings::make(schema, …)` checks them once
   and names the column at fault: a statement must not contradict what the file says, a height shift
   needs a length, `Rebase` leaves the datum that the heights are on, and one that is the same at
@@ -180,6 +182,8 @@ struct ColumnSettings { ColumnStatement stated;                    // quantity, 
   drawn, and the rings of hover and selection go around the widest.
 
 ### 2.3 Adding, inside
+
+The types below are the plan; §2.7 has those that were built (one form for both formats of ADCIRC).
 
 `AddData` gains a stage between detection and read, *inspect*: `inspect_adcirc_netcdf` on
 the netCDF queue, the ASCII header on the pool. What it finds makes the form.
@@ -224,8 +228,11 @@ struct LayerPlan { ReadRequest read; std::optional<core::VerticalDatum> datum; L
 ### 2.5 As built (P4)
 
 - **What a display's identity has.** `ProjectSeries` carries the `SeriesSettings` (time shift and
-  columns), not the whole `StationSettings`: a new color or role derives no series again.
-  `SeriesSettings::make` does the checking; role and color have nothing to check.
+  columns), not the whole `StationSettings`: a new color, line style or role derives no
+  series again. A new line style is drawn at once, in the window as it is
+  (`ProjectLayerListModel::lineStyleChanged`).
+  `SeriesSettings::make` does the checking; role, color and line style have nothing to
+  check.
 - **The legend** says the shift after the series' name ("raised 0.12 m, 1 h later",
   `ShownSeries::note`). A hidden series stays hidden when its shift changes. The dialog and the
   toast of an export, and a netCDF file itself, say the shift and what the user stated.
@@ -252,7 +259,8 @@ struct LayerPlan { ReadRequest read; std::optional<core::VerticalDatum> datum; L
 - **"Compare all stations…"** comes with P19, and the drawing of a `MarkLayer`, its menu's rows and
   its settings with P12.
 - **The Shift dialog** asks for heights in the display units and for anything else in the series' own.
-  A field that was not edited keeps the exact amount, of which it shows three decimals.
+  A field that was not edited keeps the exact amount, of which it shows three decimals. A shift in
+  time has a unit to choose (decision 155, `docs/gui-design.md` §4.9).
 
 ### 2.6 Tests
 
@@ -264,6 +272,84 @@ refused with its sentence; a wrong coordinate system and its mending; cancel whi
 row among others; a changed shift reaches Details, Compare and the comparison. `qt`: the pane's keys,
 names, marked fields. `gui`: the pixels of two and three nested rings, each in its layer's color, and
 a click on the outermost.
+
+### 2.7 As built (P8)
+
+- **One form for ADCIRC**, not one for each format: `AddForm` is `variant<MarksForm, RunForm>`
+  (`mov/view/add_form.hpp`, `mov/view/run_form.hpp`). Most of what is asked is the same, and
+  `RunForm::file` (`variant<AsciiRun, NetcdfRun>`) has what is not. `view::plan_of(form)` is the plan
+  (`AsDetected`, `MarksPlan` or `RunPlan`), or what is missing; `view::state_of(form)` says
+  whether it is complete, open, or has an answer that is wrong. The list says "Check the options" of
+  the last, in the color of a danger.
+- **Nothing is asked when nothing needs asking, and nothing goes unseen that somebody should see.**
+  Each answer carries who gave it (`view::AnsweredBy`): it was preset, it is remembered from another
+  run, the file says it, or the user gave it here or for the whole run.
+  - A file is read at once, and silently, only when the file says all that is asked of it
+    (`view::asks`). For a coordinate system that means that EPSG 4326 fits and nothing in the file
+    speaks against it. So the winds of a run with a usable start go at once.
+  - **Add all** takes the files whose pane the user has seen, and those whose every answer the file or
+    the user gave (`view::may_go_unseen`). Another one stays, says "Check the options", and the first
+    such file is selected: an EPSG number that is only remembered from another run fits any grid of
+    that size, and would put the stations elsewhere without a word. Marks stay too, since the unit that
+    they start with is the user's display unit.
+  - A **doubt** about where the stations are keeps a file in the same way: the two coordinates may be
+    exchanged, the file speaks of another kind of coordinates, or stations lie outside the area that the
+    coordinate system is for (`io::AreaOfUse`, from PROJ's database). That area does not tell one
+    UTM zone from another: the numbers of each fall in the strip of whichever zone they are read in. It
+    does find a wrong State Plane zone.
+- **What a netCDF file says of its start is shown, not edited**, against §2.1's table: the user could
+  only contradict the file. An older ADCIRC's file that has no usable date is asked for one.
+- **The units of the run**, metric or English, are asked of ASCII files, which do not say them. They
+  are one answer for heights, currents and pressure (`docs/model-formats.md` §2.4); the wind is in m/s
+  either way. ADCIRC allows English units only on a grid, so metric is preset in degrees, and on a
+  grid nothing is. The answer goes to the reader (`AdcircAsciiRequest::units`), so the unit is then the
+  file's own: "Units and datum…" does not offer it any more, and a wrong answer is mended by adding
+  the file again.
+- **Longitude and latitude exchanged.** Where both coordinates could be longitudes, the pane has the
+  choice "Exchange longitude and latitude"; where the file leaves it open, a warning too, which opens
+  the pane. The reader's own judgment stands until the user makes that choice (`AxisOrder::automatic`
+  goes to it unchanged, so its warning is in the row). A station list has the longitude first by its
+  format. It is taken as exchanged when only that can be, and is in doubt only when it would put every
+  station south of 60° S: the list of any place on the east coast of America, or in Europe, could be
+  read both ways, and to doubt them all would help nobody.
+- **Where an answer puts the stations** is looked at while the user answers (`app::PlaceLooks`,
+  `app::find_places`): on the pool for a station file, on the queue, ahead of the reads, for a netCDF
+  file, 300 ms after the last key. The answer names the coordinate system and the first station's
+  position, or says what is wrong. Meanwhile the pane says "Looking at the stations…", and after 30 s
+  that the file is not responding. No answer is called wrong while it is typed.
+  `mov/app/place_looks.hpp` has the one rule for when a look begins, ends and counts.
+- **The answers of a run** (`view::RunAnswers`: coordinate system, units, datum, start) go to the other
+  ADCIRC files of the list while "Use the grid, … for … too" is on, as it is at first: with each edit,
+  and when it is turned on. The line names only what another file asks and does not say itself, and
+  its second line what the user has answered. A file that comes later takes them too. The kind
+  and the station file stay each file's own. `view::RunSharing` holds them. Closing the dialog forgets
+  the start; the rest of what files were added with is proposed until the application closes.
+- **A file that comes with its answers** (`app::NewFile::seed`, for the files that a v4 session lists,
+  P16) has them as its own. It asks what is missing, and neither takes nor gives answers of the run.
+- **A reader's error about an answer** comes back to its field if the pane asks for it
+  (`view::question_at_fault`), and stays there until that answer is another one. Any other error ends
+  the file. When the count of stations is not what the inspection found, the file changed: it is
+  inspected again, with its answers. An error about the file's size adds its number of stations and
+  times.
+- **ADCIRC's inspection reads little**: the first lines of the ASCII files (`read_adcirc_ascii_outline`,
+  `read_adcirc_station_outline`), and of a netCDF file its dimensions, times and stations
+  (`outline_adcirc_netcdf`). The time of the last ASCII record is the header's plan, not read. What no
+  answer can mend is refused there, before anything is asked: too many samples, another calendar, a
+  unit of time without a date.
+- **Closing the dialog** drops the files that still need options, and a toast says how many
+  ("2 files were not added"). Those under way go on.
+- **`app::SelectedFile`** is the file in the pane; `MarksOptions` and `RunOptions` are the objects
+  of the two forms, each `active` while the pane shows one of its files.
+- **The places of another kind of form**, in the order the compiler and the tests lead to them:
+  1. `view/add_form.hpp`: an alternative of `AddForm` with its `state_of`, `plan_of` and
+     `may_go_unseen`; one of `LayerPlan` with its `reads_netcdf` and `settings_of`.
+  2. `view/add_data.hpp`: the `AddRoute` of its files in `file_kind_table`.
+  3. `app/add_data.cpp`: the route in the switch of `on_detected`, the read in `read_file`, and, for
+     what is not a layer of stations, `on_read` and `BuiltLayer`.
+  4. `app/selected_file.cpp`: its `facts`. An options class like `MarksOptions`, a member of `AddData`
+     and a property.
+  5. `ui`: its registration in `src/ui/qml_types/`, its fields (`MarksFields.qml`), and those in
+     `AddDataPane.qml`.
 
 ---
 
@@ -397,24 +483,57 @@ where observations stop is there whenever rule 4 fires.
 ### 3.4 Pairing, and what is asked of the gauge
 
 **Which station.** For a model station and its quantity, in this order; the first that exists wins:
-1. the user's own choice, or "None";
+1. the user's own choice: "None", or a station that has the quantity;
 2. a station of an Observations layer that has the quantity (L3, D134);
-3. a gauge *known* to offer it: a CO-OPS station by its catalog entry, a USGS site by the
-   parameters in its entry;
-4. a gauge that *may* offer it: an NDBC station, whose entry says only what platform it is.
+3. a gauge *known* to have it at the run's time: a CO-OPS station by its catalog entry, a USGS site
+   by the series in its entry, which are dated;
+4. a gauge that *may* have it: an NDBC station, whose entry says only what platform it is.
 
-Within a step the nearest wins, inside the tolerance. When a gauge of step 4 turns out to have
-none, the next candidate is taken. The order matters: 239 of the 1,398 CO-OPS stations in our
+Within a step the nearest wins, inside the tolerance; but in steps 3 and 4 a gauge that has the
+heights on the run's datum goes before a nearer one that has not (D157), since without a common datum
+there are no statistics (D135). At Brazos Santiago Pass a USGS site with gage heights alone is 7 m
+from a CO-OPS gauge that has NAVD88: a run on NAVD88 is compared with CO-OPS. A run whose datum is
+not stated, or is STND, takes the nearest. When a gauge turns out to have none at that
+time, the next candidate is taken. The user's choice is of a station for every quantity: one that
+does not have a quantity leaves it to the rule.
+
+**Against the predicted tide (D160).** A run of tides alone has no weather in it, so against a
+measurement the weather counts as its error. The user may compare such a run's water level with
+NOAA's predicted tide; the measured level stays the default. The partner is then a CO-OPS station
+that predicts the tide, by the same rule: the nearest, but one with the run's datum first. It need
+not measure anything. The run's time rules none out, as a prediction exists for any time. Neither a
+file nor another network has the tide, and a station that the user chose and that does not predict it
+leaves it to the rule. For every other quantity the run is compared as before. Of the 1,398 CO-OPS
+stations in our catalog 1,260 predict at every interval, and 1,026 of those measure no water level;
+these are partners for the tide only. The four that give only high and low waters are not.
+
+**The run's time matters.** Of the 13,127 USGS sites with a water level, 5,834 have none on the day
+of Ike (12 September 2008). So the time of the run's station decides which site is known to have the
+quantity, and which of its parameters and sublocations is asked for, by the rule that the fetch
+resolves a series with (`core::usgs::sub_range`: the series' days and one more at each end). A site
+that has the quantity at other times only is no partner by the rule; it is named with its days, and
+the user may pick it. The catalog gives a last day to series that still report, too: one that is at
+most 30 days (`core::usgs_current_within`, D92) older than the catalog counts as none. Of the
+19,976 instantaneous series that this takes in, 19,724 had reported within a day of our catalog; the
+30 days are for a sensor that is silent for some weeks.
+To ask a gauge that did not come back costs one request, and to pass over one that did would go
+unnoticed. CO-OPS gives no dates at all: see below.
+
+The order of the steps matters: 239 of the 1,398 CO-OPS stations in our
 catalog have an NDBC entry within 100 m, often the same gauge listed again, and by meters alone it
 could win and then have no water level. From a gauge's side, the runs shown are those whose stations
 have *it* as their pair: the inverse of the same rule, never a search of its own.
 
-**What is asked.** `view::observed_choice(gauge, Quantity, optional<VerticalDatum>) ->
-optional<MemberChoice>` is one table with a row per network: the CO-OPS product, the USGS parameter,
-the NDBC column. A new network needs a row, which `docs/adding-a-network.md` lists (D105).
+**What is asked.** `view::observed_choice(inputs, partner, quantity, range, picked)` works it out,
+from both sides, by one table with a row per network: the CO-OPS product, the USGS parameter, the
+NDBC column. A new network needs a row, which `docs/adding-a-network.md` lists (D105). Where a CO-OPS
+gauge is asked for six-minute water levels, the hourly ones follow if there are none: the six-minute
+ones begin in the mid-1990s, at a date of each station's own that NOAA states nowhere
+(`docs/provider-apis.md` §2.1).
 
-**The datum (L4).** The first shown run in the layers' order decides it, before the first request
-is made, so nothing is fetched twice. `CoopsChoice` and `UsgsChoice` keep who chose the datum:
+**The datum (L4).** Of the shown runs, in the layers' order, the first on a datum that the gauge has
+at that time decides it, before the first request is made, so nothing is fetched twice. A run without
+a datum, on a station's own zero (STND), or on one that the gauge lacks leaves it to the next. `CoopsChoice` and `UsgsChoice` keep who chose the datum:
 `default`, `follows_run` or `user`. A user's choice is never changed for them. Runs on other datums
 say so in their row. Of 295 CO-OPS stations with observed levels, 168 offer NAVD88. For USGS a datum
 is a parameter: 144 sites give heights above a common datum (62620, 62619); 13,112 others give only
@@ -436,7 +555,8 @@ using PeakResult = std::variant<PeakDifference, PeakWithheld>;              // �
 PeakResult peaks(const ObsVsModel&, const TimeRange& asked);
 // view
 using ComparisonRow = std::variant<Waiting, Compared{Skill, MatchCounts, PeakResult}, NotCompared>;
-using Pairing = std::variant<Paired{StationRef, Length, PairedBy}, NoneNear{…}, PairGone, UnpairedByUser>;
+using Pairing = std::variant<Paired{StationRef, Length, PairedBy}, NoneNear, Undecided, PairGone,
+                             UnpairedByUser>;
 ```
 
 - `ComparisonErrc` and `MatchError` are their own types: `ResidualErrc` would refuse a temperature
@@ -474,6 +594,63 @@ using Pairing = std::variant<Paired{StationRef, Length, PairedBy}, NoneNear{…}
 Such a line needs a second source, the pair in that layer; a member without one sits out with the
 reason. A member that is itself a station of that layer shows its own series. When the layer goes,
 the measure is Observed again.
+
+**As built (P9).** All of it is Qt-free, in `view`:
+- `adjusted_table.hpp`: an `AdjustedTable` is a layer's table with its settings, and the one way to
+  its series: by the quantity, unit, datum and shift that the user gave, the computed wind speed
+  included. Details draws from it, and pairing and P10 read from it.
+- `observed_choice.hpp`: §3.4's table, an `ObservedOf<P>` per network. Its `Offer` for a gauge, a
+  quantity and a time is `Offered`, `NotThen` with the days it has, or `NotOffered`; `catalog_knows`
+  is false for NDBC, where `Offered` is only a chance. `WantedDatum` holds the CO-OPS datum that the
+  user picked last (D153), which goes first, and the runs'; a `RunDatum` is never STND. USGS has
+  what its catalog lists: four parameters, so only water levels and discharge, and no others are
+  added. What is asked for is a `GaugeSeries`: a registered quantity that was measured, or
+  `PredictedTide`, whose one row is CO-OPS's six-minute predictions.
+- `pairing.hpp`: `PairingInputs` is all that a pair depends on, compared with `==`: each layer's id,
+  role, shown and `PlacedStations`; the gauges; the tolerance; the user's pairs; what gauges had none
+  of when asked; and the order of the networks. A layer's name and color are not in it.
+  `app::pairing_layer` makes a layer's part. `pairing_of` goes from a run's station to its partner,
+  `runs_beside` back. The second asks the first of each station near the gauge, so the two cannot
+  disagree.
+- Each network is `Pending`, `Unavailable` or has its `SharedGauges`. While a network is pending that
+  could have a partner at least as good, the pair is `Undecided`, and nothing is asked for: a pair
+  with the user's own file, or "None", does not wait, and a known gauge does not wait for NDBC.
+- `Paired` says by which step, and in `nearest_with` the run's datum where a nearer gauge was passed
+  over for it: "nearest with NAVD88". The rule asks `ObservedOf<P>::has_datum`, by which the gauge's
+  datum is chosen too. `PairGone` says why the user's choice is no partner: its layer was
+  removed or is a run's now, or the catalog could not be read or does not list it.
+- `PairingInputs::against_tide` holds the runs that the user compares with the tide. `compared_with`
+  makes a `ComparedWith` of a run and a quantity: the same quantity, or `PredictedTide`. So the tide
+  is never beside another quantity. `Paired::against` and `RunBeside::against` carry it, and
+  `observed_choice` takes it.
+- Ties in distance: the layer added first, then the network that is listed first, then the first station. The
+  order of the layers decides no pair, only the order of the runs beside a gauge and whose datum
+  leads. `goes_before` in `pairing.cpp` is the one place that orders candidates.
+- A station whose column holds no value has not the quantity, and one that is only `value` pairs with
+  nothing until the user says what it is. A hidden layer of observations still pairs.
+- **For P10.** `run_times` is the range to ask for from a run's side. When `ObservedChoice::first`
+  comes back with no data, ask for `if_none`; when that has none either, or there is no such, add the
+  range to `PairingInputs::without`, and the next candidate is the pair. Never after a request that
+  failed. A range in `without` counts for the stations whose time lies within it.
+- **For P10, the tide.** Pass `Paired::against` on to `observed_choice`. For the tide that is a
+  `PredictedLevel` with no `if_none`; it is asked for on the same datum as the measured level, that
+  of the first run beside the gauge that it serves. The key of `without` names the series, so a
+  gauge without measurements keeps its tide.
+- **For P11, the tide.** The choice puts the run's layer into `against_tide`; the session's format
+  (§6.3) has no place for it yet. The row says "against the predicted tide" where `against` holds a
+  `PredictedTide`; with `NoneNear`, ask `compared_with`. Beside one gauge some runs can be against the level and others
+  against the tide: `ObservedVsPredicted`, which a gauge that has both is asked for, has both series.
+  `core::comparable` takes the prediction as the observed side of a modeled water level, and never
+  the other way round. The measures and the peak rule are the same.
+- **For P11.** `NoneNear` does not name a neighbor: `nearest_beyond` does, for the shown station
+  alone. The table of all stations (§3.6) says "no gauge near". The neighbor can be a gauge near by
+  that is `NotThen`: the row gives its days in place of its distance.
+- Measured (release, one core of a 2.2 GHz Xeon E5-2696 v4; `[benchmark]` in
+  `tests/view/bench_view.cpp`): the pairs of a run's 3,000 stations with the 19,617 gauges that we
+  ship take 6 ms, and 5 ms where the run is far from all of them. With a file of observations that
+  has a station at every one of the run's, the best case, they take 3 ms. One station takes 1.5 µs,
+  and so do the runs beside one gauge. `nearest_beyond` takes 7 µs with a gauge 4 km away and 12 µs
+  in the middle of the South Atlantic. An index of the 16,902 USGS sites takes 2.5 ms to build.
 
 ### 3.6 All stations of a run (D136)
 
@@ -528,7 +705,8 @@ red-green color blindness, and 3:1 on the map. `tests/ui/test_tokens.cpp` measur
 gains this distance, at least 10 between an end class and each network's color.
 
 **Choosing a mark** shows its card: observed, modeled, error, ground, the water's depth over the
-ground, the class, the position, and "Mark 37 of gustav.csv" (the file has no names).
+ground, the class, the position, and "Mark 37 of gustav.csv" (the file has no names). Nothing asks for or
+shows a datum: both heights are on the same one, and that is the user's part (D167).
 
 **The scatter plot** is reached from the layer's menu and from a mark's card. It is a card of
 its own in the panel, the plot with its statistics beside it, and Expand shows it large (D58's frame),
@@ -649,9 +827,8 @@ Open, is given to the three that fetch. Each asks it at the one place where it w
   and when none has it any more.
 - **USGS** menus are made from `site`, so the parameter can be changed; another parameter fetches.
 
-**When it ends.** Refresh and Retry ask the network, whatever the table has. When they bring nothing,
-Details shows the error as always, with "Show the saved data"; Compare shows the saved answer again,
-and the row says why. Another question (another station, product, datum or range) fetches as usual,
+**When it ends.** Refresh and Retry ask the network, whatever the table has. The saved answer is shown
+until something better is here. When nothing comes it stays, and Details and the row say why. Another question (another station, product, datum or range) fetches as usual,
 and coming back to the first gives the saved answer again. When a new catalog no longer offers the
 saved product or datum, the choice falls to the default as today; that is another question, so it is
 fetched, and a note says which product is gone, in Details and in the compared station's row. It is
@@ -679,6 +856,8 @@ with its own answer; Refresh, its failure, and the way back; a product that is g
   for that fetch alone and does not look into the table, not even when a USGS site's series come or
   a catalog lands. Whoever gets nothing looks again. So Details and Compare cannot put back what the
   other one asked for.
+- **Newer than the session** are the data that come while it is open. What was fetched before a session
+  is opened does not count: the session is shown as it was saved.
 - **Coming back to a station.** A station of the session that is selected, or added to Compare,
   starts at its saved choice, the one over the query's range if it has several, and a USGS site with
   its saved series. That holds for as long as the session is open, also after newer data came. A datum
@@ -690,16 +869,14 @@ with its own answer; Refresh, its failure, and the way back; a product that is g
   ones, the Range field shows those days instead of the preset's name, and the footer says "Saved
   …", the time of the oldest answer shown. "Fetch range" over the same range asks again for the
   members whose answer stopped short of it, as in Details.
-- **A Refresh of Compare** over a Latest range asks for the instants of now. If no station gets
-  data, by failure or Cancel, the set goes back to the session's instants and every station to its
-  answer, if one of them has one. Once one station has its data the set stays at now: a station that
-  failed shows its error, since its answer is over other instants and would be drawn beside data of
-  another time. Over a fixed range, and after a Retry, each station goes back for itself. "No data"
-  counts as nothing.
-- **What was asked for in vain can be asked for again.** A station that went back to its answer offers
-  Retry in its row, and Details beside "Saved …", after "Show the saved data" or a Cancel.
-- **The seam for a Refresh button** is `SelectionFetch::retry()` and `CompareData::refresh()`. Both are
-  complete and tested; whether there is a button, and where, is the owner's to decide.
+- **A Refresh of Compare** over a Latest range asks for the instants of now. The set's instants, and
+  so the chart's span, move with the first data that come; when none do, nothing moves. Every line
+  stays until its newer one is here. A station that gets nothing keeps its line, of the older instants
+  beside the newer ones of the others, and its row says "Not refreshed: …" with Retry. (Until D158 it
+  lost the line and showed the error.) A station that joins during a refresh starts over the set's
+  instants, and again when these move.
+- **The Refresh button** (D158) is `Details::refresh()` and `CompareData::refresh()`: `docs/gui-design.md`
+  §4.7. It took the place of Details' "Show the saved data" and of the Retry beside "Saved …".
 - **What does not count** in a question, besides the NDBC column: who chose the datum, and the datum
   of a product that takes none. Neither changes a request.
 - **Several answers to one question** may differ in their instants (Details' and Compare's of one
@@ -713,8 +890,9 @@ with its own answer; Refresh, its failure, and the way back; a product that is g
   computed for display belongs to a project station, and is in no answer); and an NDBC column that
   the menu does not have, which the file may name and which reads as none.
 - The footer uses the app's own date style, "Saved Dec 20, 14:05", with the year when it is another.
-- `DatumBy::follows_run` is stored and compared like the others; nothing sets it before P9. The USGS
-  choice has no `DatumBy` yet.
+- `DatumBy::follows_run` is stored and compared like the others; P10 is the first to set it. The
+  USGS choice has one since P9. An answer's `UsgsAnswer` does not name it, and `io::UsgsPick` can: P14
+  carries it over.
 - **A save while newer data are being asked for** (P14) writes the saved answers of what is asked, as
   they are what can be shown. It may also share the `RawSeries` instead of copying it.
 - `PairFetch` (P10) is to ask the table as the other two do.
@@ -797,7 +975,7 @@ told "the lines are in the wrong order", not "damaged".
 | `display` | `units`? (`metric`, `english`), `zone` (as `defaults/displayZone`) |
 | `work` | `layers`, `types` (token to bool, unknown ones kept), `pairing`, `compare`? |
 | a layer | `name`, `source` (file name only), `shown`, and either `stations` or `marks` |
-| `stations` | `kind`? (`io::FileType` token, for information), `role` (`model`, `observations`), `color` (`{"slot"}` or `{"rgb"}`), `time_shift_ms`, `columns`, `station`: a list of `{id, name, lon, lat, native?, network?}` (`native`: `{x, y, epsg}`, which a station netCDF export writes) |
+| `stations` | `kind`? (`io::FileType` token, for information), `role` (`model`, `observations`), `color` (`{"slot"}` or `{"rgb"}`), `line`? (`solid`, `long_dashes`, `dotted`), `time_shift_ms`, `columns`, `station`: a list of `{id, name, lon, lat, native?, network?}` (`native`: `{x, y, epsg}`, which a station netCDF export writes) |
 | a column | `quantity`, `standard_name`? (of a quantity that is not in the registry), `label`?, `unit`?, `datum`? as in the file; `stated`?: `{quantity?, unit?, datum?}`; `shift`?: `{"raise_m"}`, `{"rebase_m", "from", "onto"}` or `{"add"}` |
 | `marks` | `unit` (`m`, `ft`), `breaks_m` (7), `plot`: `{intercept: "free" or "through_zero", band: 1, 2, 3 or null}` |
 | `pairing` | `tolerance_m`, `manual`: a list of `{layer, station, with: a station or null}` |
@@ -947,10 +1125,11 @@ then tries that folder for all the missing ones by name.
 | cold start, station file, EPSG | the file's options. The cold start is taken as UTC |
 | a D-Flow row | a row with its name and "D-Flow FM files cannot be read yet" (D142); the others are imported |
 | name, color, checked | layer name, own color (L11), shown |
+| line style | solid; dash as long dashes; dash-dot and dash-dot-dot as dotted (decision 156). v4's "none", which drew nothing, is solid too |
 | unit multiplier, y shift | below |
 | x shift (hours) | the layer's time shift, but see below |
 | velocity and wind files | v4 drew the speed, and so does v5, from the components (§2.4). Its y shift and factor are not carried over: the computed speed has no settings. A factor that only changes the unit needs nothing; any other, and a shift, is named in the import's report as not taken over |
-| plot title, axis labels, line style, y range, dates | not imported, and said so. The dates become the range asked for when "use all data" was off |
+| plot title, axis labels, y range, dates | not imported, and said so. The dates become the range asked for when "use all data" was off |
 
 **An ADCIRC row with an x shift waits for the user.** v4 read ADCIRC's cold start in the computer's
 time zone (LF N5): in Chicago every such line stood 5 or 6 hours late, and who noticed typed −5
@@ -1112,6 +1291,8 @@ Asked and answered on 2026-12-25, D130 to D141 as recommended. The text is in th
 | D141 | the question before unsaved work is lost | §6.1 |
 | D142 | D-Flow FM and Delft3D wait for a real file | §1 |
 | D143 | the drawings; the comparison above the chart | §3.1, §9 |
+| D157 | a gauge on the run's datum before a nearer one without (2026-12-29) | §3.4 |
+| D160 | a run of tides alone against NOAA's predicted tide, as a choice (2026-12-29) | §3.4 |
 
 **Real files.** The sources of ADCIRC and Cocoa, read-only beside this repository, stand in for model
 files. Of v4 sessions and HWM files only v4's own test files are there, with those of
@@ -1123,7 +1304,8 @@ files. Of v4 sessions and HWM files only v4's own test files are there, with tho
 
 To change as the packages are built. Done: `packaging.md` with `packaging/` for
 `.movs`, and `cli.md` on session files (P1); `session-format.md` with its schema, and the session in
-`core-design.md` §5.11 and `adding-a-network.md` §3 (P3).
+`core-design.md` §5.11 and `adding-a-network.md` §3 (P3); `ObservedOf` in
+`adding-a-network.md` §5 (P9).
 
 | Page | What |
 |---|---|
@@ -1131,7 +1313,6 @@ To change as the packages are built. Done: `packaging.md` with `packaging/` for
 | `docs/gui-design.md` §1.2, §4.9, §4.10 | the options pane; the keys `defaults/pairingToleranceMeters`, `defaults/hwmBreaksMeters` and `…Feet`, `state/recentSessions`; what a session holds |
 | `docs/chart-design.md` §1.3, §6.2, §6.3 | a layer's color, the composed chart, the `Measure` variant, questions in place of requests |
 | `docs/core-design.md` §3, §5, §9.3 | `skill.hpp`, `PairMoments`, `rebase`; the importer |
-| `docs/adding-a-network.md` | the row of `observed_choice` |
 | `docs/v5-extras.md` item C | it says no interpolation in v5.0, and that `residual` serves model minus observed: §3.2 replaces both |
 | `docs/cli.md` | `convert` refuses session files; `hwm-stats`' default (D137) |
 | `docs/legacy-formats.md` §10 | the importer's defaults, once built |

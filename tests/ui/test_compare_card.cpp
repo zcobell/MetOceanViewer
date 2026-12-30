@@ -11,6 +11,7 @@
 #include <QAccessible>
 #include <QDateTime>
 #include <QImage>
+#include <QKeySequence>
 #include <QPointF>
 #include <QQuickItem>
 #include <QQuickWindow>
@@ -20,6 +21,7 @@
 #include <QVariant>
 #include <Qt>
 #include <algorithm>
+#include <atomic>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <catch2/generators/catch_generators_range.hpp>
@@ -160,9 +162,7 @@ struct Rig {
         [&] {
           return std::ranges::none_of(
               state().compare().set().members(), [&](const auto& m) {
-                return m and
-                       mov::app::can_cancel(
-                           *state().compare().data().state(m->id)) and
+                return m and state().compare().data().takes_cancel(m->id) and
                        mov::view::station_of(m->choice) != gauge(4);
               });
         },
@@ -180,7 +180,7 @@ struct Rig {
         5s));
   }
   /// Places every item now: a layout does so only as the next frame is made.
-  void lay_out() { REQUIRE_FALSE(harness().window().grabWindow().isNull()); }
+  void lay_out() { REQUIRE(not harness().window().grabWindow().isNull()); }
   void press(Qt::Key key, Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
     harness().press_key(key, modifiers);
   }
@@ -276,11 +276,11 @@ TEST_CASE("the card stays open without a selection while it compares",
   CHECK(rig.item("fallback").hasActiveFocus());
 }
 
-TEST_CASE("five buttons leave a long station name its room",
+TEST_CASE("six buttons leave a long station name its room",
           "[ui][compare_card]") {
   Rig rig;
   rig.state().selection()->select(gauge(1));
-  CHECK(item_in(rig.item("stationHeading"), "cardTitle")->width() >= 240.0);
+  CHECK(item_in(rig.item("stationHeading"), "cardTitle")->width() >= 212.0);
 }
 
 // ---- The list ----
@@ -564,6 +564,124 @@ TEST_CASE("five stations stand in two columns", "[ui][compare_card]") {
   CHECK(rig.focused().starts_with("B, "));
   rig.press(Qt::Key_Up);
   CHECK(rig.focused().starts_with("B, "));
+}
+
+// ---- Refresh ----
+
+TEST_CASE("Refresh stands before Export in both modes and fetches once",
+          "[ui][compare_card][refresh]") {
+  std::atomic<bool> late{false};
+  std::atomic<int> asked{0};
+  Rig rig{[&late, &asked](const HttpRequest& r) {
+    asked += static_cast<int>(late);
+    return late ? mov::test::providers::hang(r)
+                : mov::test::providers::answer(r);
+  }};
+  const bool comparing = GENERATE(false, true);
+  CAPTURE(comparing);
+  mov::app::Details& details = *rig.state().details();
+  const auto lands = [&] {
+    return mov::test::drive_until(
+        [&] {
+          return details.kind() == mov::app::Details::Kind::Ready and
+                 not details.refreshing();
+        },
+        30s);
+  };
+  QQuickItem& button = rig.item("refreshButton");
+  if (comparing) {
+    rig.compare({1, 2});
+  } else {
+    rig.state().selection()->select(gauge(1));
+    CHECK_FALSE(button.property("available").toBool());
+    REQUIRE(lands());
+    rig.settle();
+  }
+  const auto refreshing = [&] {
+    return comparing ? rig.panel().loadedText().startsWith(u"Refreshing ")
+                     : details.refreshing();
+  };
+  const QString chart = comparing ? QStringLiteral("compareChart")
+                                  : QStringLiteral("detailsChart");
+  CHECK(mov::test::icon_of(rig.harness(), button, "refresh")->isVisible());
+  mov::test::check_target_size(button);
+  rig.lay_out();
+  CHECK(rig.item("compareButton").mapToScene({}).x() <
+        button.mapToScene({}).x());
+  CHECK(button.mapToScene({}).x() <
+        rig.item("downloadDataButton").mapToScene({}).x());
+
+  late = true;
+  SECTION("a double click is one fetch") {
+    rig.harness().click(button);
+    rig.harness().click(button);
+    CHECK(refreshing());
+    CHECK(rig.shows(chart.toUtf8().constData()));
+    REQUIRE(mov::test::drive_until([&] { return asked > 0; }, 10s));
+    // Observed and predicted, for each station.
+    CHECK(asked <= (comparing ? 4 : 2));
+    CHECK_FALSE(button.property("available").toBool());
+    CHECK(mov::test::accessible_description(button) ==
+          QStringLiteral("Data are on their way"));
+  }
+  SECTION("from the keyboard, which stays on it") {
+    mov::test::tab_to(rig.harness(), button);
+    CHECK(rig.focused() == "Refresh");
+    rig.press(Qt::Key_Space);
+    CHECK(refreshing());
+    CHECK(button.hasActiveFocus());
+    rig.press(Qt::Key_Space);  // it says why it does nothing now
+    CHECK(refreshing());
+  }
+  SECTION("by the platform's key") {
+    QObject* const command = mov::test::command(rig.shell, "refresh");
+    CHECK(command->property("keys").toString() ==
+          QKeySequence{QKeySequence::Refresh}.toString(
+              QKeySequence::PortableText));
+    CHECK(command->property("enabled").toBool());
+    REQUIRE(QMetaObject::invokeMethod(command, "trigger"));
+    CHECK(refreshing());
+    CHECK_FALSE(command->property("enabled").toBool());
+  }
+}
+
+TEST_CASE("a row says in full what its newer data wait for",
+          "[ui][compare_card][refresh]") {
+  bool late = false;
+  Rig rig{[&late](const HttpRequest& r) {
+    return late ? mov::test::providers::hang(r)
+                : mov::test::providers::answer(r);
+  }};
+  rig.compare({1, 2, 5});
+  late = true;
+  rig.panel().refresh();
+  const auto waits = [&](int row) {
+    return rig.panel()
+        .data(rig.panel().index(row), ComparePanel::DetailRole)
+        .toString()
+        .startsWith(u"Waiting for ");
+  };
+  // Two of a network's requests are under way at once.
+  REQUIRE(mov::test::drive_until([&] { return waits(2); }, 10s));
+  rig.lay_out();
+  const QQuickItem& row = rig.row(2);
+  CHECK(item_in(row, "comparePeak")->isVisible());
+  const QQuickItem& detail = *item_in(row, "compareDetail");
+  CHECK(text_of(detail) == "Waiting for other requests");
+  CHECK_FALSE(detail.property("truncated").toBool());
+}
+
+TEST_CASE("Refresh says of a file's stations that they are none of a network",
+          "[ui][compare_card][refresh]") {
+  Rig rig;
+  rig.add_storm();
+  rig.panel().setComparing(true);
+  QQuickItem& button = rig.item("refreshButton");
+  REQUIRE(mov::test::drive_until([&] { return rig.panel().hasChart(); }, 30s));
+  CHECK(mov::test::accessible_description(button) ==
+        QStringLiteral("The data come from a file"));
+  rig.harness().click(button);
+  CHECK(rig.panel().allLoaded());
 }
 
 // ---- Remove all, and Undo ----

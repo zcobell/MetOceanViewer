@@ -46,7 +46,12 @@ QtObject {
         const keyboard = reason === Qt.TabFocusReason || reason === Qt.BacktabFocusReason || reason === Qt.ShortcutFocusReason;
         quiet.item = keyboard ? null : target;
         target.forceActiveFocus(reason);
-        // A hidden or disabled item takes no focus, and so never loses it.
+        // Qt may have given it the focus already, for another reason, as the item
+        // that had it went or was disabled; the reason decides whether a control
+        // shows its ring.
+        if (target instanceof T.Control && target.activeFocus)
+            (target as T.Control).focusReason = reason;
+        // A disabled item takes no focus, and so never loses it.
         if (!target.activeFocus && quiet.item === target)
             quiet.item = null;
     }
