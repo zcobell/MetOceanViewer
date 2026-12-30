@@ -76,7 +76,7 @@
 #include <utility>
 #include <vector>
 
-#include "../app/mark_fixtures.hpp"
+#include "../app/hwm_fixtures.hpp"
 #include "../app/project_layer_fixtures.hpp"
 #include "../providers/local_http_server.hpp"
 #include "map_beside_details.hpp"
@@ -88,15 +88,15 @@
 #include "mov/app/compare_set.hpp"
 #include "mov/app/details.hpp"
 #include "mov/app/geo_point.hpp"
+#include "mov/app/hwm_breaks.hpp"
+#include "mov/app/hwm_card.hpp"
+#include "mov/app/hwm_classes_form.hpp"
 #include "mov/app/layer_color.hpp"
 #include "mov/app/layer_key.hpp"
 #include "mov/app/map_camera.hpp"
 #include "mov/app/map_marks.hpp"
 #include "mov/app/map_settings.hpp"
 #include "mov/app/mapbox_setting.hpp"
-#include "mov/app/mark_breaks.hpp"
-#include "mov/app/mark_card.hpp"
-#include "mov/app/mark_classes_form.hpp"
 #include "mov/app/netcdf_queue.hpp"
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/overlap_trial.hpp"
@@ -139,7 +139,7 @@
 #include "mov/view/add_data.hpp"
 #include "mov/view/basemap.hpp"
 #include "mov/view/compare_mark.hpp"
-#include "mov/view/mark_ref.hpp"
+#include "mov/view/hwm_ref.hpp"
 #include "mov/view/marker.hpp"
 #include "mov/view/ring_step.hpp"
 #include "mov/view/station_ref.hpp"
@@ -3105,7 +3105,7 @@ TEST_CASE("High-water marks are drawn by their class", "[map-layers][marks]") {
       "marks-failed.png"));
 
   SECTION("an edit of the classes recolors the map") {
-    auto& form = *rig.state().markClassesForm();
+    auto& form = *rig.state().hwmClassesForm();
     form.open(mov::app::LayerKey{id});
     form.limits()->type(6, QStringLiteral("3"));
     REQUIRE(form.apply());
@@ -3130,8 +3130,8 @@ TEST_CASE("High-water marks are drawn by their class", "[map-layers][marks]") {
   SECTION("a click selects one, and rings it") {
     rig.click_at(rig.scene_of(at[2]));
     CHECK(rig.state().selection()->mark() ==
-          mov::view::MarkRef{.layer = id, .mark = 2});
-    CHECK(rig.state().markCard()->active());
+          mov::view::HwmRef{.layer = id, .mark = 2});
+    CHECK(rig.state().hwmCard()->active());
     // From the disc's own size on: a middle one is not in a gauge's ring.
     CHECK(rig.wait_for_frame(
         [&](const QImage& frame) {
@@ -3178,10 +3178,10 @@ TEST_CASE("Of marks at one place the first is drawn on top",
       "marks-coincident-failed.png"));
   rig.click_at(rig.scene_of(small_first));
   CHECK(rig.state().selection()->mark() ==
-        mov::view::MarkRef{.layer = id, .mark = 0});
+        mov::view::HwmRef{.layer = id, .mark = 0});
   rig.click_at(rig.scene_of(large_first));
   CHECK(rig.state().selection()->mark() ==
-        mov::view::MarkRef{.layer = id, .mark = 2});
+        mov::view::HwmRef{.layer = id, .mark = 2});
 }
 
 // Over imagery the rings of the project's stations are filled; the fill lies
@@ -3455,17 +3455,17 @@ TEST_CASE("Screenshots of high-water marks",
           dialog, "edit", Q_ARG(mov::app::LayerKey, mov::app::LayerKey{id})));
       REQUIRE(mov::test::drive_until(
           [&] { return dialog->property("opened").toBool(); }, 5s));
-      rig.state().markClassesForm()->limits()->type(2, QStringLiteral("-1.2"));
+      rig.state().hwmClassesForm()->limits()->type(2, QStringLiteral("-1.2"));
       shoot("classes");
       REQUIRE(QMetaObject::invokeMethod(dialog, "close"));
       REQUIRE(mov::test::drive_until(
           [&] { return not dialog->property("visible").toBool(); }, 5s));
       rig.state().sidePanel()->setOpen(false);
       rig.state().selection()->select(
-          mov::view::MarkRef{.layer = id, .mark = 9});
+          mov::view::HwmRef{.layer = id, .mark = 9});
       shoot("card");
       rig.state().selection()->select(
-          mov::view::MarkRef{.layer = id, .mark = 4});
+          mov::view::HwmRef{.layer = id, .mark = 4});
       shoot("card-dry");
       rig.state().selection()->clear();
     }

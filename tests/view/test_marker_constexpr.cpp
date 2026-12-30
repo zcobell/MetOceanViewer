@@ -120,21 +120,20 @@ TEST_CASE("a mark grows with its class's distance from the middle",
   STATIC_REQUIRE(view::steps_from_middle(HwmCategory::bin7) == 3);
   STATIC_REQUIRE(view::steps_from_middle(HwmCategory::dry) == 0);
   // A key's discs have the map's proportions, the largest filling its place.
-  STATIC_REQUIRE(view::mark_size_share(HwmCategory::bin7) == 1.0);
+  STATIC_REQUIRE(view::hwm_size_share(HwmCategory::bin7) == 1.0);
   STATIC_REQUIRE(
       std::ranges::all_of(mov::core::every_hwm_category, [](HwmCategory c) {
-        const double drawn =
-            view::mark_radius(c, z(12)).value() /
-            view::mark_radius(HwmCategory::bin7, z(12)).value();
-        const double off = view::mark_size_share(c) - drawn;
+        const double drawn = view::hwm_radius(c, z(12)).value() /
+                             view::hwm_radius(HwmCategory::bin7, z(12)).value();
+        const double off = view::hwm_size_share(c) - drawn;
         return off < 1e-12 and off > -1e-12;
       }));
   // Never so large that a label 24 px away touches the ring about it.
-  STATIC_REQUIRE(view::mark_radius(HwmCategory::bin7, z(20)) <= px(12));
+  STATIC_REQUIRE(view::hwm_radius(HwmCategory::bin7, z(20)) <= px(12));
   // Neighbors differ by a pixel where a disc is large enough to be read.
   STATIC_REQUIRE(std::ranges::all_of(std::views::iota(80, 200), [](int tenths) {
     const auto at = [tenths](HwmCategory c) {
-      return view::mark_radius(c, z(tenths / 10.0)).value();
+      return view::hwm_radius(c, z(tenths / 10.0)).value();
     };
     return at(HwmCategory::bin5) - at(HwmCategory::bin4) >= 0.999 and
            at(HwmCategory::bin6) - at(HwmCategory::bin5) >= 0.999 and

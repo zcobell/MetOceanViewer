@@ -42,6 +42,12 @@
 #include "mov/app/first_run.hpp"
 #include "mov/app/fly_out_layout.hpp"
 #include "mov/app/geo_point.hpp"
+#include "mov/app/hwm_breaks.hpp"
+#include "mov/app/hwm_card.hpp"
+#include "mov/app/hwm_classes_form.hpp"
+#include "mov/app/hwm_legend.hpp"
+#include "mov/app/hwm_options.hpp"
+#include "mov/app/hwm_walk.hpp"
 #include "mov/app/layer_color.hpp"
 #include "mov/app/layer_key.hpp"
 #include "mov/app/map_camera.hpp"
@@ -50,12 +56,6 @@
 #include "mov/app/map_scale.hpp"
 #include "mov/app/map_settings.hpp"
 #include "mov/app/mapbox_setting.hpp"
-#include "mov/app/mark_breaks.hpp"
-#include "mov/app/mark_card.hpp"
-#include "mov/app/mark_classes_form.hpp"
-#include "mov/app/mark_legend.hpp"
-#include "mov/app/mark_walk.hpp"
-#include "mov/app/marks_options.hpp"
 #include "mov/app/menu_list_model.hpp"
 #include "mov/app/network_tree_list_model.hpp"
 #include "mov/app/notification_list_model.hpp"
@@ -250,50 +250,50 @@ struct RangeFieldForeign {
   QML_UNCREATABLE("Created by the composition")
 };
 
-/// The selected high-water mark's card (AppState::markCard).
-struct MarkCardForeign {
+/// The selected high-water mark's card (AppState::hwmCard).
+struct HwmCardForeign {
   Q_GADGET
-  QML_FOREIGN(mov::app::MarkCard)
-  QML_NAMED_ELEMENT(MarkCard)
+  QML_FOREIGN(mov::app::HwmCard)
+  QML_NAMED_ELEMENT(HwmCard)
   QML_UNCREATABLE("Created by the composition")
 };
 
-/// The legend's way to the marks (AppState::markWalk).
-struct MarkWalkForeign {
+/// The legend's way to the marks (AppState::hwmWalk).
+struct HwmWalkForeign {
   Q_GADGET
-  QML_FOREIGN(mov::app::MarkWalk)
-  QML_NAMED_ELEMENT(MarkWalk)
+  QML_FOREIGN(mov::app::HwmWalk)
+  QML_NAMED_ELEMENT(HwmWalk)
   QML_UNCREATABLE("Created by the composition")
 };
 
 /// A class of high-water marks: its color's place and its size.
-struct MarkClassForeign {
+struct HwmClassForeign {
   Q_GADGET
-  QML_FOREIGN(mov::app::MarkClass)
-  QML_VALUE_TYPE(markClass)
+  QML_FOREIGN(mov::app::HwmClass)
+  QML_VALUE_TYPE(hwmClass)
 };
 
 /// A row of a layer's legend (ProjectLayerListModel's `legend`).
-struct MarkLegendRowForeign {
+struct HwmLegendRowForeign {
   Q_GADGET
-  QML_FOREIGN(mov::app::MarkLegendRow)
-  QML_VALUE_TYPE(markLegendRow)
+  QML_FOREIGN(mov::app::HwmLegendRow)
+  QML_VALUE_TYPE(hwmLegendRow)
 };
 
 /// The limits of error classes as they are typed: the "Classes…" dialog's and
 /// Add data's.
-struct MarkBreaksForeign {
+struct HwmBreaksForeign {
   Q_GADGET
-  QML_FOREIGN(mov::app::MarkBreaks)
-  QML_NAMED_ELEMENT(MarkBreaks)
+  QML_FOREIGN(mov::app::HwmBreaks)
+  QML_NAMED_ELEMENT(HwmBreaks)
   QML_UNCREATABLE("Created by the composition")
 };
 
-/// What the "Classes…" dialog edits (AppState::markClassesForm).
-struct MarkClassesFormForeign {
+/// What the "Classes…" dialog edits (AppState::hwmClassesForm).
+struct HwmClassesFormForeign {
   Q_GADGET
-  QML_FOREIGN(mov::app::MarkClassesForm)
-  QML_NAMED_ELEMENT(MarkClassesForm)
+  QML_FOREIGN(mov::app::HwmClassesForm)
+  QML_NAMED_ELEMENT(HwmClassesForm)
   QML_UNCREATABLE("Created by the composition")
 };
 
@@ -525,10 +525,10 @@ struct SelectedFileForeign {
   QML_NAMED_ELEMENT(SelectedFile)
   QML_UNCREATABLE("Created by the composition")
 };
-struct MarksOptionsForeign {
+struct HwmOptionsForeign {
   Q_GADGET
-  QML_FOREIGN(mov::app::MarksOptions)
-  QML_NAMED_ELEMENT(MarksOptions)
+  QML_FOREIGN(mov::app::HwmOptions)
+  QML_NAMED_ELEMENT(HwmOptions)
   QML_UNCREATABLE("Created by the composition")
 };
 /// What it asks of an output of ADCIRC.

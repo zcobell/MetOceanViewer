@@ -184,7 +184,7 @@ TEST_CASE("StationMapStyle stacks the layers in view's draw order",
       {.id = std::string{mov::ui::project_style_ids.source},
        .type = "geojson"});
   expected_sources.push_back(
-      {.id = std::string{mov::ui::mark_source_id}, .type = "geojson"});
+      {.id = std::string{mov::ui::hwm_source_id}, .type = "geojson"});
   expected_sources.push_back(
       {.id = std::string{mov::ui::compare_source_id}, .type = "geojson"});
   for (const mov::ui::Ring ring :
@@ -200,12 +200,12 @@ TEST_CASE("StationMapStyle stacks the layers in view's draw order",
   // by its glyph layer, if it has one, then the project layers (above
   // every catalog layer, view::project_layer_rank, decision 108).
   std::vector<Layer> expected;
-  using mov::ui::MarkStyleLayer;
+  using mov::ui::HwmStyleLayer;
   std::vector<std::string> expected_filters{
       std::string{mov::ui::project_fill_id},
       std::string{mov::ui::project_style_ids.layer},
-      std::string{mov::ui::style_id(MarkStyleLayer::edge)},
-      std::string{mov::ui::style_id(MarkStyleLayer::disc)}};
+      std::string{mov::ui::style_id(HwmStyleLayer::edge)},
+      std::string{mov::ui::style_id(HwmStyleLayer::disc)}};
   for (const mov::view::CatalogLayer layer :
        mov::view::every_catalog_layer | std::views::reverse) {
     const mov::ui::LayerStyleIds ids = mov::ui::style_ids(layer);
@@ -221,12 +221,11 @@ TEST_CASE("StationMapStyle stacks the layers in view's draw order",
       expected_filters.push_back("selected-" + ids.glyph->layer);
     }
   }
-  // The high-water marks between them (mark_layer_rank), over what fills the
+  // The high-water marks between them (hwm_layer_rank), over what fills the
   // project stations' rings.
   expected.push_back(
       {.id = std::string{mov::ui::project_fill_id}, .type = "circle"});
-  for (const MarkStyleLayer layer :
-       {MarkStyleLayer::edge, MarkStyleLayer::disc}) {
+  for (const HwmStyleLayer layer : {HwmStyleLayer::edge, HwmStyleLayer::disc}) {
     expected.push_back(
         {.id = std::string{mov::ui::style_id(layer)}, .type = "circle"});
   }

@@ -16,16 +16,16 @@ import MetOceanViewer.Design
 ColumnLayout {
     id: legend
 
-    // ProjectLayerListModel's role: a markLegendRow each.
+    // ProjectLayerListModel's role: a hwmLegendRow each.
     required property var classes
     required property string layerName
 
     // The dialog that edits the classes is wanted.
     signal classesRequested
     // The next mark of a class is wanted.
-    signal markRequested(markClass wanted)
+    signal markRequested(hwmClass wanted)
 
-    objectName: "markLegend"
+    objectName: "hwmLegend"
     spacing: 0
 
     RowLayout {
@@ -69,7 +69,7 @@ ColumnLayout {
         function show(index: int) {
             const row = legend.classes[index];
             if (row.any)
-                legend.markRequested(row.markClass);
+                legend.markRequested(row.hwmClass);
         }
 
         objectName: "classList"
@@ -123,7 +123,7 @@ ColumnLayout {
                     id: row
 
                     required property int index
-                    readonly property markLegendRow entry: legend.classes[row.index]
+                    readonly property hwmLegendRow entry: legend.classes[row.index]
                     readonly property bool current: row.index === list.currentIndex
 
                     objectName: `class${row.index}`
@@ -162,9 +162,9 @@ ColumnLayout {
                         anchors.fill: parent
                         spacing: Tokens.space2
 
-                        MarkSwatch {
+                        HwmSwatch {
                             objectName: "classSwatch"
-                            markClass: row.entry.markClass
+                            hwmClass: row.entry.hwmClass
                         }
                         NumberLabel {
                             objectName: "classRange"

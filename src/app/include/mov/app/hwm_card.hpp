@@ -6,7 +6,7 @@
 #include <QObject>
 #include <QString>
 
-#include "mov/app/mark_legend.hpp"
+#include "mov/app/hwm_legend.hpp"
 
 namespace mov::app {
 
@@ -17,9 +17,9 @@ class Selection;
 /// what the model has there, in the display units, and the class of its error.
 /// It follows the selection, the layer's classes and the units.
 ///
-/// Registered for QML by ui as the uncreatable type `MarkCard`. GUI thread.
+/// Registered for QML by ui as the uncreatable type `HwmCard`. GUI thread.
 /// Not final: QML's registration derives from it.
-class MarkCard : public QObject {
+class HwmCard : public QObject {
   Q_OBJECT
   /// A mark is selected. Without one every text is empty.
   Q_PROPERTY(bool active READ active NOTIFY changed FINAL)
@@ -27,7 +27,7 @@ class MarkCard : public QObject {
   Q_PROPERTY(QString title READ title NOTIFY changed FINAL)
   /// "30.475° N, 87.170° W".
   Q_PROPERTY(QString position READ position NOTIFY changed FINAL)
-  Q_PROPERTY(mov::app::MarkClass markClass READ markClass NOTIFY changed FINAL)
+  Q_PROPERTY(mov::app::HwmClass hwmClass READ hwmClass NOTIFY changed FINAL)
   /// Modeled less observed, "+0.55 m"; empty where the model is dry.
   Q_PROPERTY(QString error READ error NOTIFY changed FINAL)
   /// The limits of its class, "0.5 to 1.0 m"; "dry in the model".
@@ -42,20 +42,18 @@ class MarkCard : public QObject {
 
  public:
   /// Both must outlive the card.
-  MarkCard(const ProjectLayerListModel& layers, const Selection& selection,
-           QObject* parent = nullptr);
-  MarkCard(const MarkCard&) = delete;
-  MarkCard& operator=(const MarkCard&) = delete;
-  MarkCard(MarkCard&&) = delete;
-  MarkCard& operator=(MarkCard&&) = delete;
-  ~MarkCard() override;
+  HwmCard(const ProjectLayerListModel& layers, const Selection& selection,
+          QObject* parent = nullptr);
+  HwmCard(const HwmCard&) = delete;
+  HwmCard& operator=(const HwmCard&) = delete;
+  HwmCard(HwmCard&&) = delete;
+  HwmCard& operator=(HwmCard&&) = delete;
+  ~HwmCard() override;
 
   [[nodiscard]] bool active() const noexcept { return texts_.active; }
   [[nodiscard]] QString title() const { return texts_.title; }
   [[nodiscard]] QString position() const { return texts_.position; }
-  [[nodiscard]] MarkClass markClass() const noexcept {
-    return texts_.mark_class;
-  }
+  [[nodiscard]] HwmClass hwmClass() const noexcept { return texts_.hwm_class; }
   [[nodiscard]] QString error() const { return texts_.error; }
   [[nodiscard]] QString range() const { return texts_.range; }
   [[nodiscard]] QString observed() const { return texts_.observed; }
@@ -72,7 +70,7 @@ class MarkCard : public QObject {
     bool active = false;
     QString title;
     QString position;
-    MarkClass mark_class;
+    HwmClass hwm_class;
     QString error;
     QString range;
     QString observed;

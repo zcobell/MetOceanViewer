@@ -10,9 +10,9 @@ import MetOceanViewer.Design
 CardHeading {
     id: heading
 
-    required property MarkCard mark
+    required property HwmCard mark
 
-    badgeColor: Tokens.hwmColor(heading.mark.markClass)
+    badgeColor: Tokens.hwmColor(heading.mark.hwmClass)
     badgeGlyph: Icons.water_drop
     overline: qsTr("High-water mark")
     title: heading.mark.title

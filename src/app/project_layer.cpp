@@ -24,9 +24,9 @@
 #include "mov/core/station_table.hpp"
 #include "mov/core/to_vector.hpp"
 #include "mov/fetch/thrown.hpp"
+#include "mov/view/hwm_content.hpp"
+#include "mov/view/hwm_payload.hpp"
 #include "mov/view/layer_id.hpp"
-#include "mov/view/mark_content.hpp"
-#include "mov/view/mark_payload.hpp"
 #include "mov/view/project_payload.hpp"
 #include "mov/view/project_summary.hpp"
 #include "mov/view/search.hpp"
@@ -59,35 +59,35 @@ const StationLayer* stations_of(const ProjectLayer& layer) {
   return std::get_if<StationLayer>(&layer.content);
 }
 
-const MarkLayer* marks_of(const ProjectLayer& layer) {
-  return std::get_if<MarkLayer>(&layer.content);
+const HwmLayer* marks_of(const ProjectLayer& layer) {
+  return std::get_if<HwmLayer>(&layer.content);
 }
 
-MarksSorted sort_marks(const MarkData& marks,
-                       const core::ErrorClasses& classes) noexcept {
-  auto task = [&]() -> MarksSorted {
+HwmSorted sort_marks(const HwmData& marks,
+                     const core::ErrorClasses& classes) noexcept {
+  auto task = [&]() -> HwmSorted {
     return core::Shared{
         view::hwm_payload(marks.id, marks.content.marks, classes)};
   };
-  auto on_throw = [](fetch::Thrown thrown) noexcept -> MarksSorted {
+  auto on_throw = [](fetch::Thrown thrown) noexcept -> HwmSorted {
     return std::unexpected{thrown};
   };
   return fetch::guarded(task, on_throw);
 }
 
-MarkLayer::Build MarkLayer::make(view::LayerId id, view::MarkContent content,
-                                 const core::ErrorClasses& classes) noexcept {
+HwmLayer::Build HwmLayer::make(view::LayerId id, view::HwmContent content,
+                               const core::ErrorClasses& classes) noexcept {
   auto task = [&]() -> Build {
     core::PointIndex index = core::PointIndex::build(core::to_vector(
         content.marks | std::views::transform(&core::HighWaterMark::location)));
-    const view::MarkSummary summary = view::summarize(content);
-    const core::Shared data{MarkData{.id = id,
-                                     .content = std::move(content),
-                                     .summary = summary,
-                                     .index = std::move(index)}};
+    const view::HwmSummary summary = view::summarize(content);
+    const core::Shared data{HwmData{.id = id,
+                                    .content = std::move(content),
+                                    .summary = summary,
+                                    .index = std::move(index)}};
     return sort_marks(*data, classes)
-        .transform([&data](core::Shared<view::MarkPayload> sorted) {
-          return MarkLayer{data, std::move(sorted)};
+        .transform([&data](core::Shared<view::HwmPayload> sorted) {
+          return HwmLayer{data, std::move(sorted)};
         });
   };
   auto on_throw = [](fetch::Thrown thrown) noexcept -> Build {
@@ -96,7 +96,7 @@ MarkLayer::Build MarkLayer::make(view::LayerId id, view::MarkContent content,
   return fetch::guarded(task, on_throw);
 }
 
-bool MarkLayer::set_payload(core::Shared<view::MarkPayload> sorted) {
+bool HwmLayer::set_payload(core::Shared<view::HwmPayload> sorted) {
   assert(sorted->layer() == id());
   if (sorted->classes() != classes_) {
     return false;
@@ -109,7 +109,7 @@ std::optional<view::GeoBounds> bounds_of(const ProjectLayer& layer) {
   return std::visit(core::Overloaded{[](const StationLayer& stations) {
                                        return stations.data()->summary.bounds;
                                      },
-                                     [](const MarkLayer& marks) {
+                                     [](const HwmLayer& marks) {
                                        return marks.data()->summary.bounds;
                                      }},
                     layer.content);

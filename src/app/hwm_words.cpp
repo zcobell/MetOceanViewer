@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
-#include "mov/app/mark_words.hpp"
+#include "mov/app/hwm_words.hpp"
 
 #include <QLocale>
 #include <QString>
@@ -16,7 +16,7 @@
 #include "mov/core/units.hpp"
 #include "mov/view/class_limits.hpp"
 
-namespace mov::app::mark_words {
+namespace mov::app::hwm_words {
 
 namespace {
 
@@ -101,4 +101,4 @@ QString label(const QLocale& locale, std::uint32_t place,
       off ? error(locale, *off, unit) : QStringLiteral("dry"));
 }
 
-}  // namespace mov::app::mark_words
+}  // namespace mov::app::hwm_words

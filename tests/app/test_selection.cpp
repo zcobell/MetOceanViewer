@@ -15,7 +15,7 @@
 #include "mov/app/selection.hpp"
 #include "mov/app/station_facts.hpp"
 #include "mov/app/station_layers.hpp"
-#include "mov/view/mark_ref.hpp"
+#include "mov/view/hwm_ref.hpp"
 #include "mov/view/station_ref.hpp"
 
 namespace {
@@ -139,7 +139,7 @@ TEST_CASE("a removed project layer's station is let go", "[app][selection]") {
 TEST_CASE("a mark is selected as a station is, and is none",
           "[app][selection]") {
   Selection selection;
-  const mov::view::MarkRef mark{.layer = mov::view::LayerId{2}, .mark = 7};
+  const mov::view::HwmRef mark{.layer = mov::view::LayerId{2}, .mark = 7};
   selection.select(mark);
   CHECK(selection.active());
   CHECK(selection.mark() == mark);

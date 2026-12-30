@@ -14,7 +14,7 @@
 /// mark's card and its label on the map. Heights are in the display units,
 /// whatever unit the file is in. A mark is told by its place in the file,
 /// counted from 1.
-namespace mov::app::mark_words {
+namespace mov::app::hwm_words {
 
 /// "2.77 m".
 [[nodiscard]] QString height(const QLocale& locale, core::Length height,
@@ -44,4 +44,4 @@ namespace mov::app::mark_words {
                             const core::HighWaterMark& mark,
                             core::LengthUnit unit);
 
-}  // namespace mov::app::mark_words
+}  // namespace mov::app::hwm_words

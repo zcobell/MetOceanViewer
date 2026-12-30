@@ -8,7 +8,7 @@
 #include <QStringList>
 #include <optional>
 
-#include "mov/app/mark_legend.hpp"
+#include "mov/app/hwm_legend.hpp"
 #include "mov/core/hwm.hpp"
 #include "mov/view/class_limits.hpp"
 
@@ -16,14 +16,14 @@ namespace mov::app {
 
 /// The seven limits between the classes of error as the user types them
 /// (view::ClassLimits), for QML, and why one of them cannot be right. The
-/// "Classes…" dialog has one (MarkClassesForm), and so has Add data's pane
-/// (MarksOptions).
+/// "Classes…" dialog has one (HwmClassesForm), and so has Add data's pane
+/// (HwmOptions).
 ///
 /// A field that was not edited shows its break with three decimals.
 ///
-/// Registered for QML by ui as the uncreatable type `MarkBreaks`. GUI thread.
+/// Registered for QML by ui as the uncreatable type `HwmBreaks`. GUI thread.
 /// Not final: QML's registration derives from it.
-class MarkBreaks : public QObject {
+class HwmBreaks : public QObject {
   Q_OBJECT
   /// The limits as typed, lowest first; empty while it has none.
   Q_PROPERTY(QStringList texts READ texts NOTIFY changed FINAL)
@@ -34,12 +34,12 @@ class MarkBreaks : public QObject {
   Q_PROPERTY(QString problem READ problem NOTIFY changed FINAL)
 
  public:
-  explicit MarkBreaks(QObject* parent = nullptr);
-  MarkBreaks(const MarkBreaks&) = delete;
-  MarkBreaks& operator=(const MarkBreaks&) = delete;
-  MarkBreaks(MarkBreaks&&) = delete;
-  MarkBreaks& operator=(MarkBreaks&&) = delete;
-  ~MarkBreaks() override;
+  explicit HwmBreaks(QObject* parent = nullptr);
+  HwmBreaks(const HwmBreaks&) = delete;
+  HwmBreaks& operator=(const HwmBreaks&) = delete;
+  HwmBreaks(HwmBreaks&&) = delete;
+  HwmBreaks& operator=(HwmBreaks&&) = delete;
+  ~HwmBreaks() override;
 
   /// Has `limits` to edit, or none.
   void show(std::optional<view::ClassLimits> limits);
@@ -56,7 +56,7 @@ class MarkBreaks : public QObject {
   Q_INVOKABLE void reset();
   /// The class below break `index`, or, at the count of breaks, the highest;
   /// dry for another index.
-  Q_INVOKABLE [[nodiscard]] mov::app::MarkClass classAt(int index) const;
+  Q_INVOKABLE [[nodiscard]] mov::app::HwmClass classAt(int index) const;
 
   [[nodiscard]] QStringList texts() const;
   [[nodiscard]] QString unit() const;

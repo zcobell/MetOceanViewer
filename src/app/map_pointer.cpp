@@ -27,7 +27,7 @@
 #include "mov/core/to_vector.hpp"
 #include "mov/view/camera_view.hpp"
 #include "mov/view/compare_mark.hpp"
-#include "mov/view/mark_ref.hpp"
+#include "mov/view/hwm_ref.hpp"
 #include "mov/view/pick.hpp"
 #include "mov/view/station_ref.hpp"
 
@@ -77,7 +77,7 @@ void MapPointer::tapAt(QPointF point, int modifiers, Press press,
                               // mark is reached by search or by hiding the
                               // marks, a mark in a station's ring from the
                               // legend.
-                              [&](const view::MarkRef& mark) {
+                              [&](const view::HwmRef& mark) {
                                 if (not shift) {
                                   selection_.select(mark);
                                   Q_EMIT stationTapped();

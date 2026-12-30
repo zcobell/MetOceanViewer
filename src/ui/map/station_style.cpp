@@ -30,7 +30,7 @@
 #include "mov/view/compare_feature.hpp"
 #include "mov/view/compare_mark.hpp"
 #include "mov/view/compare_slot.hpp"
-#include "mov/view/mark_payload.hpp"
+#include "mov/view/hwm_payload.hpp"
 #include "mov/view/marker.hpp"
 #include "mov/view/network_table.hpp"
 #include "mov/view/project_payload.hpp"
@@ -86,14 +86,14 @@ template <class F>
 
 /// `["case", ["has", "hwm_dry"], value(dry), ["has", "hwm_0"], ...,
 /// otherwise]`: what a high-water mark's feature takes by its class
-/// (view::mark_feature), and any other feature.
+/// (view::hwm_feature), and any other feature.
 template <class F>
 [[nodiscard]] QJsonArray by_category(F value, const QJsonValue& otherwise) {
   QJsonArray expression{QStringLiteral("case")};
   for (const core::HwmCategory category : core::every_hwm_category) {
     expression.append(
         QJsonArray{QStringLiteral("has"),
-                   to_qstring(view::mark_feature::category(category))});
+                   to_qstring(view::hwm_feature::category(category))});
     expression.append(value(category));
   }
   expression.append(otherwise);
@@ -104,7 +104,7 @@ template <class F>
 /// table, whose zooms are the same for every class.
 template <class F>
 [[nodiscard]] QJsonArray at_hwm_stops(F value) {
-  return at_stops(view::mark_radius_stops(core::HwmCategory::dry),
+  return at_stops(view::hwm_radius_stops(core::HwmCategory::dry),
                   [&value](const view::RadiusStop& stop) {
                     return by_category(
                         [&](core::HwmCategory category) {
@@ -143,7 +143,7 @@ template <class F>
 /// The radius table's stops for a mark round a station: value(r) at each, `r`
 /// the marker's radius there, a gauge's or, about a nest of project rings
 /// (view::project_feature::widest), its outermost's; or a high-water mark's
-/// (view::mark_feature::category), by its class.
+/// (view::hwm_feature::category), by its class.
 template <class F>
 [[nodiscard]] QJsonArray at_mark_stops(F value) {
   return at_radius_stops(
@@ -163,7 +163,7 @@ template <class F>
         return by_category(
             [&](core::HwmCategory category) {
               return QJsonValue{
-                  value(view::mark_radius(category, stop.zoom).value())};
+                  value(view::hwm_radius(category, stop.zoom).value())};
             },
             expression);
       });
@@ -675,54 +675,52 @@ QJsonObject StationStyle::glyphPaint() const {
 
 // ---- the high-water marks
 
-QString StationStyle::markEdgeLayerId() const {
-  return to_qstring(style_id(MarkStyleLayer::edge));
+QString StationStyle::hwmEdgeLayerId() const {
+  return to_qstring(style_id(HwmStyleLayer::edge));
 }
 
-QString StationStyle::markLayerId() const {
-  return to_qstring(style_id(MarkStyleLayer::disc));
+QString StationStyle::hwmLayerId() const {
+  return to_qstring(style_id(HwmStyleLayer::disc));
 }
 
-QString StationStyle::markSourceId() const {
-  return to_qstring(mark_source_id);
-}
+QString StationStyle::hwmSourceId() const { return to_qstring(hwm_source_id); }
 
-QVariantList StationStyle::markFilter(const QStringList& shown) const {
+QVariantList StationStyle::hwmFilter(const QStringList& shown) const {
   return has_any(shown).toVariantList();
 }
 
-QJsonObject StationStyle::markLayout(const QStringList& shown) const {
+QJsonObject StationStyle::hwmLayout(const QStringList& shown) const {
   return QJsonObject{
       {QStringLiteral("visibility"), visibility(not shown.isEmpty())}};
 }
 
-QJsonObject StationStyle::markEdgePaint(const QColor& color) const {
+QJsonObject StationStyle::hwmEdgePaint(const QColor& color) const {
   return QJsonObject{
       // None for a dry mark, whose ring is its edge.
       {QStringLiteral("circle-radius"),
        at_hwm_stops([](core::HwmCategory category, view::StyleZoom zoom) {
          return category == core::HwmCategory::dry
                     ? 0.0
-                    : view::mark_radius(category, zoom).value();
+                    : view::hwm_radius(category, zoom).value();
        })},
       {QStringLiteral("circle-color"), ui::css(color)},
   };
 }
 
-QJsonObject StationStyle::markPaint(const QList<QColor>& classColors,
-                                    const QColor& dry, const QColor& outline,
-                                    const QColor& inside) const {
+QJsonObject StationStyle::hwmPaint(const QList<QColor>& classColors,
+                                   const QColor& dry, const QColor& outline,
+                                   const QColor& inside) const {
   return QJsonObject{
       {QStringLiteral("circle-radius"),
        at_hwm_stops([](core::HwmCategory category, view::StyleZoom zoom) {
-         const MarkRim rim = mark_rim(zoom);
-         return view::mark_radius(category, zoom).value() -
+         const HwmRim rim = hwm_rim(zoom);
+         return view::hwm_radius(category, zoom).value() -
                 (category == core::HwmCategory::dry ? rim.dry
                                                     : rim.edge + rim.outline);
        })},
       {QStringLiteral("circle-stroke-width"),
        at_hwm_stops([](core::HwmCategory category, view::StyleZoom zoom) {
-         const MarkRim rim = mark_rim(zoom);
+         const HwmRim rim = hwm_rim(zoom);
          return category == core::HwmCategory::dry ? rim.dry : rim.outline;
        })},
       {QStringLiteral("circle-color"),

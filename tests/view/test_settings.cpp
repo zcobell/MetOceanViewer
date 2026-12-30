@@ -835,9 +835,9 @@ TEST_CASE("the breaks of new layers of marks are remembered for each unit",
   });
   const ErrorClasses classes = ErrorClasses::make(breaks).value();
   UserSettings settings;
-  settings.preferences.mark_classes.set(MarkUnit::foot, classes);
-  CHECK(settings.preferences.mark_classes.for_unit(MarkUnit::foot) == classes);
-  CHECK(settings.preferences.mark_classes.for_unit(MarkUnit::meter) ==
+  settings.preferences.hwm_classes.set(MarkUnit::foot, classes);
+  CHECK(settings.preferences.hwm_classes.for_unit(MarkUnit::foot) == classes);
+  CHECK(settings.preferences.hwm_classes.for_unit(MarkUnit::meter) ==
         ErrorClasses::meters_default());
   const SettingsEntries entries = serialize_user_settings(settings);
   CHECK(entries.at("defaults/hwmBreaksFeet") == "-4,-2.25,-1,0,1,2.1,4");
@@ -845,8 +845,8 @@ TEST_CASE("the breaks of new layers of marks are remembered for each unit",
   CHECK(parse_user_settings(entries).settings == settings);
 
   // ErrorClasses' own are no choice of the user's.
-  settings.preferences.mark_classes.set(MarkUnit::foot,
-                                        ErrorClasses::feet_default());
+  settings.preferences.hwm_classes.set(MarkUnit::foot,
+                                       ErrorClasses::feet_default());
   CHECK(settings == UserSettings{});
 }
 

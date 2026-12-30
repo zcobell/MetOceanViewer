@@ -84,7 +84,7 @@
 #include <utility>
 #include <vector>
 
-#include "../app/mark_fixtures.hpp"
+#include "../app/hwm_fixtures.hpp"
 #include "frame_log.hpp"
 #include "maplibre_provider.hpp"
 #include "mov/app/app_services.hpp"
@@ -462,8 +462,8 @@ TEST_CASE("the station layers' cost to the GUI thread and MapLibre",
           i % 9 == 0 ? std::nullopt : std::optional{0.77 + ((i % 41) * 0.1)}));
     }
     mov::app::ProjectLayerListModel& projects = *state.projectLayers();
-    mov::app::MarkLayer layer =
-        mov::test::app::mark_layer(projects.reserve_id(), std::move(marks));
+    mov::app::HwmLayer layer =
+        mov::test::app::hwm_layer(projects.reserve_id(), std::move(marks));
     const auto id = layer.id();
     const auto data = layer.data();
     const mov::core::ErrorClasses defaults = layer.classes();
@@ -521,7 +521,7 @@ TEST_CASE("the station layers' cost to the GUI thread and MapLibre",
     // With the marks, without their edges, and without them, in turn: the
     // order favors none.
     auto* const edges = window.findChild<QObject*>(
-        mov::app::to_qstring(style_id(mov::ui::MarkStyleLayer::edge)));
+        mov::app::to_qstring(style_id(mov::ui::HwmStyleLayer::edge)));
     REQUIRE(edges != nullptr);
     for (const char* round : {"", "_b", "_c"}) {
       pan_phase(std::string{"pan_marks"} + round);

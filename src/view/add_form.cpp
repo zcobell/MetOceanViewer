@@ -116,19 +116,19 @@ using RunRead = decltype(RunPlan::read);
 
 }  // namespace
 
-MarksForm marks_form(core::MarkUnit unit, const MarkClassDefaults& classes) {
+HwmForm hwm_form(core::MarkUnit unit, const HwmClassDefaults& classes) {
   return {.limits = limits_of(classes.for_unit(unit), unit)};
 }
 
-MarksForm marks_form(core::UnitSystem units, const MarkClassDefaults& classes) {
-  return marks_form(units == core::UnitSystem::english ? core::MarkUnit::foot
-                                                       : core::MarkUnit::meter,
-                    classes);
+HwmForm hwm_form(core::UnitSystem units, const HwmClassDefaults& classes) {
+  return hwm_form(units == core::UnitSystem::english ? core::MarkUnit::foot
+                                                     : core::MarkUnit::meter,
+                  classes);
 }
 
 FormState state_of(const AddForm& form) {
   return std::visit(
-      core::Overloaded{[](const MarksForm& marks) {
+      core::Overloaded{[](const HwmForm& marks) {
                          return classes_of(marks.limits) ? FormState::complete
                                                          : FormState::wrong;
                        },
@@ -138,7 +138,7 @@ FormState state_of(const AddForm& form) {
 
 bool may_go_unseen(const AddForm& form) {
   return std::visit(
-      core::Overloaded{[](const MarksForm&) { return false; },
+      core::Overloaded{[](const HwmForm&) { return false; },
                        [](const RunForm& run) { return may_go_unseen(run); }},
       form);
 }
@@ -149,7 +149,7 @@ bool reads_netcdf(const LayerPlan& plan) {
           [](const AsDetected& as) {
             return file_kind(as.kind).route == AddRoute::read_netcdf;
           },
-          [](const MarksPlan&) { return false; },
+          [](const HwmPlan&) { return false; },
           [](const RunPlan& run) {
             return std::holds_alternative<io::AdcircNcRequest>(run.read);
           }},
@@ -179,8 +179,8 @@ std::optional<LayerPlan> plan_of(const AddForm& form) {
     return std::nullopt;
   }
   return std::visit(
-      core::Overloaded{[](const MarksForm& marks) -> std::optional<LayerPlan> {
-                         return MarksPlan{
+      core::Overloaded{[](const HwmForm& marks) -> std::optional<LayerPlan> {
+                         return HwmPlan{
                              .unit = marks.limits.unit,
                              .classes = classes_of(marks.limits).value()};
                        },

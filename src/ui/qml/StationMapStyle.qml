@@ -201,8 +201,8 @@ Style {
             data: Qt.binding(() => root.features(root.projectLayers.geoJson))
         });
         root.add(geoJsonSource, {
-            styleId: expressions.markSourceId(),
-            data: Qt.binding(() => root.features(root.projectLayers.marksGeoJson))
+            styleId: expressions.hwmSourceId(),
+            data: Qt.binding(() => root.features(root.projectLayers.hwmGeoJson))
         });
         root.add(geoJsonSource, {
             styleId: expressions.compareSourceId(),
@@ -286,21 +286,21 @@ Style {
         });
 
         // The high-water marks, above every catalog layer and under the project
-        // stations' rings (mark_layer_rank): the discs' edges, then the discs and
+        // stations' rings (hwm_layer_rank): the discs' edges, then the discs and
         // the dry marks' rings.
         root.add(circleLayer, {
-            objectName: expressions.markEdgeLayerId(),
-            styleId: expressions.markEdgeLayerId(),
-            source: expressions.markSourceId(),
-            layout: Qt.binding(() => expressions.markLayout(root.projectLayers.shownMarks)),
-            paint: Qt.binding(() => expressions.markEdgePaint(root.marks.hwmEdge))
+            objectName: expressions.hwmEdgeLayerId(),
+            styleId: expressions.hwmEdgeLayerId(),
+            source: expressions.hwmSourceId(),
+            layout: Qt.binding(() => expressions.hwmLayout(root.projectLayers.shownMarks)),
+            paint: Qt.binding(() => expressions.hwmEdgePaint(root.marks.hwmEdge))
         });
         root.add(circleLayer, {
-            objectName: expressions.markLayerId(),
-            styleId: expressions.markLayerId(),
-            source: expressions.markSourceId(),
-            layout: Qt.binding(() => expressions.markLayout(root.projectLayers.shownMarks)),
-            paint: Qt.binding(() => expressions.markPaint(root.marks.hwmClasses, root.marks.hwmDry, root.marks.markerStroke, root.insideRings))
+            objectName: expressions.hwmLayerId(),
+            styleId: expressions.hwmLayerId(),
+            source: expressions.hwmSourceId(),
+            layout: Qt.binding(() => expressions.hwmLayout(root.projectLayers.shownMarks)),
+            paint: Qt.binding(() => expressions.hwmPaint(root.marks.hwmClasses, root.marks.hwmDry, root.marks.markerStroke, root.insideRings))
         });
 
         // The project layers, above every catalog layer (project_layer_rank):
@@ -386,10 +386,10 @@ Style {
                 expression: Qt.binding(() => expressions.projectFilter(root.projectLayers.mapLayers))
             });
         }
-        for (const id of [expressions.markEdgeLayerId(), expressions.markLayerId()]) {
+        for (const id of [expressions.hwmEdgeLayerId(), expressions.hwmLayerId()]) {
             root.add(layerFilter, {
                 styleId: id,
-                expression: Qt.binding(() => expressions.markFilter(root.projectLayers.shownMarks))
+                expression: Qt.binding(() => expressions.hwmFilter(root.projectLayers.shownMarks))
             });
         }
         for (const layer of layers) {

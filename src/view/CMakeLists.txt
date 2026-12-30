@@ -15,6 +15,8 @@ mov_add_module(
         civil_time.cpp
         add_data.cpp
         add_form.cpp
+        hwm_content.cpp
+        hwm_payload.cpp
         run_answers.cpp
         run_form.cpp
         run_sharing.cpp
@@ -36,8 +38,6 @@ mov_add_module(
         layer_color.cpp
         letter_column.cpp
         map_description.cpp
-        mark_content.cpp
-        mark_payload.cpp
         nested_rings.cpp
         network_tree.cpp
         parting_box.cpp

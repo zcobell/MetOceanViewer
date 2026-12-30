@@ -6,7 +6,7 @@ import MetOceanViewer.Design
 
 // The menu of the row of a layer of stations: its name, its color, what it is used as, its units
 // and datum and its shift; then Zoom to and Remove. Color and use change at once;
-// the rest asks its owner for a dialog. High-water marks have MarksMenu.
+// the rest asks its owner for a dialog. High-water marks have HwmMenu.
 Menu {
     id: menu
 
@@ -19,7 +19,7 @@ Menu {
     required property ProjectLayerListModel layers
 
     // The dialogs that a layer's menu asks its owner for (Shell opens them);
-    // Classes is MarksMenu's.
+    // Classes is HwmMenu's.
     enum Dialog {
         Rename,
         Units,

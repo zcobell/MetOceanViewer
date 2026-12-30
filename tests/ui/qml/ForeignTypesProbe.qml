@@ -79,7 +79,7 @@ Item {
     readonly property bool addDataOpen: probe.addData.dialogOpen
     readonly property int addedStatus: AddFileListModel.Added
     readonly property SelectedFile selectedFile: probe.addData.selected
-    readonly property bool asksForMarks: (probe.addData.marks as MarksOptions).active
+    readonly property bool asksForMarks: (probe.addData.marks as HwmOptions).active
     readonly property bool asksForRun: (probe.addData.run as RunOptions).active
     readonly property Appearance appearance: probe.appState.appearance
     readonly property bool dark: probe.appearance.dark

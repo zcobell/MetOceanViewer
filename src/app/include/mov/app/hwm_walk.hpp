@@ -5,8 +5,8 @@
 
 #include <QObject>
 
+#include "mov/app/hwm_legend.hpp"
 #include "mov/app/layer_key.hpp"
-#include "mov/app/mark_legend.hpp"
 
 namespace mov::app {
 
@@ -16,26 +16,26 @@ class Selection;
 /// Takes a legend's rows to the marks of their class, one after another: the
 /// way to a high-water mark without the pointer.
 ///
-/// Registered for QML by ui as the uncreatable type `MarkWalk`. GUI thread.
+/// Registered for QML by ui as the uncreatable type `HwmWalk`. GUI thread.
 /// Not final: QML's registration derives from it.
-class MarkWalk : public QObject {
+class HwmWalk : public QObject {
   Q_OBJECT
 
  public:
   /// Both must outlive the walk.
-  MarkWalk(const ProjectLayerListModel& layers, Selection& selection,
-           QObject* parent = nullptr);
-  MarkWalk(const MarkWalk&) = delete;
-  MarkWalk& operator=(const MarkWalk&) = delete;
-  MarkWalk(MarkWalk&&) = delete;
-  MarkWalk& operator=(MarkWalk&&) = delete;
-  ~MarkWalk() override;
+  HwmWalk(const ProjectLayerListModel& layers, Selection& selection,
+          QObject* parent = nullptr);
+  HwmWalk(const HwmWalk&) = delete;
+  HwmWalk& operator=(const HwmWalk&) = delete;
+  HwmWalk(HwmWalk&&) = delete;
+  HwmWalk& operator=(HwmWalk&&) = delete;
+  ~HwmWalk() override;
 
-  /// Selects the mark of `markClass` in `layer` that comes after the selected
+  /// Selects the mark of `hwmClass` in `layer` that comes after the selected
   /// one, or the first where none of the layer is selected (view::next_mark);
   /// the map flies to it. Nothing where the class has none.
   Q_INVOKABLE void showNext(const mov::app::LayerKey& layer,
-                            const mov::app::MarkClass& markClass);
+                            const mov::app::HwmClass& hwmClass);
 
  private:
   const ProjectLayerListModel& layers_;

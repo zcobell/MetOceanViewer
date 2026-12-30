@@ -27,7 +27,7 @@
 #include "mov/app/add_data.hpp"
 #include "mov/app/app_state.hpp"
 #include "mov/app/appearance.hpp"
-#include "mov/app/marks_options.hpp"
+#include "mov/app/hwm_options.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/run_options.hpp"
 #include "mov/app/selected_file.hpp"
@@ -124,19 +124,19 @@ TEST_CASE("A file of marks is added from its pane", "[ui][add_data]") {
         QStringLiteral("1 file needs options · 1 added"));
   CHECK(rig.text("paneTitle") == QStringLiteral("hwm_header.csv"));
   CHECK(rig.text("paneKind") == QStringLiteral("High-water marks"));
-  CHECK(rig.item("marksFields").isVisible());
+  CHECK(rig.item("hwmFields").isVisible());
   CHECK_FALSE(rig.item("paneStatus").isVisible());
   // One file: there is no other to add with it.
   CHECK_FALSE(rig.item("addAllButton").isVisible());
   CHECK(rig.text("doneButton") == QStringLiteral("Close"));
   // Everything is inside the window.
-  for (const char* const name : {"addButton", "addMoreButton", "marksUnit"}) {
+  for (const char* const name : {"addButton", "addMoreButton", "hwmUnit"}) {
     INFO(name);
     const QQuickItem& item = rig.item(name);
     CHECK(harness.window().contentItem()->contains(
         item.mapToScene({item.width(), item.height()})));
   }
-  harness.click(*container_item(rig.item("marksUnit"), 0));
+  harness.click(*container_item(rig.item("hwmUnit"), 0));
   CHECK(rig.add().marks()->unitIndex() == 0);
   harness.click(rig.item("addButton"));
   rig.settle();
@@ -144,7 +144,7 @@ TEST_CASE("A file of marks is added from its pane", "[ui][add_data]") {
   // Nothing is asked any more: Done, and the pane says how it went.
   CHECK(rig.text("doneButton") == QStringLiteral("Done"));
   CHECK_FALSE(rig.item("addButton").isVisible());
-  CHECK_FALSE(rig.item("marksFields").isVisible());
+  CHECK_FALSE(rig.item("hwmFields").isVisible());
   CHECK(rig.text("paneStatus") == QStringLiteral("Added, with a warning"));
   CHECK(rig.item("message").isVisible());
   CHECK(is_open(rig.dialog()));
@@ -205,11 +205,11 @@ TEST_CASE("The classes of marks are under More", "[ui][add_data][marks]") {
   const auto size = GENERATE(ShellWindow::usual, ShellWindow::narrowest);
   DialogRig rig{{marks}, size};
   QuickHarness& harness = rig.harness();
-  const QQuickItem& more = rig.item("marksMore");
-  CHECK_FALSE(rig.item("marksClasses").isVisible());
+  const QQuickItem& more = rig.item("hwmMore");
+  CHECK_FALSE(rig.item("hwmClassLimits").isVisible());
   tab_to(harness, more);
   harness.press_key(Qt::Key_Space);
-  CHECK(rig.item("marksClasses").isVisible());
+  CHECK(rig.item("hwmClassLimits").isVisible());
   CHECK(tab_through(harness, 2) ==
         QStringList{QStringLiteral("Reset the classes"),
                     QStringLiteral("Limit 1 of 7, m")});
@@ -223,10 +223,10 @@ TEST_CASE("The classes of marks are under More", "[ui][add_data][marks]") {
   CHECK_FALSE(rig.item("addButton").isEnabled());
   // What is wrong stays in sight.
   harness.click(more);
-  CHECK(rig.item("marksClasses").isVisible());
+  CHECK(rig.item("hwmClassLimits").isVisible());
   harness.click(rig.item("resetClasses"));
   CHECK(rig.item("addButton").isEnabled());
-  CHECK_FALSE(rig.item("marksClasses").isVisible());
+  CHECK_FALSE(rig.item("hwmClassLimits").isVisible());
 }
 
 TEST_CASE("A file under way is cancelled in its row", "[ui][add_data]") {
@@ -241,7 +241,7 @@ TEST_CASE("A file under way is cancelled in its row", "[ui][add_data]") {
   CHECK(rig.item("progress").isVisible());
   rig.harness().click(cancel);
   // Back at its options.
-  CHECK(rig.item("marksFields").isVisible());
+  CHECK(rig.item("hwmFields").isVisible());
   CHECK_FALSE(cancel.isVisible());
   pool.release();
 }
@@ -414,8 +414,8 @@ TEST_CASE("Pictures of the Add data dialog", "[.][screenshot][add_data]") {
                              word + ".png";
     save_frame(rig.harness(), name.c_str());
     // With its classes.
-    rig.item("marksMore").setProperty("checked", true);
+    rig.item("hwmMore").setProperty("checked", true);
     save_frame(rig.harness(), ("more-" + name).c_str());
-    rig.item("marksMore").setProperty("checked", false);
+    rig.item("hwmMore").setProperty("checked", false);
   }
 }

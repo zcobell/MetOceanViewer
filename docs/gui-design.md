@@ -1326,7 +1326,7 @@ statuses.
 left, 52 px a row, and the pane of the selected file at the right.
 - The list (`AddFileList.qml`) is one Tab stop, its selected row; Up, Down, Home and End select
   another. A row says its kind and status; Cancel is an icon in the row while the file is under way.
-- The pane (`AddDataPane.qml`) has the file's name, then the fields of its form (`MarksFields.qml`,
+- The pane (`AddDataPane.qml`) has the file's name, then the fields of its form (`HwmFields.qml`,
   `RunFields.qml`), or how the file went, or, while it is under way, a bar. It scrolls where the window
   is low; the footer stays.
 - **Add** takes the file in the pane, **Add all** every one whose options are complete, but for those
@@ -1378,7 +1378,7 @@ left, 52 px a row, and the pane of the selected file at the right.
   file that ends during the exit transition is the silent batch's; the files that ended
   go.
 - `app::ProjectLayerListModel` holds the layers. A `ProjectLayer` has an id, a name, the shown
-  flag and its content: a `StationLayer` or a `MarkLayer` (P4 of `phase6-design.md`). A station
+  flag and its content: a `StationLayer` or a `HwmLayer` (P4 of `phase6-design.md`). A station
   layer is a `StationContent` (the table, the payload with its GeoJSON features, the search
   index, `view::ProjectSummary` and each column's extremes), shared read-only, and its
   `view::StationSettings`: the role, the color and the `SeriesSettings`. The map's one project
@@ -2360,13 +2360,13 @@ fall outside it (a regression test in `tests/cli/test_network_pure.cpp` pins one
 **Pick** (S6), in `view`:
 
 ```cpp
-using Selected = std::variant<StationRef, MarkRef>;
+using Selected = std::variant<StationRef, HwmRef>;
 std::optional<Selected> pick(std::span<const PickLayer> layers,  // any order
                              MercatorPoint pointer, ViewScale scale, Pixels tolerance);
 struct CatalogPickLayer { const StationPayload& payload; TypeSet shown; CatalogLayer layer; };
 struct ProjectPickLayer { const ProjectPayload& payload; std::span<const RingPlace> rings; };
-struct MarkPickLayer { const PointIndex& index; const MarkPayload& payload; };
-using PickLayer = std::variant<CatalogPickLayer, ProjectPickLayer, MarkPickLayer>;
+struct HwmPickLayer { const PointIndex& index; const HwmPayload& payload; };
+using PickLayer = std::variant<CatalogPickLayer, ProjectPickLayer, HwmPickLayer>;
 ```
 
 `ViewScale` is the view's world widths per pixel (§5.4). Pick converts pixels with it
@@ -2374,9 +2374,9 @@ directly and takes the style zoom for the radius table from it (`scale.zoom()`),
 tolerance does not go through the zoom and back. A catalog layer's row of
 `catalog_layer_table` gives its marker, the types it may draw and its rank; a station is in
 the layer when its types meet both those types and `shown`. Every project layer has
-`project_layer_rank`, before the catalog layers, and a layer of high-water marks `mark_layer_rank`,
+`project_layer_rank`, before the catalog layers, and a layer of high-water marks `hwm_layer_rank`,
 between the two; project layers keep their list order. A mark's radius goes by its class
-(`mark_radius`).
+(`hwm_radius`).
 The map glue (G7a) builds the `PickLayer`s for each pick from the visible layers and does
 not keep them: they refer to payloads it replaces on a refresh.
 

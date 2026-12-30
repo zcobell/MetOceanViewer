@@ -121,7 +121,7 @@ QString SelectedFile::facts() const {
   return asked == nullptr
              ? QString{}
              : std::visit(core::Overloaded{
-                              [](const view::MarksForm&) { return QString{}; },
+                              [](const view::HwmForm&) { return QString{}; },
                               [](const view::RunForm& run) {
                                 return run_words::facts(run);
                               }},

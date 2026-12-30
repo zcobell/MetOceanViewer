@@ -23,9 +23,9 @@
 #include "mov/app/compare_set.hpp"
 #include "mov/app/compared_marks.hpp"
 #include "mov/app/drawn_stations.hpp"
+#include "mov/app/hwm_words.hpp"
 #include "mov/app/map_camera.hpp"
 #include "mov/app/map_pointer.hpp"
-#include "mov/app/mark_words.hpp"
 #include "mov/app/project_layer.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/provider_layer.hpp"
@@ -43,9 +43,9 @@
 #include "mov/io/station_catalog.hpp"
 #include "mov/view/compare_feature.hpp"
 #include "mov/view/compare_slot.hpp"
+#include "mov/view/hwm_payload.hpp"
+#include "mov/view/hwm_ref.hpp"
 #include "mov/view/map_description.hpp"
-#include "mov/view/mark_payload.hpp"
-#include "mov/view/mark_ref.hpp"
 #include "mov/view/pick.hpp"
 #include "mov/view/project_payload.hpp"
 #include "mov/view/ring_step.hpp"
@@ -234,7 +234,7 @@ StationMark MapMarks::mark_of(const std::optional<view::Selected>& what,
           [&](const view::StationRef& station) {
             return about_station(station, properties);
           },
-          [this](const view::MarkRef& mark) { return about_mark(mark); }},
+          [this](const view::HwmRef& mark) { return about_mark(mark); }},
       *what);
 }
 
@@ -248,17 +248,17 @@ StationMark MapMarks::about_station(const view::StationRef& ref,
                          with_nest(properties, sources_.projects, ref));
 }
 
-StationMark MapMarks::about_mark(const view::MarkRef& ref) const {
-  const std::optional<MarkAt> found = sources_.projects.mark(ref);
+StationMark MapMarks::about_mark(const view::HwmRef& ref) const {
+  const std::optional<HwmAt> found = sources_.projects.mark(ref);
   if (not found) {
     return StationMark{};
   }
   return StationMark::of(
       found->mark->location,
-      mark_words::label(QLocale{}, ref.mark, *found->mark,
-                        core::units_of(sources_.projects.units()).length),
+      hwm_words::label(QLocale{}, ref.mark, *found->mark,
+                       core::units_of(sources_.projects.units()).length),
       std::nullopt,
-      {{to_qstring(view::mark_feature::category(found->category)), true}});
+      {{to_qstring(view::hwm_feature::category(found->category)), true}});
 }
 
 void MapMarks::on_installed(core::DataSource source) {

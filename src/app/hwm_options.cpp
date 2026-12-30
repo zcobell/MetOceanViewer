@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
-#include "mov/app/marks_options.hpp"
+#include "mov/app/hwm_options.hpp"
 
 #include <QObject>
 #include <QStringList>
@@ -13,7 +13,7 @@
 #include <utility>
 #include <variant>
 
-#include "mov/app/mark_breaks.hpp"
+#include "mov/app/hwm_breaks.hpp"
 #include "mov/app/selected_file.hpp"
 #include "mov/app/settings_store.hpp"
 #include "mov/app/to_list.hpp"
@@ -31,50 +31,49 @@ constexpr std::array mark_units{core::MarkUnit::foot, core::MarkUnit::meter};
 
 }  // namespace
 
-MarksOptions::MarksOptions(SelectedFile& selected,
-                           const SettingsStore& settings, QObject* parent)
+HwmOptions::HwmOptions(SelectedFile& selected, const SettingsStore& settings,
+                       QObject* parent)
     : QObject{parent}, selected_{selected}, settings_{settings} {
-  QObject::connect(&selected_, &SelectedFile::changed, this,
-                   &MarksOptions::show);
-  QObject::connect(&limits_, &MarkBreaks::edited, this,
-                   &MarksOptions::keep_limits);
+  QObject::connect(&selected_, &SelectedFile::changed, this, &HwmOptions::show);
+  QObject::connect(&limits_, &HwmBreaks::edited, this,
+                   &HwmOptions::keep_limits);
 }
 
-MarksOptions::~MarksOptions() = default;
+HwmOptions::~HwmOptions() = default;
 
-const view::MarksForm* MarksOptions::form() const {
+const view::HwmForm* HwmOptions::form() const {
   const view::AddForm* const asked = selected_.form();
-  return asked != nullptr ? std::get_if<view::MarksForm>(asked) : nullptr;
+  return asked != nullptr ? std::get_if<view::HwmForm>(asked) : nullptr;
 }
 
-void MarksOptions::show() {
-  const view::MarksForm* const now = form();
+void HwmOptions::show() {
+  const view::HwmForm* const now = form();
   limits_.show(now == nullptr ? std::nullopt : std::optional{now->limits});
   Q_EMIT changed();
 }
 
-void MarksOptions::keep_limits() {
+void HwmOptions::keep_limits() {
   if (const auto& limits = limits_.limits()) {
-    selected_.change_form(view::MarksForm{.limits = *limits});
+    selected_.change_form(view::HwmForm{.limits = *limits});
   }
 }
 
-QStringList MarksOptions::unitNames() {
+QStringList HwmOptions::unitNames() {
   return to_list(mark_units | std::views::transform([](core::MarkUnit unit) {
                    return to_qstring(core::symbol(core::length_unit(unit)));
                  }));
 }
 
-int MarksOptions::unitIndex() const {
-  const view::MarksForm* const now = form();
+int HwmOptions::unitIndex() const {
+  const view::HwmForm* const now = form();
   return now == nullptr ? 0
                         : static_cast<int>(
                               std::ranges::find(mark_units, now->limits.unit) -
                               mark_units.begin());
 }
 
-void MarksOptions::chooseUnit(int row) {
-  const view::MarksForm* const now = form();
+void HwmOptions::chooseUnit(int row) {
+  const view::HwmForm* const now = form();
   if (now == nullptr or row < 0 or
       std::cmp_greater_equal(row, mark_units.size())) {
     return;
@@ -82,7 +81,7 @@ void MarksOptions::chooseUnit(int row) {
   const core::MarkUnit unit = mark_units[static_cast<std::size_t>(row)];
   if (unit != now->limits.unit) {
     selected_.change_form(
-        view::marks_form(unit, settings_.current().preferences.mark_classes));
+        view::hwm_form(unit, settings_.current().preferences.hwm_classes));
   }
 }
 

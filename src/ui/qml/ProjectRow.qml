@@ -16,8 +16,8 @@ import MetOceanViewer.Design
 // the focus on a button, the name shows in whole, with how many stations and
 // which days there are, until Escape; a screen reader hears it with the eye.
 // Where later layers cover some of its stations, a third line says how many.
-// Under a shown layer of high-water marks is its legend (MarkLegend), and its
-// menu is a MarksMenu.
+// Under a shown layer of high-water marks is its legend (HwmLegend), and its
+// menu is a HwmMenu.
 ColumnLayout {
     id: row
 
@@ -35,7 +35,7 @@ ColumnLayout {
     required property bool hasStations
     required property bool isModel
     required property string shift
-    // Of a layer of high-water marks: a markLegendRow each.
+    // Of a layer of high-water marks: a hwmLegendRow each.
     required property var legend
     // The model, which shows, zooms to, colors and removes the layer.
     required property ProjectLayerListModel layers
@@ -45,7 +45,7 @@ ColumnLayout {
     // One of ProjectMenu.Dialog is wanted for the layer.
     signal dialogRequested(int dialog, layerKey layer)
     // The next high-water mark of a class of the layer is wanted.
-    signal markRequested(layerKey layer, markClass wanted)
+    signal markRequested(layerKey layer, hwmClass wanted)
 
     // Escape on a button: closes the button's own tooltip (IconButton) and this
     // one, which came with the same focus.
@@ -173,7 +173,7 @@ ColumnLayout {
         IconButton {
             id: options
 
-            readonly property Menu menu: row.hasStations ? menu : marksMenu
+            readonly property Menu menu: row.hasStations ? menu : hwmMenu
 
             objectName: "menuButton"
             // Buttons side by side: the name has the room.
@@ -204,10 +204,10 @@ ColumnLayout {
                 onRemoveRequested: Qt.callLater(motion.remove)
             }
 
-            MarksMenu {
-                id: marksMenu
+            HwmMenu {
+                id: hwmMenu
 
-                objectName: "marksMenu"
+                objectName: "hwmMenu"
                 x: options.width
                 y: options.height
                 row: row.index
@@ -226,7 +226,7 @@ ColumnLayout {
         Layout.bottomMargin: Tokens.space2
         active: !row.hasStations && row.shown
         visible: active
-        sourceComponent: MarkLegend {
+        sourceComponent: HwmLegend {
             classes: row.legend
             layerName: row.name
             onClassesRequested: row.dialogRequested(ProjectMenu.Classes, row.layerKey)

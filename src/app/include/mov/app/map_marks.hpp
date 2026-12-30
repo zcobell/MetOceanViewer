@@ -14,7 +14,7 @@
 #include "mov/core/geo.hpp"
 #include "mov/core/station.hpp"
 #include "mov/view/compare_slot.hpp"
-#include "mov/view/mark_ref.hpp"
+#include "mov/view/hwm_ref.hpp"
 #include "mov/view/station_ref.hpp"
 
 namespace mov::app {
@@ -34,7 +34,7 @@ struct StationMark {
   /// Where the station is: the label's coordinate.
   Q_PROPERTY(mov::app::GeoPoint at MEMBER at FINAL)
   /// Its name, or its id when the catalog has no name; of a high-water mark its
-  /// number and its error ("Mark 74 · +0.55 m", mark_words::label).
+  /// number and its error ("Mark 74 · +0.55 m", hwm_words::label).
   Q_PROPERTY(QString name MEMBER name FINAL)
   /// The ring's source: a GeoJSON FeatureCollection of the one point, or
   /// of none when not shown. A compared station's point has its letter
@@ -146,9 +146,9 @@ class MapMarks : public QObject {
                                     const QJsonObject& properties = {}) const;
   [[nodiscard]] StationMark about_station(const view::StationRef& ref,
                                           const QJsonObject& properties) const;
-  /// With the class of the high-water mark (view::mark_feature), by which the
+  /// With the class of the high-water mark (view::hwm_feature), by which the
   /// ring has the size of its disc.
-  [[nodiscard]] StationMark about_mark(const view::MarkRef& ref) const;
+  [[nodiscard]] StationMark about_mark(const view::HwmRef& ref) const;
 
   const Selection& selection_;
   const MapPointer& pointer_;

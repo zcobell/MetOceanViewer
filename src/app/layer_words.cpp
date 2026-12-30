@@ -29,7 +29,7 @@
 #include "mov/core/time.hpp"
 #include "mov/core/unit_system.hpp"
 #include "mov/core/units.hpp"
-#include "mov/view/mark_content.hpp"
+#include "mov/view/hwm_content.hpp"
 #include "mov/view/project_summary.hpp"
 #include "mov/view/ring_step.hpp"
 #include "mov/view/series_display.hpp"
@@ -408,8 +408,8 @@ QString facts(const QLocale& locale, const ProjectLayer& layer) {
                 count, span_text(locale, {.first = summary.span->first + later,
                                           .last = summary.span->last + later}));
           },
-          [&locale](const MarkLayer& marks) {
-            const view::MarkSummary& summary = marks.data()->summary;
+          [&locale](const HwmLayer& marks) {
+            const view::HwmSummary& summary = marks.data()->summary;
             const QString count =
                 count_of(locale, summary.marks, QStringLiteral("mark"),
                          QStringLiteral("marks"));

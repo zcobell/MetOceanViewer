@@ -43,8 +43,8 @@
 #include "mov/core/to_vector.hpp"
 #include "mov/core/unit_system.hpp"
 #include "mov/core/units.hpp"
+#include "mov/view/hwm_payload.hpp"
 #include "mov/view/layer_id.hpp"
-#include "mov/view/mark_payload.hpp"
 #include "mov/view/min_max_index.hpp"
 #include "mov/view/nested_rings.hpp"
 #include "mov/view/pick.hpp"
@@ -304,12 +304,12 @@ TEST_CASE("20,000 high-water marks", "[.][benchmark][view]") {
   BENCHMARK("hwm_payload") {
     return view::hwm_payload(view::LayerId{1}, marks, classes);
   };
-  const view::MarkPayload payload =
+  const view::HwmPayload payload =
       view::hwm_payload(view::LayerId{1}, marks, classes);
   const std::array layers{&payload};
-  BENCHMARK("mark_source") { return view::mark_source(layers); };
+  BENCHMARK("hwm_source") { return view::hwm_source(layers); };
   const std::array picked{
-      view::PickLayer{view::MarkPickLayer{.index = index, .payload = payload}}};
+      view::PickLayer{view::HwmPickLayer{.index = index, .payload = payload}}};
   const core::MercatorPoint pointer =
       core::to_mercator(marks[count / 2].location);
   for (const double zoom : {4.0, 10.0}) {

@@ -11,8 +11,8 @@ import MetOceanViewer.Design
 ColumnLayout {
     id: panel
 
-    required property MarkCard mark
-    readonly property bool dry: panel.mark.markClass.dry
+    required property HwmCard mark
+    readonly property bool dry: panel.mark.hwmClass.dry
 
     // A height with its name, one line to screen readers.
     component Height: ColumnLayout {
@@ -64,7 +64,7 @@ ColumnLayout {
             title: qsTr("Error")
             number: panel.dry ? qsTr("None") : panel.mark.error
             note: panel.mark.range
-            swatchColor: panel.dry ? "transparent" : Tokens.hwmColor(panel.mark.markClass)
+            swatchColor: panel.dry ? "transparent" : Tokens.hwmColor(panel.mark.hwmClass)
         }
         StatTile {
             objectName: "observedTile"

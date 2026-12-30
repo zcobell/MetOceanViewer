@@ -11,7 +11,7 @@ import MetOceanViewer.Design
 ColumnLayout {
     id: fields
 
-    required property MarksOptions options
+    required property HwmOptions options
 
     spacing: Tokens.space1
 
@@ -19,7 +19,7 @@ ColumnLayout {
         text: qsTr("Unit of the heights")
     }
     SegmentedControl {
-        objectName: "marksUnit"
+        objectName: "hwmUnit"
         Accessible.name: qsTr("Unit of the heights")
         Layout.fillWidth: true
         model: fields.options.unitNames
@@ -41,7 +41,7 @@ ColumnLayout {
         // What is wrong there is never hidden.
         readonly property bool open: more.checked || fields.options.limits.problem !== ""
 
-        objectName: "marksMore"
+        objectName: "hwmMore"
         Layout.topMargin: Tokens.space2
         variant: Button.Quiet
         glyph: more.open ? Icons.expand_more : Icons.chevron_right
@@ -68,7 +68,7 @@ ColumnLayout {
         }
     }
     LimitFields {
-        objectName: "marksClasses"
+        objectName: "hwmClassLimits"
         Layout.fillWidth: true
         visible: more.open
         limits: fields.options.limits

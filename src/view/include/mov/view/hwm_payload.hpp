@@ -19,7 +19,7 @@
 /// marks once its classes are known.
 namespace mov::view {
 
-namespace mark_feature {
+namespace hwm_feature {
 /// The property a mark's feature has for its category, true: `hwm_dry`, or
 /// `hwm_0` for the lowest class to `hwm_7`. The map colors and sizes by it, and
 /// a ring about a mark (the app's MapMarks) has it for the disc's size.
@@ -30,7 +30,7 @@ namespace mark_feature {
       "hwm_4",   "hwm_5", "hwm_6", "hwm_7"};
   return names[static_cast<std::size_t>(category)];
 }
-}  // namespace mark_feature
+}  // namespace hwm_feature
 
 /// The marks of a layer in one set of classes. core::classify says which class
 /// each has, once, here: nothing else compares an error with a break. Other
@@ -39,7 +39,7 @@ namespace mark_feature {
 /// Invariant: categories()[i] is mark i of the content; features() has a
 /// feature for each, the last mark's first; count() counts categories(). Only
 /// hwm_payload makes one.
-class MarkPayload {
+class HwmPayload {
  public:
   [[nodiscard]] LayerId layer() const noexcept { return layer_; }
   [[nodiscard]] const core::ErrorClasses& classes() const& noexcept {
@@ -57,7 +57,7 @@ class MarkPayload {
     return counts_[static_cast<std::size_t>(category)];
   }
   /// The marks as a GeoJSON feature list, each with its layer's
-  /// project_property and its mark_feature::category. The last mark comes
+  /// project_property and its hwm_feature::category. The last mark comes
   /// first: the map draws a later feature over an earlier one, so of marks at
   /// one place the first is on top, which is the one pick finds.
   [[nodiscard]] const std::string& features() const& noexcept {
@@ -65,14 +65,14 @@ class MarkPayload {
   }
   [[nodiscard]] const std::string& features() const&& = delete;
 
-  friend bool operator==(const MarkPayload&, const MarkPayload&) = default;
+  friend bool operator==(const HwmPayload&, const HwmPayload&) = default;
 
  private:
-  friend MarkPayload hwm_payload(LayerId layer,
-                                 std::span<const core::HighWaterMark> marks,
-                                 const core::ErrorClasses& classes);
-  MarkPayload(LayerId layer, std::span<const core::HighWaterMark> marks,
-              const core::ErrorClasses& classes);
+  friend HwmPayload hwm_payload(LayerId layer,
+                                std::span<const core::HighWaterMark> marks,
+                                const core::ErrorClasses& classes);
+  HwmPayload(LayerId layer, std::span<const core::HighWaterMark> marks,
+             const core::ErrorClasses& classes);
 
   LayerId layer_;
   core::ErrorClasses classes_;
@@ -82,15 +82,14 @@ class MarkPayload {
 };
 
 /// Linear in the marks; some 10 ms for 20,000, so for the pool.
-[[nodiscard]] MarkPayload hwm_payload(
-    LayerId layer, std::span<const core::HighWaterMark> marks,
-    const core::ErrorClasses& classes);
+[[nodiscard]] HwmPayload hwm_payload(LayerId layer,
+                                     std::span<const core::HighWaterMark> marks,
+                                     const core::ErrorClasses& classes);
 
 /// The map's one source of marks: every feature of `layers` as one
 /// FeatureCollection, the last layer's first, so that the first layer is drawn
 /// on top, as pick has it. None may be null.
-[[nodiscard]] std::string mark_source(
-    std::span<const MarkPayload* const> layers);
+[[nodiscard]] std::string hwm_source(std::span<const HwmPayload* const> layers);
 
 /// The first mark of `category` that comes after mark `after`, and past the
 /// last mark from the first again, so `after` itself where it is the only one;

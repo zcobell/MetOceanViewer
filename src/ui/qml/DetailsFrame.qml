@@ -10,7 +10,7 @@ import MetOceanViewer.Design
 // The Details card (docs/gui-design.md §4.7, §6.6), on the right while a
 // station is selected, and in Compare mode with or without one
 // (docs/chart-design.md §7.3). Its header names what the content is of: the
-// station (StationHeading), the selected high-water mark (MarkHeading), or the
+// station (StationHeading), the selected high-water mark (HwmHeading), or the
 // compared stations (CompareHeading): `mode` says which, and each part of the
 // frame the modes that it is for. Beside
 // it are buttons that stay in both modes: Compare, with the number of compared
@@ -42,10 +42,10 @@ Card {
     readonly property int mode: {
         if (frame.comparePanel?.comparing ?? false)
             return DetailsFrame.Compare;
-        return frame.markCard?.active ? DetailsFrame.Mark : DetailsFrame.Station;
+        return frame.hwmCard?.active ? DetailsFrame.Mark : DetailsFrame.Station;
     }
     // Where Compare goes back to; none without a selection.
-    readonly property string selectedName: frame.markCard?.active ? frame.markCard.title : frame.details.stationName
+    readonly property string selectedName: frame.hwmCard?.active ? frame.hwmCard.title : frame.details.stationName
 
     required property Selection selection
     required property Details details
@@ -53,7 +53,7 @@ Card {
     // there is no such mode, and no button for it.
     property ComparePanel comparePanel: null
     // The selected high-water mark; null for a frame of stations only.
-    property MarkCard markCard: null
+    property HwmCard hwmCard: null
     // The other stations at the selected one's place; null shows none.
     property AlsoHere alsoHere: null
     // The star's favorites; without them the star is disabled.
@@ -140,9 +140,9 @@ Card {
                 Layout.fillWidth: true
                 active: frame.mode === DetailsFrame.Mark
                 visible: active
-                sourceComponent: MarkHeading {
-                    objectName: "markHeading"
-                    mark: frame.markCard
+                sourceComponent: HwmHeading {
+                    objectName: "hwmHeading"
+                    mark: frame.hwmCard
                 }
             }
 

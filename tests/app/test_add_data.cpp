@@ -34,8 +34,8 @@
 #include "mov/app/add_data.hpp"
 #include "mov/app/clock.hpp"
 #include "mov/app/display_setting.hpp"
-#include "mov/app/mark_breaks.hpp"
-#include "mov/app/marks_options.hpp"
+#include "mov/app/hwm_breaks.hpp"
+#include "mov/app/hwm_options.hpp"
 #include "mov/app/netcdf_queue.hpp"
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/project_layer.hpp"
@@ -754,9 +754,9 @@ namespace {
 constexpr std::string_view marks_csv = "io/hwm/hwm_header.csv";
 
 /// The layer's marks; the test fails without them.
-[[nodiscard]] const mov::app::MarkLayer& its_marks(
+[[nodiscard]] const mov::app::HwmLayer& its_marks(
     const mov::app::ProjectLayer& layer) {
-  const mov::app::MarkLayer* const marks = mov::app::marks_of(layer);
+  const mov::app::HwmLayer* const marks = mov::app::marks_of(layer);
   REQUIRE(marks != nullptr);
   return *marks;
 }
@@ -778,7 +778,7 @@ TEST_CASE("a file of marks asks for its unit, and is a layer of marks",
   CHECK(rig.add.selected()->complete());
   CHECK(rig.add.askingCount() == 1);
   CHECK(rig.add.readyCount() == 1);
-  mov::app::MarksOptions& options = *rig.add.marks();
+  mov::app::HwmOptions& options = *rig.add.marks();
   REQUIRE(options.active());
   // In the user's units, until they say others.
   CHECK(options.unitNames() ==
@@ -795,8 +795,8 @@ TEST_CASE("a file of marks asks for its unit, and is a layer of marks",
   CHECK(rig.add.askingCount() == 0);
   rig.drive();
   REQUIRE(rig.projects.count() == 1);
-  const mov::app::MarkLayer& marks = its_marks(rig.projects.layers()[0]);
-  const mov::view::MarkContent& content = marks.data()->content;
+  const mov::app::HwmLayer& marks = its_marks(rig.projects.layers()[0]);
+  const mov::view::HwmContent& content = marks.data()->content;
   CHECK(content.marks.size() == 8);
   CHECK(content.unit == core::MarkUnit::foot);
   CHECK(content.file == "hwm_header.csv");
@@ -830,14 +830,14 @@ TEST_CASE("the classes of a layer of marks can be given with its file",
   breaks.back() = metres(4);
   const auto kept = core::ErrorClasses::make(breaks).value();
   rig.display.settings.update([&kept](mov::view::UserSettings& settings) {
-    settings.preferences.mark_classes.set(core::MarkUnit::meter, kept);
+    settings.preferences.hwm_classes.set(core::MarkUnit::meter, kept);
   });
   rig.add.addFiles(
       {fixture_url(marks_csv), fixture_url("io/hwm/hwm_dry_marks.csv")});
   rig.drive();
   mov::app::SelectedFile& selected = *rig.add.selected();
-  mov::app::MarksOptions& options = *rig.add.marks();
-  mov::app::MarkBreaks& limits = *options.limits();
+  mov::app::HwmOptions& options = *rig.add.marks();
+  mov::app::HwmBreaks& limits = *options.limits();
   REQUIRE(selected.row() == 0);
   CHECK(limits.unit() == QStringLiteral("m"));
   CHECK(limits.texts().back() == QStringLiteral("4"));

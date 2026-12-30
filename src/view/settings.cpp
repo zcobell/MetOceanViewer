@@ -390,11 +390,11 @@ ParsedSettings parse_user_settings(const SettingsEntries& entries) {
            .basemap = reader.read(basemap_key, defaults.preferences.basemap),
            .tile_cache =
                reader.read(tile_cache_key, defaults.preferences.tile_cache),
-           .mark_classes =
+           .hwm_classes =
                {.meters = reader.read(breaks_meters_key,
-                                      defaults.preferences.mark_classes.meters),
+                                      defaults.preferences.hwm_classes.meters),
                 .feet = reader.read(
-                    breaks_feet_key, defaults.preferences.mark_classes.feet)}},
+                    breaks_feet_key, defaults.preferences.hwm_classes.feet)}},
       .remembered = {
           .first_run_dismissed = reader.read(
               first_run_dismissed_key, defaults.remembered.first_run_dismissed),
@@ -426,8 +426,8 @@ SettingsEntries serialize_user_settings(const UserSettings& settings) {
       display_zone_key.entry(settings.preferences.display.zone),
       basemap_key.entry(settings.preferences.basemap),
       tile_cache_key.entry(settings.preferences.tile_cache),
-      breaks_meters_key.entry(settings.preferences.mark_classes.meters),
-      breaks_feet_key.entry(settings.preferences.mark_classes.feet),
+      breaks_meters_key.entry(settings.preferences.hwm_classes.meters),
+      breaks_feet_key.entry(settings.preferences.hwm_classes.feet),
       first_run_dismissed_key.entry(settings.remembered.first_run_dismissed),
       side_panel_open_key.entry(settings.remembered.side_panel_open),
       network_groups_key.entry(settings.remembered.network_groups),

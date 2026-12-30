@@ -44,7 +44,7 @@
 #include "mov/test/quick_harness.hpp"
 #include "mov/test/scratch_dir.hpp"
 #include "mov/ui/application.hpp"
-#include "mov/view/mark_ref.hpp"
+#include "mov/view/hwm_ref.hpp"
 #include "mov/view/station_ref.hpp"
 
 namespace {

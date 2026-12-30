@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
-#include "mov/app/mark_classes_form.hpp"
+#include "mov/app/hwm_classes_form.hpp"
 
 #include <QFuture>
 #include <QObject>
@@ -11,8 +11,8 @@
 #include <optional>
 #include <utility>
 
+#include "mov/app/hwm_breaks.hpp"
 #include "mov/app/layer_key.hpp"
-#include "mov/app/mark_breaks.hpp"
 #include "mov/app/message.hpp"
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/project_layer.hpp"
@@ -42,19 +42,19 @@ namespace {
 
 }  // namespace
 
-MarkClassesForm::MarkClassesForm(ProjectLayerListModel& layers,
-                                 SettingsStore& settings,
-                                 NotificationListModel& toasts, Sort sort,
-                                 QObject* parent)
+HwmClassesForm::HwmClassesForm(ProjectLayerListModel& layers,
+                               SettingsStore& settings,
+                               NotificationListModel& toasts, Sort sort,
+                               QObject* parent)
     : QObject{parent},
       layers_{layers},
       settings_{settings},
       toasts_{toasts},
       sort_{sort} {
-  QObject::connect(this, &MarkClassesForm::changed, this,
-                   &MarkClassesForm::canApplyChanged);
-  QObject::connect(&limits_, &MarkBreaks::changed, this,
-                   &MarkClassesForm::canApplyChanged);
+  QObject::connect(this, &HwmClassesForm::changed, this,
+                   &HwmClassesForm::canApplyChanged);
+  QObject::connect(&limits_, &HwmBreaks::changed, this,
+                   &HwmClassesForm::canApplyChanged);
   QObject::connect(&layers_, &ProjectLayerListModel::removed, this,
                    [this](view::LayerId id) {
                      if (edited_ == id) {
@@ -63,10 +63,10 @@ MarkClassesForm::MarkClassesForm(ProjectLayerListModel& layers,
                    });
 }
 
-MarkClassesForm::~MarkClassesForm() = default;
+HwmClassesForm::~HwmClassesForm() = default;
 
-void MarkClassesForm::open(const LayerKey& layer) {
-  const MarkLayer* const marks = layers_.marks(layer);
+void HwmClassesForm::open(const LayerKey& layer) {
+  const HwmLayer* const marks = layers_.marks(layer);
   if (marks == nullptr) {
     return;
   }
@@ -76,24 +76,24 @@ void MarkClassesForm::open(const LayerKey& layer) {
   Q_EMIT changed();
 }
 
-void MarkClassesForm::close() {
+void HwmClassesForm::close() {
   edited_.reset();
   limits_.show(std::nullopt);
   for_new_layers_ = false;
   Q_EMIT changed();
 }
 
-void MarkClassesForm::setForNewLayers(bool wanted) {
+void HwmClassesForm::setForNewLayers(bool wanted) {
   if (for_new_layers_ != wanted) {
     for_new_layers_ = wanted;
     Q_EMIT changed();
   }
 }
 
-bool MarkClassesForm::canApply() const { return edited_ and limits_.classes(); }
+bool HwmClassesForm::canApply() const { return edited_ and limits_.classes(); }
 
-bool MarkClassesForm::apply() {
-  const MarkLayer* const marks =
+bool HwmClassesForm::apply() {
+  const HwmLayer* const marks =
       edited_ ? layers_.marks(LayerKey{*edited_}) : nullptr;
   const std::optional<core::ErrorClasses> classes = limits_.classes();
   if (marks == nullptr or not classes) {
@@ -101,20 +101,20 @@ bool MarkClassesForm::apply() {
   }
   if (for_new_layers_) {
     settings_.update([&](view::UserSettings& settings) {
-      settings.preferences.mark_classes.set(marks->data()->content.unit,
-                                            *classes);
+      settings.preferences.hwm_classes.set(marks->data()->content.unit,
+                                           *classes);
     });
   }
   classify(*marks, *classes);
   return true;
 }
 
-void MarkClassesForm::classify(const MarkLayer& layer,
-                               const core::ErrorClasses& classes) {
+void HwmClassesForm::classify(const HwmLayer& layer,
+                              const core::ErrorClasses& classes) {
   if (layer.classes() == classes) {
     return;
   }
-  const core::Shared<MarkData> marks = layer.data();
+  const core::Shared<HwmData> marks = layer.data();
   layers_.set_classes(marks->id, classes);
   if (layer.payload().classes() == classes) {
     return;  // back to what is shown, before the ones between were sorted
@@ -125,8 +125,8 @@ void MarkClassesForm::classify(const MarkLayer& layer,
   QtConcurrent::run(QThreadPool::globalInstance(), [sort = sort_, marks,
                                                     classes]() noexcept {
     return sort(*marks, classes);
-  }).then(this, [this, id = marks->id, classes](QFuture<MarksSorted> done) {
-    MarksSorted sorted = providers::take_finished(done);
+  }).then(this, [this, id = marks->id, classes](QFuture<HwmSorted> done) {
+    HwmSorted sorted = providers::take_finished(done);
     if (sorted) {
       layers_.set_payload(*std::move(sorted));
     } else if (layers_.give_up_classes(id, classes)) {
@@ -135,7 +135,7 @@ void MarkClassesForm::classify(const MarkLayer& layer,
   });
 }
 
-QString MarkClassesForm::layerName() const {
+QString HwmClassesForm::layerName() const {
   const ProjectLayer* const layer = edited_ ? layers_.find(*edited_) : nullptr;
   return layer != nullptr ? layer->name : QString{};
 }

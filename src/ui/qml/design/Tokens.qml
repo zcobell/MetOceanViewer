@@ -183,9 +183,9 @@ QtObject {
     readonly property list<color> hwmClasses: tokens._shownMap.hwmClasses
     readonly property color hwmDry: tokens._shownMap.hwmDry
     readonly property color hwmEdge: tokens._shownMap.hwmEdge
-    // The color a class of marks (markClass) is told by.
-    function hwmColor(markClass: var): color {
-        return markClass.dry ? tokens.hwmDry : tokens.hwmClasses[markClass.ramp];
+    // The color a class of marks (hwmClass) is told by.
+    function hwmColor(hwmClass: var): color {
+        return hwmClass.dry ? tokens.hwmDry : tokens.hwmClasses[hwmClass.ramp];
     }
 
     // ---- map (MapPalette) --------------------------------------------------
@@ -318,7 +318,7 @@ QtObject {
     // A provider's color dot in the Data tab.
     readonly property int providerDotSize: 12
     // The largest class of high-water marks in a legend, and a legend's row.
-    readonly property int markSwatchSize: 16
+    readonly property int hwmSwatchSize: 16
     readonly property int legendRowHeight: 24
     // The Data tab's network tree (decision 113): the indent of each level.
     readonly property int treeIndent: 16

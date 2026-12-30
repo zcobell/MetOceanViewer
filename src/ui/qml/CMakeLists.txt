@@ -55,6 +55,12 @@ qt_add_qml_module(
         FocusReturn.qml
         FormLabel.qml
         HelpMenu.qml
+        HwmFields.qml
+        HwmHeading.qml
+        HwmLegend.qml
+        HwmMenu.qml
+        HwmPanel.qml
+        HwmSwatch.qml
         MacMenuBar.qml
         LagsBehind.qml
         LimitFields.qml
@@ -66,12 +72,6 @@ qt_add_qml_module(
         MapPointerArea.qml
         MapStationLabel.qml
         MapZoomer.qml
-        MarkHeading.qml
-        MarkLegend.qml
-        MarkPanel.qml
-        MarkSwatch.qml
-        MarksMenu.qml
-        MarksFields.qml
         NetworkTree.qml
         NetworkTreeRow.qml
         OwnColorDialog.qml

@@ -24,7 +24,7 @@
 #include "mov/core/overloaded.hpp"
 #include "mov/core/point_index.hpp"
 #include "mov/core/provider/station_type.hpp"
-#include "mov/view/mark_ref.hpp"
+#include "mov/view/hwm_ref.hpp"
 #include "mov/view/marker.hpp"
 #include "mov/view/ring_step.hpp"
 #include "mov/view/station_layer.hpp"
@@ -38,14 +38,14 @@ namespace {
 
 /// One category of each size a mark is drawn in: the classes from the middle
 /// up, whose sizes those below it mirror.
-constexpr std::array mark_sizes{
-    core::HwmCategory::bin4, core::HwmCategory::bin5, core::HwmCategory::bin6,
-    core::HwmCategory::bin7};
+constexpr std::array hwm_sizes{core::HwmCategory::bin4, core::HwmCategory::bin5,
+                               core::HwmCategory::bin6,
+                               core::HwmCategory::bin7};
 // A category of a size that is not among them could not be picked.
 static_assert(std::ranges::all_of(core::every_hwm_category,
                                   [](core::HwmCategory category) {
                                     return std::ranges::contains(
-                                        mark_sizes, steps_from_middle(category),
+                                        hwm_sizes, steps_from_middle(category),
                                         steps_from_middle);
                                   }));
 
@@ -71,9 +71,9 @@ struct Candidate {
                        [index](const ProjectPickLayer& l) {
                          return Selected{StationRef{l.payload.refs()[index]}};
                        },
-                       [index](const MarkPickLayer& l) {
-                         return Selected{MarkRef{.layer = l.payload.layer(),
-                                                 .mark = index}};
+                       [index](const HwmPickLayer& l) {
+                         return Selected{
+                             HwmRef{.layer = l.payload.layer(), .mark = index}};
                        }},
       layer);
 }
@@ -127,7 +127,7 @@ struct Probe {
             [&](const ProjectPickLayer& l) {
               return candidate_of_rings(l, position);
             },
-            [&](const MarkPickLayer& l) {
+            [&](const HwmPickLayer& l) {
               return candidate_of_marks(l, position);
             }},
         layer);
@@ -152,13 +152,13 @@ struct Probe {
 
   /// The same by the size of a mark: a search for each of them.
   [[nodiscard]] std::optional<Candidate> candidate_of_marks(
-      const MarkPickLayer& layer, std::size_t position) const {
+      const HwmPickLayer& layer, std::size_t position) const {
     const std::span<const core::HwmCategory> categories =
         layer.payload.categories();
     assert(layer.index.size() == categories.size());
-    return best_of(core::filter_map(mark_sizes, [&](core::HwmCategory size) {
+    return best_of(core::filter_map(hwm_sizes, [&](core::HwmCategory size) {
       return nearest(
-          layer.index, mark_radius(size, zoom), mark_layer_rank, position,
+          layer.index, hwm_radius(size, zoom), hwm_layer_rank, position,
           [categories, steps = steps_from_middle(size)](std::uint32_t i) {
             return steps_from_middle(categories[i]) == steps;
           });
@@ -211,7 +211,7 @@ struct DrawnLayer {
                                               .refs = l.payload.refs(),
                                               .rings = l.rings}};
             },
-            [](const MarkPickLayer&) { return std::optional<DrawnLayer>{}; }},
+            [](const HwmPickLayer&) { return std::optional<DrawnLayer>{}; }},
         layer);
   }
   /// Whether station `i` is one of those the map shows here. A project

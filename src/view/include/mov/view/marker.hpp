@@ -143,26 +143,25 @@ static_assert(std::ranges::all_of(every_marker_kind, [](MarkerKind k) {
 /// How much wider a mark of `category` is than one in the middle: a fifth for
 /// each step, so that two neighboring classes are told apart next to each
 /// other.
-[[nodiscard]] constexpr double mark_growth(
-    core::HwmCategory category) noexcept {
+[[nodiscard]] constexpr double hwm_growth(core::HwmCategory category) noexcept {
   return 1.0 + (0.2 * static_cast<double>(steps_from_middle(category)));
 }
 
 /// A mark's radius as a share of the largest one's, at every zoom: a key's
 /// discs keep the map's proportions by it.
-[[nodiscard]] constexpr double mark_size_share(
+[[nodiscard]] constexpr double hwm_size_share(
     core::HwmCategory category) noexcept {
-  return mark_growth(category) / mark_growth(core::HwmCategory::bin7);
+  return hwm_growth(category) / hwm_growth(core::HwmCategory::bin7);
 }
 
 /// The radius table of a high-water mark, outline included. The base is a
 /// project station's or less.
-[[nodiscard]] constexpr std::array<RadiusStop, 5> mark_radius_stops(
+[[nodiscard]] constexpr std::array<RadiusStop, 5> hwm_radius_stops(
     core::HwmCategory category) noexcept {
   constexpr std::array base{detail::stop(0, 2.5), detail::stop(4, 3),
                             detail::stop(8, 5), detail::stop(12, 6),
                             detail::stop(16, 7.5)};
-  const double grown = mark_growth(category);
+  const double grown = hwm_growth(category);
   std::array<RadiusStop, 5> stops = base;
   std::ranges::transform(base, stops.begin(), [grown](const RadiusStop& s) {
     return RadiusStop{.zoom = s.zoom,
@@ -173,13 +172,13 @@ static_assert(std::ranges::all_of(every_marker_kind, [](MarkerKind k) {
 static_assert(std::ranges::all_of(core::every_hwm_category,
                                   [](core::HwmCategory category) {
                                     return is_radius_table(
-                                        mark_radius_stops(category));
+                                        hwm_radius_stops(category));
                                   }));
 
 /// The radius the map draws a mark of `category` at `zoom` with.
-[[nodiscard]] constexpr Pixels mark_radius(core::HwmCategory category,
-                                           StyleZoom zoom) noexcept {
-  return radius_at(mark_radius_stops(category), zoom);
+[[nodiscard]] constexpr Pixels hwm_radius(core::HwmCategory category,
+                                          StyleZoom zoom) noexcept {
+  return radius_at(hwm_radius_stops(category), zoom);
 }
 
 /// How much wider each ring of a nest is than the one inside it: a project

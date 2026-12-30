@@ -12,8 +12,8 @@
 #include "mov/core/mercator.hpp"
 #include "mov/core/point_index.hpp"
 #include "mov/core/provider/station_type.hpp"
-#include "mov/view/mark_payload.hpp"
-#include "mov/view/mark_ref.hpp"
+#include "mov/view/hwm_payload.hpp"
+#include "mov/view/hwm_ref.hpp"
 #include "mov/view/project_payload.hpp"
 #include "mov/view/ring_step.hpp"
 #include "mov/view/station_layer.hpp"
@@ -52,16 +52,16 @@ struct ProjectPickLayer {
 };
 
 /// A visible layer of high-water marks: every mark is drawn, at
-/// mark_layer_rank, as large as its category says (mark_radius).
-struct MarkPickLayer {
+/// hwm_layer_rank, as large as its category says (hwm_radius).
+struct HwmPickLayer {
   /// Of the payload's marks, in the file's order as its categories() are, so
   /// of their number.
   const core::PointIndex& index;
-  const MarkPayload& payload;
+  const HwmPayload& payload;
 };
 
 using PickLayer =
-    std::variant<CatalogPickLayer, ProjectPickLayer, MarkPickLayer>;
+    std::variant<CatalogPickLayer, ProjectPickLayer, HwmPickLayer>;
 
 /// The pick tolerance, for a click and for hover alike: a pointer this
 /// near a marker's center selects it when it hits no marker. Callers pass
@@ -71,16 +71,16 @@ inline constexpr Pixels pick_tolerance = *Pixels::make(8.0);
 
 /// What is under `pointer`, in a view of `scale`, over `layers` in any order:
 /// pick ranks them by rank_of (project layers at project_layer_rank and layers
-/// of marks at mark_layer_rank, in the order given). What is said of stations
+/// of marks at hwm_layer_rank, in the order given). What is said of stations
 /// here holds for marks too. Distances are on the Mercator plane, the shorter
 /// way round across the antimeridian, as the map draws markers.
 /// 1. A hit is a station whose drawn disc (marker_radius of its layer's
-///    marker at scale.zoom(), project_radius of its ring, or mark_radius) holds
+///    marker at scale.zoom(), project_radius of its ring, or hwm_radius) holds
 ///    the pointer, edge included. The first layer by (rank, position in
 ///    `layers`) with a hit wins, and in it the hit by (distance, position in
 ///    the payload). Of nested rings the innermost that holds the pointer
 ///    wins, since its layer is the first of theirs. Of marks at one place the
-///    first wins, which the map draws over the others (mark_source).
+///    first wins, which the map draws over the others (hwm_source).
 /// 2. With no hit, the station by (distance, rank, position in `layers`,
 ///    position in the payload) within `tolerance` of its center wins.
 /// nullopt when neither finds one.

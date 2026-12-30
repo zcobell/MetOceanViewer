@@ -21,7 +21,7 @@
 #include <vector>
 
 #include "details_rig.hpp"
-#include "mark_fixtures.hpp"
+#include "hwm_fixtures.hpp"
 #include "mov/app/layer_color.hpp"
 #include "mov/app/layer_key.hpp"
 #include "mov/app/project_layer.hpp"
@@ -35,8 +35,8 @@
 #include "mov/test/must.hpp"
 #include "mov/test/providers/station_answers.hpp"
 #include "mov/test/qt_drive.hpp"
+#include "mov/view/hwm_content.hpp"
 #include "mov/view/layer_id.hpp"
-#include "mov/view/mark_content.hpp"
 #include "mov/view/station_ref.hpp"
 #include "project_layer_fixtures.hpp"
 

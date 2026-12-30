@@ -33,7 +33,7 @@
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/to_vector.hpp"
 #include "mov/test/map_view.hpp"
-#include "mov/view/mark_ref.hpp"
+#include "mov/view/hwm_ref.hpp"
 #include "mov/view/station_ref.hpp"
 #include "project_layer_fixtures.hpp"
 

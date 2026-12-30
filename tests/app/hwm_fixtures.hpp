@@ -17,8 +17,8 @@
 #include "mov/core/geo.hpp"
 #include "mov/core/hwm.hpp"
 #include "mov/core/units.hpp"
+#include "mov/view/hwm_content.hpp"
 #include "mov/view/layer_id.hpp"
-#include "mov/view/mark_content.hpp"
 
 namespace mov::test::app {
 
@@ -49,10 +49,10 @@ namespace mov::test::app {
 
 /// The layer `id` of a file "ivan_marks.csv" of `marks`, in the default classes
 /// of `unit`.
-[[nodiscard]] inline mov::app::MarkLayer mark_layer(
+[[nodiscard]] inline mov::app::HwmLayer hwm_layer(
     view::LayerId id, std::vector<core::HighWaterMark> marks,
     core::MarkUnit unit = core::MarkUnit::meter) {
-  auto made = mov::app::MarkLayer::make(
+  auto made = mov::app::HwmLayer::make(
       id, {.file = "ivan_marks.csv", .marks = std::move(marks), .unit = unit},
       core::ErrorClasses::defaults(unit));
   REQUIRE(made);
@@ -65,7 +65,7 @@ inline view::LayerId add_marks(mov::app::ProjectLayerListModel& projects,
                                std::vector<core::HighWaterMark> marks,
                                core::MarkUnit unit = core::MarkUnit::meter) {
   const view::LayerId id = projects.reserve_id();
-  projects.add(std::move(name), mark_layer(id, std::move(marks), unit));
+  projects.add(std::move(name), hwm_layer(id, std::move(marks), unit));
   return id;
 }
 

@@ -404,7 +404,7 @@ Item {
                     projectLayers: shell.appState.projectLayers
                     // Once the menu has closed and given the focus back.
                     onDialogRequested: (dialog, layer) => Qt.callLater(shell.editLayer, dialog, layer)
-                    onMarkRequested: (layer, markClass) => shell.appState.markWalk.showNext(layer, markClass)
+                    onMarkRequested: (layer, hwmClass) => shell.appState.hwmWalk.showNext(layer, hwmClass)
                 }
 
                 // And one footer per tab, in the same order.
@@ -450,7 +450,7 @@ Item {
         selection: shell.appState.selection
         details: shell.appState.details
         comparePanel: shell.appState.comparePanel
-        markCard: shell.appState.markCard
+        hwmCard: shell.appState.hwmCard
         alsoHere: shell.appState.alsoHere
         favorites: shell.appState.favorites
         exportOffered: shell.exportOffered
@@ -500,11 +500,11 @@ Item {
             onExpandRequested: expandedChart.open()
         }
 
-        MarkPanel {
-            objectName: "markPanel"
+        HwmPanel {
+            objectName: "hwmPanel"
             Layout.fillWidth: true
             visible: details.mode === DetailsFrame.Mark
-            mark: shell.appState.markCard
+            mark: shell.appState.hwmCard
         }
 
         CompareContent {
@@ -657,7 +657,7 @@ Item {
     ClassesDialog {
         id: classesDialog
 
-        form: shell.appState.markClassesForm
+        form: shell.appState.hwmClassesForm
         focusFallback: shell.focusFallback
     }
 

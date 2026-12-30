@@ -24,7 +24,7 @@ ColumnLayout {
     // One of ProjectMenu.Dialog is wanted for a project layer.
     signal dialogRequested(int dialog, layerKey layer)
     // The next high-water mark of a class of a project layer is wanted.
-    signal markRequested(layerKey layer, markClass wanted)
+    signal markRequested(layerKey layer, hwmClass wanted)
 
     readonly property bool hasProjects: panel.projectLayers.count > 0
 

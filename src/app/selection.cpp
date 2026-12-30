@@ -9,8 +9,8 @@
 
 #include "mov/core/overloaded.hpp"
 #include "mov/io/station_catalog.hpp"
+#include "mov/view/hwm_ref.hpp"
 #include "mov/view/layer_id.hpp"
-#include "mov/view/mark_ref.hpp"
 #include "mov/view/station_ref.hpp"
 
 namespace mov::app {
@@ -48,7 +48,7 @@ void Selection::forget_layer(view::LayerId layer) {
       [layer_of_station](const view::StationRef& station) {
         return std::visit(layer_of_station, station);
       },
-      [](const view::MarkRef& mark) { return std::optional{mark.layer}; }};
+      [](const view::HwmRef& mark) { return std::optional{mark.layer}; }};
   if (current_ and std::visit(layer_of, *current_) == layer) {
     clear();
   }

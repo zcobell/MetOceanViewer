@@ -11,19 +11,19 @@ import MetOceanViewer.Design
 Item {
     id: swatch
 
-    required property markClass markClass
+    required property hwmClass hwmClass
 
-    implicitWidth: Tokens.markSwatchSize
-    implicitHeight: Tokens.markSwatchSize
+    implicitWidth: Tokens.hwmSwatchSize
+    implicitHeight: Tokens.hwmSwatchSize
 
     Rectangle {
         objectName: "disc"
         anchors.centerIn: parent
-        width: Tokens.markSwatchSize * swatch.markClass.share
+        width: Tokens.hwmSwatchSize * swatch.hwmClass.share
         height: width
         radius: width / 2
-        color: swatch.markClass.dry ? "transparent" : Tokens.hwmColor(swatch.markClass)
-        border.width: swatch.markClass.dry ? 1.5 : Tokens.outlineWidth
-        border.color: swatch.markClass.dry ? Tokens.hwmColor(swatch.markClass) : Tokens.hwmEdge
+        color: swatch.hwmClass.dry ? "transparent" : Tokens.hwmColor(swatch.hwmClass)
+        border.width: swatch.hwmClass.dry ? 1.5 : Tokens.outlineWidth
+        border.color: swatch.hwmClass.dry ? Tokens.hwmColor(swatch.hwmClass) : Tokens.hwmEdge
     }
 }

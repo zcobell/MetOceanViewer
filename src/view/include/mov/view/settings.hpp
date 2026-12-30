@@ -394,7 +394,7 @@ static_assert(tile_cache_presets_mib.front() >= TileCacheMiB::min and
 
 /// The classes that a new layer of high-water marks starts with, one set for
 /// each unit a file may be in ("Use for new layers").
-struct MarkClassDefaults {
+struct HwmClassDefaults {
   /// None: core::ErrorClasses' own for that unit.
   std::optional<core::ErrorClasses> meters;
   std::optional<core::ErrorClasses> feet;
@@ -411,8 +411,8 @@ struct MarkClassDefaults {
         classes == core::ErrorClasses::defaults(unit) ? std::nullopt
                                                       : std::optional{classes};
   }
-  friend bool operator==(const MarkClassDefaults&,
-                         const MarkClassDefaults&) = default;
+  friend bool operator==(const HwmClassDefaults&,
+                         const HwmClassDefaults&) = default;
 };
 
 /// What the user chose. Each member's initializer is its key's default.
@@ -440,7 +440,7 @@ struct Preferences {
   /// effect at the next start.
   TileCacheMiB tile_cache = *TileCacheMiB::make(1024);
   /// `defaults/hwmBreaksMeters` and `defaults/hwmBreaksFeet`.
-  MarkClassDefaults mark_classes{};
+  HwmClassDefaults hwm_classes{};
   friend bool operator==(const Preferences&, const Preferences&) = default;
 };
 

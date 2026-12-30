@@ -23,7 +23,7 @@
 #include "mov/test/catalogs.hpp"
 #include "mov/test/map_view.hpp"
 #include "mov/test/must.hpp"
-#include "mov/view/mark_ref.hpp"
+#include "mov/view/hwm_ref.hpp"
 
 namespace {
 

@@ -9,13 +9,13 @@ import MetOceanViewer.Design
 
 // The limits of the classes of error of high-water marks, to edit: each between
 // the two classes that meet there, lowest first, in the unit of the marks' file.
-// MarkBreaks holds what is entered and says which limit cannot be right and why,
+// HwmBreaks holds what is entered and says which limit cannot be right and why,
 // which stands beside its field and is told, with the limit's name, as it comes
 // up.
 ColumnLayout {
     id: fields
 
-    required property MarkBreaks limits
+    required property HwmBreaks limits
 
     // Enter in a field.
     signal accepted
@@ -52,8 +52,8 @@ ColumnLayout {
 
         spacing: Tokens.space2
 
-        MarkSwatch {
-            markClass: fields.limits.classAt(limit.index)
+        HwmSwatch {
+            hwmClass: fields.limits.classAt(limit.index)
         }
         TextField {
             id: input
@@ -84,8 +84,8 @@ ColumnLayout {
                 Accessible.ignored: true
             }
         }
-        MarkSwatch {
-            markClass: fields.limits.classAt(limit.index + 1)
+        HwmSwatch {
+            hwmClass: fields.limits.classAt(limit.index + 1)
         }
         TextLabel {
             objectName: `limitProblem${limit.index}`

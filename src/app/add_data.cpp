@@ -33,9 +33,9 @@
 #include <vector>
 
 #include "mov/app/display_setting.hpp"
+#include "mov/app/hwm_options.hpp"
 #include "mov/app/layer_words.hpp"
 #include "mov/app/list_row.hpp"
-#include "mov/app/marks_options.hpp"
 #include "mov/app/message.hpp"
 #include "mov/app/model_inspection.hpp"
 #include "mov/app/netcdf_queue.hpp"
@@ -74,9 +74,9 @@
 #include "mov/providers/take_finished.hpp"
 #include "mov/view/add_data.hpp"
 #include "mov/view/add_form.hpp"
+#include "mov/view/hwm_content.hpp"
 #include "mov/view/layer_color.hpp"
 #include "mov/view/layer_id.hpp"
-#include "mov/view/mark_content.hpp"
 #include "mov/view/palette.hpp"
 #include "mov/view/run_form.hpp"
 #include "mov/view/station_settings.hpp"
@@ -775,8 +775,8 @@ void AddData::on_detected(std::uint64_t key,
       read(key, view::AsDetected{kind});
       return;
     case view::AddRoute::read_marks:
-      ask(key, view::marks_form(display_.units(),
-                                settings_.current().preferences.mark_classes));
+      ask(key, view::hwm_form(display_.units(),
+                              settings_.current().preferences.hwm_classes));
       return;
     case view::AddRoute::inspect_netcdf:
     case view::AddRoute::inspect_text:
@@ -811,14 +811,14 @@ std::expected<AddData::FileRead, io::Error> AddData::read_file(
             return reader_of(as.kind)(path, ctx).transform(
                 stations_of(as.kind));
           },
-          [&](const view::MarksPlan& marks) {
+          [&](const view::HwmPlan& marks) {
             return io::read_hwm_csv(path, core::length_unit(marks.unit), ctx)
                 .transform(
                     [&](io::Read<std::vector<core::HighWaterMark>> read) {
                       return FileRead{
-                          .content = MarksRead{.marks = std::move(read.value),
-                                               .unit = marks.unit,
-                                               .classes = marks.classes},
+                          .content = HwmRead{.marks = std::move(read.value),
+                                             .unit = marks.unit,
+                                             .classes = marks.classes},
                           .warnings = std::move(read.warnings)};
                     });
           },
@@ -1007,20 +1007,18 @@ void AddData::on_read(std::uint64_t key, const view::LayerPlan& plan,
                   on_stations(key, plan, std::move(made));
                 });
           },
-          [&](MarksRead marks) {
+          [&](HwmRead marks) {
             build(
                 key, plan,
                 [id = file->layer, name = file->name.toStdString(),
                  marks = std::move(marks)]() mutable noexcept {
-                  return MarkLayer::make(id,
-                                         {.file = std::move(name),
-                                          .marks = std::move(marks.marks),
-                                          .unit = marks.unit},
-                                         marks.classes);
+                  return HwmLayer::make(id,
+                                        {.file = std::move(name),
+                                         .marks = std::move(marks.marks),
+                                         .unit = marks.unit},
+                                        marks.classes);
                 },
-                [this, key](MarkLayer made) {
-                  on_built(key, std::move(made));
-                });
+                [this, key](HwmLayer made) { on_built(key, std::move(made)); });
           }},
       std::move(read->content));
 }
@@ -1101,7 +1099,7 @@ void AddData::commit_in_order() {
                            stations.set_color(projects_.next_color());
                            projects_.add(std::move(name), std::move(stations));
                          },
-                         [&](MarkLayer marks) {
+                         [&](HwmLayer marks) {
                            projects_.add(std::move(name), std::move(marks));
                          }},
         *std::move(built));

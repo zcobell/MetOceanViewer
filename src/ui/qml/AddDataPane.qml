@@ -7,7 +7,7 @@ import MetOceanViewer.Design
 
 // The pane of the Add data dialog (docs/phase6-design.md §2.1): the selected
 // file, and under its name what it asks. Each kind of form has its own fields,
-// an item here that shows while its object in AddData is active (MarksFields).
+// an item here that shows while its object in AddData is active (HwmFields).
 // Of a file that asks nothing: where it is, and why it was not added.
 FocusScroller {
     id: pane
@@ -41,8 +41,8 @@ FocusScroller {
         wrapMode: Text.Wrap
     }
 
-    MarksFields {
-        objectName: "marksFields"
+    HwmFields {
+        objectName: "hwmFields"
         Layout.fillWidth: true
         Layout.topMargin: Tokens.space5
         visible: pane.addData.marks.active

@@ -11,7 +11,7 @@ import MetOceanViewer.Design
 DialogFrame {
     id: dialog
 
-    required property MarkClassesForm form
+    required property HwmClassesForm form
 
     function edit(layer: layerKey) {
         dialog.form.open(layer);

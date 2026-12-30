@@ -98,7 +98,7 @@ struct Named {
   };
   for (const ProjectLayer& layer : sources.projects.layers()) {
     std::visit(core::Overloaded{add_stations,
-                                [](const MarkLayer&) {
+                                [](const HwmLayer&) {
                                   // The row compares and opens stations.
                                 }},
                layer.content);

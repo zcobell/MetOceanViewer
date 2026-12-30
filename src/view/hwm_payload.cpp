@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
-#include "mov/view/mark_payload.hpp"
+#include "mov/view/hwm_payload.hpp"
 
 #include <algorithm>
 #include <array>
@@ -38,7 +38,7 @@ namespace {
   std::ranges::transform(
       core::every_hwm_category, std::back_inserter(names),
       [](core::HwmCategory category) {
-        return io::PropertyName::make(mark_feature::category(category)).value();
+        return io::PropertyName::make(hwm_feature::category(category)).value();
       });
   std::vector<io::PointFeature> features;
   features.reserve(marks.size());
@@ -58,9 +58,9 @@ namespace {
 
 }  // namespace
 
-MarkPayload::MarkPayload(LayerId layer,
-                         std::span<const core::HighWaterMark> marks,
-                         const core::ErrorClasses& classes)
+HwmPayload::HwmPayload(LayerId layer,
+                       std::span<const core::HighWaterMark> marks,
+                       const core::ErrorClasses& classes)
     : layer_{layer},
       classes_{classes},
       categories_{core::to_vector(
@@ -75,16 +75,16 @@ MarkPayload::MarkPayload(LayerId layer,
   });
 }
 
-MarkPayload hwm_payload(LayerId layer,
-                        std::span<const core::HighWaterMark> marks,
-                        const core::ErrorClasses& classes) {
-  return MarkPayload{layer, marks, classes};
+HwmPayload hwm_payload(LayerId layer,
+                       std::span<const core::HighWaterMark> marks,
+                       const core::ErrorClasses& classes) {
+  return HwmPayload{layer, marks, classes};
 }
 
-std::string mark_source(std::span<const MarkPayload* const> layers) {
+std::string hwm_source(std::span<const HwmPayload* const> layers) {
   return io::join_feature_lists(
       core::to_vector(layers | std::views::reverse |
-                      std::views::transform([](const MarkPayload* layer) {
+                      std::views::transform([](const HwmPayload* layer) {
                         return std::string_view{layer->features()};
                       })));
 }

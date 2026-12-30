@@ -107,7 +107,7 @@ using Section = StationListModel::Section;
       std::visit(core::Overloaded{[&out](const StationLayer& stations) {
                                     out.push_back(&stations.data()->search);
                                   },
-                                  [](const MarkLayer&) {
+                                  [](const HwmLayer&) {
                                     // A mark has no name to search for.
                                   }},
                  project.content);

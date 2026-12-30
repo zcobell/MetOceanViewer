@@ -28,8 +28,8 @@ TEST_CASE("the catalog layers stack as section 5.2 draws them",
   // stations are never hidden), the high-water marks, then CO-OPS gauges,
   // NDBC, USGS, CO-OPS predictions.
   STATIC_REQUIRE(view::project_layer_rank == 0);
-  STATIC_REQUIRE(view::project_layer_rank < view::mark_layer_rank);
-  STATIC_REQUIRE(view::mark_layer_rank <
+  STATIC_REQUIRE(view::project_layer_rank < view::hwm_layer_rank);
+  STATIC_REQUIRE(view::hwm_layer_rank <
                  view::rank_of(view::every_catalog_layer.front()));
   STATIC_REQUIRE(view::project_layer_rank <
                  view::rank_of(CatalogLayer::coops_gauges));
@@ -40,7 +40,7 @@ TEST_CASE("the catalog layers stack as section 5.2 draws them",
   STATIC_REQUIRE(view::rank_of(CatalogLayer::usgs) <
                  view::rank_of(CatalogLayer::coops_predictions));
   STATIC_REQUIRE(view::rank_of(CatalogLayer::coops_predictions) ==
-                 view::mark_layer_rank + view::catalog_layer_table.size());
+                 view::hwm_layer_rank + view::catalog_layer_table.size());
 }
 
 TEST_CASE("each catalog layer draws its types with its marker",

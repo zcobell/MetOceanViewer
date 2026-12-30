@@ -18,14 +18,14 @@ namespace mov::view {
 /// of a layer never change, so the place stays valid for the layer's lifetime.
 /// Not a StationRef: a mark has no series, so it is not compared, not a
 /// favorite and not searched for.
-struct MarkRef {
+struct HwmRef {
   LayerId layer;
   std::uint32_t mark;
-  friend constexpr auto operator<=>(const MarkRef&, const MarkRef&) = default;
+  friend constexpr auto operator<=>(const HwmRef&, const HwmRef&) = default;
 };
 
 /// What the map lets one choose.
-using Selected = std::variant<StationRef, MarkRef>;
+using Selected = std::variant<StationRef, HwmRef>;
 
 /// The station of `selected`; nullopt for nothing and for a mark. By value:
 /// what holds the selection may drop it while its reader works. Here and below
@@ -35,16 +35,16 @@ using Selected = std::variant<StationRef, MarkRef>;
   using Station = std::optional<StationRef>;
   constexpr core::Overloaded of{
       [](const StationRef& station) { return Station{station}; },
-      [](const MarkRef&) { return Station{}; }};
+      [](const HwmRef&) { return Station{}; }};
   return selected ? std::visit(of, *selected) : Station{};
 }
 
 /// The mark of `selected`; nullopt for nothing and for a station.
-[[nodiscard]] constexpr std::optional<MarkRef> selected_mark(
+[[nodiscard]] constexpr std::optional<HwmRef> selected_mark(
     const std::optional<Selected>& selected) {
-  using Mark = std::optional<MarkRef>;
+  using Mark = std::optional<HwmRef>;
   constexpr core::Overloaded of{[](const StationRef&) { return Mark{}; },
-                                [](const MarkRef& mark) { return Mark{mark}; }};
+                                [](const HwmRef& mark) { return Mark{mark}; }};
   return selected ? std::visit(of, *selected) : Mark{};
 }
 

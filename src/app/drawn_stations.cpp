@@ -45,8 +45,8 @@ std::vector<view::PickLayer> drawn_layers(StationSources sources) {
                                       .payload = stations.data()->payload,
                                       .rings = projects.rings(project.id)});
                                 },
-                                [&layers](const MarkLayer& marks) {
-                                  layers.emplace_back(view::MarkPickLayer{
+                                [&layers](const HwmLayer& marks) {
+                                  layers.emplace_back(view::HwmPickLayer{
                                       .index = marks.data()->index,
                                       .payload = marks.payload()});
                                 }},

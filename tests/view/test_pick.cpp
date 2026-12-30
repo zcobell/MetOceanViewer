@@ -32,9 +32,9 @@
 #include "mov/core/units.hpp"
 #include "mov/io/station_catalog.hpp"
 #include "mov/test/must.hpp"
+#include "mov/view/hwm_payload.hpp"
+#include "mov/view/hwm_ref.hpp"
 #include "mov/view/layer_id.hpp"
-#include "mov/view/mark_payload.hpp"
-#include "mov/view/mark_ref.hpp"
 #include "mov/view/nested_rings.hpp"
 #include "mov/view/pick.hpp"
 #include "mov/view/project_payload.hpp"
@@ -469,10 +469,10 @@ struct Marks {
         payload{view::hwm_payload(view::LayerId{layer}, marks,
                                   core::ErrorClasses::meters_default())} {}
   [[nodiscard]] PickLayer layer() const {
-    return view::MarkPickLayer{.index = index, .payload = payload};
+    return view::HwmPickLayer{.index = index, .payload = payload};
   }
   core::PointIndex index;
-  view::MarkPayload payload;
+  view::HwmPayload payload;
 };
 
 }  // namespace

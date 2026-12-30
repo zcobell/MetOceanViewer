@@ -15,25 +15,25 @@
 namespace mov::view {
 
 /// What a file of marks holds. Immutable, so that a layer shares it.
-struct MarkContent {
+struct HwmContent {
   /// The file's name, without its folder ("gustav.csv"): a mark has none, and
   /// is told by its place in the file. The layer may be renamed; this stays.
   std::string file;
   std::vector<core::HighWaterMark> marks;
   core::MarkUnit unit;
-  friend bool operator==(const MarkContent&, const MarkContent&) = default;
+  friend bool operator==(const HwmContent&, const HwmContent&) = default;
 };
 
 /// What a layer of marks is told by.
-struct MarkSummary {
+struct HwmSummary {
   std::size_t marks;
   /// Those the model leaves dry.
   std::size_t dry;
   /// None for a file without a mark.
   std::optional<GeoBounds> bounds;
-  friend constexpr bool operator==(const MarkSummary&,
-                                   const MarkSummary&) = default;
+  friend constexpr bool operator==(const HwmSummary&,
+                                   const HwmSummary&) = default;
 };
-[[nodiscard]] MarkSummary summarize(const MarkContent& content);
+[[nodiscard]] HwmSummary summarize(const HwmContent& content);
 
 }  // namespace mov::view

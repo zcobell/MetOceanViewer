@@ -26,7 +26,7 @@
 #include <variant>
 #include <vector>
 
-#include "mov/app/marks_options.hpp"
+#include "mov/app/hwm_options.hpp"
 #include "mov/app/place_looks.hpp"
 #include "mov/app/project_layer.hpp"
 #include "mov/app/read_error.hpp"
@@ -56,7 +56,7 @@ class SettingsStore;
 
 /// A layer made off the GUI thread. That of stations still has no color of its
 /// own: it gets the next free one as it joins the others.
-using BuiltLayer = std::variant<StationLayer, MarkLayer>;
+using BuiltLayer = std::variant<StationLayer, HwmLayer>;
 
 /// How the look for a file's stations goes (PlaceLooks).
 enum class LookState : std::uint8_t {
@@ -261,7 +261,7 @@ class AddFileListModel : public QAbstractListModel {
 /// - A file that does not say all that its layer needs (docs/phase6-design.md
 ///   §2) stops at AddStatus::needs_options with a view::AddForm, which the
 ///   pane of the dialog shows for the file that is selected (SelectedFile, and
-///   an object for each kind of form: MarksOptions, RunOptions). add() reads it
+///   an object for each kind of form: HwmOptions, RunOptions). add() reads it
 ///   with the plan its form makes (view::plan_of). It holds nothing up
 ///   meanwhile: its layer joins behind those that are added before the user
 ///   answers. Where an answer puts the stations of a run is looked at on a
@@ -302,7 +302,7 @@ class AddData : public ToastSource {
   Q_PROPERTY(bool dialogOpen READ dialogOpen NOTIFY dialogOpenChanged FINAL)
   /// The file the pane shows, and its form by kind.
   Q_PROPERTY(mov::app::SelectedFile* selected READ selected CONSTANT FINAL)
-  Q_PROPERTY(mov::app::MarksOptions* marks READ marks CONSTANT FINAL)
+  Q_PROPERTY(mov::app::HwmOptions* marks READ marks CONSTANT FINAL)
   Q_PROPERTY(mov::app::RunOptions* run READ run CONSTANT FINAL)
   /// The files under way.
   Q_PROPERTY(int pendingCount READ pendingCount NOTIFY filesChanged FINAL)
@@ -359,7 +359,7 @@ class AddData : public ToastSource {
 
   [[nodiscard]] AddFileListModel* files() noexcept { return &files_; }
   [[nodiscard]] SelectedFile* selected() noexcept { return &selected_; }
-  [[nodiscard]] MarksOptions* marks() noexcept { return &marks_; }
+  [[nodiscard]] HwmOptions* marks() noexcept { return &marks_; }
   [[nodiscard]] RunOptions* run() noexcept { return &run_; }
   [[nodiscard]] bool dialogOpen() const noexcept { return dialog_open_; }
   [[nodiscard]] int pendingCount() const;
@@ -385,13 +385,13 @@ class AddData : public ToastSource {
     io::FileType kind;
   };
   /// And how the user said that they are read.
-  struct MarksRead {
+  struct HwmRead {
     std::vector<core::HighWaterMark> marks;
     core::MarkUnit unit;
     core::ErrorClasses classes;
   };
   struct FileRead {
-    std::variant<StationsOfKind, MarksRead> content;
+    std::variant<StationsOfKind, HwmRead> content;
     std::vector<io::Warning> warnings;
   };
   /// Reads the file at `path` as `plan` says: on the netCDF queue or on the
@@ -496,7 +496,7 @@ class AddData : public ToastSource {
   /// Before the others that follow the list (PlaceLooks).
   PlaceLooks looks_;
   SelectedFile selected_;
-  MarksOptions marks_;
+  HwmOptions marks_;
   RunOptions run_;
   bool dialog_open_ = false;
   std::uint64_t next_key_ = 1;

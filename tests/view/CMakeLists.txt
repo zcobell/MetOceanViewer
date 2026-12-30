@@ -13,6 +13,8 @@ mov_add_test(
     SOURCES
         test_add_data.cpp
         test_add_form.cpp
+        test_hwm_content.cpp
+        test_hwm_payload.cpp
         test_run_form.cpp
         test_axis_key.cpp
         test_camera_position.cpp
@@ -36,8 +38,6 @@ mov_add_test(
         test_menu_rows.cpp
         test_in_view.cpp
         test_map_description.cpp
-        test_mark_content.cpp
-        test_mark_payload.cpp
         test_nested_rings.cpp
         test_network_tree.cpp
         test_type_states.cpp

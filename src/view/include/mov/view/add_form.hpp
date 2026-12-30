@@ -34,19 +34,19 @@ namespace mov::view {
 
 /// Of a file of high-water marks: the unit of its heights, and the limits of
 /// the classes that its layer starts with, in that unit and as they are typed.
-struct MarksForm {
+struct HwmForm {
   ClassLimits limits;
-  friend bool operator==(const MarksForm&, const MarksForm&) = default;
+  friend bool operator==(const HwmForm&, const HwmForm&) = default;
 };
 /// The form for heights in `unit`: the classes of new layers in it.
-[[nodiscard]] MarksForm marks_form(core::MarkUnit unit,
-                                   const MarkClassDefaults& classes);
+[[nodiscard]] HwmForm hwm_form(core::MarkUnit unit,
+                               const HwmClassDefaults& classes);
 /// The form as it is first shown: in the unit the user reads heights in.
-[[nodiscard]] MarksForm marks_form(core::UnitSystem units,
-                                   const MarkClassDefaults& classes);
+[[nodiscard]] HwmForm hwm_form(core::UnitSystem units,
+                               const HwmClassDefaults& classes);
 
 /// One alternative for each kind of file that asks something.
-using AddForm = std::variant<MarksForm, RunForm>;
+using AddForm = std::variant<HwmForm, RunForm>;
 
 /// How far the user is with a form.
 enum class FormState : std::uint8_t {
@@ -72,10 +72,10 @@ struct AsDetected {
   friend bool operator==(const AsDetected&, const AsDetected&) = default;
 };
 /// A file of marks, and the classes that its layer starts with.
-struct MarksPlan {
+struct HwmPlan {
   core::MarkUnit unit;
   core::ErrorClasses classes;
-  friend bool operator==(const MarksPlan&, const MarksPlan&) = default;
+  friend bool operator==(const HwmPlan&, const HwmPlan&) = default;
 };
 /// What io::read_adcirc_ascii is given besides the output itself.
 struct AsciiRead {
@@ -93,7 +93,7 @@ struct RunPlan {
   friend bool operator==(const RunPlan&, const RunPlan&) = default;
 };
 /// How a file is read, and what its layer is given besides.
-using LayerPlan = std::variant<AsDetected, MarksPlan, RunPlan>;
+using LayerPlan = std::variant<AsDetected, HwmPlan, RunPlan>;
 
 /// Whether `plan` is read on the netCDF queue, as every reader that calls
 /// netCDF-C is, and not on the pool.

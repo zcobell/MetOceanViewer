@@ -24,8 +24,8 @@
 #include "mov/io/hwm_file.hpp"
 #include "mov/io/read_limits.hpp"
 #include "mov/test/fixture.hpp"
+#include "mov/view/hwm_payload.hpp"
 #include "mov/view/layer_id.hpp"
-#include "mov/view/mark_payload.hpp"
 
 namespace {
 
@@ -58,7 +58,7 @@ core::ErrorClasses edited() {
 
 void check_like_classify(const std::vector<core::HighWaterMark>& marks,
                          const core::ErrorClasses& classes) {
-  const view::MarkPayload payload = view::hwm_payload(layer, marks, classes);
+  const view::HwmPayload payload = view::hwm_payload(layer, marks, classes);
   CHECK(payload.classes() == classes);
   CHECK(std::ranges::equal(payload.categories(), marks, {}, {},
                            [&classes](const core::HighWaterMark& m) {
@@ -82,7 +82,7 @@ TEST_CASE("a mark's feature says its layer and its class, the first mark last",
           "[view][marks]") {
   const std::vector marks{mark(-88, 0.6), mark(-87, std::nullopt),
                           mark(-86, -3)};
-  const view::MarkPayload payload =
+  const view::HwmPayload payload =
       view::hwm_payload(layer, marks, core::ErrorClasses::meters_default());
   CHECK(payload.layer() == layer);
   CHECK(
@@ -107,7 +107,7 @@ TEST_CASE("the payload's classes are classify's, after an edit too",
     REQUIRE_FALSE(read->value.empty());
     check_like_classify(read->value, core::ErrorClasses::meters_default());
     check_like_classify(read->value, edited());
-    const view::MarkPayload payload = view::hwm_payload(
+    const view::HwmPayload payload = view::hwm_payload(
         layer, read->value, core::ErrorClasses::meters_default());
     CHECK(std::ranges::equal(
         core::every_hwm_category, expected, {},
@@ -116,7 +116,7 @@ TEST_CASE("the payload's classes are classify's, after an edit too",
 }
 
 TEST_CASE("a layer without a mark has no feature", "[view][marks]") {
-  const view::MarkPayload payload =
+  const view::HwmPayload payload =
       view::hwm_payload(layer, {}, core::ErrorClasses::feet_default());
   CHECK(payload.features().empty());
   CHECK(payload.categories().empty());
@@ -131,10 +131,10 @@ TEST_CASE("the source of marks ends with the first layer, to be on top",
   const auto a = view::hwm_payload(view::LayerId{1}, one, classes);
   const auto none = view::hwm_payload(view::LayerId{2}, {}, classes);
   const auto b = view::hwm_payload(view::LayerId{3}, other, classes);
-  CHECK(view::mark_source(std::array{&a, &none, &b}) ==
+  CHECK(view::hwm_source(std::array{&a, &none, &b}) ==
         R"({"type":"FeatureCollection","features":[)" + b.features() + "," +
             a.features() + "]}");
-  CHECK(view::mark_source({}) ==
+  CHECK(view::hwm_source({}) ==
         R"({"type":"FeatureCollection","features":[]})");
 }
 

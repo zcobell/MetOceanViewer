@@ -2,8 +2,8 @@
 // Copyright (c) 2026 Zach Cobell
 
 // High-water marks in the Shell: the row's legend and menu, the dialog that
-// edits the classes, and the card of a mark (src/ui/qml/MarkLegend.qml,
-// MarksMenu.qml, ClassesDialog.qml, MarkPanel.qml). What the words and the form
+// edits the classes, and the card of a mark (src/ui/qml/HwmLegend.qml,
+// HwmMenu.qml, ClassesDialog.qml, HwmPanel.qml). What the words and the form
 // make of a layer is tests/app/test_marks.cpp's, the drawn marks
 // test_map_layers.cpp's.
 
@@ -19,13 +19,13 @@
 #include <cstdint>
 #include <string>
 
-#include "../app/mark_fixtures.hpp"
+#include "../app/hwm_fixtures.hpp"
 #include "../app/project_layer_fixtures.hpp"
 #include "control_checklist.hpp"
 #include "mov/app/app_state.hpp"
 #include "mov/app/compare_panel.hpp"
-#include "mov/app/mark_breaks.hpp"
-#include "mov/app/mark_classes_form.hpp"
+#include "mov/app/hwm_breaks.hpp"
+#include "mov/app/hwm_classes_form.hpp"
 #include "mov/app/project_layer.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/selection.hpp"
@@ -34,8 +34,8 @@
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/quick_harness.hpp"
 #include "mov/test/scratch_dir.hpp"
+#include "mov/view/hwm_ref.hpp"
 #include "mov/view/layer_id.hpp"
-#include "mov/view/mark_ref.hpp"
 #include "mov/view/station_ref.hpp"
 #include "shell_rig.hpp"
 
@@ -53,8 +53,8 @@ namespace {
 }
 
 /// The Shell with its Data tab open on a layer of five marks.
-struct MarkRig {
-  explicit MarkRig(ShellWindow size = ShellWindow::usual)
+struct HwmRig {
+  explicit HwmRig(ShellWindow size = ShellWindow::usual)
       : shell{dir.path(), size},
         id{app::add_marks(projects(), QStringLiteral("Ivan"),
                           app::five_marks())} {
@@ -75,7 +75,7 @@ struct MarkRig {
   [[nodiscard]] mov::app::Selection& selection() {
     return *shell.state().selection();
   }
-  [[nodiscard]] mov::view::MarkRef mark(std::uint32_t i) const {
+  [[nodiscard]] mov::view::HwmRef mark(std::uint32_t i) const {
     return {.layer = id, .mark = i};
   }
   [[nodiscard]] QQuickItem& row() {
@@ -107,7 +107,7 @@ struct MarkRig {
 
 TEST_CASE("A layer of marks shows its legend while it is shown",
           "[ui][marks]") {
-  MarkRig rig;
+  HwmRig rig;
   const QString tree = rig.harness().accessibility_tree();
   INFO(tree.toStdString());
   CHECK(tree.contains(QStringLiteral("List \"Modeled less observed, Ivan\"")));
@@ -142,7 +142,7 @@ TEST_CASE("A layer of marks shows its legend while it is shown",
 
 TEST_CASE("A row of the legend leads to the marks of its class",
           "[ui][marks]") {
-  MarkRig rig;
+  HwmRig rig;
   QuickHarness& harness = rig.harness();
   SECTION("by a click") {
     harness.click(rig.legend_row(5));
@@ -191,9 +191,9 @@ TEST_CASE("A row of the legend leads to the marks of its class",
 
 TEST_CASE("The menu of a layer of marks has no color, use or shift",
           "[ui][marks]") {
-  MarkRig rig;
+  HwmRig rig;
   QuickHarness& harness = rig.harness();
-  auto* const menu = rig.row().findChild<QObject*>("marksMenu");
+  auto* const menu = rig.row().findChild<QObject*>("hwmMenu");
   REQUIRE(menu != nullptr);
   open_from_keyboard(harness, *item_in(rig.row(), "menuButton"), *menu);
   const QString tree = harness.accessibility_tree();
@@ -227,7 +227,7 @@ TEST_CASE("The menu of a layer of marks has no color, use or shift",
 
 TEST_CASE("The classes are edited by keys, and Enter applies them",
           "[ui][marks]") {
-  MarkRig rig;
+  HwmRig rig;
   QuickHarness& harness = rig.harness();
   const QObject& dialog = rig.open_classes();
   CHECK(focused_name(harness) == QStringLiteral("Limit 1 of 7, m"));
@@ -249,7 +249,7 @@ TEST_CASE("The classes are edited by keys, and Enter applies them",
 
 TEST_CASE("A limit that does not rise is refused beside its field",
           "[ui][marks]") {
-  MarkRig rig{ShellWindow::narrowest};
+  HwmRig rig{ShellWindow::narrowest};
   QuickHarness& harness = rig.harness();
   QObject& dialog = rig.open_classes();
   tab(harness);
@@ -282,14 +282,14 @@ TEST_CASE("A limit that does not rise is refused beside its field",
 
 TEST_CASE("A wrong limit is announced with its name, and again when reopened",
           "[ui][marks]") {
-  MarkRig rig;
+  HwmRig rig;
   const Announcements announcements;
   const auto last_heard = [&announcements] {
     return announcements.heard().empty() ? QString{}
                                          : announcements.heard().back().message;
   };
   const QString first = QStringLiteral("Limit 1 of 7, m. Enter a number.");
-  mov::app::MarkBreaks& limits = *rig.shell.state().markClassesForm()->limits();
+  mov::app::HwmBreaks& limits = *rig.shell.state().hwmClassesForm()->limits();
   QObject& dialog = rig.open_classes();
   limits.type(0, QStringLiteral("low"));
   CHECK(last_heard() == first);
@@ -315,14 +315,14 @@ TEST_CASE("A wrong limit is announced with its name, and again when reopened",
 }
 
 TEST_CASE("The classes dialog closes when its layer goes", "[ui][marks]") {
-  MarkRig rig;
+  HwmRig rig;
   const QObject& dialog = rig.open_classes();
   rig.projects().remove(0);
   CHECK(wait_until_closed(dialog));
 }
 
 TEST_CASE("A mark that is clicked while stations are compared", "[ui][marks]") {
-  MarkRig rig;
+  HwmRig rig;
   QuickHarness& harness = rig.harness();
   const auto run =
       app::add_table(rig.projects(), app::run_table(), QStringLiteral("Run"));
@@ -337,18 +337,18 @@ TEST_CASE("A mark that is clicked while stations are compared", "[ui][marks]") {
   // The comparison stays; its button leads to the mark, by its name.
   rig.selection().select(rig.mark(0));
   CHECK(item_in(frame, "compareContent")->isVisible());
-  CHECK_FALSE(item_in(frame, "markPanel")->isVisible());
+  CHECK_FALSE(item_in(frame, "hwmPanel")->isVisible());
   CHECK(button.isVisible());
   CHECK(text_of(button) == QStringLiteral("Back to Mark 1 of ivan_marks.csv"));
   harness.click(button);
-  CHECK(drive_until([&] { return item_in(frame, "markPanel")->isVisible(); },
-                    5s));
+  CHECK(
+      drive_until([&] { return item_in(frame, "hwmPanel")->isVisible(); }, 5s));
   CHECK_FALSE(item_in(frame, "compareContent")->isVisible());
   CHECK_FALSE(button.isVisible());
 }
 
 TEST_CASE("The card closes when the layer of its mark goes", "[ui][marks]") {
-  MarkRig rig;
+  HwmRig rig;
   QuickHarness& harness = rig.harness();
   rig.selection().select(rig.mark(0));
   QQuickItem& frame = *item_named(harness, "detailsFrame");
@@ -364,7 +364,7 @@ TEST_CASE("The card closes when the layer of its mark goes", "[ui][marks]") {
 }
 
 TEST_CASE("The card of a mark tells it, and only closes", "[ui][marks]") {
-  MarkRig rig{ShellWindow::narrowest};
+  HwmRig rig{ShellWindow::narrowest};
   QuickHarness& harness = rig.harness();
   rig.selection().select(rig.mark(0));
   QQuickItem& frame = *item_named(harness, "detailsFrame");
@@ -387,7 +387,7 @@ TEST_CASE("The card of a mark tells it, and only closes", "[ui][marks]") {
 
   SECTION("a dry one") {
     rig.selection().select(rig.mark(1));
-    CHECK(text_of(*item_in(*item_in(frame, "markHeading"), "cardTitle")) ==
+    CHECK(text_of(*item_in(*item_in(frame, "hwmHeading"), "cardTitle")) ==
           QStringLiteral("Mark 2 of ivan_marks.csv"));
     CHECK(harness.accessibility_tree().contains(
         QStringLiteral("StaticText \"Error, None, dry in the model\"")));
@@ -397,7 +397,7 @@ TEST_CASE("The card of a mark tells it, and only closes", "[ui][marks]") {
     marks[0].ground = app::metres(3);
     const auto high =
         app::add_marks(rig.projects(), QStringLiteral("High"), marks);
-    rig.selection().select(mov::view::MarkRef{.layer = high, .mark = 0});
+    rig.selection().select(mov::view::HwmRef{.layer = high, .mark = 0});
     CHECK(harness.accessibility_tree().contains(
         QStringLiteral("StaticText \"Ground is above the observed water\"")));
   }
@@ -413,6 +413,6 @@ TEST_CASE("The card of a mark tells it, and only closes", "[ui][marks]") {
         mov::view::ProjectStationRef{.layer = run, .station = 0});
     CHECK(item_in(frame, "detailsPanel")->isVisible());
     CHECK(item_in(frame, "favoriteButton")->isVisible());
-    CHECK_FALSE(item_in(frame, "markPanel")->isVisible());
+    CHECK_FALSE(item_in(frame, "hwmPanel")->isVisible());
   }
 }

@@ -35,6 +35,13 @@ mov_add_module(
         chart_content.cpp
         chart_drawing.cpp
         chart_frame_models.cpp
+        hwm_breaks.cpp
+        hwm_card.cpp
+        hwm_classes_form.cpp
+        hwm_legend.cpp
+        hwm_options.cpp
+        hwm_walk.cpp
+        hwm_words.cpp
         image_page.cpp
         chart_keys.cpp
         chart_letters.cpp
@@ -77,19 +84,12 @@ mov_add_module(
         locale_country.cpp
         map_camera.cpp
         map_marks.cpp
-        mark_breaks.cpp
-        mark_card.cpp
-        mark_classes_form.cpp
-        mark_legend.cpp
-        mark_walk.cpp
-        mark_words.cpp
         map_pointer.cpp
         map_scale.cpp
         map_settings.cpp
         mapbox_setting.cpp
         mapbox_token.cpp
         mapbox_token_check.cpp
-        marks_options.cpp
         menu_list_model.cpp
         model_inspection.cpp
         netcdf_queue.cpp
@@ -174,19 +174,19 @@ mov_add_module(
         include/mov/app/first_run.hpp
         include/mov/app/fly_out_layout.hpp
         include/mov/app/geo_point.hpp
+        include/mov/app/hwm_breaks.hpp
+        include/mov/app/hwm_card.hpp
+        include/mov/app/hwm_classes_form.hpp
+        include/mov/app/hwm_legend.hpp
+        include/mov/app/hwm_options.hpp
+        include/mov/app/hwm_walk.hpp
         include/mov/app/layer_color.hpp
         include/mov/app/map_camera.hpp
         include/mov/app/map_marks.hpp
-        include/mov/app/mark_breaks.hpp
-        include/mov/app/mark_card.hpp
-        include/mov/app/mark_classes_form.hpp
-        include/mov/app/mark_legend.hpp
-        include/mov/app/mark_walk.hpp
         include/mov/app/map_pointer.hpp
         include/mov/app/map_scale.hpp
         include/mov/app/map_settings.hpp
         include/mov/app/mapbox_setting.hpp
-        include/mov/app/marks_options.hpp
         include/mov/app/menu_list_model.hpp
         include/mov/app/network_tree_list_model.hpp
         include/mov/app/notification_list_model.hpp
