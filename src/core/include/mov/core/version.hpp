@@ -74,7 +74,7 @@ struct VersionNumber {
   /// and not a pre-release unless they run one. Someone on a development build
   /// is told of releases only, that of the build's own numbers included.
   [[nodiscard]] constexpr bool is_update_for(
-      const RunningVersion& running) const noexcept;
+      const RunningVersion& running) const;
 
   friend constexpr bool operator==(const VersionNumber&,
                                    const VersionNumber&) = default;
@@ -146,7 +146,7 @@ struct DevelopmentBuild {
 };
 
 constexpr bool VersionNumber::is_update_for(
-    const RunningVersion& running) const noexcept {
+    const RunningVersion& running) const {
   return std::visit(Overloaded{[this](const VersionNumber& version) {
                                  return *this > version and
                                         (not pre_release.has_value() or
