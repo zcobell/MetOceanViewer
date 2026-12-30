@@ -27,7 +27,7 @@ namespace mov::test {
 ///
 /// Requires that Qt knows the zones: without a time zone database (a container
 /// without tzdata) it knows only UTC, and a test would fail somewhere else.
-class FakeZones final : public app::ZoneSource {
+class FakeZones final : public mov::app::ZoneSource {
  public:
   explicit FakeZones(std::vector<std::string> known,
                      std::string system_id = "America/Chicago")

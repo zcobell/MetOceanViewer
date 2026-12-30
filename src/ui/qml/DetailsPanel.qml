@@ -284,12 +284,21 @@ ColumnLayout {
         }
     }
 
-    RowLayout {
+    GridLayout {
+        id: chartHeading
+
+        // The chips go under the title where they have no room beside it.
+        readonly property bool stacked: titles.implicitWidth + chartHeading.columnSpacing + chips.inOneRow > chartHeading.width
+
         visible: panel.ready
         Layout.fillWidth: true
-        spacing: Tokens.space2
+        columns: chartHeading.stacked ? 1 : 2
+        columnSpacing: Tokens.space2
+        rowSpacing: Tokens.space2
 
         ColumnLayout {
+            id: titles
+
             Layout.fillWidth: true
             spacing: 0
 
@@ -304,36 +313,58 @@ ColumnLayout {
                 objectName: "unitsButton"
                 displaySetting: panel.display
                 text: panel.details.unitLine
+                chartZone: panel.details.chart.panel.zoneText
                 onSettingsRequested: section => panel.settingsRequested(section)
             }
         }
 
-        Repeater {
-            model: panel.details.series
+        Flow {
+            id: chips
 
-            delegate: Chip {
-                id: chip
+            readonly property real inOneRow: {
+                let width = -chips.spacing;
+                for (let i = 0; i < chips.children.length; ++i) {
+                    if (chips.children[i] !== chipsOfSeries)
+                        width += chips.children[i].implicitWidth + chips.spacing;
+                }
+                return Math.ceil(width);
+            }
 
-                required property int index
-                required property string label
-                required property chartColor seriesColor
-                required property int linePattern
-                required property bool shown
+            objectName: "seriesChips"
+            Layout.fillWidth: chartHeading.stacked
+            Layout.preferredWidth: chips.inOneRow
+            spacing: Tokens.space2
 
-                objectName: `seriesChip${chip.index}`
-                text: chip.label
-                checkable: true
-                checked: chip.shown
-                leftPadding: Tokens.space3 + swatch.width + Tokens.space1
-                onToggled: panel.showSeries(chip.index, chip.checked)
+            Repeater {
+                id: chipsOfSeries
 
-                SeriesSwatch {
-                    id: swatch
+                model: panel.details.series
 
-                    x: Tokens.space3
-                    anchors.verticalCenter: parent.verticalCenter
-                    color: Tokens.seriesColor(chip.seriesColor)
-                    linePattern: chip.linePattern
+                delegate: Chip {
+                    id: chip
+
+                    required property int index
+                    required property string label
+                    required property chartColor seriesColor
+                    required property int linePattern
+                    required property bool shown
+
+                    objectName: `seriesChip${chip.index}`
+                    width: Math.min(chip.implicitWidth, chips.width)
+                    text: chip.label
+                    checkable: true
+                    checked: chip.shown
+                    leftPadding: Tokens.space3 + swatch.width + Tokens.space1
+                    onToggled: panel.showSeries(chip.index, chip.checked)
+
+                    SeriesSwatch {
+                        id: swatch
+
+                        x: Tokens.space3
+                        anchors.verticalCenter: parent.verticalCenter
+                        color: Tokens.seriesColor(chip.seriesColor)
+                        linePattern: chip.linePattern
+                    }
                 }
             }
         }
