@@ -26,6 +26,7 @@
 #include "mov/core/datum.hpp"
 #include "mov/core/enum_table.hpp"
 #include "mov/core/hwm.hpp"
+#include "mov/core/hwm_stats.hpp"
 #include "mov/core/joined.hpp"
 #include "mov/core/meta.hpp"
 #include "mov/core/provider/coops.hpp"
@@ -250,7 +251,7 @@ class Maker {
     if (up_to(3) == 0) {
       io::SessionLayer marks = make::mark_layer("Marks");
       std::get<io::SessionMarks>(marks.data).band = maybe([this] {
-        return pick(std::array{io::MarkBand::one, io::MarkBand::three});
+        return pick(std::array{core::MarkBand::one, core::MarkBand::three});
       });
       return marks;
     }

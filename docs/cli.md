@@ -8,7 +8,7 @@ use the network.
 ```
 metocean-data --help | --version
 metocean-data convert IN -o OUT|- [--format netcdf|imeds|csv|json] [input options]
-metocean-data hwm-stats FILE --units ft|m [--through-origin] [--breaks B1,...,B7]
+metocean-data hwm-stats FILE --units ft|m [--with-intercept] [--breaks B1,...,B7]
                              [--format text|json]
 metocean-data fetch coops|usgs|ndbc SELECTION --start T --end T -o OUT|- [--format ...]
                              [--units metric|english] [provider options] [run options]
@@ -139,7 +139,7 @@ below -999 counts as dry and is left out.
 | Option | |
 |---|---|
 | `--units ft\|m` | Required: the unit of the file's elevations. The file does not say, and the lengths of the report, the default class breaks and the elevation bound (1e4 m) depend on it; a silent default would mislabel the results. |
-| `--through-origin` | Fit `modeled = slope · observed`. The default fit has an intercept. |
+| `--with-intercept` | Fit `modeled = slope · observed + intercept`. The default fit goes through the origin, `modeled = slope · observed`, as the application's does at first. |
 | `--breaks B1,...,B7` | The seven error class breaks, in `--units`, increasing. Default: -5, -3.5, -1.5, 0, 1.5, 3.5, 5 ft or -1.5, -1, -0.5, 0, 0.5, 1, 1.5 m. |
 | `--format text\|json` | The report's format (default: text). |
 
@@ -147,9 +147,9 @@ The text report keeps MetOceanHWMStats's lines and adds the mean error and the e
 
 ```
 Processed 8 high water marks. [Ignored 2 dry locations]
-Regression Line Slope:     1.214286
-Regression Line Intercept: -0.333333 m
-Correlation (R2):          0.875935
+Regression Line Slope:     1.137363
+Regression Line Intercept: 0 (through the origin)
+Correlation (R2):          0.968864
 Mean Error:                0.416667 m
 Standard Deviation:        0.944281 m
 
@@ -160,7 +160,7 @@ Error Classes (modeled - observed, m):
   dry                     2
 ```
 
-Through the origin, the intercept line reads `0 (through the origin)`. A value that does not
+With an intercept, its line reads `-0.333333 m`. A value that does not
 exist is `n/a`: R² with no degrees of freedom left, or the standard deviation of a single
 wet mark. An error on a break counts in the class above it.
 
@@ -173,8 +173,9 @@ double, and the breaks are the numbers given (or the defaults), exactly.
 
 **Differences from MetOceanHWMStats.** The standard deviation divides by n − 1; MetOceanHWMStats
 divided by n. Through the origin, R² is the uncentered `1 − SSres/Σy²`, as R and statsmodels
-report it; MetOceanHWMStats centered the denominator. `-f FILE` and `-z` become the argument
-and `--through-origin`; the old spellings are usage errors that name the new ones.
+report it; MetOceanHWMStats centered the denominator. The fit goes through the origin unless
+`--with-intercept` asks for the other, which was MetOceanHWMStats's default. `-f FILE` becomes the
+argument, and `-z` is left out; the old spellings are usage errors that say so.
 MetOceanHWMStats never said what unit its numbers were in.
 
 **Outcome.** When every mark is dry the outcome is no data: exit 3, with nothing on

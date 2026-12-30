@@ -22,6 +22,7 @@
 #include "mov/core/filter_map.hpp"
 #include "mov/core/geo.hpp"
 #include "mov/core/hwm.hpp"
+#include "mov/core/hwm_stats.hpp"
 #include "mov/core/meta.hpp"
 #include "mov/core/provider/coops.hpp"
 #include "mov/core/provider/query.hpp"
@@ -406,12 +407,13 @@ Decoded<MarksDraft> Reader::marks_of(const Value& v) {
           return *made;
         });
   };
-  const auto band = [this](const Value& n) -> Decoded<std::optional<MarkBand>> {
+  const auto band =
+      [this](const Value& n) -> Decoded<std::optional<core::MarkBand>> {
     if (json::is_null(n)) {
-      return std::optional<MarkBand>{};
+      return std::optional<core::MarkBand>{};
     }
     return integer_of(n, 1, 3).transform([](std::int64_t width) {
-      return std::optional{static_cast<MarkBand>(width)};
+      return std::optional{static_cast<core::MarkBand>(width)};
     });
   };
   return opened(v, marks_keep, "work.layers[].marks")

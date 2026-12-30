@@ -85,7 +85,7 @@ struct UsageError {
 ///       [--station-file F]
 ///       [--kind elevation|velocity|pressure|wind|ice|water-level-correction]
 ///       [--variable NAME] [--layer N]
-///   metocean-data hwm-stats FILE --units ft|m [--through-origin]
+///   metocean-data hwm-stats FILE --units ft|m [--with-intercept]
 ///       [--breaks B1,...,B7] [--format text|json]
 ///   metocean-data fetch coops|usgs|ndbc SELECTION ... (docs/cli.md)
 ///   metocean-data stations list|show|build --provider P ... (docs/cli.md)

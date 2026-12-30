@@ -62,8 +62,8 @@ TEST_CASE("hwm-stats: the report, as MetOceanHWMStats laid it out",
 
 TEST_CASE("hwm-stats: through the origin, and what has no value",
           "[cli][hwm-stats]") {
-  const CliResult origin = run({"hwm-stats", hwm("hwm_one_wet.csv"), "--units",
-                                "m", "--through-origin"});
+  const CliResult origin =
+      run({"hwm-stats", hwm("hwm_one_wet.csv"), "--units", "m"});
   CHECK(origin.code == 0);
   CHECK(contains(origin.out,
                  "Regression Line Intercept: 0 (through the origin)\n"));
@@ -90,8 +90,8 @@ TEST_CASE("hwm-stats: the JSON report agrees with golden.py",
     CAPTURE(c.name, mode);
     std::vector<std::string> args{"hwm-stats",       hwm(c.name), "--units",
                                   feet ? "ft" : "m", "--format",  "json"};
-    if (mode == "origin") {
-      args.emplace_back("--through-origin");
+    if (mode == "free") {
+      args.emplace_back("--with-intercept");
     }
     const CliResult r = run(args);
     REQUIRE(r.code == 0);
@@ -146,11 +146,11 @@ TEST_CASE("hwm-stats: what ends without statistics", "[cli][hwm-stats]") {
   CHECK(dry.out.empty());
   CHECK(contains(dry.err, "all 3 marks are dry: no statistics"));
 
-  const CliResult one =
-      run({"hwm-stats", hwm("hwm_one_wet.csv"), "--units", "m"});
+  const CliResult one = run({"hwm-stats", hwm("hwm_one_wet.csv"), "--units",
+                             "m", "--with-intercept"});
   CHECK(one.code == 1);
   CHECK(one.out.empty());
-  CHECK(contains(one.err, "(try --through-origin)"));
+  CHECK(contains(one.err, "(leave out --with-intercept)"));
 
   const CliResult missing =
       run({"hwm-stats", "no/such/marks.csv", "--units", "m"});

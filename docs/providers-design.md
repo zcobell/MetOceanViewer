@@ -2239,7 +2239,7 @@ metocean-data stations show   --provider P --station ID [--format text|csv|json]
 metocean-data stations build  --provider P -o FILE|-
 metocean-data tides predict   (HE §7.8, H8, not built; through the tides provider)
 metocean-data harmonics validate|info|subset|add-computed-datums   (HE §7.8, H8, not built)
-metocean-data hwm-stats FILE --units ft|m [--through-origin] [--breaks a,b,c] [--format text|json]
+metocean-data hwm-stats FILE --units ft|m [--with-intercept] [--breaks a,b,c] [--format text|json]
 metocean-data convert IN -o OUT|- [--format …] [--crs EPSG:n] [--stations all|0,3,7] [--cold-start T]
                             [--station-file F] [--kind K] [--variable NAME] [--layer N]
 
@@ -2378,7 +2378,7 @@ stable code to each (`fetch.<error>`, `fetch.<warning>`, `warning.<code>`, …;
 | `--vdatum` | removed (D32) |
 | `-o FILE` (`.imeds`/`.nc`) | `-o FILE` + `--format` (also CSV, JSON) |
 | XTide output labeled MLLW whatever happened (B24) | the series meta carries the real datum |
-| `MetOceanHWMStats -f FILE`, `-z` | `hwm-stats FILE`, `--through-origin` (σ with n − 1, D17; uncentered origin R², D25) |
+| `MetOceanHWMStats -f FILE`, `-z` | `hwm-stats FILE`, through the origin unless `--with-intercept` (σ with n − 1, D17; uncentered origin R², D25) |
 
 ---
 

@@ -89,8 +89,9 @@ left out.
 
   --units ft|m              the unit of the file's elevations (required);
                             the report's lengths are in it
-  --through-origin          fit modeled = slope * observed (default: with an
-                            intercept); R2 is then the uncentred one
+  --with-intercept          fit modeled = slope * observed + intercept
+                            (default: slope * observed, whose R2 is the
+                            uncentred one)
   --breaks B1,...,B7        the seven error class breaks, in --units
                             (default: -5,-3.5,-1.5,0,1.5,3.5,5 ft or
                             -1.5,-1,-0.5,0,0.5,1,1.5 m)

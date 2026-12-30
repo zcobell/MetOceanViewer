@@ -91,6 +91,10 @@ class Moments {
 /// origin whatever the user chose.
 enum class Intercept : std::uint8_t { free, through_origin };
 
+/// How many standard deviations of the error the band of a plot reaches each
+/// way from the mean error.
+enum class MarkBand : std::uint8_t { one = 1, two = 2, three = 3 };
+
 /// y = slope * x.
 struct ThroughOrigin {
   double slope;

@@ -282,9 +282,9 @@ TEST_CASE("describe: usage errors point to the right help", "[cli][describe]") {
         "convert --help')");
   CHECK(message({.code = UsageErrc::legacy_option,
                  .subject = "-z",
-                 .expected = "use --through-origin",
+                 .expected = "use --other",
                  .topic = HelpTopic::hwm_stats}) ==
-        "'-z' is a v4 option: use --through-origin (see 'metocean-data "
+        "'-z' is a v4 option: use --other (see 'metocean-data "
         "hwm-stats --help')");
 }
 

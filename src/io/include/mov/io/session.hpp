@@ -207,15 +207,12 @@ struct SessionStations {
                          const SessionStations&) = default;
 };
 
-/// How many standard deviations the plot's band is wide, each way.
-enum class MarkBand : std::uint8_t { one = 1, two = 2, three = 3 };
-
 struct SessionMarks {
   /// The unit of the heights in the file they came from, as the user said it.
   core::MarkUnit unit;
   core::ErrorClasses classes;
   core::Intercept intercept;
-  std::optional<MarkBand> band{};
+  std::optional<core::MarkBand> band{};
   core::Shared<std::vector<core::HighWaterMark>> marks;
   friend bool operator==(const SessionMarks&, const SessionMarks&) = default;
 };

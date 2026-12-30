@@ -114,7 +114,7 @@ mov_add_cli_test(
 mov_add_cli_test(
     hwm_stats_json_feet
     CODE 0
-    ARGS hwm-stats "${cli_fixtures}/core/hwm/hwm_ft.csv" --units ft --through-origin --format json
+    ARGS hwm-stats "${cli_fixtures}/core/hwm/hwm_ft.csv" --units ft --format json
     STDOUT_FILE "${cli_fixtures}/cli/hwm_ft_origin.json"
     STDERR_EMPTY
 )

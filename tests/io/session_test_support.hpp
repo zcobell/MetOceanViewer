@@ -242,7 +242,7 @@ template <core::Provider P>
     data.unit = core::MarkUnit::foot;
     data.classes = core::ErrorClasses::feet_default();
     data.intercept = core::Intercept::through_origin;
-    data.band = io::MarkBand::two;
+    data.band = core::MarkBand::two;
   }
 
   const io::CoopsStation grand_isle{
