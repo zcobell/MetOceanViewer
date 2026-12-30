@@ -81,6 +81,10 @@ target_include_directories(mov_ui PUBLIC "${CMAKE_CURRENT_BINARY_DIR}/generated"
 
 qt_add_executable(metoceanviewer WIN32 MACOSX_BUNDLE main.cpp)
 target_link_libraries(metoceanviewer PRIVATE mov::ui mov::options mov::warnings)
+# The installer must not go over a running application.
+if(WIN32)
+    target_sources(metoceanviewer PRIVATE "${PROJECT_SOURCE_DIR}/packaging/windows/running_mutex.cpp")
+endif()
 mov_enable_static_analysis(metoceanviewer)
 mov_enforce_layer(metoceanviewer ui)
 mov_set_app_metadata(metoceanviewer)

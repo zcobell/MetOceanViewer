@@ -4,10 +4,11 @@
 # cmake -DMOV_REPO=... -DWORK_DIR=... -DCPACK=<cpack> [-DISCC=<Inno Setup's compiler>] -P run.cmake
 #
 # The Inno Setup script that CPack writes from packaging/windows/installer.cmake
-# must install for the user alone: without administrator
-# rights, without a way to ask for them, and into the user's own places. CPack
-# writes it on any system; what compiles it here is a stand-in, or with ISCC
-# the real one (a wrapper that runs it under Wine will do).
+# must install for the user alone: without administrator rights, without a way
+# to ask for them, and into the user's own places. It must know a running
+# program by the mutex both programs hold, and offer no task that does nothing.
+# CPack writes the script on any system; what compiles it here is a stand-in,
+# or with ISCC the real compiler (a wrapper that runs it under Wine will do).
 
 set(tree "${WORK_DIR}/tree")
 file(REMOVE_RECURSE "${WORK_DIR}")
@@ -15,7 +16,9 @@ file(WRITE "${tree}/bin/metoceanviewer.exe" "")
 file(WRITE "${tree}/bin/metocean-data.exe" "")
 file(WRITE "${tree}/bin/msvcp140.dll" "")
 
+set(stand_in OFF)
 if(NOT ISCC)
+    set(stand_in ON)
     # CPack asks for the version first, then has the script compiled.
     set(ISCC "${WORK_DIR}/iscc.sh")
     file(WRITE "${ISCC}" "#!/bin/sh\necho 'Inno Setup 6 (a stand-in)'\n")
@@ -58,9 +61,8 @@ file(GLOB_RECURSE script "${WORK_DIR}/packages/*/ISScript.iss")
 if(NOT script)
     message(FATAL_ERROR "cpack (${result}) wrote no ISScript.iss:\n${output}")
 endif()
-if(ISCC MATCHES "iscc\\.sh$")
-    # The stand-in makes no installer, which CPack may complain of.
-elseif(NOT result EQUAL 0)
+# The stand-in makes no installer, which CPack may complain of.
+if(NOT stand_in AND NOT result EQUAL 0)
     message(FATAL_ERROR "cpack failed (${result}):\n${output}")
 endif()
 file(READ "${script}" generated)
@@ -69,13 +71,21 @@ file(READ "${MOV_REPO}/packaging/windows/installer.iss" ours)
 
 set(failures "")
 
+file(READ "${MOV_REPO}/packaging/windows/running_mutex.cpp" source)
+if(NOT source MATCHES "CreateMutexW\\([^\"]*L\"([^\"]+)\"\\)")
+    list(APPEND failures "running_mutex.cpp makes no mutex")
+endif()
+set(mutex "${CMAKE_MATCH_1}")
+
 # One line of [Setup] each, the whole line.
 foreach(
     line
     "PrivilegesRequired=lowest"
     "DefaultDirName={userpf}\\MetOceanViewer"
     "AppId=io.github.zcobell.metoceanviewer"
+    "AppMutex=${mutex}"
     "AppVersion=5.0.0-beta.1"
+    "DisableDirPage=yes"
     "OutputBaseFilename=MetOceanViewer-5.0.0-beta.1-windows-x64"
 )
     string(FIND "${generated}" "\n${line}\n" position)
@@ -90,6 +100,40 @@ if(NOT generated MATCHES "Name: \"{group}\\\\MetOceanViewer\"")
     list(APPEND failures "no Start menu entry in {group}")
 endif()
 
+# Each task the user is offered must do something: an entry that has it.
+# Without semicolons, which would split the lines in CMake's lists.
+string(REPLACE ";" "," generated_lines "${generated}")
+string(REPLACE ";" "," our_lines "${ours}")
+string(REGEX MATCHALL "\nName: \"[a-z]+\", [^\n]*GroupDescription:" tasks "${generated_lines}")
+if(NOT tasks)
+    list(APPEND failures "no task in the script")
+endif()
+foreach(task IN LISTS tasks)
+    string(REGEX REPLACE "^\nName: \"([a-z]+)\".*$" "\\1" task "${task}")
+    if(NOT generated_lines MATCHES ", Tasks: ${task}[,\n]")
+        list(APPEND failures "the task ${task} does nothing")
+    endif()
+endforeach()
+
+# What an upgrade deletes must be of an earlier install of ours.
+string(REGEX MATCHALL "\nType: [^\n]+" deletions "${our_lines}")
+foreach(deletion IN LISTS deletions)
+    if(NOT deletion MATCHES ", Check: ReplacesOurInstall$")
+        list(APPEND failures "deletes in any directory:${deletion}")
+    endif()
+endforeach()
+if(NOT deletions)
+    list(APPEND failures "an upgrade deletes nothing")
+endif()
+
+# In [Code] a semicolon starts no comment, and one before the next section
+# stops the compiler. The stand-in for ISCC would not notice.
+if(our_lines MATCHES "\n\\[Code\\].*\n,")
+    list(APPEND failures "installer.iss: a comment with a semicolon after [Code], which must be the last section")
+endif()
+
+# The user's own desktop, in an install without administrator rights.
+string(REPLACE "{autodesktop}" "" generated "${generated}")
 # No way to install for all users, and nothing in the machine's places.
 foreach(
     pattern

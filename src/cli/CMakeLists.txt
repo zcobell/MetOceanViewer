@@ -42,6 +42,10 @@ mov_enforce_layer(metocean-data cli)
 if(MSVC AND NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
     target_sources(metocean-data PRIVATE windows/metocean-data.manifest)
 endif()
+# The installer must not go over a running metocean-data.
+if(WIN32)
+    target_sources(metocean-data PRIVATE "${PROJECT_SOURCE_DIR}/packaging/windows/running_mutex.cpp")
+endif()
 # With the Qt layers it ships beside the application (cmake/Packaging.cmake,
 # mov_install_app's TOOLS): proj.db where main() looks for it, so the build
 # tree behaves like a package, and the split debug information for the
