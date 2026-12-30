@@ -13,6 +13,7 @@
 #include <optional>
 #include <vector>
 
+#include "mov/app/message.hpp"
 #include "mov/app/read_error.hpp"
 #include "mov/app/timer.hpp"
 #include "mov/core/geo.hpp"
@@ -62,8 +63,10 @@ class PlaceLooks final : public QObject {
   ~PlaceLooks() override;
 
  Q_SIGNALS:
-  /// The look of file `key` threw: no answer of the user is at fault.
-  void failed(quint64 key, const mov::app::ReadError& error);
+  /// The look of file `key` threw, as `message` says: no answer of the user is
+  /// at fault. (Not the ReadError: GCC warns falsely of its copy in moc's file,
+  /// -Wmaybe-uninitialized at -O3.)
+  void failed(quint64 key, const mov::app::Message& message);
   /// The look of file `key` is not responding, and nothing else of the netCDF
   /// queue runs before `task` ends.
   void queueBlocked(quint64 key, const QFuture<void>& task);

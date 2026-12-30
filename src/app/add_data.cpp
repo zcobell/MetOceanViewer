@@ -480,9 +480,8 @@ AddData::AddData(NetcdfQueue& queue, ProjectLayerListModel& projects,
   QObject::connect(&selected_, &SelectedFile::changed, this,
                    &AddData::on_pane_changed);
   QObject::connect(&looks_, &PlaceLooks::failed, this,
-                   [this](quint64 key, const ReadError& error) {
-                     finish(key, AddStatus::unreadable,
-                            one_line(to_message(error)));
+                   [this](quint64 key, const Message& message) {
+                     finish(key, AddStatus::unreadable, one_line(message));
                    });
   QObject::connect(&looks_, &PlaceLooks::queueBlocked, this,
                    &AddData::on_queue_blocked);
