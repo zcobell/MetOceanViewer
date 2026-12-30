@@ -414,6 +414,18 @@ void check_buttons(KeysRig& rig, const ButtonsSeen& before) {
 
 /// The welcome card, a toast and the style menu, each in turn.
 void check_passing_cards(KeysRig& rig, const ButtonsSeen& before) {
+  mov::app::NotificationListModel& toasts = *rig.state().notifications();
+  const QQuickItem& area = rig.item("toastArea");
+  // The test's own, and those of what it did before.
+  const auto dismiss_toasts = [&] {
+    REQUIRE(mov::test::drive_until(
+        [&] {
+          toasts.dismiss(0);
+          return toasts.rowCount({}) == 0 and area.height() == 0;
+        },
+        5s));
+  };
+  dismiss_toasts();
   QQuickItem& shell = rig.item("shell");
   REQUIRE(shell.setProperty("firstRunCardRequested", true));
   REQUIRE(rig.item("firstRunCard").isVisible());
@@ -421,15 +433,12 @@ void check_passing_cards(KeysRig& rig, const ButtonsSeen& before) {
 
   // It lifts the welcome card, which goes first.
   mov::test::IdleToasts source;
-  mov::app::NotificationListModel& toasts = *rig.state().notifications();
   toasts.post(mov::test::toast_with_two_actions(source));
-  const QQuickItem& area = rig.item("toastArea");
   REQUIRE(mov::test::drive_until([&] { return area.height() > 0; }, 5s));
   check_buttons(rig, before);
   REQUIRE(shell.setProperty("firstRunCardRequested", false));
   check_buttons(rig, before);
-  toasts.dismiss(0);
-  REQUIRE(mov::test::drive_until([&] { return area.height() == 0; }, 5s));
+  dismiss_toasts();
 
   auto* const menu =
       rig.window().findChild<QObject*>(QStringLiteral("basemapMenu"));

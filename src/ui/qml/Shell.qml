@@ -311,8 +311,7 @@ Item {
     Card {
         id: drawer
 
-        // Closes the panel; the focus, if it was inside, goes to the button. A
-        // screen reader presses that button with the focus still inside.
+        // Closes the panel; the focus, if it was inside, goes to the button.
         function closePanel() {
             const focusInside = shell.Window.activeFocusItem !== null && ItemTree.encloses(sidePanel, shell.Window.activeFocusItem);
             shell.appState.sidePanel.setOpen(false);
