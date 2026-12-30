@@ -16,4 +16,9 @@ CardShown {
     chartName: qsTr("%1 chart, %2").arg(shown.panel.chartTitle).arg(shown.panel.memberNames)
     chart: shown.panel.chart
     hasChart: shown.panel.hasChart
+    refreshNote: shown.panel.refreshNote
+
+    function refresh() {
+        shown.panel.refresh();
+    }
 }

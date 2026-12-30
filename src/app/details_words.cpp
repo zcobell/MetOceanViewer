@@ -181,6 +181,16 @@ struct Words {
 
 }  // namespace
 
+QString not_refreshed_words(const QString& why) {
+  return QStringLiteral("Not refreshed: %1").arg(why);
+}
+
+QString data_from_a_file() {
+  return QStringLiteral("The data come from a file");
+}
+
+QString data_on_their_way() { return QStringLiteral("Data are on their way"); }
+
 QString not_yet_verified_words() {
   return QStringLiteral(
       "NOAA publishes hourly water levels only once they are verified, some "

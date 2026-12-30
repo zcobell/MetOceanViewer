@@ -37,6 +37,7 @@
 namespace {
 
 using namespace std::chrono_literals;
+using mov::test::item_in;
 using mov::test::item_named;
 using mov::test::popup_named;
 using mov::test::QuickHarness;
@@ -203,11 +204,13 @@ TEST_CASE("A drop with the dialog open joins its list", "[ui][add_data]") {
       [&] { return rig.state().addData()->pendingCount() == 0; }, 30s));
   CHECK(mov::test::is_open(*dialog));
   CHECK(rig.state().addData()->files()->rowCount({}) == 3);
-  const QString tree = harness.accessibility_tree();
-  INFO(tree.toStdString());
-  CHECK(tree.contains(QStringLiteral("IMEDS · Added")));
-  CHECK(tree.contains(
-      QStringLiteral("ADCIRC ASCII · Arrives in a later version")));
+  // Each row says its kind and where it is.
+  const auto row_says = [&](const char* row) {
+    return mov::test::accessible_description(
+        *item_in(*item_named(harness, row), "openFile"));
+  };
+  CHECK(row_says("addFile1") == QStringLiteral("IMEDS · Added"));
+  CHECK(row_says("addFile2") == QStringLiteral("ADCIRC ASCII · Needs options"));
   CHECK(rig.state().projectLayers()->count() == 1);
 }
 

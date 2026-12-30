@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <string>
 #include <variant>
 
 #include "mov/core/geo.hpp"
@@ -143,6 +144,37 @@ class Projector {
 /// The kind of `crs` (EPSG:4326 without building anything; another code builds
 /// a Projector). Errors are Projector::make's.
 [[nodiscard]] std::expected<CrsKind, ProjectionError> crs_kind(core::Epsg crs);
+
+/// The part of the world a CRS is for, in degrees; `west` is east of `east`
+/// when it is across the 180th meridian.
+struct AreaOfUse {
+  double west;
+  double south;
+  double east;
+  double north;
+  [[nodiscard]] constexpr bool contains(core::Location at) const noexcept {
+    const bool from_west = at.lon() >= west;
+    const bool to_east = at.lon() <= east;
+    return at.lat() >= south and at.lat() <= north and
+           (west <= east ? from_west and to_east : from_west or to_east);
+  }
+  friend constexpr bool operator==(const AreaOfUse&,
+                                   const AreaOfUse&) = default;
+};
+
+/// What a CRS is called and what its coordinates are.
+struct CrsInfo {
+  /// As the EPSG has it: "WGS 84", "NAD83 / UTM zone 16N".
+  std::string name;
+  CrsKind kind;
+  /// None when the EPSG does not say it, or of the whole world. It does not
+  /// tell one UTM zone from another: the coordinates of each lie in the strip
+  /// of whichever zone they are read in.
+  std::optional<AreaOfUse> area{};
+  friend bool operator==(const CrsInfo&, const CrsInfo&) = default;
+};
+/// EPSG:4326 without PROJ. Errors: `unknown_crs`, `database_unavailable`.
+[[nodiscard]] std::expected<CrsInfo, ProjectionError> crs_info(core::Epsg crs);
 
 /// The WGS84 Location of a point in its own CRS. EPSG:4326 takes a fast path
 /// that never builds a Projector; any other code builds one for this call (a

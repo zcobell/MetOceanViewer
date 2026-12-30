@@ -95,7 +95,7 @@ DropArea {
 
                 TextLabel {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: qsTr("Station netCDF and IMEDS files")
+                    text: qsTr("Station files, ADCIRC output and high-water marks")
                     color: Tokens.textOnAccent
                 }
             }

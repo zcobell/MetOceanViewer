@@ -37,6 +37,7 @@
 #include "mov/core/units.hpp"
 #include "mov/io/error.hpp"
 #include "mov/io/file_type.hpp"
+#include "mov/io/line_style.hpp"
 #include "mov/io/read.hpp"
 #include "mov/io/read_limits.hpp"
 
@@ -195,6 +196,8 @@ struct SessionStations {
   std::optional<FileType> kind{};
   SessionRole role;
   SessionColor color;
+  /// A file without one says solid.
+  LineStyle line = LineStyle::solid;
   /// What the user states of the series, and how they are moved. They are made
   /// for `table`: check_session refuses those of another.
   core::SeriesSettings settings;

@@ -18,8 +18,7 @@ using view::AddOutcome;
 using view::AddRoute;
 using view::AddStatus;
 
-TEST_CASE("add data reads the kinds that need no input (decision 74)",
-          "[view][add_data]") {
+TEST_CASE("each kind of file has its route", "[view][add_data]") {
   STATIC_REQUIRE(view::file_kind(FileType::station_netcdf).route ==
                  AddRoute::read_netcdf);
   STATIC_REQUIRE(view::file_kind(FileType::foreign_cf_netcdf).route ==
@@ -27,9 +26,18 @@ TEST_CASE("add data reads the kinds that need no input (decision 74)",
   STATIC_REQUIRE(view::file_kind(FileType::legacy_station_netcdf).route ==
                  AddRoute::read_netcdf);
   STATIC_REQUIRE(view::file_kind(FileType::imeds).route == AddRoute::read_text);
+  STATIC_REQUIRE(view::file_kind(FileType::hwm_csv).route ==
+                 AddRoute::read_marks);
+  STATIC_REQUIRE(view::is_read(AddRoute::read_marks));
+  STATIC_REQUIRE(view::file_kind(FileType::adcirc_netcdf).route ==
+                 AddRoute::inspect_netcdf);
+  STATIC_REQUIRE(view::file_kind(FileType::adcirc_ascii).route ==
+                 AddRoute::inspect_text);
+  STATIC_REQUIRE(view::is_read(AddRoute::inspect_text));
+  STATIC_REQUIRE_FALSE(view::reads_at_once(AddRoute::inspect_text));
+  STATIC_REQUIRE_FALSE(view::is_read(AddRoute::later));
   for (const FileType kind :
-       {FileType::adcirc_netcdf, FileType::dflow_netcdf, FileType::adcirc_ascii,
-        FileType::hwm_csv, FileType::session, FileType::legacy_session}) {
+       {FileType::dflow_netcdf, FileType::session, FileType::legacy_session}) {
     CHECK(view::file_kind(kind).route == AddRoute::later);
     CHECK_FALSE(view::file_kind(kind).reason.empty());
   }
@@ -52,6 +60,8 @@ TEST_CASE("the pending states", "[view][add_data]") {
   STATIC_REQUIRE(view::pending(AddStatus::queued));
   STATIC_REQUIRE(view::pending(AddStatus::detecting));
   STATIC_REQUIRE(view::pending(AddStatus::reading));
+  // Nothing of it is under way: no file behind it waits.
+  STATIC_REQUIRE_FALSE(view::pending(AddStatus::needs_options));
   STATIC_REQUIRE_FALSE(view::pending(AddStatus::added));
   STATIC_REQUIRE_FALSE(view::pending(AddStatus::later));
   STATIC_REQUIRE_FALSE(view::pending(AddStatus::unreadable));
@@ -64,6 +74,7 @@ namespace {
 constexpr AddOutcome added{.status = AddStatus::added, .warnings = 0};
 constexpr AddOutcome warned{.status = AddStatus::added, .warnings = 2};
 constexpr AddOutcome reading{.status = AddStatus::reading, .warnings = 0};
+constexpr AddOutcome asking{.status = AddStatus::needs_options, .warnings = 0};
 constexpr AddOutcome cancelled{.status = AddStatus::cancelled, .warnings = 0};
 constexpr AddOutcome later{.status = AddStatus::later, .warnings = 0};
 constexpr AddOutcome broken{.status = AddStatus::unreadable, .warnings = 0};
@@ -77,6 +88,7 @@ TEST_CASE("the dialog opens for warnings, errors and kinds not read",
   STATIC_REQUIRE_FALSE(view::needs_dialog(reading));
   STATIC_REQUIRE_FALSE(view::needs_dialog(cancelled));
   STATIC_REQUIRE(view::needs_dialog(warned));
+  STATIC_REQUIRE(view::needs_dialog(asking));
   STATIC_REQUIRE(view::needs_dialog(later));
   STATIC_REQUIRE(view::needs_dialog(broken));
   STATIC_REQUIRE(view::needs_dialog(folder));
@@ -89,6 +101,7 @@ TEST_CASE("a batch is added silently only when every file was (decision 55)",
   STATIC_REQUIRE(view::adds_silently(std::array{cancelled}));
   STATIC_REQUIRE_FALSE(view::adds_silently(std::array{added, reading}));
   STATIC_REQUIRE_FALSE(view::adds_silently(std::array{added, warned}));
+  STATIC_REQUIRE_FALSE(view::adds_silently(std::array{added, asking}));
   STATIC_REQUIRE_FALSE(view::adds_silently(std::array{added, later}));
   STATIC_REQUIRE_FALSE(view::adds_silently(std::array{broken}));
   STATIC_REQUIRE_FALSE(view::adds_silently(std::array{folder, added}));

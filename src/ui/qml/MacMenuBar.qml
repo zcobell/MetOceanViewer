@@ -89,6 +89,9 @@ Basic.MenuBar {
             command: bar.actions.compareStations
         }
         CommandItem {
+            command: bar.actions.refresh
+        }
+        CommandItem {
             command: bar.actions.exportData
         }
         Basic.MenuSeparator {}

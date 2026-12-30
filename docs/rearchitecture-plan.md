@@ -1285,6 +1285,20 @@ style A). The mockups are not in the repository.
      they still never move, hide or lie under anything when Data or Details opens. A second click
      on the header's icon and name closes the panel, as on the card. Add data stays pinned at the
      panel's foot.
+165. **The packages are not signed (decided 2026-12-29, owner; replaces the signing of 1 and §4).**
+     No Apple Developer or Azure account. Release notes, README and the DMG's window tell users how
+     to open the application the first time (`docs/release-plan.md` §4).
+166. **Windows gets one installer, into the user's own space (decided 2026-12-29, owner; amends
+     §4).** It installs under the user's `AppData\Local\Programs`, never asks for administrator
+     rights, and offers no choice of installing for all users. The portable zip goes.
+167. **The application says nothing of a high-water mark's datum (decided 2026-12-29, owner).** The
+     modeled and the observed height of one file are always on the same datum, and seeing to that is
+     the user's part. No question in Add data, and no "datum not stated" on the layer, the card, the
+     plot or an export.
+168. **Short guides stay in the repository (decided 2026-12-29, owner).** The command line, the file
+     formats and their schemas, building, packaging, and adding a network, each shortened, beside the
+     README. Every plan, design, research note and decision goes before the merge into `master`
+     (`docs/release-plan.md` §7).
 
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 

@@ -340,7 +340,7 @@ class ModelMirror : public QObject {
           .time_labels = {.time_px = 60.0, .day_px = 60.0, .month_px = 60.0},
           .min_value_spacing_px = 24.0,
           .free_top_px = 0.0,
-          .min_dashed_swing_px = view::min_dashed_swing_px};
+          .line_widths = {}};
 }
 
 [[nodiscard]] inline QLocale english() {

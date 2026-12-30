@@ -19,4 +19,10 @@ QtObject {
     required property Chart chart
     // The chart has something to show. Not while data are fetched, for one.
     required property bool hasChart
+    // Why refresh() does nothing now; empty when it does.
+    required property string refreshNote
+
+    // Fetches what is shown again.
+    function refresh() {
+    }
 }

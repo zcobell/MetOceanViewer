@@ -192,6 +192,8 @@ QtObject {
     // ui::body_font_pixel_size, the application font's size (a test pins
     // the two equal).
     readonly property int bodySize: 13
+    // What the pane of a dialog is about.
+    readonly property int paneTitleSize: 15
     readonly property int titleSize: 17
     readonly property int headlineSize: 22
     readonly property int weightRegular: Font.Normal // 400
@@ -296,6 +298,11 @@ QtObject {
     readonly property int firstRunCardWidth: 560
     // The fields of a dialog that is a form.
     readonly property int formWidth: 432
+    // The Add data dialog: its body, the list of files at its left, a row of it.
+    readonly property int addDataWidth: 900
+    readonly property int addDataHeight: 484
+    readonly property int fileListWidth: 312
+    readonly property int fileRowHeight: 52
     // A provider's color dot in the Data panel.
     readonly property int providerDotSize: 12
     // The Data panel's network tree (decision 113): the indent of each level.
@@ -321,16 +328,15 @@ QtObject {
     readonly property int chartZoneMaxWidth: 64
     readonly property int chartRuleWidth: 1 // a gridline, the axis line, a tick
     readonly property int chartTickLength: 4
-    // The observed series' line, then the others', the predicted one dashed
-    // (dash and gap in line widths).
+    // The observed series' line, then the others'.
     readonly property real chartLineWidth: tokens.highContrast ? 3 : 2
     readonly property real chartSecondaryLineWidth: tokens.highContrast ? 2.5 : 1.5
     // The highlighted station's line in compare: wider than any other.
     readonly property real chartHighlightLineWidth: tokens.highContrast ? 5 : 3.5
-    readonly property list<real> predictedDash: [4, 3]
-    // Such a line is solid where its strokes up and down are closer than this
-    // on average (view::dashes_show).
-    readonly property real chartMinDashedSwing: 5 * tokens.chartSecondaryLineWidth
+    // Dash and gap in line widths (view::dash_of), by view::LinePattern: solid,
+    // the predicted series' short dashes, then the long dashes and the dots that
+    // a project layer can have.
+    readonly property list<var> lineDashes: [[], [4, 3], [10, 3], [1, 2]]
     // The dot of a sample with a gap on both sides.
     readonly property int chartPointSize: tokens.highContrast ? 5 : 4
     readonly property int crosshairWidth: tokens.highContrast ? 2 : 1
@@ -362,9 +368,15 @@ QtObject {
     readonly property int tableColumnMinWidth: 112
     readonly property int tableRowHeight: 28
     readonly property int tableHeadHeight: 48
-    // A series' swatch beside its name.
-    readonly property int swatchWidth: 12
+    // A series' swatch beside its name: bars, `swatchGap` apart, how many and
+    // how wide by view::LinePattern. The long dashes and the dots take more
+    // room than the others, or they would look like them.
+    readonly property list<int> swatchBars: [1, 2, 2, 6]
+    readonly property list<int> swatchBarWidths: [12, 5, 10, 2]
+    readonly property int swatchGap: 2
     readonly property int swatchHeight: 3
+    // A line in the menu of the styles.
+    readonly property int lineSampleWidth: 56
     // The disc under a station's letter in compare, the column right of the
     // plots that is kept for those at the lines' ends (both view's:
     // mov/view/letter_column.hpp), and the line from an end to its disc.

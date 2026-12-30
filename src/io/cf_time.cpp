@@ -64,7 +64,7 @@ constexpr std::optional<CfTimeUnit> find_unit(std::span<const UnitName> table,
                               : std::optional<CfTimeUnit>{found->unit};
 }
 
-constexpr std::optional<CfTimeUnit> parse_unit_word(std::string_view word) {
+constexpr std::optional<CfTimeUnit> unit_of_word(std::string_view word) {
   if (const auto exact = find_unit(unit_words, word)) {
     return exact;
   }
@@ -197,7 +197,7 @@ class Scanner {
 // "<unit> since": the unit, leaving the scanner at the reference time.
 std::expected<CfTimeUnit, ParseError> scan_unit_and_since(Scanner& in) {
   const Scanner::Word unit_word = in.word();
-  const auto unit = parse_unit_word(unit_word.text);
+  const auto unit = parse_cf_time_unit(unit_word.text);
   if (not unit) {
     return std::unexpected{
         in.error(ParseErrc::bad_time_units, unit_word.column)};
@@ -368,6 +368,10 @@ std::expected<std::chrono::minutes, ParseError> scan_zone(Scanner& in) {
 }
 
 }  // namespace
+
+std::optional<CfTimeUnit> parse_cf_time_unit(std::string_view word) {
+  return unit_of_word(word);
+}
 
 std::expected<Read<CfTimeUnits>, ParseError> parse_cf_time_units(
     std::string_view text) {

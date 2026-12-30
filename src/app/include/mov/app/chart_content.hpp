@@ -16,6 +16,7 @@
 #include "mov/app/chart_color.hpp"
 #include "mov/core/time.hpp"
 #include "mov/view/axis_key.hpp"
+#include "mov/view/line_style.hpp"
 #include "mov/view/series_display.hpp"
 #include "mov/view/station_ref.hpp"
 #include "mov/view/zone_offsets.hpp"
@@ -51,7 +52,13 @@ struct ChartSeries {
   bool starts_visible = true;
   /// nullopt for lines that are there at once.
   std::optional<Debut> debut = std::nullopt;
+  /// As the user draws its layer; solid for a catalog's.
+  view::LineStyle line = view::LineStyle::solid;
 };
+
+/// What its line is stroked with while that can be seen (view::drawn_pattern),
+/// and its swatches always.
+[[nodiscard]] view::LinePattern pattern_of(const ChartSeries& series);
 
 /// Its name in the readout, the legend and the description: its label, and how
 /// the user moved it (view::ShownSeries::note), "Observed, raised 0.12 m".
@@ -134,8 +141,9 @@ class ChartContent {
   [[nodiscard]] const std::vector<view::AxisGroup>& panes(
       PaneLayout layout) const&& = delete;
 
-  /// The same with `debut` as every series'.
+  /// The same with `debut` as every series', or with `line`.
   [[nodiscard]] ChartContent with_debut(std::optional<Debut> debut) const;
+  [[nodiscard]] ChartContent with_line(view::LineStyle line) const;
 
   /// The smallest median step of the series (PlotSeries::step), hidden ones
   /// included, so that hiding one never moves the window; nullopt when none

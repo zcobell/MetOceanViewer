@@ -16,6 +16,7 @@
 #include "mov/app/chart_panes.hpp"
 #include "mov/app/chart_values.hpp"
 #include "mov/core/time.hpp"
+#include "mov/view/dash.hpp"
 #include "mov/view/time_ticks.hpp"
 #include "mov/view/value_axis.hpp"
 #include "mov/view/viewport.hpp"
@@ -39,12 +40,14 @@ struct SeriesLines {
   /// Which series it is, and its color and style.
   PaneSeries series;
   /// Its swings are too close together to be told apart
-  /// (view::dashes_show): the line is a band of color. A picture's swatch is a
-  /// block then (PictureSwatch::Shape::block).
+  /// (view::dashes_show, for a line as wide as a prediction's whichever it is,
+  /// so that the lines of one pane agree): the line is a band of color. A
+  /// picture's swatch is a block then (PictureSwatch::Shape::block).
   bool dense;
-  /// Drawn with dashes: the predicted series, unless it is dense. On the screen
-  /// its swatches are dashed at every zoom.
-  bool dashed;
+  /// What the line is stroked with (view::drawn_pattern): the series' own
+  /// pattern, or solid where that cannot be seen. On the screen its swatches
+  /// have its own at every zoom.
+  view::LinePattern pattern;
 };
 
 /// Series `index` of a content, as its pane draws it.
@@ -171,8 +174,8 @@ struct DrawingSize {
   /// Kept free of lines at the top of the first pane, for what stands there
   /// (K23).
   double free_top_px;
-  /// The least width of a dashed line's swing time (view::DashScale).
-  double min_dashed_swing_px;
+  /// In the plot's unit: when a line has its pattern (view::drawn_pattern).
+  view::LineWidths line_widths;
 };
 
 struct DrawingInputs {
@@ -206,7 +209,7 @@ struct OverviewSize {
   double width_px;
   double device_pixel_ratio;
   view::TimeLabelSpacing time_labels;
-  double min_dashed_swing_px;
+  view::LineWidths line_widths;
 };
 
 /// It depends on the content, the visibility and the size, not on the window.

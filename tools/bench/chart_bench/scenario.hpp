@@ -15,6 +15,7 @@
 #include <string_view>
 #include <utility>
 
+#include "mov/view/line_style.hpp"
 #include "mov/view/series_display.hpp"
 
 namespace mov::bench {
@@ -40,6 +41,8 @@ enum class Content : std::uint8_t {
   /// A station's predictions each: dashed lines, where the dashes can be seen
   /// (view::dashes_show).
   predicted,
+  /// The same values as a model run's each, in the scenario's line style.
+  run,
   /// The observed and the predicted level of one gauge and their difference,
   /// in two panes: the Details card's.
   gauge,
@@ -56,6 +59,8 @@ struct Scenario {
   std::size_t samples;
   Gaps gaps = Gaps::none;
   Content content = Content::observed;
+  /// Of a run's lines.
+  view::LineStyle line = view::LineStyle::solid;
   /// One pane per station, not one for all.
   bool stacked = false;
   /// The window of a steady pan, nearly the whole span if that is shorter.
@@ -175,6 +180,22 @@ inline constexpr std::array scenarios{
              .content = Content::gauge,
              .pan = std::chrono::days{365},
              .width = 472},
+    Scenario{.name = "long-dashes",
+             .what = "32 days of it: about the longest window with long dashes",
+             .series = 6,
+             .step = std::chrono::minutes{60},
+             .samples = 8'760,
+             .content = Content::run,
+             .line = view::LineStyle::long_dashes,
+             .pan = std::chrono::days{32}},
+    Scenario{.name = "dots",
+             .what = "60 days of it: about the longest window with dots",
+             .series = 6,
+             .step = std::chrono::minutes{60},
+             .samples = 8'760,
+             .content = Content::run,
+             .line = view::LineStyle::dotted,
+             .pan = std::chrono::days{60}},
     Scenario{.name = "tiny",
              .what = "2 short series, an outage or two; for the smoke test",
              .series = 2,

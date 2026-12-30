@@ -683,6 +683,20 @@ TEST_CASE("a product, a measure or a unit system that is not known",
         std::nullopt;
     CHECK(read->value == expected);
   }
+  SECTION("a line's style is solid") {
+    const std::string later =
+        with(text, R"("line":"long_dashes")", R"("line":"wavy")");
+    CHECK(damage_of(parse(later)) ==
+          Damage{.code = ParseErrc::bad_member, .line = 2});
+    const auto read = parse(as_version(later, "1.1"));
+    REQUIRE(read.has_value());
+    CHECK(has(read->warnings, WarningCode::newer_content_ignored,
+              "work.layers[].stations.line=wavy"));
+    SessionFile expected = make::full();
+    std::get<io::SessionStations>(expected.work.layers.at(0).data).line =
+        io::LineStyle::solid;
+    CHECK(read->value == expected);
+  }
   SECTION("a picked datum is none") {
     const std::string later =
         with(text, R"("picked_datum":"MLLW")", R"("picked_datum":"MARS")");

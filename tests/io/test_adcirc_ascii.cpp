@@ -32,9 +32,11 @@
 #include "mov/core/units.hpp"
 #include "mov/core/vector_series.hpp"
 #include "mov/io/adcirc_ascii.hpp"
+#include "mov/io/detail/adcirc_schema.hpp"
 #include "mov/io/error.hpp"
 #include "mov/io/read_limits.hpp"
 #include "mov/io/warning.hpp"
+#include "mov/test/must.hpp"
 
 namespace {
 
@@ -61,6 +63,7 @@ using mov::test::at_seconds;
 using mov::test::cold_start;
 using mov::test::fixture_text;
 using mov::test::format_error_of;
+using mov::test::must;
 using mov::test::parse_error_of;
 using mov::test::sample;
 using mov::test::warning_count;
@@ -1071,4 +1074,127 @@ TEST_CASE("read_adcirc_ascii: a station file of another count",
       mov::test::fixture("io/adcirc/stations_names.csv"), Epsg::wgs84(),
       request(AdcircKind::elevation, StationSelection::all(4)), ReadContext{});
   CHECK(format_error_of(bad).code == FormatErrc::station_count_mismatch);
+}
+
+// ---- the outlines ----
+
+namespace {
+
+using mov::io::AdcircSteps;
+using mov::io::parse_adcirc_ascii_outline;
+using mov::io::parse_adcirc_station_outline;
+
+AdcircSteps steps_of(std::string_view text) {
+  const auto outline = parse_adcirc_ascii_outline(text);
+  REQUIRE(outline.has_value());
+  return outline->steps;
+}
+
+}  // namespace
+
+TEST_CASE("the outline of an output says when its records are",
+          "[io][adcirc][outline]") {
+  using namespace std::chrono_literals;
+  // 144 records from 600 s on, one every 600 s.
+  const auto legacy = mov::io::read_adcirc_ascii_outline(
+      mov::test::fixture("io/adcirc/legacy/fort.61"));
+  REQUIRE(legacy.has_value());
+  CHECK(legacy->header.stations == 3);
+  CHECK(legacy->steps ==
+        AdcircSteps{.count = 144, .first = 600s, .last = 86400s});
+  const std::string_view head = "run\n 3 1 0.6E+03 600 1\n";
+  CHECK(steps_of(std::string{head} + " 0.12E+04 1200\n 1 0.5\n") ==
+        AdcircSteps{.count = 3, .first = 1200s, .last = 2400s});
+  // One record is the first and the last, whatever DT says.
+  CHECK(steps_of("run\n 1 1 0.0 600 1\n 600.0 1\n") ==
+        AdcircSteps{.count = 1, .first = 600s, .last = 600s});
+}
+
+TEST_CASE("the outline leaves out the times that a file does not have",
+          "[io][adcirc][outline]") {
+  using namespace std::chrono_literals;
+  CHECK(steps_of("run\n 3 1 600. 600 1\n") == AdcircSteps{.count = 3});
+  CHECK(steps_of("run\n 3 1 600. 600 1\n\n") == AdcircSteps{.count = 3});
+  CHECK(steps_of("run\n 3 1 600. 600 1\n NaN 1\n") == AdcircSteps{.count = 3});
+  CHECK(steps_of("run\n 3 1 **** 600 1\n 600. 1\n") ==
+        AdcircSteps{.count = 3, .first = 600s});
+  CHECK(steps_of("run\n 3 1 0.0 600 1\n 600. 1\n") ==
+        AdcircSteps{.count = 3, .first = 600s});
+  CHECK(steps_of("run\n 0 1 600. 600 1\n 600. 1\n") ==
+        AdcircSteps{.count = 0, .first = 600s});
+  // The last is no time a file can have.
+  CHECK(steps_of("run\n 900000000 1 1.0E+12 600 1\n 600. 1\n") ==
+        AdcircSteps{.count = 900000000, .first = 600s});
+  CHECK(parse_adcirc_ascii_outline("run\n").error().code() ==
+        ParseErrc::missing_header);
+}
+
+TEST_CASE("the outline of a station file needs no coordinate system",
+          "[io][adcirc][outline]") {
+  using mov::io::AdcircStationOutline;
+  const auto utm = mov::io::read_adcirc_station_outline(
+      mov::test::fixture("io/adcirc/stations_utm15n.csv"));
+  REQUIRE(utm.has_value());
+  CHECK(utm->stations > 0);
+  const mov::core::Xy first = mov::test::must(utm->first);
+  CHECK(first.x > 100000.0);
+  CHECK(first.y > 1000000.0);
+  CHECK(parse_adcirc_station_outline("\n-2\n\n 1.0D0, 2 name\n") ==
+        AdcircStationOutline{.stations = 2,
+                             .first = mov::core::Xy{.x = 1.0, .y = 2.0}});
+  CHECK(parse_adcirc_station_outline("2\n one two\n") ==
+        AdcircStationOutline{.stations = 2});
+  CHECK(parse_adcirc_station_outline("2\n 1.0\n") ==
+        AdcircStationOutline{.stations = 2});
+  CHECK(parse_adcirc_station_outline("0\n 1.0 2.0\n") ==
+        AdcircStationOutline{.stations = 0});
+  CHECK(parse_adcirc_station_outline("").error().code() ==
+        ParseErrc::empty_input);
+  CHECK(parse_adcirc_station_outline("two\n").error().code() ==
+        ParseErrc::bad_integer);
+  CHECK_FALSE(mov::io::read_adcirc_station_outline("no/such/file"));
+  CHECK_FALSE(mov::io::read_adcirc_ascii_outline("no/such/file"));
+}
+
+TEST_CASE("a run in English units, as its user says", "[io][adcirc][units]") {
+  using mov::core::LengthUnit;
+  using mov::core::PressureUnit;
+  using mov::core::SpeedUnit;
+  using mov::core::Unit;
+  // Header, then one time with a line for each of three stations.
+  const auto english = [](std::string_view text, AdcircKind kind) {
+    AdcircAsciiRequest asked = request(kind, StationSelection::all(3));
+    asked.units = mov::io::AdcircUnits::english;
+    return parse_adcirc_ascii(text, three_stations(), asked, {}).value().value;
+  };
+  const auto one =
+      "run\n 1 3 600.0 1 1\n 600.0 1\n 1 3.15\n 2 -99999\n 3 1.5\n"s;
+  const auto two =
+      "run\n 1 3 600.0 1 2\n 600.0 1\n 1 3.0 4.0\n 2 0 0\n 3 1.0 2.0\n"s;
+  const auto unit_of = [](const StationTable& table) {
+    return must(table.schema().front().unit());
+  };
+  const auto first_of = [](const StationTable& table) {
+    return must(table.column(StationIndex{0}, ColumnIndex{0}).front().value());
+  };
+  using enum AdcircKind;
+  const StationTable levels = english(one, elevation);
+  CHECK(unit_of(levels) == Unit{LengthUnit::foot});
+  CHECK(first_of(levels) == 3.15);
+  CHECK(unit_of(english(one, water_level_correction)) ==
+        Unit{LengthUnit::foot});
+  CHECK(unit_of(english(two, velocity)) == Unit{SpeedUnit::foot_per_second});
+  // The wind is in m s-1 whatever G is.
+  CHECK(unit_of(english(two, wind)) == Unit{SpeedUnit::meter_per_second});
+  // 1013 hPa divided by 1000 G with G in ft s-2 is 3.15: 10.33 m of water.
+  const StationTable pressures = english(one, pressure);
+  CHECK(unit_of(pressures) == Unit{PressureUnit::meter_of_water});
+  CHECK(std::abs(first_of(pressures) - 3.15 / 0.3048) < 1e-4);
+  // What is missing stays so.
+  CHECK_FALSE(pressures.column(StationIndex{1}, ColumnIndex{0})
+                  .front()
+                  .value()
+                  .has_value());
+  // A metric run is as it was written.
+  CHECK(first_of(table_of(one, pressure, StationSelection::all(3))) == 3.15);
 }

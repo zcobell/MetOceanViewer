@@ -34,6 +34,7 @@
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/quick_harness.hpp"
 #include "mov/test/scratch_dir.hpp"
+#include "mov/view/line_style.hpp"
 #include "mov/view/station_settings.hpp"
 #include "shell_rig.hpp"
 
@@ -140,8 +141,8 @@ TEST_CASE("A layer's menu by keys: its rows, and a color from the palette",
   const std::string tree = harness.accessibility_tree().toStdString();
   INFO(tree);
   for (const char* const name :
-       {"Rename…", "Color", "Use as", "Units and datum…", "Shift…", "Zoom to",
-        "Remove"}) {
+       {"Rename…", "Color", "Line style", "Use as", "Units and datum…",
+        "Shift…", "Zoom to", "Remove"}) {
     INFO(name);
     CHECK(tree.contains(std::format("MenuItem \"{}\"", name)));
   }
@@ -160,6 +161,75 @@ TEST_CASE("A layer's menu by keys: its rows, and a color from the palette",
   CHECK(rig.role(R::LayerColorRole).value<mov::app::LayerColor>().slot() == 5);
   CHECK(wait_until_closed(rig.menu()));
   CHECK(rig.button().hasActiveFocus());
+}
+
+TEST_CASE("A layer's lines are solid, in long dashes or dotted, from its menu",
+          "[ui][project_menu]") {
+  MenuRig rig;
+  QuickHarness& harness = rig.harness();
+  harness.click(rig.button());
+  REQUIRE(wait_until_opened(rig.menu()));
+  auto& styles = rig.in_menu<QObject>("lineStyleMenu");
+  CHECK(styles.property("hint").toString() == QStringLiteral("Solid"));
+  open_popup(styles);
+  const std::string tree = harness.accessibility_tree().toStdString();
+  INFO(tree);
+  CHECK(tree.contains("RadioButton \"Solid\" checked"));
+  CHECK(tree.contains("RadioButton \"Long dashes\"\n"));
+  CHECK(tree.contains("RadioButton \"Dotted\"\n"));
+  // Each row draws its line, in the layer's color.
+  using mov::view::LinePattern;
+  for (const auto& [name, pattern] :
+       {std::pair{"solidLine", LinePattern::solid},
+        std::pair{"longDashes", LinePattern::long_dashes},
+        std::pair{"dottedLine", LinePattern::dotted}}) {
+    INFO(name);
+    const QQuickItem& sample = *item_in(rig.in_menu(name), "lineSample");
+    CHECK(sample.property("linePattern").toInt() == static_cast<int>(pattern));
+    CHECK(sample.property("color").value<QColor>() ==
+          rig.in_menu<QObject>("colorMenu")
+              .property("colors")
+              .value<QList<QColor>>()
+              .front());
+  }
+  const QQuickItem& dashes = rig.in_menu("longDashes");
+  harness.click(dashes);
+  CHECK(rig.settings().line == mov::view::LineStyle::long_dashes);
+  CHECK(dashes.property("checked").toBool());
+  CHECK_FALSE(rig.in_menu("solidLine").property("checked").toBool());
+  CHECK(styles.property("hint").toString() == QStringLiteral("Long dashes"));
+}
+
+TEST_CASE("The menu of a layer of predictions says why it has no line style",
+          "[ui][project_menu]") {
+  MenuRig rig;
+  auto& styles = rig.in_menu<QObject>("lineStyleMenu");
+  CHECK(styles.property("detail").toString().isEmpty());
+  rig.projects().remove(0);
+  static_cast<void>(app::add_table(rig.projects(), app::prediction_table(),
+                                   QStringLiteral("Tide")));
+  REQUIRE(drive_until(
+      [&] {
+        return rig.harness().accessibility_tree().contains(
+            QStringLiteral("\"Options for Tide\""));
+      },
+      5s));
+  auto& none = rig.in_menu<QObject>("lineStyleMenu");
+  CHECK_FALSE(none.property("enabled").toBool());
+  CHECK(none.property("hint").toString().isEmpty());
+  CHECK(none.property("detail").toString() ==
+        QStringLiteral("Predictions keep their short dashes"));
+  rig.harness().click(rig.button());
+  REQUIRE(wait_until_opened(rig.menu()));
+  // Its row, the third, shows the reason and tells it to a screen reader.
+  QQuickItem* row = nullptr;
+  REQUIRE(QMetaObject::invokeMethod(&rig.menu(), "itemAt",
+                                    Q_RETURN_ARG(QQuickItem*, row), 2));
+  REQUIRE(row != nullptr);
+  CHECK(row->property("text").toString() == QStringLiteral("Line style"));
+  CHECK_FALSE(row->isEnabled());
+  CHECK(accessible_description(*row) ==
+        QStringLiteral("Predictions keep their short dashes"));
 }
 
 TEST_CASE("A layer is used as a model's from its menu", "[ui][project_menu]") {
@@ -215,7 +285,7 @@ TEST_CASE("A layer is shifted, and the shift removed", "[ui][project_menu]") {
   rig.choose("shift");
   QObject& dialog = rig.opened("shiftDialog");
   // The two amounts are side by side, whichever has a hint.
-  CHECK(in(dialog, "amountField").y() == in(dialog, "hoursField").y());
+  CHECK(in(dialog, "amountField").y() == in(dialog, "laterField").y());
   CHECK(dialog.property("title").toString() ==
         QStringLiteral("Shift Coarse mesh"));
   CHECK_FALSE(in(dialog, "removeShiftButton").isVisible());
@@ -228,12 +298,12 @@ TEST_CASE("A layer is shifted, and the shift removed", "[ui][project_menu]") {
   CHECK(outcome().startsWith(
       QStringLiteral("At Pensacola, the layer's highest value goes from "
                      "1.82 m to 1.94 m.")));
-  // The hours, by Tab.
+  // The time, by Tab.
   tab(harness);
   CHECK(focused_name(harness) == QStringLiteral("Make later by, h"));
   rig.type(QStringLiteral("x"));
   CHECK_FALSE(in(dialog, "applyButton").isEnabled());
-  CHECK(outcome().startsWith(QStringLiteral("Enter the hours")));
+  CHECK(outcome().startsWith(QStringLiteral("Enter how much later")));
   harness.press_key(Qt::Key_Return);
   CHECK(is_open(dialog));
   harness.press_key(Qt::Key_Backspace);
@@ -250,6 +320,54 @@ TEST_CASE("A layer is shifted, and the shift removed", "[ui][project_menu]") {
   harness.click(in(dialog, "removeShiftButton"));
   CHECK(wait_until_closed(dialog));
   CHECK(rig.role(R::ShiftRole).toString().isEmpty());
+}
+
+TEST_CASE("The unit of a shift in time is chosen beside its number",
+          "[ui][project_menu]") {
+  MenuRig rig{ShellWindow::narrowest};
+  QuickHarness& harness = rig.harness();
+  rig.choose("shift");
+  QObject& dialog = rig.opened("shiftDialog");
+  const QQuickItem& time = in(dialog, "laterField");
+  QQuickItem& unit = *item_in(time, "unitField");
+  CHECK(unit.isVisible());
+  // The amount's unit is given.
+  CHECK_FALSE(item_in(in(dialog, "amountField"), "unitField")->isVisible());
+  CHECK(unit.property("displayText").toString() == QStringLiteral("h"));
+
+  tab(harness);
+  rig.type(QStringLiteral("90"));
+  tab(harness);
+  CHECK(focused_name(harness) == QStringLiteral("Make later by, unit"));
+  // Closed, Up takes the unit before.
+  harness.press_key(Qt::Key_Up);
+  CHECK(unit.property("displayText").toString() == QStringLiteral("min"));
+  // The same number, of the other unit.
+  auto* const field = time.property("field").value<QQuickItem*>();
+  REQUIRE(field != nullptr);
+  CHECK(field->property("text").toString() == QStringLiteral("90"));
+  backtab(harness);
+  CHECK(focused_name(harness) == QStringLiteral("Make later by, min"));
+  CHECK(in(dialog, "outcome")
+            .property("text")
+            .toString()
+            .startsWith(QStringLiteral("Every value is 90 min later.")));
+  harness.click(in(dialog, "applyButton"));
+  CHECK(wait_until_closed(dialog));
+  CHECK(rig.settings().series.later() == 90min);
+  CHECK(rig.role(R::ShiftRole).toString() == QStringLiteral("90 min later"));
+
+  // A choice that is cancelled is not there the next time.
+  rig.choose("shift");
+  static_cast<void>(rig.opened("shiftDialog"));
+  CHECK(field->property("text").toString() == QStringLiteral("+90"));
+  REQUIRE(QMetaObject::invokeMethod(&unit, "activated", Q_ARG(int, 3)));
+  CHECK(unit.property("displayText").toString() == QStringLiteral("d"));
+  harness.click(in(dialog, "cancelButton"));
+  CHECK(wait_until_closed(dialog));
+  rig.choose("shift");
+  static_cast<void>(rig.opened("shiftDialog"));
+  CHECK(unit.property("displayText").toString() == QStringLiteral("min"));
 }
 
 TEST_CASE("Heights are put on another datum, and Cancel changes nothing",
@@ -433,7 +551,8 @@ TEST_CASE("No text of a layer's dialogs is cut in the least window",
     form.setDatumIndex(0);
     CHECK(cut(dialog).empty());  // a problem
     form.setAmount(QStringLiteral("0.12"));
-    form.setHours(QStringLiteral("1"));
+    form.setLater(QStringLiteral("-1000.25"));
+    form.setLaterUnit(1);
     CHECK(cut(dialog).empty());  // the longest example
     form.setColumn(2);
     CHECK(cut(dialog).empty());  // no datum to leave

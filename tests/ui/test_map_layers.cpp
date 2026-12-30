@@ -3053,7 +3053,7 @@ QQuickItem* shown_item(const QQuickItem& within, const QString& name) {
 
 // For review: the menu of a project layer and the dialogs it opens
 // (docs/phase6-design.md §2.1), as layer-<what>-<size>-<light|dark>.png.
-// Hidden: 28 pictures; run it by name.
+// Hidden: 36 pictures; run it by name.
 TEST_CASE("Screenshots of a project layer's menu and dialogs",
           "[.][screenshot][layer-screenshot]") {
   mov::test::require_maplibre_provider();
@@ -3135,6 +3135,12 @@ TEST_CASE("Screenshots of a project layer's menu and dialogs",
       open(*colors);
       shoot("colors");
       close(*colors);
+      auto* const lines = menu->findChild<QObject*>("lineStyleMenu");
+      REQUIRE(lines != nullptr);
+      REQUIRE(menu->setProperty("currentIndex", 2));
+      open(*lines);
+      shoot("line-styles");
+      close(*lines);
       close(*menu);
       for (const auto& [name, what] : {std::pair{"shiftDialog", "shift"},
                                        std::pair{"unitsDialog", "units"}}) {
@@ -3146,6 +3152,11 @@ TEST_CASE("Screenshots of a project layer's menu and dialogs",
         shoot(what);
         if (std::string_view{what} == "shift") {
           rig.state().shiftForm()->setOnAnotherDatum(true);
+          rig.state().shiftForm()->setAmount(QStringLiteral("0.12"));
+          rig.state().shiftForm()->setDatumIndex(0);
+          rig.state().shiftForm()->setLater(QStringLiteral("-90"));
+          rig.state().shiftForm()->setLaterUnit(1);
+          shoot("shift-filled");
           rig.state().shiftForm()->setAmount(QStringLiteral("0.12 m"));
           shoot("shift-problem");
         } else {
@@ -3209,8 +3220,9 @@ TEST_CASE("Screenshots of the main window with markers",
 
 // Saves, for review, the whole window round the map's controls, as
 // place-<size>-<what is open>-<light|dark>.png, at 1280 x 800 and
-// 960 x 600: nothing, Data, Pensacola's Details, both, both with the style
-// menu, and both with Compare of five stations; and in the least window toasts
+// 960 x 600: nothing, Data, both of these with twelve project layers counted
+// (-badge), Pensacola's Details, both, both with the style menu, that with a
+// toast, and both with Compare of five stations; and in the least window toasts
 // beside Details. On OpenFreeMap's basemaps (network), so hidden.
 TEST_CASE("Screenshots of the map's controls under Data and beside Details",
           "[.][screenshot][place-screenshot]") {
@@ -3244,6 +3256,19 @@ TEST_CASE("Screenshots of the map's controls under Data and beside Details",
   auto* const menu =
       rig.window().findChild<QObject*>(QStringLiteral("basemapMenu"));
   REQUIRE(menu != nullptr);
+  auto* const button =
+      rig.window().findChild<QQuickItem*>(QStringLiteral("dataButton"));
+  REQUIRE(button != nullptr);
+  mov::app::NotificationListModel& toasts = *rig.state().notifications();
+  const auto post_update = [&toasts] {
+    toasts.post(mov::app::Toast{
+        .kind = mov::app::Toast::Kind::info,
+        .message = {.title = QStringLiteral("USGS stations updated"),
+                    .body =
+                        QStringLiteral("17,204 stations, 6 more than before."),
+                    .details = {}},
+        .origin = std::nullopt});
+  };
   for (const char* const id :
        {"8729840", "8735180", "8729108", "8737048", "8729210"}) {
     const auto station =
@@ -3268,7 +3293,11 @@ TEST_CASE("Screenshots of the map's controls under Data and beside Details",
       data.setOpen(false);
       rig.look_at(QGeoCoordinate{32.0, -86.0}, 6);
       shoot_as("closed");
+      REQUIRE(button->setProperty("projects", 12));
+      shoot_as("closed-badge");
       data.setOpen(true);
+      shoot_as("data-badge");
+      REQUIRE(button->setProperty("projects", 0));
       shoot_as("data");
       data.setOpen(false);
       open();
@@ -3277,6 +3306,9 @@ TEST_CASE("Screenshots of the map's controls under Data and beside Details",
       shoot_as("both");
       REQUIRE(QMetaObject::invokeMethod(menu, "open"));
       shoot_as("both-styles");
+      post_update();
+      shoot_as("both-styles-toast");
+      toasts.dismiss(0);
       REQUIRE(QMetaObject::invokeMethod(menu, "close"));
       compared.setComparing(true);
       shoot_as("both-compare");
@@ -3286,15 +3318,9 @@ TEST_CASE("Screenshots of the map's controls under Data and beside Details",
   rig.state().appearance()->setTheme(mov::app::Appearance::Theme::Light);
   data.setOpen(false);
   // With no actions, and with the four buttons a toast may have.
-  rig.state().notifications()->post(mov::app::Toast{
-      .kind = mov::app::Toast::Kind::info,
-      .message = {.title = QStringLiteral("USGS stations updated"),
-                  .body =
-                      QStringLiteral("17,204 stations, 6 more than before."),
-                  .details = {}},
-      .origin = std::nullopt});
+  post_update();
   mov::test::IdleToasts source;
-  rig.state().notifications()->post(mov::test::toast_with_two_actions(source));
+  toasts.post(mov::test::toast_with_two_actions(source));
   shoot("place-960x600-toasts");
 }
 

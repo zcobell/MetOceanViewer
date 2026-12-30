@@ -3,6 +3,7 @@
 
 #include "mov/app/project_layer.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <expected>
 #include <memory>
@@ -14,11 +15,15 @@
 #include "mov/app/search_fold.hpp"
 #include "mov/app/to_qstring.hpp"
 #include "mov/core/geo.hpp"
+#include "mov/core/meta.hpp"
 #include "mov/core/overloaded.hpp"
+#include "mov/core/quantity.hpp"
 #include "mov/core/series_settings.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/fetch/thrown.hpp"
+#include "mov/view/line_style.hpp"
 #include "mov/view/mark_content.hpp"
+#include "mov/view/pairing.hpp"
 #include "mov/view/project_payload.hpp"
 #include "mov/view/project_summary.hpp"
 #include "mov/view/search.hpp"
@@ -29,13 +34,16 @@ namespace mov::app {
 
 std::expected<StationLayer, core::SettingsError> StationLayer::make(
     std::shared_ptr<const StationContent> data, view::LayerRole role,
-    view::LayerColor color, core::SeriesSettings::Fields series) {
+    view::LayerColor color, view::LineStyle line,
+    core::SeriesSettings::Fields series) {
   return core::SeriesSettings::make(data->table->schema(), std::move(series))
       .transform([&](core::SeriesSettings settings) {
         return StationLayer{
             std::move(data),
-            view::StationSettings{
-                .role = role, .color = color, .series = std::move(settings)}};
+            view::StationSettings{.role = role,
+                                  .color = color,
+                                  .line = line,
+                                  .series = std::move(settings)}};
       });
 }
 
@@ -47,8 +55,33 @@ std::expected<void, core::SettingsError> StationLayer::set_series(
       });
 }
 
+bool only_predictions(const StationLayer& layer) {
+  return std::ranges::all_of(
+      core::stated_schema(layer.data()->table->schema(), layer.set().series),
+      [](const core::SeriesMeta& meta) {
+        return meta.quantity() ==
+               core::QuantityId{core::Quantity::water_level_prediction};
+      });
+}
+
 const StationLayer* stations_of(const ProjectLayer& layer) {
   return std::get_if<StationLayer>(&layer.content);
+}
+
+std::optional<view::PairingLayer> pairing_layer(const ProjectLayer& layer) {
+  const StationLayer* const stations = stations_of(layer);
+  if (stations == nullptr) {
+    return std::nullopt;
+  }
+  const std::shared_ptr<const StationContent>& data = stations->data();
+  return view::PairingLayer{
+      .id = layer.id,
+      .role = stations->set().role,
+      .shown = layer.shown,
+      // The payload within the content, which it keeps.
+      .placed = {
+          stations->adjusted(),
+          std::shared_ptr<const view::ProjectPayload>{data, &data->payload}}};
 }
 
 std::optional<view::GeoBounds> bounds_of(const ProjectLayer& layer) {

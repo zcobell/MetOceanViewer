@@ -18,6 +18,7 @@
 #include "mov/core/unit_system.hpp"
 #include "mov/core/units.hpp"
 #include "mov/view/dash.hpp"
+#include "mov/view/line_style.hpp"
 #include "mov/view/plot_series.hpp"
 #include "mov/view/value_axis.hpp"
 #include "mov/view/value_digits.hpp"
@@ -39,6 +40,14 @@ enum class SeriesRole : std::uint8_t {
   /// Any other series (a met product, a USGS series, an NDBC column).
   other,
 };
+
+/// The pattern of a series of `role` whose layer is drawn in `style`: a
+/// prediction has its own in any layer.
+[[nodiscard]] constexpr LinePattern pattern_of(SeriesRole role,
+                                               LineStyle style) noexcept {
+  return role == SeriesRole::predicted ? LinePattern::short_dashes
+                                       : pattern_of(style);
+}
 
 /// A shown series' color: an index into Tokens.seriesColors, which holds
 /// series_color_count colors. The observed, predicted and residual series

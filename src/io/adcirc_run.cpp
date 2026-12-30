@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <expected>
@@ -182,6 +183,40 @@ StationAxes station_axes(const AdcircRun& run, std::span<const double> x,
     return StationAxes::judged_exchanged;
   }
   return StationAxes::uncertain;
+}
+
+StationAxes station_list_axes(std::span<const double> x,
+                              std::span<const double> y) {
+  constexpr double few_are_south_of = -60.0;
+  const StationAxes axes = station_axes(
+      {.ics = std::nullopt, .nws = std::nullopt, .centre = std::nullopt}, x, y);
+  const bool far_south = std::ranges::all_of(
+      y, [](double latitude) { return latitude < few_are_south_of; });
+  return axes == StationAxes::uncertain and not far_south
+             ? StationAxes::as_written
+             : axes;
+}
+
+bool are_exchanged(StationAxes axes) noexcept {
+  return axes == StationAxes::exchanged or
+         axes == StationAxes::judged_exchanged;
+}
+
+std::optional<Warning> axes_warning(StationAxes axes, std::size_t stations) {
+  const auto of = [stations](WarningCode code) {
+    return Warning{.code = code, .subject = {}, .count = stations};
+  };
+  switch (axes) {
+    case StationAxes::as_written:
+      return std::nullopt;
+    case StationAxes::exchanged:
+      return of(WarningCode::station_axes_exchanged);
+    case StationAxes::judged_exchanged:
+      return of(WarningCode::station_axes_judged_exchanged);
+    case StationAxes::uncertain:
+      return of(WarningCode::station_axes_uncertain);
+  }
+  std::unreachable();  // the switch is total
 }
 
 Read<AdcircColumns> adcirc_columns(const AdcircRun& run, AdcircKind kind,

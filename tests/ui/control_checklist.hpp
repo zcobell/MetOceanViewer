@@ -154,6 +154,14 @@ inline int focus_ring_width(const QQuickItem& control) {
 /// Presses Tab.
 inline void tab(QuickHarness& harness) { harness.press_key(Qt::Key_Tab); }
 
+/// Types `characters` where the focus is.
+inline void type_text(QuickHarness& harness, const QString& characters) {
+  for (const QChar character : characters) {
+    harness.press_key(static_cast<Qt::Key>(character.toUpper().unicode()),
+                      Qt::NoModifier, QString{character});
+  }
+}
+
 /// Presses Shift Tab.
 inline void backtab(QuickHarness& harness) {
   harness.press_key(Qt::Key_Backtab, Qt::ShiftModifier);
@@ -484,10 +492,10 @@ inline void open_popup(QObject& popup) {
 }
 
 /// Opens `popup` from the keyboard: Tab until `opener` has the focus (at
-/// most ten times), then Space, which opens it; waits until it is open.
+/// most twelve times), then Space, which opens it; waits until it is open.
 inline void open_from_keyboard(QuickHarness& harness, const QQuickItem& opener,
                                const QObject& popup) {
-  for (int tabs = 0; tabs < 10 and not opener.hasActiveFocus(); ++tabs) {
+  for (int tabs = 0; tabs < 12 and not opener.hasActiveFocus(); ++tabs) {
     tab(harness);
   }
   REQUIRE(opener.hasActiveFocus());

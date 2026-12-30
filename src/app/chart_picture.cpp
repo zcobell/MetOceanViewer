@@ -156,8 +156,8 @@ class Layout {
     return in_.content.series()[series].series->role() == role;
   }
 
-  /// The shown series in rows of swatch and name. A predicted one is in dashes
-  /// until its pane is drawn (block_swatches).
+  /// The shown series in rows of swatch and name. Each swatch has its series'
+  /// own pattern until its pane is drawn (follow_lines).
   void legend() {
     const double height = line_height(PictureFont::label);
     double x = left_;
@@ -187,9 +187,8 @@ class Layout {
                                  px(swatch_width), px(swatch_height)},
                          .color = s.color,
                          .observed = has_role(i, view::SeriesRole::observed),
-                         .shape = has_role(i, view::SeriesRole::predicted)
-                                      ? PictureSwatch::Shape::dashes
-                                      : PictureSwatch::Shape::line});
+                         .shape = PictureSwatch::Shape::line,
+                         .pattern = pattern_of(s)});
       legend_series_.push_back(i);
       texts_.push_back({.at = {x + px(swatch_width + gap), middle},
                         .align = Align::left,
@@ -203,17 +202,19 @@ class Layout {
     }
   }
 
-  /// The swatches of a pane with a line that is a band.
-  void block_swatches(const Drawing& drawing, const PaneDrawing& pane) {
-    if (std::ranges::none_of(pane.series, [&](std::size_t i) {
-          return drawing.series[i].dense;
-        })) {
-      return;
-    }
+  /// The swatches of a pane are as its lines: in the pattern of each, and
+  /// blocks in a pane with a line that is a band.
+  void follow_lines(const Drawing& drawing, const PaneDrawing& pane) {
+    const auto shape =
+        std::ranges::any_of(
+            pane.series, [&](std::size_t i) { return drawing.series[i].dense; })
+            ? PictureSwatch::Shape::block
+            : PictureSwatch::Shape::line;
     for (const auto& [swatch, series] :
          std::views::zip(legend_, legend_series_)) {
       if (std::ranges::contains(pane.series, series)) {
-        swatch.shape = PictureSwatch::Shape::block;
+        swatch.shape = shape;
+        swatch.pattern = drawing.series[series].pattern;
       }
     }
   }
@@ -296,7 +297,8 @@ class Layout {
                      .time_labels = {},
                      .min_value_spacing_px = 2.0 * label_height,
                      .free_top_px = now_room,
-                     .min_dashed_swing_px = px(in_.min_dashed_swing_px)};
+                     .line_widths = {.observed = px(in_.line_widths.observed),
+                                     .other = px(in_.line_widths.other)}};
     if (count == 0 or size.pane_heights_px.back() < px(least_plot)) {
       return;
     }
@@ -320,7 +322,7 @@ class Layout {
     const Drawing drawing = draw(size);
     for (const PaneDrawing& pane : drawing.panes) {
       place(drawing, pane, from);
-      block_swatches(drawing, pane);
+      follow_lines(drawing, pane);
     }
     line_ends(drawing);
     if (drawing.now_in_window.inside) {
@@ -360,7 +362,7 @@ class Layout {
       return PictureCurves{
           .color = in_.content.series()[i].color,
           .observed = has_role(i, view::SeriesRole::observed),
-          .dashed = drawn.dashed,
+          .pattern = drawn.pattern,
           .lines = to_list(drawn.lines | std::views::transform(to_page)),
           .markers = to_page(drawn.markers)};
     };

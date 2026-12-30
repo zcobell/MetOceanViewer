@@ -39,6 +39,7 @@
 #include "mov/core/unit_system.hpp"
 #include "mov/io/geojson.hpp"
 #include "mov/view/layer_color.hpp"
+#include "mov/view/line_style.hpp"
 #include "mov/view/nested_rings.hpp"
 #include "mov/view/palette.hpp"
 #include "mov/view/project_payload.hpp"
@@ -55,8 +56,30 @@ namespace {
   return stations != nullptr ? LayerColor{stations->set().color} : LayerColor{};
 }
 
+[[nodiscard]] view::LineStyle line_of(const StationLayer* stations) {
+  return stations != nullptr ? stations->set().line : view::LineStyle::solid;
+}
+
 [[nodiscard]] bool is_model(const StationLayer* stations) {
   return stations != nullptr and stations->set().role == view::LayerRole::model;
+}
+
+/// The roles that only a layer of stations gives a value of its own.
+[[nodiscard]] QVariant of_stations(const StationLayer* stations, int role) {
+  switch (role) {
+    case ProjectLayerListModel::LayerColorRole:
+      return QVariant::fromValue(color_of(stations));
+    case ProjectLayerListModel::LineStyleRole:
+      return static_cast<int>(line_of(stations));
+    case ProjectLayerListModel::OnlyPredictionsRole:
+      return stations != nullptr and only_predictions(*stations);
+    case ProjectLayerListModel::HasStationsRole:
+      return stations != nullptr;
+    case ProjectLayerListModel::IsModelRole:
+      return is_model(stations);
+    default:
+      return {};
+  }
 }
 
 }  // namespace
@@ -91,20 +114,14 @@ QVariant ProjectLayerListModel::data(const QModelIndex& index, int role) const {
       return layer_words::spoken(locale, layer, units_, rings(layer.id));
     case LayerKeyRole:
       return QVariant::fromValue(LayerKey{layer.id});
-    case LayerColorRole:
-      return QVariant::fromValue(color_of(stations));
     case ShownRole:
       return layer.shown;
     case CanZoomRole:
       return bounds_of(layer).has_value();
-    case HasStationsRole:
-      return stations != nullptr;
-    case IsModelRole:
-      return is_model(stations);
     case ShiftRole:
       return layer_words::menu_shift(locale, layer, units_);
     default:
-      return {};
+      return of_stations(stations, role);
   }
 }
 
@@ -116,6 +133,8 @@ QHash<int, QByteArray> ProjectLayerListModel::roleNames() const {
           {SpokenRole, "spoken"},
           {LayerKeyRole, "layerKey"},
           {LayerColorRole, "layerColor"},
+          {LineStyleRole, "lineStyle"},
+          {OnlyPredictionsRole, "onlyPredictions"},
           {ShownRole, "shown"},
           {CanZoomRole, "canZoom"},
           {HasStationsRole, "hasStations"},
@@ -175,7 +194,8 @@ void ProjectLayerListModel::add(QString name,
       core::SeriesSettings::as_read(data->table->schema()).fields();
   add(std::move(name),
       StationLayer::make(std::move(data), view::LayerRole::observations,
-                         next_color(), std::move(as_read))
+                         next_color(), view::LineStyle::solid,
+                         std::move(as_read))
           .value());
 }
 
@@ -252,6 +272,19 @@ void ProjectLayerListModel::set_color(int row, view::LayerColor color) {
   Q_EMIT layersChanged();
 }
 
+void ProjectLayerListModel::setLineStyle(int row, int style) {
+  const auto line = style >= 0
+                        ? view::line_style_at(static_cast<std::size_t>(style))
+                        : std::nullopt;
+  StationLayer* const stations = stations_at(row);
+  if (not line or stations == nullptr or stations->set().line == *line) {
+    return;
+  }
+  stations->set_line(*line);
+  tell_row(row, {LineStyleRole});
+  Q_EMIT lineStyleChanged(stations->id());
+}
+
 void ProjectLayerListModel::setModel(int row, bool model) {
   const view::LayerRole role =
       model ? view::LayerRole::model : view::LayerRole::observations;
@@ -274,7 +307,8 @@ std::expected<void, core::SettingsError> ProjectLayerListModel::set_series(
   const core::SeriesSettings before = stations->set().series;
   auto done = stations->set_series(std::move(series));
   if (done and stations->set().series != before) {
-    tell_row(row, {DetailRole, FactsRole, SpokenRole, ShiftRole});
+    tell_row(row, {DetailRole, FactsRole, SpokenRole, OnlyPredictionsRole,
+                   ShiftRole});
     Q_EMIT settingsChanged(layer);
   }
   return done;
@@ -368,6 +402,14 @@ const core::FileStation* ProjectLayerListModel::station(
     return nullptr;
   }
   return &stations->data()->table->station(core::StationIndex{ref.station});
+}
+
+view::LineStyle ProjectLayerListModel::line_style(
+    const view::StationRef& ref) const noexcept {
+  const auto* const place = std::get_if<view::ProjectStationRef>(&ref);
+  const ProjectLayer* const layer =
+      place != nullptr ? find(place->layer) : nullptr;
+  return line_of(layer != nullptr ? stations_of(*layer) : nullptr);
 }
 
 std::span<const view::RingPlace> ProjectLayerListModel::rings(

@@ -31,16 +31,25 @@
 
 #include "model_fixtures.hpp"
 #include "mov/app/add_data.hpp"
+#include "mov/app/clock.hpp"
+#include "mov/app/display_setting.hpp"
+#include "mov/app/marks_options.hpp"
 #include "mov/app/netcdf_queue.hpp"
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/project_layer.hpp"
 #include "mov/app/project_layer_list_model.hpp"
+#include "mov/app/selected_file.hpp"
+#include "mov/app/settings_store.hpp"
+#include "mov/core/hwm.hpp"
 #include "mov/core/time.hpp"
+#include "mov/core/unit_system.hpp"
+#include "mov/core/units.hpp"
 #include "mov/io/error.hpp"
 #include "mov/io/file_type.hpp"
 #include "mov/io/imeds.hpp"
 #include "mov/io/read_limits.hpp"
 #include "mov/io/station_netcdf.hpp"
+#include "mov/test/fake_zones.hpp"
 #include "mov/test/fixture.hpp"
 #include "mov/test/global_pool.hpp"
 #include "mov/test/manual_time.hpp"
@@ -48,6 +57,7 @@
 #include "mov/test/scratch_dir.hpp"
 #include "mov/view/add_data.hpp"
 #include "mov/view/palette.hpp"
+#include "mov/view/settings.hpp"
 #include "nc_fixtures.hpp"
 
 namespace {
@@ -115,13 +125,23 @@ struct Spinner {
   return urls;
 }
 
+/// The units the user reads: metric until a test sets others.
+struct Display {
+  explicit Display(const mov::app::Clock& clock)
+      : setting{settings, zones, clock} {}
+  mov::test::FakeZones zones{{"UTC"}};
+  mov::app::SettingsStore settings{mov::view::UserSettings{}};
+  mov::app::DisplaySetting setting;
+};
+
 struct Rig {
   mov::test::ManualTime time{core::Time{std::chrono::sys_days{
       std::chrono::year{2026} / std::chrono::December / 15}}};
   mov::app::NetcdfQueue queue;
   mov::app::ProjectLayerListModel projects;
   mov::app::NotificationListModel toasts{time};
-  AddData add{queue, projects, toasts, time};
+  Display display{time};
+  AddData add{queue, projects, toasts, time, display.setting};
 
   [[nodiscard]] const std::vector<mov::app::AddFile>& files() {
     return add.files()->files();
@@ -232,12 +252,15 @@ TEST_CASE("each kind of file ends in its status", "[app][add_data]") {
   CHECK(files[1].status == AddStatus::added);
   CHECK(files[1].warnings == 1);
   CHECK_FALSE(files[1].message.isEmpty());
-  // The kinds of a later version, with the reason.
-  for (const std::size_t later : {2U, 3U, 4U}) {
-    CAPTURE(later);
-    CHECK(files[later].status == AddStatus::later);
-    CHECK_FALSE(files[later].message.isEmpty());
+  // Marks do not say the unit of their heights, nor outputs of ADCIRC their
+  // datum: the user is asked.
+  for (const std::size_t asking : {2U, 3U, 4U}) {
+    CAPTURE(asking);
+    CHECK(files[asking].status == AddStatus::needs_options);
+    CHECK(rig.status_text(static_cast<int>(asking)) ==
+          QStringLiteral("Needs options"));
   }
+  CHECK(rig.add.askingCount() == 3);
   CHECK(files[2].kind == io::FileType::adcirc_ascii);
   CHECK(files[3].kind == io::FileType::hwm_csv);
   CHECK(files[4].kind == io::FileType::adcirc_netcdf);
@@ -250,14 +273,14 @@ TEST_CASE("each kind of file ends in its status", "[app][add_data]") {
   }
   CHECK(rig.projects.count() == 2);
   CHECK(rig.add.addedCount() == 2);
-  CHECK(rig.add.problemCount() == 8);
+  CHECK(rig.add.problemCount() == 5);
   // No toast: the dialog says it.
   CHECK(rig.toasts.rowCount({}) == 0);
 
   // The model's rows say the same.
   const AddFileListModel& model = *rig.add.files();
   CHECK(model.data(model.index(2), AddFileListModel::StatusRole).toInt() ==
-        static_cast<int>(AddFileListModel::Status::Later));
+        static_cast<int>(AddFileListModel::Status::NeedsOptions));
   CHECK(model.data(model.index(0), AddFileListModel::KindRole).toString() ==
         QStringLiteral("IMEDS"));
   CHECK(model.data(model.index(0), AddFileListModel::PendingRole) == false);
@@ -371,11 +394,12 @@ TEST_CASE("destroying Add data with files under way stops them",
   mov::app::NetcdfQueue queue;
   mov::app::ProjectLayerListModel projects;
   mov::app::NotificationListModel toasts{time};
+  const Display display{time};
   const Spinner spinner;
   const auto holding = queue.read(spinner.reader());
   REQUIRE(mov::test::drive_until([&] { return spinner.started->load(); }, 30s));
   {
-    AddData add{queue, projects, toasts, time};
+    AddData add{queue, projects, toasts, time, display.setting};
     add.addFiles({fixture_url("io/imeds/msl_small.imeds")});
   }
   *spinner.released = true;
@@ -522,12 +546,13 @@ TEST_CASE("destroying Add data with a read or a build in flight",
   mov::app::NetcdfQueue queue;
   mov::app::ProjectLayerListModel projects;
   mov::app::NotificationListModel toasts{time};
+  const Display display{time};
   SECTION("a read") {
     GlobalPool pool{2};
     pool.hold(2);
     REQUIRE(mov::test::drive_until([&] { return pool.holding() == 2; }, 30s));
     {
-      AddData add{queue, projects, toasts, time};
+      AddData add{queue, projects, toasts, time, display.setting};
       add.addFiles({fixture_url("io/imeds/msl_small.imeds")});
       REQUIRE(mov::test::drive_until(
           [&] { return add.files()->files()[0].status == AddStatus::reading; },
@@ -537,7 +562,7 @@ TEST_CASE("destroying Add data with a read or a build in flight",
   SECTION("a build") {
     GlobalPool pool{1};
     {
-      AddData add{queue, projects, toasts, time};
+      AddData add{queue, projects, toasts, time, display.setting};
       QObject::connect(&add, &AddData::filesChanged, &add, [&] {
         if (pool.holding() == 0 and not add.files()->files().empty() and
             add.files()->files()[0].status == AddStatus::reading) {
@@ -696,6 +721,216 @@ TEST_CASE("the file chooser's filters come from the kinds table",
           "[app][add_data]") {
   CHECK(AddData::nameFilters() ==
         QStringList{QStringLiteral("Station files (*.nc *.nc4 *.imeds *.txt "
-                                   "*.dat)"),
+                                   "*.dat *.61 *.62 *.71 *.72 *.91 *.csv)"),
                     QStringLiteral("All files (*)")});
+}
+
+// ---- Files that need options ----
+
+namespace {
+
+constexpr std::string_view marks_csv = "io/hwm/hwm_header.csv";
+
+/// The layer's marks; the test fails without them.
+[[nodiscard]] const mov::app::MarkLayer& marks_of(
+    const mov::app::ProjectLayer& layer) {
+  const auto* const marks = std::get_if<mov::app::MarkLayer>(&layer.content);
+  REQUIRE(marks != nullptr);
+  return *marks;
+}
+
+}  // namespace
+
+TEST_CASE("a file of marks asks for its unit, and is a layer of marks",
+          "[app][add_data][options]") {
+  Rig rig;
+  rig.add.addFiles({fixture_url(marks_csv)});
+  rig.drive();
+  // The dialog opens on it.
+  CHECK(rig.add.dialogOpen());
+  CHECK(rig.projects.count() == 0);
+  CHECK(rig.add.selected()->row() == 0);
+  CHECK(rig.add.selected()->name() == QStringLiteral("hwm_header.csv"));
+  CHECK(rig.add.selected()->kind() == QStringLiteral("High-water marks"));
+  CHECK(rig.add.selected()->needsOptions());
+  CHECK(rig.add.selected()->complete());
+  CHECK(rig.add.askingCount() == 1);
+  CHECK(rig.add.readyCount() == 1);
+  mov::app::MarksOptions& options = *rig.add.marks();
+  REQUIRE(options.active());
+  // In the user's units, until they say others.
+  CHECK(options.unitNames() ==
+        QStringList{QStringLiteral("ft"), QStringLiteral("m")});
+  CHECK(options.unitIndex() == 1);
+  options.chooseUnit(2);
+  options.chooseUnit(-1);
+  CHECK(options.unitIndex() == 1);
+  options.chooseUnit(0);
+  CHECK(options.unitIndex() == 0);
+
+  rig.add.add(0);
+  CHECK_FALSE(options.active());
+  CHECK(rig.add.askingCount() == 0);
+  rig.drive();
+  REQUIRE(rig.projects.count() == 1);
+  const mov::app::MarkLayer& marks = marks_of(rig.projects.layers()[0]);
+  CHECK(marks.data->marks.size() == 8);
+  CHECK(marks.data->unit == core::LengthUnit::foot);
+  CHECK(marks.classes == core::ErrorClasses::feet_default());
+  CHECK(rig.files()[0].status == AddStatus::added);
+  // Its header is a warning, which the pane goes on showing.
+  CHECK(rig.add.selected()->row() == 0);
+  CHECK_FALSE(rig.add.selected()->message().isEmpty());
+}
+
+TEST_CASE("marks are asked for in feet where the user reads feet",
+          "[app][add_data][options]") {
+  Rig rig;
+  rig.display.setting.chooseUnits(1);
+  REQUIRE(rig.display.setting.units() == core::UnitSystem::english);
+  rig.add.addFiles({fixture_url(marks_csv)});
+  rig.drive();
+  CHECK(rig.add.marks()->unitIndex() == 0);
+}
+
+TEST_CASE("a file that needs options holds no other back",
+          "[app][add_data][options]") {
+  Rig rig;
+  rig.add.addFiles(
+      {fixture_url(marks_csv), fixture_url("io/imeds/msl_small.imeds")});
+  rig.drive();
+  // The second is on the map while the first waits, and shows first.
+  REQUIRE(rig.projects.count() == 1);
+  CHECK(rig.projects.layers()[0].name == QStringLiteral("msl_small.imeds"));
+  CHECK(rig.add.selected()->row() == 0);
+  rig.add.addAll();
+  rig.drive();
+  REQUIRE(rig.projects.count() == 2);
+  CHECK(rig.projects.layers()[1].name == QStringLiteral("hwm_header.csv"));
+}
+
+TEST_CASE("the pane goes on to the next file that needs options",
+          "[app][add_data][options]") {
+  Rig rig;
+  rig.add.addFiles({fixture_url("io/imeds/bad_date.imeds"),
+                    fixture_url(marks_csv),
+                    fixture_url("io/hwm/hwm_dry_marks.csv")});
+  rig.drive();
+  const mov::app::SelectedFile& selected = *rig.add.selected();
+  // Before the one that can't be read, which nothing can be done about.
+  CHECK(selected.row() == 1);
+  rig.add.add(1);
+  CHECK(selected.row() == 2);
+  rig.add.add(2);
+  // With nothing left to ask, it stays with the file added last.
+  CHECK(selected.row() == 2);
+  rig.drive();
+  CHECK(selected.row() == 2);
+  CHECK(rig.projects.count() == 2);
+}
+
+TEST_CASE("a file the user chose stays in the pane",
+          "[app][add_data][options]") {
+  Rig rig;
+  rig.add.addFiles(
+      {fixture_url("io/imeds/bad_date.imeds"), fixture_url(marks_csv)});
+  rig.drive();
+  mov::app::SelectedFile& selected = *rig.add.selected();
+  int changes = 0;
+  QObject::connect(&selected, &mov::app::SelectedFile::changed,
+                   [&changes] { ++changes; });
+  selected.choose(0);
+  CHECK(selected.row() == 0);
+  CHECK(changes == 1);
+  CHECK_FALSE(selected.needsOptions());
+  CHECK_FALSE(selected.message().isEmpty());
+  selected.choose(9);
+  selected.choose(-1);
+  CHECK(selected.row() == 0);
+  // One that comes does not take its place.
+  rig.add.addFiles({fixture_url("io/hwm/hwm_dry_marks.csv")});
+  rig.drive();
+  CHECK(selected.row() == 0);
+  // It goes with the dialog.
+  rig.add.closeDialog();
+  CHECK(selected.row() == -1);
+  CHECK(selected.name().isEmpty());
+  CHECK_FALSE(selected.running());
+}
+
+TEST_CASE("marks that can't be read say why", "[app][add_data][options]") {
+  const mov::test::ScratchDir dir;
+  {
+    std::ofstream marks{dir / "marks.csv"};
+    // Past the lines that say what kind of file it is.
+    for (int row = 0; row < 20; ++row) {
+      marks << "-90.1,29.9,0.5,1.0,1.5\n";
+    }
+    marks << "-90.3,29.9,0.7,2.5,high\n";
+  }
+  Rig rig;
+  rig.add.addFiles({url_of(dir / "marks.csv")});
+  rig.drive();
+  REQUIRE(rig.files()[0].status == AddStatus::needs_options);
+  rig.add.add(0);
+  rig.drive();
+  CHECK(rig.files()[0].status == AddStatus::unreadable);
+  CHECK_FALSE(rig.add.selected()->message().isEmpty());
+  // Its unit is not at fault, so it is not asked again.
+  CHECK_FALSE(rig.add.marks()->active());
+}
+
+TEST_CASE("Cancel of a file whose options were given goes back to them",
+          "[app][add_data][options]") {
+  GlobalPool pool{2};
+  Rig rig;
+  rig.add.addFiles({fixture_url(marks_csv)});
+  rig.drive();
+  rig.add.marks()->chooseUnit(0);
+  pool.hold(2);
+  REQUIRE(mov::test::drive_until([&] { return pool.holding() == 2; }, 30s));
+  rig.add.add(0);
+  REQUIRE(rig.files()[0].status == AddStatus::reading);
+  SECTION("with the dialog open") {
+    rig.add.cancel(0);
+    CHECK(rig.files()[0].status == AddStatus::needs_options);
+    // As it was given.
+    CHECK(rig.add.marks()->active());
+    CHECK(rig.add.marks()->unitIndex() == 0);
+    pool.release();
+    rig.add.add(0);
+    rig.drive();
+    CHECK(rig.projects.count() == 1);
+  }
+  SECTION("closed, there is no pane to go back to") {
+    rig.add.closeDialog();
+    rig.add.cancel(0);
+    CHECK(rig.files().empty());
+    CHECK_FALSE(rig.add.dialogOpen());
+    pool.release();
+  }
+}
+
+TEST_CASE("closing the dialog lets the files that need options go",
+          "[app][add_data][options]") {
+  Rig rig;
+  rig.add.addFiles({fixture_url(marks_csv)});
+  rig.drive();
+  rig.add.closeDialog();
+  CHECK(rig.files().empty());
+  CHECK(rig.add.askingCount() == 0);
+  CHECK_FALSE(rig.add.marks()->active());
+  CHECK(rig.projects.count() == 0);
+}
+
+TEST_CASE("only a row that needs options is added",
+          "[app][add_data][options]") {
+  Rig rig;
+  rig.add.addFiles({fixture_url("io/imeds/bad_date.imeds")});
+  rig.drive();
+  rig.add.add(0);
+  rig.add.add(-1);
+  rig.add.add(1);
+  CHECK(rig.settled());
+  CHECK(rig.files()[0].status == AddStatus::unreadable);
 }

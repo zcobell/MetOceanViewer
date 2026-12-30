@@ -62,22 +62,27 @@ namespace {
 [[nodiscard]] SeriesLines lines_of(const ChartContent& content,
                                    std::size_t index,
                                    const view::ColumnGrid& grid,
-                                   core::TimeRange window,
-                                   view::DashScale dashes) {
+                                   core::TimeRange window, double width_px,
+                                   view::LineWidths widths) {
   const ChartSeries& series = content.series()[index];
   const view::Decimated d = view::decimate(series.series->plot(), grid);
   const PaneSeries pane = pane_series(series, index);
-  const bool dense = not view::dashes_show(
-      series.series->swing(), view::step_between(window.begin(), window.end()),
-      dashes);
+  const auto swing = series.series->swing();
+  const auto shown = view::step_between(window.begin(), window.end());
   return {.lines = to_list(std::views::iota(std::size_t{0}, d.ends.size()) |
                            std::views::transform([&d](std::size_t k) {
                              return to_points(d.line(k));
                            })),
           .markers = to_points(d.markers),
           .series = pane,
-          .dense = dense,
-          .dashed = pane.predicted and not dense};
+          .dense = not view::dashes_show(
+              swing, shown, {.width_px = width_px, .line_px = widths.other}),
+          .pattern = view::drawn_pattern(
+              pane.pattern, swing, shown,
+              {.width_px = width_px,
+               .line_px = series.series->role() == view::SeriesRole::observed
+                              ? widths.observed
+                              : widths.other})};
 }
 
 /// What the series show of their values in the window, together.
@@ -215,11 +220,10 @@ namespace {
 }  // namespace
 
 PaneSeries pane_series(const ChartSeries& series, std::size_t index) {
-  const view::SeriesRole role = series.series->role();
   return {.index = static_cast<int>(index),
           .color = series.color,
-          .observed = role == view::SeriesRole::observed,
-          .predicted = role == view::SeriesRole::predicted,
+          .observed = series.series->role() == view::SeriesRole::observed,
+          .pattern = pattern_of(series),
           .debut = series.debut ? series.debut->serial : 0};
 }
 
@@ -266,9 +270,8 @@ Drawing make_drawing(const DrawingInputs& in) {
   for (std::size_t row = 0; row < panes.drawn.size(); ++row) {
     if (width > 0.0) {
       for (const std::size_t i : panes.drawn[row].shown) {
-        drawing.series[i] = lines_of(
-            content, i, grid, window,
-            {.width_px = width, .min_swing_px = in.size.min_dashed_swing_px});
+        drawing.series[i] =
+            lines_of(content, i, grid, window, width, in.size.line_widths);
       }
     }
     drawing.panes.push_back(
@@ -316,9 +319,8 @@ Overview make_overview(const ChartContent& content,
       span, columns(size.width_px, size.device_pixel_ratio));
   overview.series.resize(content.series().size());
   for (const std::size_t i : shown) {
-    overview.series[i] = lines_of(
-        content, i, grid, span,
-        {.width_px = size.width_px, .min_swing_px = size.min_dashed_swing_px});
+    overview.series[i] =
+        lines_of(content, i, grid, span, size.width_px, size.line_widths);
   }
   const view::PlotRange range = view::autoscale(values_in(content, shown, span))
                                     .value_or(view::PlotRange::initial());

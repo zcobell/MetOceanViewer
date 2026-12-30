@@ -260,7 +260,7 @@ struct FrameRecord {
   std::size_t readouts = 0;
   std::size_t lines = 0;
   std::size_t points = 0;
-  std::size_t dashed = 0;  ///< series drawn with dashes (view::dashes_show)
+  std::size_t dashed = 0;  ///< series not drawn solid (view::drawn_pattern)
 };
 
 /// A stage or a count over the frames of a run: its median and 95th

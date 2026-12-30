@@ -189,7 +189,7 @@ void CompareAnnouncer::on_state_changed(MemberId id) {
   if (state == nullptr) {
     return;  // a listener before this one took it out
   }
-  if (can_cancel(*state)) {
+  if (services_.data.takes_cancel(id)) {
     under_way_.insert(id);
     return;
   }
@@ -202,7 +202,11 @@ void CompareAnnouncer::on_state_changed(MemberId id) {
     return;
   }
   // The user's own Cancel is not told, but it may have been the last one.
-  if (not std::holds_alternative<Cancelled>(*state)) {
+  const Unanswered* const in_vain = services_.data.not_refreshed(id);
+  const bool cancelled =
+      std::holds_alternative<Cancelled>(*state) or
+      (in_vain != nullptr and std::holds_alternative<Cancelled>(*in_vain));
+  if (not cancelled) {
     const QString problem = services_.panel.problem_text(id);
     if (problem.isEmpty()) {
       arrived_ = true;

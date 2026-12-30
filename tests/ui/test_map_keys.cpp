@@ -415,8 +415,8 @@ void resize(KeysRig& rig, QSize size) {
 
 }  // namespace
 
-// Opening Data or Details never moves, hides or
-// covers one of the map's buttons, in any window.
+// Opening Data or Details never moves, hides or covers one of the map's
+// buttons, in any window.
 TEST_CASE("The map's buttons stay whatever opens", "[map-keys]") {
   mov::test::require_maplibre_provider();
   const mov::test::ScratchDir dir;

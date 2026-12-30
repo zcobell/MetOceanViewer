@@ -287,10 +287,11 @@ What holds in every run:
 **The whole GUI-thread frame**: `QT_SCALE_FACTOR=2 xvfb-run -a chart_bench --scenario all`
 (2026-12-24, Release, GCC 14, no GPU: Mesa's llvmpipe with two threads, 2.2 GHz Xeon E5-2696 v4,
 load average about 17 on its 20 cores; the rows of the solid predictions and of the 60 days were run
-later, at about 15). One run of 100 frames of a steady pan; each cell is the median / the p95, in
-ms. A pan costs the GUI thread its *drawing* (`make_drawing` and the readout), its *feeding* (every
-slot of the frame, the feeder's and the paths' among them), the shapes' *triangles* with the rest of
-the polish, and their *copy* to the scene graph, for which it waits. The render thread then
+later, at about 15; those of a run's line styles on 2026-12-29, at about 12, when the 60 days of
+short dashes took 6.9 / 7.7). One run of 100 frames of a steady pan; each cell is the median / the
+p95, in ms. A pan costs the GUI thread its *drawing* (`make_drawing` and the readout), its *feeding*
+(every slot of the frame, the feeder's and the paths' among them), the shapes' *triangles* with the
+rest of the polish, and their *copy* to the scene graph, for which it waits. The render thread then
 *records* the frame's commands. The chart is six series over 1,280 × 720 px, as high as the expanded
 chart could be. In the rows named "Card" it is the Details card's three over 441 × 720:
 
@@ -307,6 +308,8 @@ chart could be. In the rows named "Card" it is the Details card's three over 441
 | A year of hourly predictions, solid (§5.2) | 6, 34,093 | 1.0 / 1.2 | 2.3 / 3.0 | 1.9 / 2.5 | 0.5 / 0.6 | **5.7 / 7.3** | 2.0 / 2.8 | 5.4 / 5.6 | 5.6 / 6.0 |
 | The same dashed, before §5.2's rule | 6, 34,093 | 0.9 / 1.1 | 2.1 / 2.3 | 32.8 / 38.2 | 5.4 / 6.2 | **41.4 / 46.6** | 27.0 / 36.6 | 36.2 / 38.5 | 13.7 / 18.3 |
 | 60 days of them, dashed | 6, 8,652 | 0.4 / 0.5 | 0.7 / 0.8 | 5.4 / 5.7 | 1.0 / 1.1 | **7.6 / 8.0** | 6.3 / 8.6 | 7.4 / 7.8 | 3.4 / 3.7 |
+| 32 days of a run in long dashes | 6, 4,620 | 0.4 / 0.4 | 0.5 / 0.5 | 1.8 / 2.0 | 0.4 / 0.4 | **3.0 / 3.3** | 1.1 / 1.3 | not run | 2.8 / 3.4 |
+| 60 days of a run in dots | 6, 8,652 | 0.4 / 0.5 | 0.6 / 0.7 | 9.2 / 10.9 | 2.1 / 2.3 | **12.3 / 14.2** | 8.4 / 9.3 | not run | 5.1 / 5.8 |
 | D69's tour, 5 series | 22, 42,291 | 1.2 / 5.0 | 2.5 / 3.4 | 2.3 / 2.9 | 0.6 / 0.8 | **6.8 / 11.8** | 2.7 / 3.1 | 6.2 / 10.1 | 7.7 / 14.8 |
 | Card, 30 days of 6 min, 3 series | 3, 7,836 | 0.4 / 0.4 | 0.6 / 0.7 | 0.8 / 0.9 | 0.2 / 0.2 | **2.0 / 2.2** | 0.6 / 0.7 | 1.9 / 2.3 | 2.0 / 2.4 |
 | Card, a year of minutes, 3 series | 3, 10,691 | 1.6 / 1.7 | 0.7 / 0.8 | 3.1 / 3.4 | 0.5 / 0.6 | **5.9 / 6.3** | 2.2 / 2.4 | 6.3 / 8.1 | 4.1 / 4.3 |
@@ -322,6 +325,9 @@ chart could be. In the rows named "Card" it is the Details card's three over 441
   frame, and the GUI thread 41 in all, more than D69 allows. The dashes could not be told apart, so
   such a line is solid now (§5.2): 5.7 ms. A window of 60 days, near the longest that keeps its
   dashes, takes 7.6. At the card's height a year of predictions took 13.7 ms dashed, and takes 5.6.
+- **The line styles of a run** (§5.2), each near the longest window that keeps its pattern: long
+  dashes cost less than half of the short ones, as their window is about half as long. Dots cost 1.8
+  times as much as short dashes over the same 60 days, and less than a year of minutes.
 - Many lines cost no more than many points: 1,536 lines, K2's cap for six series, take 11 ms.
 - **One drawing a frame** (§6.1): a frame had 31 moves with a pointer of 125 Hz and 259 with one of
   1,000 Hz (this host draws four frames a second). Each time it had one drawing and one readout.
@@ -804,11 +810,17 @@ one polyline. That gives at most n + 1 polylines before the cap and at most 256 
 columns, where `q` saturates: a column can then hold a drawn gap, and there are at most 3
 polylines.
 
+**Patterns** (`mov/view/line_style.hpp`). The predicted series has short dashes, 4 line widths and a
+gap of 3, and nothing else has them. The lines of a project layer have the style that the user chose
+in the layer's menu (decision 156): solid, long dashes (10 and 3) or dots (1 and 2). The style is
+one of the layer's settings, beside its color, and no part of a series' identity: Details and
+Compare draw a new one at once, in the same window and with the same series shown.
+
 **Dashes** (`mov/view/dash.hpp`). The predicted series is dashed while its dashes can be seen, and a
 solid line when its ups and downs are too close: a year of tides in 1,280 px is a band, where dashes
 tell nothing and cost the most of all (§2.3). `dashes_show` decides, per series and drawing. A
 series' *swing time* is the time in which its line travels its whole range once; on the time axis it
-must be 7.5 px wide or wider. That limit was chosen by eye, from tides of one and of three
+must be five line widths wide or wider, 7.5 px for the prediction. That limit was chosen by eye, from tides of one and of three
 constituents drawn at 3 to 10.5 px a swing. The smaller strokes of a mixed tide are closer together
 than a swing time. Below the limit they are less than a dash's gap apart (4.5 px), and the eye joins
 the dashes across them, into rows.
@@ -825,10 +837,29 @@ the dashes across them, into rows.
   could change it back and forth: the rule has no hysteresis, since a drawing depends on its inputs
   alone.
 - The overview has its own width, so it can be solid above a dashed pane. For an exported image the
-  rule takes its width in logical pixels, at any resolution. `SeriesLines::dashed` has the answer.
+  rule takes its width in logical pixels, at any resolution. `SeriesLines::pattern` has the answer.
   The swatches in a picture follow it (§6.4); those on the screen do not.
-- In high contrast the lines and their dashes are larger, and the limit with them: 12.5 px, five line
-  widths as before (`Tokens.chartMinDashedSwing`).
+- In high contrast the lines and their dashes are larger, and the limit with them: 12.5 px for a
+  prediction. A drawing is told how wide the lines are (`view::LineWidths`).
+- **The other patterns have the same rule** (`drawn_pattern`), its limit in proportion to their
+  period and to the line's width. Long dashes are 13 line widths from one to the next where the short
+  ones have 7. A run's water level has the role "observed", as a gauge's has, and is drawn 2 px wide
+  where a prediction has 1.5: its long dashes repeat every 26 px and need 18.6 px a swing, its dots
+  10 px. So a tide of one constituent has them for these windows:
+
+  | Line | In the card (441 px) | In 1,280 px |
+  |---|---|---|
+  | a prediction, short dashes | 15 days | 44 days |
+  | a run's water level, long dashes | 6 days | 17 days |
+  | a run's water level, dots | 11 days | 33 days |
+  | another series of a run (1.5 px), long dashes | 8 days | 23 days |
+  | another series of a run, dots | 15 days | 44 days |
+
+  Dots have the limit that short dashes of their width would have, although they stand closer: a band
+  shows them no better, and they would cost by its length. A comparison's highlighted line, which is
+  wider, keeps the pattern that it had.
+- A layer whose series are all predictions has no style to choose: they keep the short dash, and the
+  menu's Line style is disabled and says so.
 - Without its dashes a prediction is told from the observed line by its color, its width and its
   name in the readout. Without color, as in a grayscale print, its legend has blocks (§6.4).
 
@@ -1260,7 +1291,7 @@ cursor is always inside the window: once a pan, a zoom or new content leaves it 
     the panel overlays whatever the expanded chart does;
   - `setGeometry(SurfaceGeometry{widthPx, devicePixelRatio, paneHeightsPx,
     timeLabelSpacingPx, dayLabelSpacingPx, monthLabelSpacingPx, minValueSpacingPx, zoomPillPx,
-    nowLabelPx, minDashedSwingPx, overviewWidthPx})`, with the plots' width,
+    nowLabelPx, observedLinePx, otherLinePx, overviewWidthPx})`, with the plots' width,
     `ChartView.plotWidth`. The three label spacings are one `view::TimeLabelSpacing` in C++ (§5.5):
     for each kind, the widest of `tickSamples`' texts plus a gap. `zoomPillPx` and `nowLabelPx` are
     K23's free pixels, 0 where the pill or the label stands elsewhere. Where both are there, the
@@ -1279,7 +1310,7 @@ cursor is always inside the window: once a pan, a zoom or new content leaves it 
     refills a line. The minute that takes now across an end of the window is level 1: the first
     pane's room for "Now" and an empty pane's words depend on it;
   - the overview has its own mark: content, visibility, its width, the room of its dates and the
-    least swing that shows dashes.
+    widths of the lines, which decide on their dashes (§5.2).
 - **Coalescing.** An input marks what is stale and, if none is pending, arms a zero-delay
   `TimerSource` timer. The timer computes one frame per turn, while `active`, and publishes it
   once. An inactive surface computes one frame only: the empty one, when its chart is cleared. So it
@@ -1352,7 +1383,7 @@ cursor is always inside the window: once a pan, a zoom or new content leaves it 
 
 **`app::chart_picture(PictureInputs) -> ChartPicture`** is a pure function, run on the pool.
 `PictureInputs` holds the content (which shares its series), the visibility, the layout, the window,
-now, the image's size in device units, the DPI, the dashes' least swing, the title block's lines and
+now, the image's size in device units, the DPI, the lines' widths, the title block's lines and
 the footer, the locale, and a function that measures a text, since `app` has no fonts. That function
 comes from `ui` and runs on the pool. It owns plain values (family, weight and size per
 `PictureFont`) and makes its `QFont` and `QFontMetricsF` there: captured fonts would share data with
@@ -1562,9 +1593,8 @@ fetch again. The sink adopts (it never returns `SeriesFirst`) and does not throw
   set's instants, and sends nothing. `restore_range(asked, at)` settles the set at the instants it was
   saved with. Asked for again later, the same range has those instants again, as long as a member
   has a given answer of them. A first member with an answer brings the answer's instants. `refresh()`
-  and `retry(id)` ask the network. A member that gets nothing takes its answer again, and
-  `not_refreshed(id)` says why; after a refresh of a Latest range the whole set goes back, and only
-  when no member got data.
+  and `retry(id)` ask the network. What a member showed stays meanwhile, and when nothing comes
+  (`not_refreshed(id)` says why); one that showed nothing takes its answer over the set's instants.
 - `SelectionFetch` is the `Selection`/`Query` adapter over one `StationFetch`; its sink calls
   `Query::adopt`.
 - `CompareData`'s sink calls `CompareSet::adopt`.
@@ -1586,10 +1616,11 @@ Cancel, and reads `state(id)` and `range()`.
   `set_range`, `refresh`, `retry` or `cancel`, since these emit (asserted).
 - **State before signals.** A change to several members is made for all of them before the first
   signal. So at every signal the data of each `Ready` fetched member are of the range that `range()`
-  gives. **Fetched members** are all but the project stations (`view::is_fetched`, a fact of the
+  gives, but for one that waits for newer ones or got none (`refreshing(id)`, `not_refreshed(id)`).
+  **Fetched members** are all but the project stations (`view::is_fetched`, a fact of the
   member's choice; `CompareSet::any_fetched` for the set).
 - **Range.** The set has a range of its own. It is resolved from the Query's range when the first
-  member's fetch starts, and again only by `set_range` and `refresh`. A Retry and a later member
+  member's fetch starts, again by `set_range`, and by the first data that a `refresh` brings. A Retry and a later member
   reuse the instants. An empty set has no range, and the Range field is disabled then. Zooming the
   compare chart fetches nothing (D119). `CompareRange` is `SettlingRange{asked, shown}` or
   `SettledRange{asked, at}`. `shown` is the range that the fetched members have data of until then.
@@ -1600,7 +1631,8 @@ Cancel, and reads `state(id)` and `range()`.
   shares Details' `Displayed`; else it makes a display of its own, which counts toward the two at a
   time (below). It goes `Waiting`, `Displaying`, `Ready`, never `Fetching`. Its data are the whole
   file's, whatever the set's range (its `Arrival` is a `ProjectArrival`). So a new range starts it
-  again only if it failed, and a refresh only if it failed or was cancelled. A project station is
+  again only if it failed, and a refresh only if it failed or was cancelled (a set of files alone has
+  no refresh). A project station is
   therefore still `Ready` when `rangeChanged` comes, and a listener may not take that signal for an
   empty chart.
 - **A removed layer** is let go in these steps, all but the last in one call. Steps 2 and 3 do not
@@ -1620,8 +1652,12 @@ Cancel, and reads `state(id)` and `range()`.
   joins meanwhile waits for the range to settle.
 - **What a settled range starts again:** every fetched member, when the range's instants changed.
   In any case it starts the members that failed or stalled, and those whose range was not over when
-  they were fetched. `refresh` does the same at once, resolves a Latest range at the new now, and
-  starts cancelled members too.
+  they were fetched.
+- **A refresh** starts every fetched member, and the others that failed or were cancelled, over a
+  Latest range at the new now. A member with a line stays `Ready` with it (`refreshing(id)` says how
+  far the newer data are), and `range()` moves when the first newer data are shown. A second refresh
+  does nothing until all have ended (`can_refresh`). Whatever else asks again for what is shown, a
+  Retry after a refresh in vain or the same range asked for again, keeps the line in the same way.
 - **A range past now** (D121) is offered when at least one member's parameter includes
   predictions. The others keep the range, show what they have, and say "No data after today"
   in their row.
@@ -1632,7 +1668,8 @@ Cancel, and reads `state(id)` and `range()`.
   the one Details asked for. Data of a Latest range, or of a range that was not over when they were
   fetched, can be taken for ten minutes (`seed_age`, PROVISIONAL); after that everything loads anew.
   (A project station asks nothing, so its display is shared by the series alone, above.) A request
-  that Details is still waiting for is sent a second time (§12).
+  that Details is still waiting for is sent a second time (§12). A refresh and a Retry take no
+  seed: the user asked for newer data, and gets what the network has.
 - **A changed choice** (`choiceChanged`) is compared on the next turn with the request answered or
   under way, at that request's instant, and fetched again only when it differs. Data that land
   before that turn are labeled with the request that brought them.
@@ -1675,10 +1712,10 @@ Cancel, and reads `state(id)` and `range()`.
   comparison covers; it holds the time that its values do cover. `standing_of(id, measure)` is a
   member's standing now, over `covered()`. The feed and the list both ask that.
 - **Cancel** ends the work for a member in each of the first three states (`can_cancel`), and
-  `stateChanged` tells it. A cancelled member is fetched again only by its Retry or by `refresh`,
+  `stateChanged` tells it. One that is refreshing keeps its line (`takes_cancel`). A cancelled member is fetched again only by its Retry or by `refresh`,
   not by a new range or a new catalog. **Retry** goes by the same rule as in Details
   (`takes_retry`): `Failed` (which includes a station without data), `Stalled`, `Cancelled`, and a
-  member that was refreshed in vain and shows its saved answer again. On any other `Ready` member it
+  member that was refreshed in vain and shows its older data. On any other `Ready` member it
   is refused: `refresh` is the way to newer data, for the whole set.
 - **Politeness.** `CompareData` has no limit of its own: every request passes the request gate,
   which lets one at a time through to NDBC and two to CO-OPS, whoever asks. The selected station
@@ -1737,7 +1774,7 @@ in slot order, in its slot's color, named after its station.
   state and the range that state was for: the range as it was asked for, and its instants. The same
   range gives `Restore`, and so do the same instants under another name. So a zoomed window stays,
   clamped, when a member lands or leaves, with another measure, other units or another zone, and
-  over a refresh, which clears the chart until the first member lands. A range over other instants,
+  over a refresh. A range over other instants,
   a change between a range and files' data, and an emptied set give the whole span (`Reset`), as in
   Details (§6.2). It makes no difference which lines were cleared in between: a project station
   keeps its line over a new range.
@@ -1989,7 +2026,7 @@ The tables:
 `mov/app/image_page.hpp` is `app`'s side; `mov/ui/chart/chart_image.hpp` and `chart_painter.hpp` are
 `ui`'s. `app` never sees `QImage` or `QPdfWriter`, only bytes.
 1. At the press Export asks `ui` for an `ImagePage` (`ExportServices::image_page`, with the format
-   and the number of panes): the page's size and resolution, the dashes' least swing, how wide a
+   and the number of panes): the page's size and resolution, the lines' widths, how wide a
    text is, and a function that paints a picture into a file's bytes. All are plain values.
    `ui::picture_style` reads the colors from `Tokens.palette` and the sizes from `Tokens` through
    the engine; none is copied into C++. `app::picture_inputs` adds the chart as it is and the words
@@ -2047,7 +2084,8 @@ without color only its gray tells it from the observed one. A line of 1.5 px in 
 gray poorly, so for the series of that pane the legend has blocks of color instead
 (`PictureSwatch::Shape::block`). A pane whose observed line is as dense, by the same measure
 (`SeriesLines::dense`), has blocks too, because that line is a band. A station's own image has no
-names at the lines' ends: they would stand in the band that both lines make there.
+names at the lines' ends: they would stand in the band that both lines make there. The swatch of a
+line with a pattern has the pattern (`PictureSwatch::pattern`), scaled so that two dashes fit.
 
 **Strokes in pieces.** Qt's raster engine works out all the places where a stroke crosses itself: a
 year of tides, observed and predicted, took 10 s as one stroke each. On an image `ChartPainter`
@@ -2242,9 +2280,10 @@ The units and the zone are in the chart's content.
     outranks all others.
 - **Lines:**
   - observed `chartLineWidth` (2), others `chartSecondaryLineWidth` (1.5);
-  - the predicted series is dashed (`Tokens.predictedDash`, [4, 3]) as long as its dashes can be
-    seen (§5.2), so it differs from the observed one without color too (P10; Q5). Its swatch is
-    dashed too, in the chip, the readout and the legend, at every zoom;
+  - the predicted series is dashed (`Tokens.lineDashes`) as long as its dashes can be seen (§5.2), so
+    it differs from the observed one without color too (P10; Q5). A layer's lines have its line style.
+    The swatches in the chip, the readout and the legend have the line's pattern at every zoom; a
+    compared station's letter disc has none;
   - a dimmed line is an opaque tint toward the surface.
 - **`ReadoutCard`** is a small `RaisedSurface` 12 px beside the crosshair, at the top of the first
   pane; it flips sides at the pane's edge. It has the time in the zone, then a row per shown series
@@ -2509,7 +2548,10 @@ The layout is A2's (§0.4).
     series has as many decimals as the longest of its fetched values, so a gage height of 12.34 ft
     reads "12.34" in a flood too. In another unit it has the fewest decimals that keep steps of that
     last decimal apart (`view::scaled`: 0.01 ft is 0.003 m, three decimals), not the digits that the
-    multiplication makes. A residual has the decimals of the finer of its pair. A value without a
+    multiplication makes. A file's values, which a model computed and may store with nine decimals,
+    have no more than their unit's display precision (`view::file_digits`, `view::display_decimals`:
+    three for m, two for ft, m/s and °C, one for hPa; three for a unit nobody states), unless the
+    whole series spans too little for them: 1.934930585 m reads "1.935". A residual has the decimals of the finer of its pair. A value without a
     last digit (a third) was computed, and is written as finely as on an axis over the whole series.
     The exported file has every value in full.
   - A time has its year when the chart's whole span needs one, as in the readout.
@@ -2535,15 +2577,15 @@ The layout is A2's (§0.4).
     Export, with the member count as its badge. It costs no row in either mode. It is there
     with an empty set too, so Compare can be found: Compare mode then shows the selected station
     as the candidate row, with Add. That is Details' "Add to compare".
-    - It fits. The header's row is 480 px: the 40 px badge, 12, the title, 12, and five buttons of
-      34. The title keeps 246 px; the ID and position line needs about 200. A longer station
+    - It fits. The header's row is 480 px: the 40 px badge, 12, the title, 12, and six buttons of
+      34. The title keeps 212 px; the ID and position line needs about 200. A longer station
       name elides and has a tooltip.
     - Checked, the button's tooltip reads "Back to <station>", or "Leave compare" when no station is
       selected. The star hides in Compare mode.
   - **Remove all (D152)** is an `IconButton` in the star's place, `compareClearButton`: "Remove all
     5 stations from compare". It shows from two stations on. At one the row's cross does the same,
     and at none there is nothing to remove. It is the leftmost, so the others do not move when it
-    comes or goes, and the row stays at five buttons. It asks nothing, and has no shortcut and no
+    comes or goes, and the row stays at six buttons. It asks nothing, and has no shortcut and no
     menu command. The expanded chart does not have it.
     - The rows go at once, without their fade.
     - The emptied card has, in the list's place over the hint, "5 stations removed from compare" and
@@ -2551,6 +2593,13 @@ The layout is A2's (§0.4).
       was closed and opened again. It is no toast, which leaves after 6 s.
     - The focus goes to Undo, and from there to the list's current row, with its ring when the
       keyboard pressed the button.
+  - **Refresh (D158)** is the button of `docs/gui-design.md` §4.7, for all stations at once. Each line
+    stays until its newer one is here. The rows say how far each is, in place of the source and the
+    datum, with Cancel, beside the peak of the line that is drawn, and the footer "Refreshing 3
+    stations". A row that got nothing keeps its line, its note says "Not refreshed: …", and Retry asks
+    for that station alone. The footer counts such rows, also those cancelled: "1 of 3 stations not
+    refreshed", without the green check. Refresh is off
+    while anything is on its way.
     - A `Station | Compare 3` segmented control is 216 px. It fits in the bar only when Parameter
       and Datum are gone, that is in Compare mode, so Station mode would have no way in.
   - **In Compare mode** the header reads "Compare · 3 of 6 stations", the measure or quantity, and
@@ -2681,7 +2730,8 @@ The layout is A2's (§0.4).
 - **Announcements** (all from `CompareAnnouncer`): "Pilots Station East added to compare as E";
   "Pilots Station East removed from compare"; "Compare holds 6 stations", each time a station is
   refused. A fetch that failed is announced by itself. The stations that loaded are announced
-  together, once none is on its way any more: "6 of 6 stations loaded". Six messages in a row would
+  together, once none is on its way any more: "6 of 6 stations loaded", or after a refresh that some
+  did not get, "1 of 6 stations not refreshed". Six messages in a row would
   each cut off the one before. A removed layer is one message that names the layer, since its
   stations have no name by then. "Remove all" is one message, "5 stations removed from compare", and
   its Undo another, "5 stations back in compare".
@@ -2833,7 +2883,7 @@ since 0 does the same. A press on the plots focuses the chart without the ring, 
 |---|---|---|
 | `chartLineWidth`, `chartSecondaryLineWidth` | 2, 1.5 | 3, 2.5 |
 | `crosshairWidth` | 1 (`textTertiary`) | 2 |
-| `predictedDash` | [4, 3] | [4, 3] |
+| `lineDashes`, by `view::LinePattern`: solid, short dashes, long dashes, dotted | [], [4, 3], [10, 3], [1, 2] | the same |
 | `chartPointSize` | 4 | 5 |
 | `nowLineWidth` | 1 (`textSecondary`) | 2 |
 | `crosshairDotSize` | 9, with a 1 px rim in `surfaceSolid` | 9 |
@@ -2847,7 +2897,8 @@ since 0 does the same. A press on the plots focuses the chart without the ring, 
 | `chartPaneTitleHeight`, `chartAxisHeight` | 34, 22 | |
 | `chartValueSpacing`, `chartLabelGap`, `chartZoneMaxWidth` | 24, 8, 64 | |
 | `chartRuleWidth`, `chartTickLength` | 1, 4 | |
-| `swatchWidth`, `swatchHeight` | 12, 3 | |
+| `swatchBars`, `swatchBarWidths`, by pattern; `swatchGap`, `swatchHeight` | 1, 2, 2, 6; 12, 5, 10, 2; 2, 3 | |
+| `lineSampleWidth` (the line in the menu) | 56 | |
 | `brushHandleWidth`, `brushHandleHeight`, `brushBorderWidth` | 8, 26, 2 | 8, 26, 3 |
 | `overviewShadeOpacity` (of `surfaceSolid`, beside the band) | 0.62 | |
 | `legendWidth`, `chartSharedPaneMinHeight` | 272, 120 | |

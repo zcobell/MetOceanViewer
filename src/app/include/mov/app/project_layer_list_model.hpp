@@ -82,6 +82,12 @@ class ProjectLayerListModel : public QAbstractListModel {
     LayerKeyRole,
     /// Its LayerColor; none for a layer of marks.
     LayerColorRole,
+    /// The row of its view::LineStyle among view::line_styles; 0, solid, for a
+    /// layer of marks, which has no lines.
+    LineStyleRole,
+    /// Its lines are all predicted tides, which keep their short dashes: it has
+    /// no line style to choose.
+    OnlyPredictionsRole,
     ShownRole,
     /// Zoom to has a box to go to (the layer is not empty).
     CanZoomRole,
@@ -141,6 +147,9 @@ class ProjectLayerListModel : public QAbstractListModel {
   /// the user's own ("#rrggbb").
   Q_INVOKABLE void setPaletteSlot(int row, int slot);
   Q_INVOKABLE void setOwnColor(int row, const QString& color);
+  /// Draws the lines of row `row` in that style of view::line_styles. Nothing
+  /// for a style that is not there.
+  Q_INVOKABLE void setLineStyle(int row, int style);
   /// Uses row `row` as a model run, or as observations.
   Q_INVOKABLE void setModel(int row, bool model);
 
@@ -168,6 +177,10 @@ class ProjectLayerListModel : public QAbstractListModel {
   /// position is always within its layer: the layer never changes).
   [[nodiscard]] const core::FileStation* station(
       const view::ProjectStationRef& ref) const noexcept;
+  /// How the lines of station `ref` are drawn: as its layer's. Solid for a
+  /// catalog's, and for one whose layer is gone.
+  [[nodiscard]] view::LineStyle line_style(
+      const view::StationRef& ref) const noexcept;
   /// The rings of `layer`'s stations as they are drawn; empty while each
   /// stands alone, and for a layer that is hidden or not there.
   [[nodiscard]] std::span<const view::RingPlace> rings(
@@ -179,6 +192,9 @@ class ProjectLayerListModel : public QAbstractListModel {
   /// A layer came, went, was shown or hidden, or has another name or color:
   /// QML's style, and C++'s pick, search, marks and Details.
   void layersChanged();
+  /// The lines of `layer` are drawn in another style: its series and their
+  /// texts are the same.
+  void lineStyleChanged(mov::view::LayerId layer);
   /// What `layer` is used as, or what its series are, changed: another role,
   /// statement or shift. Whoever shows its series shows them again.
   void settingsChanged(mov::view::LayerId layer);

@@ -7,7 +7,7 @@ import QtQuick.Templates as T
 // One row of a Menu (docs/gui-design.md §6.4): an icon, its text, an
 // optional second line of detail, and at the right a hint (the shortcut, or
 // what is chosen now) and, for a submenu, a chevron. The row of a submenu has
-// that Menu's `glyph` and `hint`.
+// that Menu's `glyph`, `detail` and `hint`.
 //
 //     MenuRow {
 //         glyph: Icons.settings
@@ -29,7 +29,7 @@ T.MenuItem {
     // stays aligned with the other rows'). Unused by a checkable row.
     property string glyph: (control.subMenu as Menu)?.glyph ?? ""
     // A second line under the text, in a smaller, lighter type.
-    property string detail: ""
+    property string detail: (control.subMenu as Menu)?.detail ?? ""
     // The shortcut shown at the right ("Ctrl ,"), or the value that the row
     // would change ("+0.12 m"). Text only: the shortcut itself is the caller's
     // Shortcut or Action.
@@ -55,7 +55,9 @@ T.MenuItem {
     }
 
     contentItem: Item {
-        implicitWidth: leading.width + control.spacing + Math.max(label.implicitWidth, control.detail !== "" ? detailLabel.implicitWidth : 0) + trailing.implicitWidth
+        // An empty detail is 0 wide. It is asked for all the same: the first
+        // question lays the text out, which is a binding loop once it has one.
+        implicitWidth: leading.width + control.spacing + Math.max(label.implicitWidth, detailLabel.implicitWidth) + trailing.implicitWidth
         // The text's: the icon is centered on it.
         implicitHeight: texts.implicitHeight
 

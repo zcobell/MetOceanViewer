@@ -463,6 +463,26 @@ TEST_CASE("a speed too large for a double is Missing",
   CHECK(near(only(column(table, "wind_direction")), 225.0));
 }
 
+TEST_CASE("a derived column has a value where derive gives one",
+          "[core][vector_columns]") {
+  const Sample missing{mov::core::Missing{}};
+  const Sample dry{mov::core::Dry{}};
+  const std::vector<std::pair<Column, Column>> pairs{
+      {{}, {}},
+      {{missing, val(1.0)}, {val(1.0), missing}},
+      {{val(0.0), dry}, {val(0.0), val(2.0)}},  // a calm: a speed alone
+      {{missing, val(0.0), val(3.0)}, {missing, val(0.0), val(4.0)}}};
+  for (const auto& [u, v] : pairs) {
+    CAPTURE(u.size());
+    const StationTable table = pair_table("wind_u", "wind_v", u, v);
+    for (const DerivedColumn& column : derived_columns(table)) {
+      const TimeSeries all = mov::core::derive(table, StationIndex{0}, column);
+      CHECK(mov::core::has_value(table, StationIndex{0}, column) ==
+            std::ranges::any_of(all.samples(), &Sample::is_value));
+    }
+  }
+}
+
 TEST_CASE("a unit that is stated for the columns makes a pair",
           "[core][vector_columns]") {
   const StationTable table = table_of(

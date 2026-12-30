@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cstddef>
 #include <expected>
+#include <functional>
 #include <iterator>
 #include <optional>
 #include <ranges>
@@ -182,10 +183,55 @@ std::optional<SeriesKey> map_default(const SeriesSet& site,
   return best == candidates.end() ? std::nullopt : std::optional{*best};
 }
 
-namespace {
+std::vector<SeriesKey> keys_by_reach(const SeriesSet& site,
+                                     const ParameterCode& parameter,
+                                     const StatisticId& statistic) {
+  std::vector<SeriesKey> keys =
+      core::to_vector(keys_of(site, parameter, statistic));
+  // Stable: of equal reaches the first key stays first, as in map_default.
+  std::ranges::stable_sort(
+      keys, std::ranges::greater{},
+      [&site](const SeriesKey& k) { return reach_of(site.epochs(k)); });
+  return keys;
+}
 
 using std::chrono::days;
 using std::chrono::sys_days;
+
+std::optional<TimeRange> sub_range(const ValidRange& validity,
+                                   const TimeRange& request) {
+  const auto at = [](sys_days d) {
+    return std::chrono::time_point_cast<std::chrono::milliseconds>(d);
+  };
+  // [first - 1 d, last + 2 d).
+  const Time begin =
+      validity.first()
+          ? std::max(request.begin(), at(*validity.first() - days{1}))
+          : request.begin();
+  const Time end = validity.last()
+                       ? std::min(request.end(), at(*validity.last() + days{2}))
+                       : request.end();
+  const auto range = TimeRange::make(begin, end);
+  return range ? std::optional{*range} : std::nullopt;
+}
+
+std::optional<DayRange> sub_range(const ValidRange& validity,
+                                  const DayRange& request) {
+  const auto local = [](sys_days d) {
+    return std::chrono::local_days{d.time_since_epoch()};
+  };
+  const auto first =
+      validity.first()
+          ? std::max(request.first(), local(*validity.first() - days{1}))
+          : request.first();
+  const auto end = validity.last() ? std::min(request.end(),
+                                              local(*validity.last() + days{2}))
+                                   : request.end();
+  const auto range = DayRange::make(first, end);
+  return range ? std::optional{*range} : std::nullopt;
+}
+
+namespace {
 
 // The key a by-parameter request means (ByParameter's rule).
 std::expected<SeriesKey, ResolveError> key_for(
@@ -216,41 +262,6 @@ std::expected<SeriesKey, ResolveError> key_for(
         AmbiguousSeries{.candidates = core::to_vector(candidates)}}};
   }
   return candidates.front();
-}
-
-// The instants an epoch's validity covers, a day wider at each known end:
-// [first - 1 d, last + 2 d).
-std::optional<TimeRange> sub_range(const ValidRange& validity,
-                                   TimeRange request) {
-  const auto at = [](sys_days d) {
-    return std::chrono::time_point_cast<std::chrono::milliseconds>(d);
-  };
-  const Time begin =
-      validity.first()
-          ? std::max(request.begin(), at(*validity.first() - days{1}))
-          : request.begin();
-  const Time end = validity.last()
-                       ? std::min(request.end(), at(*validity.last() + days{2}))
-                       : request.end();
-  const auto range = TimeRange::make(begin, end);
-  return range ? std::optional{*range} : std::nullopt;
-}
-
-// The local days an epoch's validity covers, a day wider at each known end.
-std::optional<DayRange> sub_range(const ValidRange& validity,
-                                  DayRange request) {
-  const auto local = [](sys_days d) {
-    return std::chrono::local_days{d.time_since_epoch()};
-  };
-  const auto first =
-      validity.first()
-          ? std::max(request.first(), local(*validity.first() - days{1}))
-          : request.first();
-  const auto end = validity.last() ? std::min(request.end(),
-                                              local(*validity.last() + days{2}))
-                                   : request.end();
-  const auto range = DayRange::make(first, end);
-  return range ? std::optional{*range} : std::nullopt;
 }
 
 // The epochs of a key that meet the request, in precedence order (the one

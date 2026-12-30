@@ -10,6 +10,9 @@
 //  - the warnings are in range (at most one dropped record, counts that add
 //  up);
 //  - an error is a ParseError or FormatError that points into the text;
+//  - the outline says of the header what the header's own parse says, its
+//    times are ones that a record can have, the last not before the first, and
+//    a text that parses has one;
 //  - the selection is a view of the whole: when the file parses with every
 //    station selected, a parse with a subset succeeds and holds exactly those
 //    stations' columns on the same axis.
@@ -153,6 +156,31 @@ void check_table(const core::StationTable& table, io::AdcircKind kind,
   }
 }
 
+void check_outline(std::string_view text, bool parsed) {
+  const auto outline = io::parse_adcirc_ascii_outline(text);
+  const auto header = io::parse_adcirc_ascii_header(text);
+  if (not outline or not header) {
+    if (outline.has_value() or header.has_value() or parsed) {
+      fail();
+    }
+    return;
+  }
+  const auto& steps = outline->steps;
+  if (outline->header != *header or steps.count != header->snapshots or
+      (steps.last and not steps.first)) {
+    fail();
+  }
+  using std::chrono::milliseconds;
+  const auto in_range = [](std::optional<milliseconds> time) {
+    return std::chrono::abs(time.value_or(milliseconds{0})) <=
+           milliseconds{core::max_abs_time_ms};
+  };
+  if (not in_range(steps.first) or not in_range(steps.last) or
+      (steps.last and steps.last < steps.first)) {
+    fail();
+  }
+}
+
 void check_warnings(const std::vector<io::Warning>& warnings) {
   for (const io::Warning& w : warnings) {
     if (w.count == 0) {
@@ -201,6 +229,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data,
                               .cold_start = cold_start(),
                               .stations = core::StationSelection::all(n)},
                              ctx);
+  check_outline(text, everything.has_value());
   if (not everything) {
     check_error(everything.error(), text);
     return 0;

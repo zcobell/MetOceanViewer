@@ -29,15 +29,18 @@
 #include <utility>
 #include <variant>
 
+#include "mov/core/time.hpp"
 #include "mov/fetch/error.hpp"
 
 namespace mov::providers::detail {
 
-/// A cached result: the value (shared, immutable) and its trail.
+/// A cached result: the value (shared, immutable), its trail, and when it came
+/// from the network, by the Network's clock.
 template <class V>
 struct Cached {
   std::shared_ptr<const V> value;
   fetch::Trail trail;
+  core::Time arrived;
 };
 
 /// Whether a fetch with this trail may be cached: a lenient fetch that lost

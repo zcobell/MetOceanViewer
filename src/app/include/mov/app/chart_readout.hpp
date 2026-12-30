@@ -52,7 +52,7 @@ struct ReadoutRow {
   QString label;
   ChartColor color;
   /// As in PaneSeries.
-  bool predicted;
+  view::LinePattern pattern;
   /// Not hidden by the user: the legend's check box.
   bool visible;
   /// Visible and in a pane of this surface: the readout card lists these.

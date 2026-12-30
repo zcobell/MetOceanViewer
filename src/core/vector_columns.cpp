@@ -197,4 +197,20 @@ TimeSeries derive(const StationTable& table, StationIndex station,
       speed ? computed(detail::speed_of) : computed(wind_from), column.meta()};
 }
 
+bool has_value(const StationTable& table, StationIndex station,
+               const DerivedColumn& column) {
+  assert(station.value() < table.size());
+  const std::span<const Sample> u = table.column(station, column.u_);
+  const std::span<const Sample> v = table.column(station, column.v_);
+  // Computed as derive computes it: a calm has a speed and no direction.
+  const auto some = [&](auto op) {
+    return std::ranges::mismatch(u, v, [&](Sample a, Sample b) {
+             return not op(a, detail::apply_affine(column.v_to_u_unit_, b))
+                            .is_value();
+           }).in1 != u.end();
+  };
+  return column.kind_ == DerivedColumn::Kind::speed ? some(detail::speed_of)
+                                                    : some(wind_from);
+}
+
 }  // namespace mov::core

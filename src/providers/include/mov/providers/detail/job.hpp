@@ -616,7 +616,8 @@ class Job final : public JobBase {
     if (finish.result and store_ and cache_copy_ and
         complete(finish.result->trail)) {
       store_->insert(Cached<Value>{.value = std::move(cache_copy_),
-                                   .trail = finish.result->trail});
+                                   .trail = finish.result->trail,
+                                   .arrived = NetworkAccess::now(network())});
     }
     cache_copy_.reset();
     Result result =
@@ -768,7 +769,8 @@ template <class V, class Out, class F>
             }
             auto copy = guarded_fetch<fetch::Fetched<Out>>([&] {
               return fetch::Fetched<Out>{.value = project(V{*hit.value}),
-                                         .trail = hit.trail};
+                                         .trail = hit.trail,
+                                         .cached_at = hit.arrived};
             });
             if (not copy) {
               return Result<Out>{std::unexpected{fetch::Failure{

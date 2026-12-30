@@ -30,6 +30,13 @@ namespace mov::app {
 /// A fetch under way: "Step 1 of 2 · 3 of 5 requests", or what it waits for in
 /// place of the count; "Starting" before its requests are known.
 [[nodiscard]] QString progress_words(const FetchProgress& progress);
+/// "Not refreshed: Couldn't reach NOAA CO-OPS": the data from before are shown
+/// still, for `why`.
+[[nodiscard]] QString not_refreshed_words(const QString& why);
+/// Why a project station's data are not asked for: "The data come from a file".
+[[nodiscard]] QString data_from_a_file();
+/// Why data can't be refreshed now: they are being fetched already.
+[[nodiscard]] QString data_on_their_way();
 /// A fetch without a sign of life for SelectionFetch::stall_timeout.
 [[nodiscard]] Message stalled_words(const QString& provider);
 /// A query the station cannot answer (never sent).

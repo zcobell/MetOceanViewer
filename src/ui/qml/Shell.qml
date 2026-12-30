@@ -80,6 +80,7 @@ Item {
     readonly property ShellActions actions: ShellActions {
         canOpenExport: shell.exportOffered && !shell.choosingExportFile
         canCompare: shell.appState.comparePanel.count > 0
+        canRefresh: details.visible && shell.cardShown.refreshNote === ""
     }
     // Main.qml's save dialog for an export is open: another cannot start.
     property bool choosingExportFile: false
@@ -126,6 +127,8 @@ Item {
     // Add data's file chooser: Main.qml opens the platform's, whose files
     // go to AppState.addData.
     signal addFilesRequested
+    // The same for the station file of a run, which goes to addData.run.
+    signal stationFileRequested
     // The export's save dialog, on `file` and with `nameFilter`: Main.qml opens
     // the platform's (ExportFileDialog).
     signal saveFileRequested(file: url, nameFilter: string)
@@ -196,6 +199,13 @@ Item {
 
         function onTriggered() {
             shell.appState.comparePanel.comparing = true;
+        }
+    }
+    Connections {
+        target: shell.actions.refresh
+
+        function onTriggered() {
+            shell.cardShown.refresh();
         }
     }
     Connections {
@@ -412,6 +422,7 @@ Item {
         favorites: shell.appState.favorites
         exportOffered: shell.exportOffered
         expandOffered: shell.cardShown.hasChart
+        refreshNote: shell.cardShown.refreshNote
         plotsHeight: details.comparing ? compareContent.plotsHeight : detailsPanel.plotsHeight
         focusFallback: shell.focusFallback
         // Compare has no one item to act on: its button has it, as when what the
@@ -419,6 +430,7 @@ Item {
         contentFocus: details.comparing ? details.modeButton : detailsPanel.mainItem
         onExpandRequested: expandedChart.open()
         onExportRequested: shell.openExport()
+        onRefreshRequested: shell.cardShown.refresh()
         onClearCompareRequested: byKeyboard => compareContent.clear(byKeyboard)
         pinned: [
             QueryBar {
@@ -550,6 +562,7 @@ Item {
 
         addData: shell.appState.addData
         onAddMoreRequested: shell.addFilesRequested()
+        onStationFileRequested: shell.stationFileRequested()
     }
 
     // Drops land anywhere, over any card or dialog: in the popups' overlay.

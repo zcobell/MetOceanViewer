@@ -361,6 +361,18 @@ std::optional<core::Epsg> parse_crs(double value) {
   });
 }
 
+// v4 stored its Qt::PenStyle, and drew any number but these solid.
+std::optional<LineStyle> parse_line_style(double value) {
+  constexpr double dash = 2.0;
+  constexpr double dash_dot = 3.0;
+  constexpr double dash_dot_dot = 4.0;
+  if (value == dash) {
+    return LineStyle::long_dashes;
+  }
+  return value == dash_dot or value == dash_dot_dot ? LineStyle::dotted
+                                                    : LineStyle::solid;
+}
+
 // ---- the kind of file ------------------------------------------------------
 
 // The numbers v4 gave its kinds (docs/legacy-formats.md 10.5): 3.0.0 and
@@ -431,6 +443,7 @@ struct RowColumns {
   Numbers y_shifts;
   Numbers x_shifts;
   Numbers shown;
+  Numbers line_styles;
   Texts dflow_variables;
   Numbers layers;
 };
@@ -451,6 +464,7 @@ RowColumns read_columns(Variables& in, std::vector<std::string> files) {
       .y_shifts = in.row_numbers("timeseries_yshift"),
       .x_shifts = in.row_numbers("timeseries_xshift"),
       .shown = in.row_numbers("timeseries_checkState"),
+      .line_styles = in.row_numbers("timeseries_linestyle"),
       .dflow_variables = in.row_texts("timeseries_dflowvar"),
       .layers = in.row_numbers("timeseries_layer"),
   };
@@ -561,6 +575,8 @@ std::expected<LegacyRow, RowFault> make_row(const RowColumns& columns,
               .number(LegacySetting::shown, columns.shown,
                       [](double value) { return std::optional{value == 1.0}; })
               .value_or(true),
+      .line_style = settings.number(LegacySetting::line_style,
+                                    columns.line_styles, parse_line_style),
       .dflow = dflow_choice(columns, settings),
       .unusable = {}};
   out.unusable = std::move(settings).take();
@@ -618,17 +634,9 @@ LegacyNotImported read_not_imported(Variables& in) {
   const Texts x_label = in.one_text("timeseries_xlabel");
   const Texts y_label = in.one_text("timeseries_ylabel");
   const Numbers auto_y = in.one_number("timeseries_autoy");
-  const Numbers line_styles = in.row_numbers("timeseries_linestyle");
-  const auto* const styles = values_of(line_styles);
-  // v4's 1 is solid; a style that was never written says nothing.
-  const auto is_other = [](const core::Sample& style) {
-    return style.value().value_or(1.0) != 1.0;
-  };
   return {.title = has_text(title),
           .axis_labels = has_text(x_label) or has_text(y_label),
-          .y_range = is_off(auto_y).value_or(false),
-          .line_styles =
-              styles != nullptr and std::ranges::any_of(*styles, is_other)};
+          .y_range = is_off(auto_y).value_or(false)};
 }
 
 // ---- the session -----------------------------------------------------------

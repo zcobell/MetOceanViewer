@@ -19,6 +19,7 @@
 #include "mov/core/geo.hpp"
 #include "mov/io/projection.hpp"
 #include "mov/io/warning.hpp"
+#include "mov/test/must.hpp"
 #include "mov/test/scratch_dir.hpp"
 
 namespace {
@@ -510,4 +511,48 @@ TEST_CASE("MOV_PROJ_DATA overrides the directory the application set",
   // An empty variable is no variable.
   const ScopedEnv blank{"MOV_PROJ_DATA", std::string{}};
   CHECK(Projector::make(epsg(26915)).has_value());
+}
+
+TEST_CASE("a CRS has a name", "[io][projection]") {
+  configure_test_database();
+  using mov::io::CrsInfo;
+  using mov::io::CrsKind;
+  const auto info = [](int code) { return mov::io::crs_info(epsg(code)); };
+  CHECK(info(4326) == CrsInfo{.name = "WGS 84", .kind = CrsKind::geographic});
+  const CrsInfo utm = info(26916).value();
+  CHECK(utm.name == "NAD83 / UTM zone 16N");
+  CHECK(utm.kind == CrsKind::projected);
+  CHECK(info(5703).error().code == ProjectionErrc::unknown_crs);  // vertical
+  CHECK(info(99999).error().code == ProjectionErrc::unknown_crs);
+}
+
+TEST_CASE("a CRS has an area that it is for", "[io][projection]") {
+  configure_test_database();
+  using mov::io::AreaOfUse;
+  // Whether the area of `code` holds the place where it puts `at`.
+  const auto holds = [](int code, mov::core::Xy at) {
+    const AreaOfUse area =
+        mov::test::must(mov::io::crs_info(epsg(code)).value().area);
+    return area.contains(
+        Projector::make(epsg(code)).value().to_location(at).value());
+  };
+  // Pensacola in UTM zone 16N.
+  constexpr mov::core::Xy pensacola{.x = 478214.0, .y = 3363906.0};
+  CHECK(holds(26916, pensacola));
+  // Read as a State Plane zone, Florida North in US feet, it is elsewhere.
+  CHECK_FALSE(holds(2238, pensacola));
+  // Another zone, or the other hemisphere, puts it in its own strip: the area
+  // cannot tell those.
+  CHECK(holds(26919, pensacola));
+  CHECK(holds(32716, pensacola));
+
+  constexpr AreaOfUse fiji{
+      .west = 177.0, .south = -20.0, .east = -178.0, .north = -12.0};
+  const auto place = [](double lat, double lon) {
+    return mov::core::Location::make({.lat = lat, .lon = lon}).value();
+  };
+  CHECK(fiji.contains(place(-17.0, 179.0)));
+  CHECK(fiji.contains(place(-17.0, -179.0)));
+  CHECK_FALSE(fiji.contains(place(-17.0, 0.0)));
+  CHECK_FALSE(fiji.contains(place(-30.0, 179.0)));
 }

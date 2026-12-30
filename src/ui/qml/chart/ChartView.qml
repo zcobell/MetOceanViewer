@@ -78,7 +78,8 @@ Item {
             minValueSpacingPx: Tokens.chartValueSpacing,
             zoomPillPx: view.headingOutside ? Tokens.chartPillRoom : 0,
             nowLabelPx: Tokens.chartNowRoom,
-            minDashedSwingPx: Tokens.chartMinDashedSwing,
+            observedLinePx: Tokens.chartLineWidth,
+            otherLinePx: Tokens.chartSecondaryLineWidth,
             overviewWidthPx: view.hasOverview ? view.plotWidth : 0
         })
 

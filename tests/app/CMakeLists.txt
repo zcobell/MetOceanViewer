@@ -17,6 +17,7 @@ mov_add_test(
         bench_compare_chart.cpp
         bench_displayed.cpp
         test_add_data.cpp
+        test_run_options.cpp
         test_app_services.cpp
         test_appearance.cpp
         test_catalog_refresher.cpp
@@ -93,8 +94,18 @@ mov_add_test(
         test_zone_offsets.cpp
     # mov_nc_fixtures: Add data's netCDF files of the kinds not read.
     LIBRARIES mov::app mov::test_manual_time mov::test_providers mov_nc_fixtures Qt6::Core
+    PARTS compare_data compare_announcer compare_chart station_fetch selection_fetch export details
 )
 mov_enforce_layer(mov_app_tests app)
+# In parts, side by side: as one test it took 260 s of a full run, some of it
+# waiting for the request gate's real spacing. An instrumented build takes
+# longer.
+get_target_property(app_tests mov_app_tests MOV_CTEST_NAMES)
+set(app_tests_timeout 200)
+if(MOV_ENABLE_COVERAGE OR MOV_ENABLE_SANITIZER_ADDRESS)
+    set(app_tests_timeout 600)
+endif()
+set_tests_properties(${app_tests} PROPERTIES TIMEOUT ${app_tests_timeout})
 
 # The startup cases (test_catalog_startup.cpp, hidden from the run above):
 # each loads the compiled-in snapshots, seconds apiece and several times
@@ -112,11 +123,6 @@ if(WIN32)
         PROPERTY ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
     )
 endif()
-
-# A few of its cases wait for the request gate's real spacing. Beside the other
-# tests, 260 s in a debug build, 290 s with ASan and UBSan, and more than 300 s
-# with coverage.
-set_tests_properties(mov_app_tests PROPERTIES TIMEOUT 600)
 
 # The hidden [stress] cases of the selection's fetch (test_selection_fetch.cpp;
 # docs/gui-design.md §8), as their own test, so they can be repeated alone:

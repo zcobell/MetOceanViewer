@@ -48,6 +48,7 @@
 #include "mov/test/time_zone.hpp"
 #include "mov/view/chart_span.hpp"
 #include "mov/view/compare.hpp"
+#include "mov/view/line_style.hpp"
 #include "mov/view/series_display.hpp"
 #include "mov/view/station_ref.hpp"
 #include "mov/view/viewport.hpp"
@@ -439,9 +440,11 @@ TEST_CASE("the same range fetched again leaves the window as it was",
   REQUIRE(rig.window() == zoomed);
   rig.time.advance(6min);
   rig.compare->refresh();
-  CHECK(rig.content().series().empty());
   rig.turn();
+  // The lines stay until the newer ones are here.
+  CHECK(rig.content().series().size() == 2);
   REQUIRE(rig.land());
+  CHECK(rig.content().series().size() == 2);
   CHECK(rig.window() == zoomed);
   CHECK(panel.keyed() == keyed);
 
@@ -466,13 +469,16 @@ TEST_CASE("the keyboard's crosshair waits for a line that is shown",
   panel.stepCursor(1);
   const core::Time keyed = must(panel.keyed());
 
-  // Fetched again, and the hidden one is there first.
+  // On another datum, which only the gauge has: the hidden one stays.
   late = true;
-  rig.time.advance(6min);
-  rig.compare->refresh();
+  rig.layers.install<Coops>(
+      mov::test::app::layer_of<Coops>(mov::test::app::catalog_of<Coops>(
+          mov::test::app::catalog_text("noaa_coops", R"(
+{"id": "8729840", "name": "Pensacola", "lon": -87.2112, "lat": 30.4044,
+ "coops": {"observed": ["six_minute"], "datums_offered": ["MLLW"],
+           "datums": {"MLLW": -0.188}}})"))));
   rig.turn();
-  REQUIRE(
-      mov::test::drive_until([&] { return rig.shows<Drawn>(hidden); }, 30s));
+  REQUIRE(rig.shows<Drawn>(hidden));
   REQUIRE(rig.content().series().size() == 1);
   REQUIRE(rig.shown().isEmpty());
   rig.turn();
@@ -566,6 +572,33 @@ TEST_CASE("files' stations alone show all their data, beside a gauge its range",
     CHECK(rig.content().span() == own);
     CHECK(must(rig.chart->viewport()).at_full_span());
   }
+}
+
+TEST_CASE("a layer's line style is its member's line's, in the same window",
+          "[app][compare_chart]") {
+  Rig rig{answer};
+  const view::StationRef file = view::ProjectStationRef{
+      .layer = mov::test::app::add_table(rig.projects,
+                                         mov::test::app::run_of_five_days(),
+                                         QStringLiteral("run")),
+      .station = 0};
+  rig.landed(file);
+  const core::TimeRange zoomed = rig.zoom();
+  const std::size_t sent = rig.sent();
+  const ChartSeries before = rig.content().series()[0];
+  CHECK(app::pattern_of(before) == view::LinePattern::solid);
+  const int contents = rig.contents;
+  rig.projects.setLineStyle(0, 1);
+  CHECK(rig.contents == contents + 1);
+  const ChartSeries& after = rig.content().series()[0];
+  CHECK(app::pattern_of(after) == view::LinePattern::long_dashes);
+  // The same line otherwise: its data, letter, color and name.
+  CHECK(after.series == before.series);
+  CHECK(after.color == before.color);
+  CHECK(after.label == before.label);
+  CHECK(after.debut == before.debut);
+  CHECK(rig.window() == zoomed);
+  CHECK(rig.sent() == sent);
 }
 
 // ---- The zone ----
@@ -815,13 +848,13 @@ TEST_CASE("a member hidden in the set has a hidden line",
   CHECK(rig.contents == 3);
 }
 
-TEST_CASE("a member hidden while a refresh clears the chart stays hidden",
+TEST_CASE("a member hidden during a refresh stays hidden",
           "[app][compare_chart]") {
   Rig rig{answer};
   const MemberId a = rig.landed(pensacola());
   rig.time.advance(1h);
   rig.compare->refresh();
-  REQUIRE(rig.content().series().empty());
+  REQUIRE(rig.content().series().size() == 1);
   rig.set.set_shown(a, false);
   rig.turn();
   REQUIRE(rig.land());

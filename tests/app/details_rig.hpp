@@ -68,10 +68,13 @@ struct DetailsRig {
     selection.select(station);
     time.advance(0ms);
   }
-  /// Runs the loop until Details leaves Loading.
+  /// Runs the loop until Details waits for no data.
   [[nodiscard]] bool settle() {
     return mov::test::drive_until(
-        [this] { return details.kind() != mov::app::Details::Kind::Loading; },
+        [this] {
+          return details.kind() != mov::app::Details::Kind::Loading and
+                 not details.refreshing();
+        },
         30s);
   }
   [[nodiscard]] std::size_t sent() const { return fake.log->requests.size(); }

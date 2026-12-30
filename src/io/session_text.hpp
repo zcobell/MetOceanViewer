@@ -31,6 +31,7 @@
 #include "mov/core/unit_system.hpp"
 #include "mov/io/detail/station_catalog_text.hpp"
 #include "mov/io/file_type.hpp"
+#include "mov/io/line_style.hpp"
 #include "mov/io/session.hpp"
 
 namespace mov::io::detail::session {
@@ -48,6 +49,11 @@ inline constexpr std::array role_tokens{
     TokenRow<SessionRole>{.value = SessionRole::model, .token = "model"},
     TokenRow<SessionRole>{.value = SessionRole::observations,
                           .token = "observations"}};
+inline constexpr std::array line_tokens{
+    TokenRow<LineStyle>{.value = LineStyle::solid, .token = "solid"},
+    TokenRow<LineStyle>{.value = LineStyle::long_dashes,
+                        .token = "long_dashes"},
+    TokenRow<LineStyle>{.value = LineStyle::dotted, .token = "dotted"}};
 inline constexpr std::array datum_by_tokens{
     TokenRow<DatumPickedBy>{.value = DatumPickedBy::by_default,
                             .token = "default"},
@@ -79,6 +85,7 @@ inline constexpr std::array answer_role_tokens{
 
 static_assert(catalog::in_enumerator_order(unit_tokens) and
               catalog::in_enumerator_order(role_tokens) and
+              catalog::in_enumerator_order(line_tokens) and
               catalog::in_enumerator_order(datum_by_tokens) and
               catalog::in_enumerator_order(mark_unit_tokens) and
               catalog::in_enumerator_order(intercept_tokens) and

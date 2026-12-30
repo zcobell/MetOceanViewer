@@ -39,6 +39,7 @@
 #include "mov/test/pointer.hpp"
 #include "mov/test/qt_drive.hpp"
 #include "mov/view/compare_slot.hpp"
+#include "mov/view/line_style.hpp"
 
 namespace app = mov::app;
 namespace chart = mov::test::chart;
@@ -228,6 +229,30 @@ TEST_CASE("A hover puts the crosshair through every pane, with the readout",
   CHECK_FALSE(rig.surface().cursor().shown);
   CHECK(rig.all("crosshairLine").isEmpty());
   CHECK(rig.all("readoutCard").isEmpty());
+}
+
+TEST_CASE("The readout's marks have the pattern of a layer's lines",
+          "[ui][chart_view]") {
+  struct Case {
+    mov::view::LineStyle style;
+    int bars;
+    double width;
+  };
+  const Case c = GENERATE(Case{mov::view::LineStyle::solid, 1, 12.0},
+                          Case{mov::view::LineStyle::long_dashes, 2, 10.0},
+                          Case{mov::view::LineStyle::dotted, 6, 2.0});
+  ChartViewRig rig{whole_gauge().with_line(c.style)};
+  hover(rig, 0.25, 0.5);
+  const auto rows = rig.all("readoutRow");
+  REQUIRE(rows.size() == 3);
+  const auto marks = ChartViewRig::all(*rows[0], "swatchBar");
+  CHECK(marks.size() == c.bars);
+  REQUIRE_FALSE(marks.isEmpty());
+  CHECK(marks.front()->width() == c.width);
+  // Predicted keeps its short dashes, which no style is.
+  const auto predicted = ChartViewRig::all(*rows[1], "swatchBar");
+  CHECK(predicted.size() == 2);
+  CHECK(predicted.front()->width() == 5.0);
 }
 
 TEST_CASE("A hover never draws the lines again", "[ui][chart_view]") {

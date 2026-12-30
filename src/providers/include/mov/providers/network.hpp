@@ -36,6 +36,13 @@ struct NetworkAccess;
 template <class V>
 using Result = std::expected<fetch::Fetched<V>, fetch::Failure>;
 
+/// What a fetch does with the results of before, which the Network keeps.
+enum class CacheUse : std::uint8_t {
+  read,  ///< takes the one of its request, and sends nothing
+  /// Always sends, and replaces that one; when it fails, the older one stays
+  renew,
+};
+
 /// How one fetch runs: the app's interactive fetches are strict with no
 /// timeout (the user cancels, and app::SelectionFetch stops a fetch after
 /// 120 s without progress: docs/gui-design.md §4.3); the CLI's `--partial`
@@ -49,6 +56,7 @@ struct FetchOptions {
   std::optional<std::chrono::milliseconds> timeout = std::nullopt;
   /// The Network's (NetworkOptions::retry) when absent.
   std::optional<fetch::RetryPolicy> retry = std::nullopt;
+  CacheUse cache = CacheUse::read;
 };
 
 struct NetworkOptions {

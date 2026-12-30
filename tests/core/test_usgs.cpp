@@ -6,6 +6,7 @@
 #include <concepts>
 #include <expected>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
@@ -18,6 +19,7 @@
 #include "mov/core/quantity.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/time.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/core/units.hpp"
 #include "mov/core/windows.hpp"
 
@@ -482,6 +484,26 @@ TEST_CASE("resolution by id takes that epoch over the whole range",
         usgs::resolve(continuous(by_parameter("00060")), river()));
 }
 
+TEST_CASE("a series is asked for its days and one more at each end",
+          "[core][usgs]") {
+  const auto range = [](std::chrono::sys_days first,
+                        std::chrono::sys_days end) {
+    return mov::core::TimeRange::make(first, end).value();
+  };
+  const mov::core::ValidRange days =
+      mov::core::ValidRange::make(
+          {.first = day(2020, 1, 10), .last = day(2020, 1, 20)})
+          .value();
+  CHECK((usgs::sub_range(days, range(day(2020, 1, 1), day(2020, 2, 1))) ==
+         range(day(2020, 1, 9), day(2020, 1, 22))));
+  CHECK((usgs::sub_range(days, range(day(2020, 1, 1), day(2020, 1, 9))) ==
+         std::nullopt));
+  CHECK((usgs::sub_range(days, range(day(2020, 1, 22), day(2020, 2, 1))) ==
+         std::nullopt));
+  const auto always = range(day(1950, 1, 1), day(2050, 1, 1));
+  CHECK((usgs::sub_range(mov::core::ValidRange{}, always) == always));
+}
+
 TEST_CASE("the map shows the group whose data reach latest", "[core][usgs]") {
   const auto instantaneous = StatisticId::instantaneous();
   // Headwater ended in 2025, Tailwater is ongoing, the lock chamber has no
@@ -513,6 +535,19 @@ TEST_CASE("the map shows the group whose data reach latest", "[core][usgs]") {
         usgs::key_of(*tie.find(series_id('c'))));
   CHECK_FALSE(
       usgs::map_default(lock, parameter("00060"), instantaneous).has_value());
+  // The others follow, by how late theirs reach.
+  const auto ids_of = [&](const SeriesSet& site) {
+    return mov::core::to_vector(
+        usgs::keys_by_reach(site, parameter("00065"), instantaneous) |
+        std::views::transform([&site](const usgs::SeriesKey& key) {
+          return site.epochs(key).front().id;
+        }));
+  };
+  CHECK(ids_of(lock) ==
+        std::vector{series_id('b'), series_id('a'), series_id('c')});
+  CHECK(ids_of(ended) ==
+        std::vector{series_id('a'), series_id('c'), series_id('b')});
+  CHECK(ids_of(SeriesSet{}).empty());
   CHECK_FALSE(usgs::map_default(SeriesSet{}, parameter("00065"), instantaneous)
                   .has_value());
 }

@@ -42,12 +42,11 @@
 #include "mov/view/series_display.hpp"
 #include "mov/view/shift_example.hpp"
 #include "mov/view/station_settings.hpp"
+#include "mov/view/time_amount.hpp"
 
 namespace mov::app {
 
 namespace {
-
-constexpr double ms_per_hour = 3'600'000.0;
 
 /// The number the user typed, in their locale or with a decimal point; 0 for
 /// nothing. nullopt for what is no number.
@@ -93,11 +92,14 @@ constexpr double ms_per_hour = 3'600'000.0;
                     shift);
 }
 
-/// A field's text of an amount: "+0.12", "0".
+/// A field's text of an amount: "+0.12", "0". Without group separators, which
+/// number_in does not take.
 [[nodiscard]] QString amount_text(double amount) {
+  QLocale locale;
+  locale.setNumberOptions(QLocale::OmitGroupSeparator);
   return amount == 0.0
              ? QStringLiteral("0")
-             : layer_words::signed_amount(QLocale{}, amount, std::nullopt);
+             : layer_words::signed_amount(locale, amount, std::nullopt);
 }
 
 }  // namespace
@@ -148,11 +150,13 @@ ShiftForm::Draft ShiftForm::draft_of(const StationLayer& stations,
       .onto = rebase != nullptr ? std::optional{rebase->onto} : std::nullopt};
 }
 
-QString ShiftForm::hours_of(const StationLayer& stations) {
+ShiftForm::LaterDraft ShiftForm::later_draft_of(const StationLayer& stations) {
   const auto later = stations.set().series.later();
-  return later == std::chrono::milliseconds{0}
-             ? QString{}
-             : amount_text(static_cast<double>(later.count()) / ms_per_hour);
+  if (later == std::chrono::milliseconds{0}) {
+    return {};
+  }
+  const view::TimeAmount told = view::amount_of(later);
+  return {.amount = amount_text(told.count), .unit = told.unit};
 }
 
 void ShiftForm::open(const LayerKey& layer) {
@@ -165,14 +169,14 @@ void ShiftForm::open(const LayerKey& layer) {
       std::views::iota(std::size_t{0}, stations.set().series.columns().size()) |
       std::views::transform(
           [&](std::size_t k) { return draft_of(stations, k); }));
-  hours_ = hours_of(stations);
+  later_ = later_draft_of(stations);
   Q_EMIT changed();
 }
 
 void ShiftForm::close() {
   edited_.close();
   drafts_.clear();
-  hours_.clear();
+  later_ = {};
   Q_EMIT changed();
 }
 
@@ -251,11 +255,31 @@ QString ShiftForm::amountUnit() const {
   return meta.unit() ? to_qstring(core::symbol(*meta.unit())) : QString{};
 }
 
-void ShiftForm::setHours(const QString& text) {
-  if (hours_ != text) {
-    hours_ = text;
+void ShiftForm::setLater(const QString& text) {
+  if (later_.amount != text) {
+    later_.amount = text;
     Q_EMIT changed();
   }
+}
+
+void ShiftForm::setLaterUnit(int index) {
+  if (index < 0 or
+      static_cast<std::size_t>(index) >= view::time_unit_table.size()) {
+    return;
+  }
+  const view::TimeUnit chosen =
+      view::time_unit_table[static_cast<std::size_t>(index)].unit;
+  if (later_.unit != chosen) {
+    later_.unit = chosen;
+    Q_EMIT changed();
+  }
+}
+
+QStringList ShiftForm::laterUnitNames() {
+  return to_list(view::time_unit_table |
+                 std::views::transform([](const view::TimeUnitInfo& unit) {
+                   return to_qstring(unit.symbol);
+                 }));
 }
 
 QString ShiftForm::datumNow() const {
@@ -380,15 +404,16 @@ std::expected<std::optional<core::ColumnShift>, QString> ShiftForm::shift_of(
 
 std::expected<std::chrono::milliseconds, QString> ShiftForm::later_of(
     const StationLayer& stations) const {
-  if (hours_ == hours_of(stations)) {
+  if (later_ == later_draft_of(stations)) {
     return stations.set().series.later();
   }
-  const std::optional<double> hours = number_in(hours_);
-  if (not hours) {
+  const std::optional<double> amount = number_in(later_.amount);
+  if (not amount) {
     return std::unexpected{
-        QStringLiteral("Enter the hours as a number, such as 1 or -0.5.")};
+        QStringLiteral("Enter how much later as a number, such as 1 or -0.5.")};
   }
-  const double ms = *hours * ms_per_hour;
+  const double ms =
+      *amount * static_cast<double>(view::info(later_.unit).length.count());
   // Beyond it make refuses; the conversion below needs it.
   constexpr auto most = static_cast<double>(core::max_abs_time_ms);
   if (std::abs(ms) > most) {

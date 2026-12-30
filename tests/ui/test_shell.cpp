@@ -216,17 +216,18 @@ TEST_CASE("Tab goes through the shell in reading order", "[ui][shell]") {
 
   SECTION("the Details frame comes after the panel") {
     select_a_station(rig);
-    const QStringList names = tab_through(rig.harness, count + 5);
-    // Its header: the favorite star, Compare, then Close (Export and Expand
-    // wait for a chart).
+    const QStringList names = tab_through(rig.harness, count + 6);
+    // Its header: the favorite star, Compare, Refresh, which says what it waits
+    // for, then Close (Export and Expand wait for a chart).
     const auto details_at = order.indexOf(QStringLiteral("Add data…")) + 1;
     CHECK(names.at(details_at) == QStringLiteral("Favorite"));
     CHECK(names.at(details_at + 1) == QStringLiteral("Compare"));
-    CHECK(names.at(details_at + 2) == QStringLiteral("Close details"));
+    CHECK(names.at(details_at + 2) == QStringLiteral("Refresh"));
+    CHECK(names.at(details_at + 3) == QStringLiteral("Close details"));
     // Then the Details bar (decision 118): Parameter, then Range (no
     // Datum before the CO-OPS list names the station's products).
-    CHECK(names.at(details_at + 3).startsWith(QStringLiteral("Parameter")));
-    CHECK(names.at(details_at + 4).startsWith(QStringLiteral("Range")));
+    CHECK(names.at(details_at + 4).startsWith(QStringLiteral("Parameter")));
+    CHECK(names.at(details_at + 5).startsWith(QStringLiteral("Range")));
   }
 
   SECTION("the toasts come last") {
@@ -264,7 +265,7 @@ TEST_CASE("The shell's accessibility tree", "[ui][shell]") {
           "    Button \"Hide panel\"\n"
           "    Heading \"Projects\"\n"
           "    StaticText \"Bring your own data\"\n"
-          "    StaticText \"Station netCDF and IMEDS files. Drop them here or "
+          "    StaticText \"Observations or model output. Drop files here or "
           "anywhere on the map.\"\n"
           "    Heading \"Observation networks\"\n"
           "    StaticText \"3 networks\"\n"
@@ -292,7 +293,7 @@ TEST_CASE("The shell's accessibility tree", "[ui][shell]") {
           search_keys +
           ". Its data loads in the Details panel.\"\n"
           "    StaticText \"Add your data\"\n"
-          "    StaticText \"Station netCDF and IMEDS files. Drop them on the "
+          "    StaticText \"Observations or model output. Drop files on the "
           "map, or use Add data in the Data panel.\"\n"
           "    StaticText \"" +
           app +

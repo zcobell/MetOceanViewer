@@ -178,7 +178,7 @@ std::vector<ChartListModel::Row> LetterListModel::rows(
 
 ReadoutListModel::ReadoutListModel(QObject* parent)
     : ChartListModel{
-          {"label", "seriesColor", "predicted", "seriesVisible", "drawn",
+          {"label", "seriesColor", "linePattern", "seriesVisible", "drawn",
            "valueState", "valueText", "dotShown", "dotPane", "dotX", "dotY"},
           parent} {}
 
@@ -207,12 +207,12 @@ std::vector<ChartListModel::Row> ReadoutListModel::rows(
         const ReadoutRow& r = readout[i];
         const ReadoutDot dot =
             r.dot.value_or(ReadoutDot{.pane = 0, .x = 0.0, .y = 0.0});
-        return Row{
-            .key = i,
-            .cells = {r.label, QVariant::fromValue(r.color), r.predicted,
-                      r.visible, r.drawn, static_cast<int>(state_of(r.state)),
-                      r.text, r.dot.has_value(), static_cast<int>(dot.pane),
-                      dot.x, dot.y}};
+        return Row{.key = i,
+                   .cells = {r.label, QVariant::fromValue(r.color),
+                             static_cast<int>(r.pattern), r.visible, r.drawn,
+                             static_cast<int>(state_of(r.state)), r.text,
+                             r.dot.has_value(), static_cast<int>(dot.pane),
+                             dot.x, dot.y}};
       }));
 }
 

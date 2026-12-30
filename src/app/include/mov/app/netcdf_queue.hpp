@@ -5,8 +5,9 @@
 
 // Every netCDF call of the app, one at a time on a thread of its own
 // (docs/gui-design.md §3.4): netCDF-C is not thread-safe
-// (mov/io/netcdf/file.hpp). File detection goes ahead of reads (Add data,
-// §4.9). A SerialQueue that cancels what is left when it is destroyed.
+// (mov/io/netcdf/file.hpp). File detection and the looks into a file that is
+// being added go ahead of reads (Add data, §4.9). A SerialQueue that cancels
+// what is left when it is destroyed.
 
 #include <chrono>
 #include <concepts>
@@ -75,14 +76,15 @@ class NetcdfQueue {
   /// future cancelled.
   template <QueuedReader R>
   [[nodiscard]] auto read(R reader, io::ReadLimits limits = {}) {
-    using V = typename detail::ReaderValue<
-        std::invoke_result_t<R&, const io::ReadContext&>>::type;
-    return post<V>(
-        providers::SerialQueue::Priority::normal,
-        [reader = std::move(reader),
-         limits](const core::StopToken& stop) mutable {
-          return reader(io::ReadContext{.limits = limits, .stop = stop});
-        });
+    return post_reader(providers::SerialQueue::Priority::normal,
+                       std::move(reader), limits);
+  }
+  /// The same with the detections, ahead of every read not yet running: for a
+  /// look into a file that somebody waits for.
+  template <QueuedReader R>
+  [[nodiscard]] auto look(R reader, io::ReadLimits limits = {}) {
+    return post_reader(providers::SerialQueue::Priority::high,
+                       std::move(reader), limits);
   }
 
   /// io::write_station_netcdf of `table` (never null) to `file` on the queue,
@@ -103,6 +105,17 @@ class NetcdfQueue {
   void cancel_all() { queue_.cancel_all(); }
 
  private:
+  template <QueuedReader R>
+  [[nodiscard]] auto post_reader(providers::SerialQueue::Priority priority,
+                                 R reader, io::ReadLimits limits) {
+    using V = typename detail::ReaderValue<
+        std::invoke_result_t<R&, const io::ReadContext&>>::type;
+    return post<V>(priority, [reader = std::move(reader),
+                              limits](const core::StopToken& stop) mutable {
+      return reader(io::ReadContext{.limits = limits, .stop = stop});
+    });
+  }
+
   /// Runs `task` (StopToken -> expected<V, io::Error>) on the queue with
   /// `priority`, its error or throw as a ReadError.
   template <class V, class Task>

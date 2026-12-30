@@ -44,6 +44,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <initializer_list>
@@ -57,6 +58,7 @@
 #include <vector>
 
 #include "../app/chart_test_support.hpp"
+#include "../app/project_layer_fixtures.hpp"
 #include "control_checklist.hpp"
 #include "maplibre_provider.hpp"
 #include "mov/app/add_data.hpp"
@@ -94,6 +96,7 @@
 #include "mov/core/quantity.hpp"
 #include "mov/core/sample.hpp"
 #include "mov/core/station.hpp"
+#include "mov/core/station_table.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/units.hpp"
 #include "mov/fetch/policy.hpp"
@@ -114,6 +117,7 @@
 #include "mov/ui/renderer.hpp"
 #include "mov/view/basemap.hpp"
 #include "mov/view/frosting.hpp"
+#include "mov/view/layer_id.hpp"
 #include "mov/view/ndbc_column_menu.hpp"
 #include "mov/view/series_display.hpp"
 #include "mov/view/station_ref.hpp"
@@ -1997,6 +2001,83 @@ TEST_CASE("Screenshots of the compared stations",
   shoot_all("compare-cleared");
 }
 
+// Saves, as above, a Refresh in Details and in Compare mode, each also at
+// 960 × 600 with "-small", {light,dark}:
+// - refresh-details, refresh-compare: under way, over the data from before;
+// - refresh-details-vain, refresh-compare-vain: it brought nothing.
+TEST_CASE("Screenshots of a refresh", "[screenshot][chart_window][compare]") {
+  enum class Then : std::uint8_t { answers, hangs, refuses };
+  auto then = std::make_shared<Then>(Then::answers);
+  PictureRig rig{[then, recorded = ComparedAnswers{}](
+                     const mov::test::providers::HttpRequest& r) {
+                   switch (*then) {
+                     case Then::hangs:
+                       return mov::test::providers::hang(r);
+                     case Then::refuses:
+                       return mov::test::providers::json("no", 403);
+                     case Then::answers:
+                       break;
+                   }
+                   return recorded(r);
+                 },
+                 mov::test::ui::gauge_time};
+  mov::app::AppState& state = rig.state();
+  using Theme = mov::app::Appearance::Theme;
+  const auto shoot_all = [&](const std::string& name) {
+    const auto shot = [&](const std::string& file) {
+      rig.shoot((file + ".png").c_str(), cards_quiet);
+    };
+    rig.window().resize(1280, 800);
+    shot(name + "-light");
+    rig.window().resize(960, 600);
+    shot(name + "-small-light");
+    rig.set_theme(Theme::Dark);
+    shot(name + "-small-dark");
+    rig.window().resize(1280, 800);
+    shot(name + "-dark");
+    rig.set_theme(Theme::Light);
+  };
+  const auto until = [](const auto& done) {
+    REQUIRE(mov::test::drive_until(done, 30s));
+  };
+  state.query()->chooseRange(last_3_days);
+  rig.select(coops("8729840"));
+  mov::app::Details& details = *state.details();
+
+  *then = Then::hangs;
+  details.refresh();
+  until([&] { return details.progressKnown(); });
+  shoot_all("refresh-details");
+  details.cancel();
+  *then = Then::refuses;
+  details.refresh();
+  until([&] { return not details.notRefreshed().isEmpty(); });
+  shoot_all("refresh-details-vain");
+
+  *then = Then::answers;
+  mov::app::ComparePanel& panel = *state.comparePanel();
+  for (const char* const station : {"8729840", "8735180", "8729108"}) {
+    state.compare().set().add(coops(station));
+  }
+  panel.setComparing(true);
+  until([&] { return panel.allLoaded() and panel.hasChart(); });
+  *then = Then::hangs;
+  panel.refresh();
+  until([&] {
+    return panel.data(panel.index(0), mov::app::ComparePanel::DetailRole)
+        .toString()
+        .contains(u"requests");
+  });
+  shoot_all("refresh-compare");
+  for (int row = 0; row < panel.count(); ++row) {
+    panel.cancel(row);
+  }
+  *then = Then::refuses;
+  panel.refresh();
+  until([&] { return panel.loadedText().endsWith(u" not refreshed"); });
+  shoot_all("refresh-compare-vain");
+}
+
 // Saves, as above, the comparison over the window (docs/chart-design.md §7.2,
 // §7.3), of the recorded gauge and two made from it:
 // - expanded-compare-{light,dark}.png: overlaid;
@@ -2077,4 +2158,98 @@ TEST_CASE("Screenshots of the comparison over the window",
       QDir(QStringLiteral(MOV_SCREENSHOT_DIR))
           .filePath(QStringLiteral("export-compare-notes-file.png"))));
   REQUIRE(mov::test::drive_until([&] { return not exporter.busy(); }, 30s));
+}
+
+// For review: three runs whose lines are solid, in long dashes and dotted
+// (docs/chart-design.md §5.2), as line-styles-<where>-<light|dark>.png:
+// - details-<style>: a run in the Details card; details-<style>.pdf and
+//   -export.png: its exports, in print's light colors;
+// - compare, expanded: the three together, in the card and over the window;
+//   both again as high-contrast-<where>.
+// Hidden: 20 pictures; run it by name.
+TEST_CASE("Screenshots of the line styles",
+          "[.][screenshot][line-style-screenshot]") {
+  PictureRig rig{ComparedAnswers{}, mov::test::ui::gauge_time};
+  mov::app::AppState& state = rig.state();
+  mov::app::ProjectLayerListModel& projects = *state.projectLayers();
+  using Theme = mov::app::Appearance::Theme;
+  struct Run {
+    const char* name;
+    double later;
+    double higher;
+    const char* style;
+  };
+  constexpr std::array runs{
+      Run{.name = "Fine mesh", .later = 0.0, .higher = 0.0, .style = "solid"},
+      Run{.name = "Coarse mesh",
+          .later = 2.0,
+          .higher = -0.25,
+          .style = "long-dashes"},
+      Run{.name = "No waves",
+          .later = -1.5,
+          .higher = -0.55,
+          .style = "dotted"}};
+  std::vector<mov::view::StationRef> stations;
+  for (int row = 0; const Run& run : runs) {
+    const mov::view::LayerId layer = mov::test::app::add_table(
+        projects, mov::test::app::run_of_five_days(run.later, run.higher),
+        QString::fromLatin1(run.name));
+    projects.setModel(row, true);
+    projects.setLineStyle(row, row);
+    stations.emplace_back(
+        mov::view::ProjectStationRef{.layer = layer, .station = 0});
+    ++row;
+  }
+  const auto both = [&rig](const std::string& name) {
+    rig.shoot(("line-styles-" + name + "-light.png").c_str(), cards_quiet);
+    rig.set_theme(Theme::Dark);
+    rig.shoot(("line-styles-" + name + "-dark.png").c_str(), cards_quiet);
+    rig.set_theme(Theme::Light);
+  };
+  const auto exported = [&state](mov::app::Export::Scope scope,
+                                 const std::string& name) {
+    using mov::app::Export;
+    Export& exporter = *state.exporter();
+    for (const auto& [format, ending] :
+         {std::pair{Export::Format::Png, "-export.png"},
+          std::pair{Export::Format::Pdf, ".pdf"}}) {
+      REQUIRE_FALSE(exporter
+                        .propose(scope, format, Export::Series::Shown,
+                                 Export::Range::Window)
+                        .isEmpty());
+      exporter.saveTo(
+          QUrl::fromLocalFile(QDir(QStringLiteral(MOV_SCREENSHOT_DIR))
+                                  .filePath(QString::fromStdString(
+                                      "line-styles-" + name + ending))));
+      REQUIRE(mov::test::drive_until([&] { return not exporter.busy(); }, 30s));
+    }
+  };
+  for (std::size_t i = 0; i < runs.size(); ++i) {
+    rig.select(stations.at(i));
+    const std::string name = std::string{"details-"} + runs.at(i).style;
+    both(name);
+    exported(mov::app::Export::Scope::Station, name);
+  }
+  std::ranges::for_each(stations, [&state](const mov::view::StationRef& run) {
+    state.compare().set().add(run);
+  });
+  state.comparePanel()->setComparing(true);
+  const mov::app::Chart& chart = *state.comparePanel()->chart();
+  REQUIRE(mov::test::drive_until(
+      [&] { return chart.content().series().size() == runs.size(); }, 30s));
+  both("compare");
+  exported(mov::app::Export::Scope::Compare, "compare");
+  REQUIRE(rig.tokens().setProperty("highContrast", true));
+  both("high-contrast-compare");
+  REQUIRE(rig.tokens().setProperty("highContrast", false));
+  auto* const expand =
+      qobject_cast<QQuickItem*>(named(rig.window(), "expandButton"));
+  REQUIRE(expand != nullptr);
+  REQUIRE(QMetaObject::invokeMethod(expand, "click"));
+  REQUIRE(
+      mov::test::drive_until([&] { return chart.expanded()->active(); }, 5s));
+  rig.point_at(*chart.expanded(), 0.6);
+  both("expanded");
+  REQUIRE(rig.tokens().setProperty("highContrast", true));
+  both("high-contrast-expanded");
 }

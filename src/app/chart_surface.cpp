@@ -77,7 +77,7 @@ using core::Time;
         &geometry.time_labels.day_px, &geometry.time_labels.month_px,
         &geometry.min_value_spacing_px, &geometry.zoom_pill_px,
         &geometry.now_label_px, &geometry.overview_width_px,
-        &geometry.min_dashed_swing_px}) {
+        &geometry.observed_line_px, &geometry.other_line_px}) {
     *px = length_or_zero(*px);
   }
   std::ranges::transform(geometry.pane_heights_px,
@@ -103,7 +103,7 @@ using core::Time;
           .time_labels = geometry.time_labels,
           .min_value_spacing_px = geometry.min_value_spacing_px,
           .free_top_px = std::max(now_px, pill_px),
-          .min_dashed_swing_px = geometry.min_dashed_swing_px};
+          .line_widths = geometry.line_widths()};
 }
 
 /// Runs `work` and adds the time it took to `total`.
@@ -183,12 +183,12 @@ void ChartSurface::setGeometry(const SurfaceGeometry& geometry) {
   if (geometry_ == before) {
     return;
   }
-  invalidate({.drawing = true,
-              .overview =
-                  geometry_.overview_width_px != before.overview_width_px or
-                  geometry_.device_pixel_ratio != before.device_pixel_ratio or
-                  geometry_.time_labels != before.time_labels or
-                  geometry_.min_dashed_swing_px != before.min_dashed_swing_px});
+  invalidate(
+      {.drawing = true,
+       .overview = geometry_.overview_width_px != before.overview_width_px or
+                   geometry_.device_pixel_ratio != before.device_pixel_ratio or
+                   geometry_.time_labels != before.time_labels or
+                   geometry_.line_widths() != before.line_widths()});
 }
 
 TimeLabelPlaces ChartSurface::placeTimeLabels(
@@ -438,13 +438,12 @@ void ChartSurface::run_turn() {
       (geometry_.overview_width_px > 0.0 or not overview_.dates.empty() or
        not overview_.series.empty())) {
     next.overview = timed(costs_.overview, [&] {
-      return make_overview(
-          chart_->content(), chart_->visibility(),
-          {.width_px = geometry_.overview_width_px,
-           .device_pixel_ratio = geometry_.device_pixel_ratio,
-           .time_labels = geometry_.time_labels,
-           .min_dashed_swing_px = geometry_.min_dashed_swing_px},
-          QLocale{});
+      return make_overview(chart_->content(), chart_->visibility(),
+                           {.width_px = geometry_.overview_width_px,
+                            .device_pixel_ratio = geometry_.device_pixel_ratio,
+                            .time_labels = geometry_.time_labels,
+                            .line_widths = geometry_.line_widths()},
+                           QLocale{});
     });
     ++costs_.overviews;
   }

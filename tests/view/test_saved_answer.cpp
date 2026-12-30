@@ -112,6 +112,9 @@ TEST_CASE("a choice without menus carries its wish, there and back",
       view::SavedCoops{.station = pensacola(), .wish = std::nullopt},
       view::SavedUsgs{.station = river(), .series = by("00060", "Tailwater")},
       view::SavedUsgs{.station = river(), .series = std::nullopt},
+      view::SavedUsgs{.station = river(),
+                      .series = by("62620"),
+                      .datum_by = DatumBy::follows_run},
       view::NdbcChoice{.station = buoy(),
                        .column = view::NdbcColumn::wave_height},
       view::ProjectStation{.ref = {.layer = view::LayerId{2}, .station = 5}}};
@@ -249,6 +252,10 @@ TEST_CASE("the same question, whatever changes no request", "[view][saved]") {
     const view::SavedChoice stage =
         view::SavedUsgs{.station = river(), .series = by("00065")};
     CHECK(same(stage, stage));
+    // Who chose it changes no request.
+    CHECK(same(stage, view::SavedUsgs{.station = river(),
+                                      .series = by("00065"),
+                                      .datum_by = DatumBy::user}));
     CHECK_FALSE(same(
         stage, view::SavedUsgs{.station = river(), .series = by("00060")}));
     CHECK_FALSE(

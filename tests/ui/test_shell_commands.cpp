@@ -8,6 +8,7 @@
 // keyboard shortcuts list built from them.
 
 #include <QGuiApplication>
+#include <QKeySequence>
 #include <QMetaObject>
 #include <QObject>
 #include <QQmlListReference>
@@ -19,6 +20,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <functional>
 #include <map>
+#include <string>
 #include <utility>
 
 #include "control_checklist.hpp"
@@ -71,6 +73,12 @@ TEST_CASE("Each command has its keys, and only the built ones are enabled",
     bool enabled;
   };
   const std::map<QString, QObject*> commands = commands_of(actions_of(rig));
+  // The platform's own.
+  const std::string of_platform = QKeySequence{QKeySequence::Refresh}
+                                      .toString(QKeySequence::PortableText)
+                                      .toStdString();
+  REQUIRE_FALSE(of_platform.empty());
+  const char* const refresh_keys = of_platform.c_str();
   const auto cases = {
       Case{.name = "newSession", .keys = "Ctrl+N", .enabled = false},
       Case{.name = "openSession", .keys = "Ctrl+O", .enabled = false},
@@ -80,6 +88,7 @@ TEST_CASE("Each command has its keys, and only the built ones are enabled",
       Case{.name = "addData", .keys = "Ctrl+Shift+O", .enabled = true},
       Case{.name = "importLegacySession", .keys = "", .enabled = false},
       Case{.name = "compareStations", .keys = "", .enabled = false},
+      Case{.name = "refresh", .keys = refresh_keys, .enabled = false},
       Case{.name = "exportData", .keys = "", .enabled = false},
       Case{.name = "search", .keys = "Ctrl+K", .enabled = true},
       Case{.name = "settings", .keys = "Ctrl+,", .enabled = true},
@@ -155,6 +164,7 @@ TEST_CASE("ShellActions.all holds every command, in the brand menu's order",
                       QStringLiteral("addData"),
                       QStringLiteral("importLegacySession"),
                       QStringLiteral("compareStations"),
+                      QStringLiteral("refresh"),
                       QStringLiteral("exportData"),
                       QStringLiteral("search"),
                       QStringLiteral("settings"),
@@ -354,6 +364,7 @@ TEST_CASE("The brand menu holds the commands and runs them", "[ui][shell]") {
           "    MenuItem \"Add data…\"\n"
           "    MenuItem \"Import MetOceanViewer 4 session…\" disabled\n"
           "    MenuItem \"Compare stations\" disabled\n"
+          "    MenuItem \"Refresh\" disabled\n"
           "    MenuItem \"Export…\" disabled\n"
           "    Separator \"\"\n"
           "    MenuItem \"Settings\"\n"

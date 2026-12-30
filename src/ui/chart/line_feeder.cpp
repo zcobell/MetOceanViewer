@@ -116,7 +116,7 @@ void show(app::ChartListModel& model, std::vector<Row> rows) {
 
 LineListModel::LineListModel(QObject* parent)
     : ChartListModel{
-          {"polylines", "seriesColor", "observed", "dashed", "debut"},
+          {"polylines", "seriesColor", "observed", "linePattern", "debut"},
           parent} {}
 
 LineMarkerListModel::LineMarkerListModel(QObject* parent)
@@ -191,10 +191,11 @@ void LineFeeder::feed() {
         const QList<QList<QPointF>> seen = polylines(plot->axes, drawn->lines);
         if (not seen.isEmpty()) {
           count += static_cast<int>(seen.size());
-          lines.push_back({.key = static_cast<std::size_t>(s.index),
-                           .cells = {QVariant::fromValue(seen),
-                                     QVariant::fromValue(s.color), s.observed,
-                                     drawn->dashed, s.debut}});
+          lines.push_back(
+              {.key = static_cast<std::size_t>(s.index),
+               .cells = {QVariant::fromValue(seen),
+                         QVariant::fromValue(s.color), s.observed,
+                         static_cast<int>(drawn->pattern), s.debut}});
         }
         add_markers(markers, plot->axes, *drawn);
       }

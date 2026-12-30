@@ -105,10 +105,8 @@ PictureStyle picture_style(QQmlEngine& engine, PictureTheme theme) {
           .series_colors = colors(palette, "seriesColors"),
           .compare_slots = colors(palette, "compareSlots"),
           .letter = color(palette, "compareSlotText"),
-          .line_width = size("chartLineWidth"),
-          .secondary_line_width = size("chartSecondaryLineWidth"),
-          .dash = tokens.property("predictedDash").value<QList<double>>(),
-          .min_dashed_swing = size("chartMinDashedSwing"),
+          .line_widths = {.observed = size("chartLineWidth"),
+                          .other = size("chartSecondaryLineWidth")},
           .point_size = size("chartPointSize"),
           .rule_width = size("chartRuleWidth"),
           .now_width = size("nowLineWidth"),
@@ -194,7 +192,7 @@ app::ImagePage image_page(QQmlEngine& engine, view::ImageFormat format,
         .size = size,
         .max_height = max_height,
         .dpi = dpi,
-        .min_dashed_swing_px = style.min_dashed_swing,
+        .line_widths = style.line_widths,
         .text_size =
             [faces = style.faces, scale = dpi / app::logical_dpi](
                 const QString& text, app::PictureFont font) {

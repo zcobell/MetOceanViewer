@@ -47,7 +47,8 @@ using core::provider::Coops;
           .owner = owner,
           .color = color,
           .label = std::move(label),
-          .starts_visible = true};
+          .starts_visible = true,
+          .line = scenario.line};
 }
 
 }  // namespace

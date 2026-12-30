@@ -41,6 +41,7 @@ QtObject {
             "\ueaf3": "\udbba\udef3",
             "\ueb60": "\udbba\udf60",
             "\uef71": "\udbbb\udf71",
+            "\uefd6": "\udbbb\udfd6",
             "\uf083": "\udbbc\udc83",
             "\uf097": "\udbbc\udc97",
             "\uf09a": "\udbbc\udc9a",
@@ -81,6 +82,7 @@ QtObject {
     readonly property string language: "\uea07"
     readonly property string left_panel_close: "\uf717"
     readonly property string light_mode: "\ue518"
+    readonly property string line_style: "\ue919"
     readonly property string logout: "\ue9ba"
     readonly property string map: "\ue55b"
     readonly property string menu: "\ue5d2"
@@ -98,6 +100,7 @@ QtObject {
     readonly property string sailing: "\ue502"
     readonly property string save: "\ue161"
     readonly property string save_as: "\ueb60"
+    readonly property string schedule: "\uefd6"
     readonly property string search: "\uef7a"
     readonly property string settings: "\ue8b8"
     readonly property string show_chart: "\ue6e1"
