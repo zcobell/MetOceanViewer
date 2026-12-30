@@ -52,7 +52,7 @@ namespace {
   return item.property("text").toString();
 }
 
-/// The Shell with its Data tab open on a layer of five marks.
+/// The Shell with its Data panel open on a layer of five marks.
 struct HwmRig {
   explicit HwmRig(ShellWindow size = ShellWindow::usual)
       : shell{dir.path(), size},
