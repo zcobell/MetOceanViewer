@@ -382,6 +382,23 @@ TEST_CASE("The drawer opens from the Data button and closes",
                       std::chrono::seconds{5}));
   }
 
+  SECTION("a screen reader's press closes it round the focus") {
+    harness.click(*data);
+    QQuickItem* const add = item_named(harness, "addDataButton");
+    add->forceActiveFocus(Qt::TabFocusReason);
+    REQUIRE(add->hasActiveFocus());
+    QAccessibleInterface* const node =
+        QAccessible::queryAccessibleInterface(data);
+    REQUIRE(node != nullptr);
+    REQUIRE(node->actionInterface() != nullptr);
+    node->actionInterface()->doAction(
+        QAccessibleActionInterface::pressAction());
+    CHECK_FALSE(state.open());
+    CHECK_FALSE(panel->isVisible());
+    CHECK(data->hasActiveFocus());
+    CHECK(focus_ring_shown(*data));
+  }
+
   SECTION("the keys open and close it on the same button") {
     tab_to(harness, *data);
     for (const ActivationKey& key : activation_keys) {
@@ -1047,9 +1064,8 @@ TEST_CASE("The first-run card waits while Details has its place",
   CHECK(card->isVisible());
 }
 
-// docs/chart-design.md §7.1, at the least window: the card ends just above
-// the attribution, so that the chart's time axis, 459 px below the card's top,
-// is in its viewport.
+// In the least window the card needs all the height down to the attribution:
+// the chart's time axis is 459 px below the card's top.
 TEST_CASE("A tall Details card ends above the attribution", "[ui][shell]") {
   const ScratchDir dir;
   ShellRig rig{dir.path(), ShellWindow::narrowest};

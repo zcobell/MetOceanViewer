@@ -4,13 +4,12 @@
 import QtQuick
 import MetOceanViewer.Design
 
-// Who gets which part of the window: where the
-// map's controls stand and what ends above them, how tall the Details card may
-// be, where the toasts stand, and the part of the map left free, where a flight
-// puts a station. The Shell makes one and gives it the sizes; the Shell and
-// Main.qml place their items by it, and StationMap.qml brings stations into its
-// free map. It holds numbers only, in the window's pixels, which are the map's
-// too.
+// Who gets which part of the window: where the map's controls stand and what
+// ends above them, how tall the Details card may be, where the toasts stand, and
+// the part of the map that Details leaves free, where a flight puts a station.
+// The Shell makes one and gives it the sizes; the Shell and Main.qml place their
+// items by it, and StationMap.qml brings stations into its free map. It holds
+// numbers only, in the window's pixels, which are the map's too.
 //
 // The controls have the window's bottom left corner to themselves, whatever is
 // open: their place depends on the window's height alone.
@@ -28,7 +27,8 @@ QtObject {
     required property real closedDrawerRight
     required property real drawerRight
     // What the attribution keeps at the bottom of the window (Main.qml
-    // measures it).
+    // measures it). The scale bar beside it is taller; Details, which ends
+    // space2 above this, clears it by 4 px.
     required property real bottomInset
     // The Details card: whether it is open, its top left corner (known
     // while it is closed too) and the height its content asks for now.
@@ -58,7 +58,9 @@ QtObject {
     // The room they are centered in. While Details is closed it is the window's
     // middle, clear of the map's style menu at the left and of as much at the
     // right. While it is open it is what the card leaves: right of the drawer,
-    // or over it when that leaves too little.
+    // or over it when that leaves too little. In the least window the style menu
+    // then covers part of a toast while it is open: beside both there is no room
+    // for one.
     readonly property real toastsLeft: {
         if (!layout.detailsOpen)
             return Tokens.toastSideRoom;
@@ -71,11 +73,15 @@ QtObject {
 
     // ---- the free map ------------------------------------------------------
 
-    // The part of the map no card covers while Details is open: right of the
-    // drawer, left of Details, below the top row and above the attribution. It
-    // is the same while Details is closed, as the station a flight goes to opens
-    // it. Where the open drawer leaves too little, it does not count: the
-    // station is then under the drawer, not under the card.
+    // The part of the map that Details leaves free: right of the drawer, left of
+    // Details, below the top row and above the attribution. It is the same while
+    // Details is closed, as the station a flight goes to opens it. Where the open
+    // drawer leaves too little, it does not count: the station is then under the
+    // drawer, not under the card.
+    //
+    // The map's controls and the toasts stand in it. Only Details matters: it
+    // opens over a station because the station was picked. And a flight ends in
+    // the middle and a pan at Details' edge, neither in the controls' corner.
     readonly property rect freeMap: {
         const left = layout.detailsX - layout.drawerRight >= Tokens.freeMapMinWidth ? layout.drawerRight : layout.closedDrawerRight;
         return Qt.rect(left, layout.topRowBottom, layout.detailsX - left, layout.windowHeight - layout.bottomInset - layout.topRowBottom);

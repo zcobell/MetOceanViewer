@@ -33,7 +33,7 @@ ads_click
 keyboard
 menu_book
 
-# Rail tab: Data. Settings: the Units & time page
+# The Data button. Settings: the Units & time page
 database
 tune
 

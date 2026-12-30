@@ -28,7 +28,8 @@ T.Pane {
     implicitWidth: Tokens.sidePanelWidth
     implicitHeight: panel.implicitContentHeight + panel.topPadding + panel.bottomPadding
     padding: Tokens.space4
-    // Its header is level with the closed drawer's button.
+    // Its header is level with the closed drawer's button. The Shell puts that
+    // button, open, at this height too.
     topPadding: Tokens.space2 + (Tokens.dataButtonHeight - Tokens.controlHeight) / 2
     background: null
     Accessible.name: panel.title

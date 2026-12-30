@@ -245,7 +245,7 @@ TEST_CASE("What the card covers", "[ui][map_layout]") {
 }
 
 // So the one pan that brings a station there is the last.
-TEST_CASE("Nothing covers a station in the free map", "[ui][map_layout]") {
+TEST_CASE("Details covers no station in the free map", "[ui][map_layout]") {
   LayoutRig rig;
   rig.open(two_pane_card + 1000);
   for (const bool drawer : {false, true}) {

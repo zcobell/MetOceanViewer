@@ -3,10 +3,9 @@
 
 import QtQuick
 
-// The tabs that switch a page, stacked at its left, as Settings' sections are
-// (docs/gui-design.md §6.4): a page tab list of RailTabs, exactly one of them
-// current, the first unless currentIndex says otherwise. It draws no surface of
-// its own.
+// The tabs that switch a page, stacked at its left, as Settings' sections are: a
+// page tab list of RailTabs, exactly one of them current, the first unless
+// currentIndex says otherwise. It draws no surface of its own.
 //
 //     Rail {
 //         id: rail

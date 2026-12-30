@@ -15,11 +15,11 @@ import MetOceanViewer.Design
 // - Top row: the brand card with its menu, the station search with its
 //   panel of results, favorites and recents, and the theme, help (a menu,
 //   decision 101) and settings buttons (TopRow).
-// - Left: the drawer, one card that grows from the Data
-//   button (DataButton) into the Data panel (SidePanel), whose header that button
-//   then is. Open, it runs down to the map's controls, so nothing in it moves
-//   with its content. The button opens and closes it; the panel's hide button and
-//   Esc inside the drawer close it. Never on hover. Open or closed is remembered
+// - Left: the drawer, one card that grows from the Data button (DataButton) into
+//   the Data panel (SidePanel), whose header that button then is. Open, it runs
+//   down to the map's controls, so nothing in it moves with its content. The
+//   button opens and closes it; the panel's hide button and Esc inside the
+//   drawer close it. Never on hover. Open or closed is remembered
 //   (SidePanelState); closed at first.
 // - Right: the Details card (DetailsFrame), while a station is selected or
 //   the compared stations are shown (AppState.comparePanel). Of a station it
@@ -32,7 +32,7 @@ import MetOceanViewer.Design
 // - Bottom left: the map's controls, which Main.qml puts over the shell. The
 //   open drawer and the toasts end above them (MapLayout).
 // - Bottom center: the toasts (ToastArea), each capped to the room MapLayout
-//   gives them (decision 100): beside Details while it is open; and above them
+//   gives them, so that none lies on Details while it is open; and above them
 //   the first-run card (FirstRunCard) until it is dismissed; Help's "Show
 //   welcome card" shows it again. It stays clear of the drawer and of Details:
 //   while that leaves it no room, it hides (it is not dismissed) until Details
@@ -67,8 +67,9 @@ import MetOceanViewer.Design
 // opener may have gone with the chart, else to the map.
 //
 // Tab goes through the shell in that order: top row, Data button, panel, Details,
-// first-run card, toasts. The items fill the window but only the cards
-// take clicks: the rest reaches the map underneath.
+// first-run card, toasts, and then to the map's controls, which Main.qml puts
+// after the shell. The items fill the window but only the cards take clicks: the
+// rest reaches the map underneath.
 Item {
     id: shell
 
@@ -310,9 +311,10 @@ Item {
     Card {
         id: drawer
 
-        // Closes the panel; the focus, if it was inside, goes to the button.
+        // Closes the panel; the focus, if it was inside, goes to the button. A
+        // screen reader presses that button with the focus still inside.
         function closePanel() {
-            const focusInside = shell.Window.activeFocusItem !== null && ItemTree.encloses(drawer, shell.Window.activeFocusItem);
+            const focusInside = shell.Window.activeFocusItem !== null && ItemTree.encloses(sidePanel, shell.Window.activeFocusItem);
             shell.appState.sidePanel.setOpen(false);
             if (focusInside)
                 dataButton.forceActiveFocus(Qt.TabFocusReason);
@@ -328,8 +330,8 @@ Item {
             open: shell.panelOpen
         }
 
-        width: drawer.closedSize.width + (drawer.openSize.width - drawer.closedSize.width) * drawer.motion.growth
-        height: drawer.closedSize.height + (drawer.openSize.height - drawer.closedSize.height) * drawer.motion.growth
+        width: drawer.motion.between(drawer.closedSize.width, drawer.openSize.width)
+        height: drawer.motion.between(drawer.closedSize.height, drawer.openSize.height)
         padding: 0
         // The button and the panel speak for themselves.
         Accessible.ignored: true
@@ -351,10 +353,15 @@ Item {
                 objectName: "dataButton"
                 z: 1
                 x: Tokens.space2
-                y: drawer.motion.growth * (Tokens.dataButtonHeight - Tokens.controlHeight) / 2 + Tokens.space2
+                y: drawer.motion.between(Tokens.space2, sidePanel.topPadding)
                 motion: drawer.motion
                 projects: shell.appState.projectLayers.count
-                onClicked: shell.appState.sidePanel.setOpen(!shell.panelOpen)
+                onClicked: {
+                    if (shell.panelOpen)
+                        drawer.closePanel();
+                    else
+                        shell.appState.sidePanel.setOpen(true);
+                }
             }
 
             SidePanel {

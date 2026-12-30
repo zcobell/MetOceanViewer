@@ -381,23 +381,68 @@ struct ButtonsSeen {
   return seen;
 }
 
-/// The buttons are as `before`, and none is hidden, disabled or under a card.
-void check_buttons(KeysRig& rig, const ButtonsSeen& before) {
-  const ButtonsSeen now = see_buttons(rig);
-  CHECK(now.places == before.places);
-  CHECK(now.pictures == before.pictures);
+/// None of the buttons is hidden or disabled, and no card reaches their row.
+/// The row is drawn over the Shell: a card under it shows in no picture.
+void check_row_clear(KeysRig& rig) {
   CHECK(std::ranges::all_of(map_buttons, [&rig](const char* name) {
     const QQuickItem& button = rig.item(name);
     return button.isVisible() and button.isEnabled();
   }));
   const QRectF row = mov::test::scene_rect(rig.item("mapControls"));
-  for (const char* const card :
-       {"drawer", "detailsFrame", "scaleBar", "attribution"}) {
+  for (const char* const card : {"drawer", "detailsFrame", "toastArea",
+                                 "firstRunCard", "scaleBar", "attribution"}) {
     INFO(card);
     const QQuickItem& item = rig.item(card);
     CHECK_FALSE(
         (item.isVisible() and mov::test::scene_rect(item).intersects(row)));
   }
+  const auto* const menu =
+      rig.window().findChild<QObject*>(QStringLiteral("basemapMenu"));
+  REQUIRE(menu != nullptr);
+  CHECK_FALSE(
+      (menu->property("visible").toBool() and
+       mov::test::scene_rect(*mov::test::face_of(*menu)).intersects(row)));
+}
+
+/// The buttons are as `before`, and clear of every card.
+void check_buttons(KeysRig& rig, const ButtonsSeen& before) {
+  const ButtonsSeen now = see_buttons(rig);
+  CHECK(now.places == before.places);
+  CHECK(now.pictures == before.pictures);
+  check_row_clear(rig);
+}
+
+/// The welcome card, a toast and the style menu, each in turn.
+void check_passing_cards(KeysRig& rig, const ButtonsSeen& before) {
+  QQuickItem& shell = rig.item("shell");
+  REQUIRE(shell.setProperty("firstRunCardRequested", true));
+  REQUIRE(rig.item("firstRunCard").isVisible());
+  check_buttons(rig, before);
+
+  // It lifts the welcome card, which goes first.
+  mov::test::IdleToasts source;
+  mov::app::NotificationListModel& toasts = *rig.state().notifications();
+  toasts.post(mov::test::toast_with_two_actions(source));
+  const QQuickItem& area = rig.item("toastArea");
+  REQUIRE(mov::test::drive_until([&] { return area.height() > 0; }, 5s));
+  check_buttons(rig, before);
+  REQUIRE(shell.setProperty("firstRunCardRequested", false));
+  check_buttons(rig, before);
+  toasts.dismiss(0);
+  REQUIRE(mov::test::drive_until([&] { return area.height() == 0; }, 5s));
+
+  auto* const menu =
+      rig.window().findChild<QObject*>(QStringLiteral("basemapMenu"));
+  REQUIRE(menu != nullptr);
+  REQUIRE(QMetaObject::invokeMethod(menu, "open"));
+  REQUIRE(mov::test::drive_until(
+      [&] { return menu->property("opened").toBool(); }, 5s));
+  // Its own button may look pressed.
+  CHECK(see_buttons(rig).places == before.places);
+  check_row_clear(rig);
+  REQUIRE(QMetaObject::invokeMethod(menu, "close"));
+  REQUIRE(mov::test::drive_until(
+      [&] { return not menu->property("visible").toBool(); }, 5s));
 }
 
 void resize(KeysRig& rig, QSize size) {
@@ -444,6 +489,7 @@ TEST_CASE("The map's buttons stay whatever opens", "[map-keys]") {
           size.height() - 66.0);
     data.setOpen(false);
     check_buttons(rig, before);
+    check_passing_cards(rig, before);
 
     // A station's Details, as tall as the window lets it be.
     rig.state().selection()->select(coops("8518750"));

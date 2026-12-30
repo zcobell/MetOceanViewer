@@ -295,7 +295,8 @@ Basic.ApplicationWindow {
         }
     }
 
-    // The map's controls, over the shell: at the bottom left for good.
+    // The map's controls, at the bottom left for good. After the shell, so over
+    // it: no card or toast can cover them.
     MapControls {
         id: mapControls
 

@@ -22,13 +22,8 @@ T.AbstractButton {
     readonly property color foreground: control.motion.open ? Tokens.textAccent : Tokens.textSecondary
     readonly property real openWidth: 2 * control.padding + control.contentItem.implicitWidth
 
-    // A length on its way from the closed button's to the open one's.
-    function between(closed: real, open: real): real {
-        return closed + (open - closed) * control.motion.growth;
-    }
-
-    implicitWidth: control.between(Tokens.dataButtonWidth, control.openWidth)
-    implicitHeight: control.between(Tokens.dataButtonHeight, Tokens.controlHeight)
+    implicitWidth: control.motion.between(Tokens.dataButtonWidth, control.openWidth)
+    implicitHeight: control.motion.between(Tokens.dataButtonHeight, Tokens.controlHeight)
     padding: Tokens.space2
     verticalPadding: 0
     text: qsTr("Data")
@@ -61,8 +56,8 @@ T.AbstractButton {
             id: icon
 
             // In the middle of the closed button.
-            x: control.between((Tokens.dataButtonWidth - icon.width) / 2 - control.padding, 0)
-            y: control.between((Tokens.dataButtonHeight - icon.height - Tokens.space1 - caption.height) / 2, (Tokens.controlHeight - icon.height) / 2)
+            x: control.motion.between((Tokens.dataButtonWidth - icon.width) / 2 - control.padding, 0)
+            y: control.motion.between((Tokens.dataButtonHeight - icon.height - Tokens.space1 - caption.height) / 2, (Tokens.controlHeight - icon.height) / 2)
             glyph: Icons.database
             filled: control.motion.open
             color: control.foreground

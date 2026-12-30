@@ -19,6 +19,11 @@ QtObject {
     property real pageOpacity: 0
     property real pageArrived: 0
 
+    // A length on its way from the closed drawer's to the open one's.
+    function between(closed: real, open: real): real {
+        return closed + (open - closed) * motion.growth;
+    }
+
     function settle() {
         const state = motion.open ? 1 : 0;
         motion.growth = state;

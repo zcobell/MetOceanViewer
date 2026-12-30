@@ -303,11 +303,9 @@ Item {
         }
     }
 
-    // A station picked on the map stays where it is (§5.5), unless the
-    // Details card it opens or the controls beside that cover it: then the
-    // map pans once, by the least that shows it (decision N6 of
-    // docs/chart-design.md §11.3). The card may cover it later, when it
-    // grows with the station's data.
+    // A station picked on the map stays where it is, unless the Details card it
+    // opens covers it: then the map pans once, by the least that shows it. The
+    // card may cover it later, when it grows with the station's data.
     //
     // Whether the selected station was tapped and stands where it was: until
     // the map moves, by the user or by that pan, or another is selected.

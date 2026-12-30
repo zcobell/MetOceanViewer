@@ -1447,8 +1447,8 @@ TEST_CASE("One map shows each of Mapbox's styles in turn",
   CHECK(mapbox.requests().size() == asked);
 }
 
-// The longest attribution, in the least window, with
-// the scale bar beside it, under Data and Details or not.
+// The longest attribution, in the least window, with the scale bar beside it,
+// under Data and Details or not.
 TEST_CASE("The satellite styles' attribution fits the least window",
           "[map-layers][mapbox-styles]") {
   mov::test::require_maplibre_provider();

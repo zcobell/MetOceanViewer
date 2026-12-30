@@ -4,12 +4,11 @@
 import QtQuick
 import MetOceanViewer.Design
 
-// The map's scale bar, left of the attribution:
-// a round distance (MapScale) and a bar as long as that distance on the
-// map, right-aligned in `room` pixels. Main.qml measures the ground
-// distance across the room where the bar sits and gives it to MapScale.
-// On the attribution's backdrop, so it reads over any basemap. Hidden
-// while there is no bar (an end of the room off the map).
+// The map's scale bar, left of the attribution: a round distance (MapScale) and
+// a bar as long as that distance on the map, right-aligned in `room` pixels.
+// Main.qml measures the ground distance across the room where the bar sits and
+// gives it to MapScale. On the attribution's backdrop, so it reads over any
+// basemap. Hidden while there is no bar (an end of the room off the map).
 Rectangle {
     id: scaleBar
 
