@@ -39,6 +39,8 @@ namespace {
 using namespace std::chrono_literals;
 using mov::test::item_in;
 using mov::test::item_named;
+using mov::test::made_item_in;
+using mov::test::part;
 using mov::test::popup_named;
 using mov::test::QuickHarness;
 using mov::test::ScratchDir;
@@ -206,8 +208,8 @@ TEST_CASE("A drop with the dialog open joins its list", "[ui][add_data]") {
   CHECK(rig.state().addData()->files()->rowCount({}) == 3);
   // Each row says its kind and where it is.
   const auto row_says = [&](const char* row) {
-    return mov::test::accessible_description(
-        *item_in(*item_named(harness, row), "openFile"));
+    return mov::test::accessible_description(*item_in(
+        *made_item_in(*part(*dialog, "contentItem"), row), "openFile"));
   };
   CHECK(row_says("addFile1") == QStringLiteral("IMEDS · Added"));
   CHECK(row_says("addFile2") == QStringLiteral("ADCIRC ASCII · Needs options"));

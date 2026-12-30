@@ -104,6 +104,20 @@ inline QQuickItem* item_in(const QQuickItem& item, const char* name) {
   return found;
 }
 
+/// item_in, for an item that may not be made yet: a ListView makes its rows
+/// when it is next laid out, not when its model gets them. It waits only for
+/// one that is not there, so it can be asked for inside a drive_until once it
+/// is.
+inline QQuickItem* made_item_in(const QQuickItem& item, const char* name) {
+  using namespace std::chrono_literals;
+  const auto is_made = [&] {
+    return find_visual_child(item, QString::fromLatin1(name)) != nullptr;
+  };
+  INFO("item " << name);
+  REQUIRE((is_made() or drive_until(is_made, 5s)));
+  return item_in(item, name);
+}
+
 /// Checklist item 3: `element` (QML of the design module, such as
 /// `ModalHost {}`) does not load without its required `property`, which
 /// names it to screen readers.

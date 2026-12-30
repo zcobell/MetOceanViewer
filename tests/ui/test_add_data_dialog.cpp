@@ -72,7 +72,7 @@ struct DialogRig {
     return *popup_named(harness(), "addDataDialog");
   }
   [[nodiscard]] QQuickItem& item(const char* name) {
-    return *item_in(*part(dialog(), "contentItem"), name);
+    return *made_item_in(*part(dialog(), "contentItem"), name);
   }
   /// Row `row` of the list, as it is pressed.
   [[nodiscard]] QQuickItem& row(int row) {
