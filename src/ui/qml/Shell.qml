@@ -453,11 +453,11 @@ Item {
         favorites: shell.appState.favorites
         exportOffered: shell.exportOffered
         expandOffered: shell.cardShown.hasChart
-        plotsHeight: details.comparing ? compareContent.plotsHeight : detailsPanel.plotsHeight
+        plotsHeight: details.mode === DetailsFrame.Compare ? compareContent.plotsHeight : detailsPanel.plotsHeight
         focusFallback: shell.focusFallback
         // Compare has no one item to act on: its button has it, as when what the
         // card shows changes (below).
-        contentFocus: details.comparing || details.marking ? details.modeButton : detailsPanel.mainItem
+        contentFocus: details.mode === DetailsFrame.Station ? detailsPanel.mainItem : details.modeButton
         onExpandRequested: expandedChart.open()
         onExportRequested: shell.openExport()
         onClearCompareRequested: byKeyboard => compareContent.clear(byKeyboard)
@@ -467,7 +467,7 @@ Item {
 
                 objectName: "queryBar"
                 Layout.fillWidth: true
-                visible: !details.comparing && !details.marking
+                visible: details.mode === DetailsFrame.Station
                 query: shell.appState.query
                 display: shell.appState.displaySetting
             },
@@ -476,7 +476,7 @@ Item {
 
                 objectName: "compareBar"
                 Layout.fillWidth: true
-                visible: details.comparing
+                visible: details.mode === DetailsFrame.Compare
                 panel: shell.appState.comparePanel
                 display: shell.appState.displaySetting
                 onMeasureChosen: index => compareContent.showMeasure(index)
@@ -488,7 +488,7 @@ Item {
 
             objectName: "detailsPanel"
             Layout.fillWidth: true
-            visible: !details.comparing && !details.marking
+            visible: details.mode === DetailsFrame.Station
             details: shell.appState.details
             chartName: shell.stationShown.chartName
             lag: details.growth.plotsLag
@@ -501,7 +501,7 @@ Item {
         MarkPanel {
             objectName: "markPanel"
             Layout.fillWidth: true
-            visible: details.marking
+            visible: details.mode === DetailsFrame.Mark
             mark: shell.appState.markCard
         }
 
@@ -510,7 +510,7 @@ Item {
 
             objectName: "compareContent"
             Layout.fillWidth: true
-            visible: details.comparing
+            visible: details.mode === DetailsFrame.Compare
             panel: shell.appState.comparePanel
             chartName: shell.compareShown.chartName
             lag: details.growth.plotsLag
