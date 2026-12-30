@@ -292,7 +292,7 @@ TEST_CASE("a timeout ends a hung fetch", "[providers][network]") {
                                   .timeout = std::chrono::milliseconds{150},
                                   .retry = std::nullopt}));
   REQUIRE(r);
-  REQUIRE(not*r);
+  REQUIRE(not *r);
   CHECK(std::holds_alternative<mov::fetch::DeadlineExceeded>(r->error().error));
   CHECK(fake.log->count(Kind::aborted) == 1);
 }

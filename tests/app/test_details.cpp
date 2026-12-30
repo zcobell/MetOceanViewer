@@ -930,7 +930,7 @@ TEST_CASE("Cancel ends a refresh whose data wait for their display",
   hold = true;
   details.refresh();
   REQUIRE(mov::test::drive_until([&] { return pool.holding() == 1; }, 30s));
-  REQUIRE_FALSE(rig.fetch.loading());
+  REQUIRE(not rig.fetch.loading());
   CHECK(details.refreshing());
   details.cancel();
   CHECK_FALSE(details.refreshing());
