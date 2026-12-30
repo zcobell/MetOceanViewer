@@ -12,7 +12,7 @@ import MetOceanViewer.Design
 // (docs/chart-design.md §7.3). Its header names what the content is of: the
 // station (StationHeading), or the compared stations (CompareHeading). Beside
 // it are buttons that stay in both modes: Compare, with the number of compared
-// stations; Export, which asks for the export dialog; Expand, which asks for the
+// stations; Refresh, which fetches what is shown again; Export, which asks for the export dialog; Expand, which asks for the
 // chart over the window, once there is one; and Close, which clears the
 // selection and ends Compare mode. The favorite star is the station's alone. In
 // its place Compare mode has the button that takes every station out, once there
@@ -47,6 +47,8 @@ Card {
     // There is something to export, or an export to cancel: its button is
     // enabled.
     property bool exportOffered: false
+    // Why there is nothing to refresh now; empty when there is.
+    property string refreshNote: ""
     // Where the focus goes when the frame hides with it.
     property Item focusFallback: null
     // The content's item to go on from when the one with the focus is gone; null
@@ -71,6 +73,8 @@ Card {
 
     // Expand was pressed.
     signal expandRequested
+    // Refresh was pressed, once however fast it was pressed again.
+    signal refreshRequested
     // The export button was pressed: the Shell opens the export dialog.
     signal exportRequested
     // All compared stations are to go. `byKeyboard`: the button's ring showed.
@@ -186,6 +190,16 @@ Card {
                     Binding {
                         compareButton.checked: frame.comparing
                     }
+                }
+
+                IconButton {
+                    objectName: "refreshButton"
+                    glyph: Icons.refresh
+                    text: qsTr("Refresh")
+                    unavailableReason: frame.refreshNote
+                    onRequested: frame.refreshRequested()
+                    // The second click of a double click is no other press.
+                    onDoubleClicked: {}
                 }
 
                 IconButton {

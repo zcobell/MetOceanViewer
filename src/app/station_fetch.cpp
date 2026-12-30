@@ -85,9 +85,11 @@ StationFetch::~StationFetch() {
   pending_.cancel();
 }
 
-void StationFetch::start(view::EditedRequest request, core::Time now) {
+void StationFetch::start(view::EditedRequest request, core::Time now,
+                         providers::CacheUse cache) {
   Q_ASSERT(thread() == QThread::currentThread());
   stop();
+  cache_ = cache;
   dispatch(std::move(request), now, FetchStep{.number = 1, .count = 1});
 }
 
@@ -227,7 +229,8 @@ void StationFetch::on_data(providers::Result<Value> result) {
     finish(generation_, Failed{.failure = std::move(result).error()});
     return;
   }
-  finish(generation_, Fetched{RawSeries{*std::move(result)}});
+  const core::Time arrived = result->cached_at.value_or(clock_->now());
+  finish(generation_, Fetched{RawSeries{*std::move(result)}, arrived});
 }
 
 template <class T, class F>
@@ -297,7 +300,7 @@ void StationFetch::tell(const FetchProgress& progress) {
 }
 
 providers::FetchOptions StationFetch::options() const {
-  return providers::FetchOptions{.priority = priority_};
+  return providers::FetchOptions{.priority = priority_, .cache = cache_};
 }
 
 void StationFetch::on_stall() {

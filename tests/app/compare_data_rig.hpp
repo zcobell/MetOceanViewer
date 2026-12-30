@@ -88,7 +88,7 @@ struct CompareDataRig : DetailsRig {
   }
   /// Whether `id` is on its way to data.
   [[nodiscard]] bool on_its_way(mov::app::MemberId id) const {
-    return mov::app::can_cancel(state(id));
+    return compare->takes_cancel(id);
   }
   [[nodiscard]] mov::app::CompareRange range() const {
     const mov::app::CompareRange* const r = compare->range();
@@ -106,12 +106,19 @@ struct CompareDataRig : DetailsRig {
     REQUIRE(std::holds_alternative<mov::app::FetchedArrival>(arrival));
     return std::get<mov::app::FetchedArrival>(arrival);
   }
+  /// Whether `id` shows data of before while its newer ones are P: Waiting,
+  /// Fetching or Displaying.
+  template <class P>
+  [[nodiscard]] bool refreshes(mov::app::MemberId id) const {
+    const mov::app::OnItsWay* const progress = compare->refreshing(id);
+    return progress != nullptr and std::holds_alternative<P>(*progress);
+  }
   /// Runs the loop until no member is on its way.
   [[nodiscard]] bool land() const {
     return mov::test::drive_until(
         [this] {
           return std::ranges::none_of(set.members(), [this](const auto& m) {
-            return m and mov::app::can_cancel(*compare->state(m->id));
+            return m and compare->takes_cancel(m->id);
           });
         },
         30s);

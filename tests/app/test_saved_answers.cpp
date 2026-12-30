@@ -376,7 +376,7 @@ TEST_CASE("a parameter picked from the saved menu of a site",
   CHECK(shown_answer(rig) == kept);
 }
 
-TEST_CASE("newer data are asked for, and the saved ones come back",
+TEST_CASE("newer data are asked for, and the saved ones stay until they come",
           "[app][saved_answers][details]") {
   const SharedAnswer kept = answered(saved_pensacola(hourly_observed));
   bool refused = true;
@@ -388,57 +388,50 @@ TEST_CASE("newer data are asked for, and the saved ones come back",
   restore_choice(rig, kept->asked().choice);
   REQUIRE(rig.settle());
   REQUIRE(shown_answer(rig) == kept);
-  CHECK_FALSE(rig.details.canShowSaved());
-  CHECK_FALSE(rig.details.canRetry());
+  CHECK(rig.details.refreshNote().isEmpty());
 
-  rig.details.retry();
-  CHECK(rig.details.kind() == Details::Kind::Loading);
+  rig.details.refresh();
+  REQUIRE(rig.details.refreshing());
+  CHECK(shown_answer(rig) == kept);
   SECTION("they do not come") {
     REQUIRE(rig.settle());
-    REQUIRE(rig.details.canRetry());
-    CHECK(rig.details.canShowSaved());
     CHECK(rig.sent() > 0);
-    rig.details.showSaved();
-    REQUIRE(rig.settle());
     CHECK(shown_answer(rig) == kept);
-    CHECK_FALSE(rig.details.canShowSaved());
+    CHECK(rig.details.notRefreshed() ==
+          "Not refreshed: NOAA CO-OPS couldn't provide this data.");
     // Once more, and this time they do.
-    CHECK(rig.details.canRetry());
     refused = false;
-    rig.details.retry();
+    rig.details.refresh();
+    CHECK(rig.details.notRefreshed().isEmpty());
     REQUIRE(rig.settle());
-    REQUIRE(rig.details.kind() == Details::Kind::Ready);
     CHECK(shown_answer(rig) == nullptr);
-    CHECK_FALSE(rig.details.canRetry());
+    CHECK(rig.details.notRefreshed().isEmpty());
     // The older ones are not given again, whatever is selected meanwhile.
     rig.select(buoy());
     REQUIRE(rig.settle());
     restore_choice(rig, kept->asked().choice);
     REQUIRE(rig.settle());
     CHECK(shown_answer(rig) == nullptr);
-    CHECK_FALSE(rig.details.canShowSaved());
-    rig.details.showSaved();
-    CHECK(shown_answer(rig) == nullptr);
   }
   SECTION("the user gives up waiting") {
     rig.details.cancel();
-    REQUIRE(rig.settle());
+    CHECK_FALSE(rig.details.refreshing());
     CHECK(shown_answer(rig) == kept);
+    CHECK(rig.details.notRefreshed().isEmpty());
     CHECK_FALSE(rig.fetch.loading());
-    CHECK(rig.details.canRetry());
     // Another station and back: a question of its own.
     rig.select(buoy());
     REQUIRE(rig.settle());
     restore_choice(rig, kept->asked().choice);
     REQUIRE(rig.settle());
     CHECK(shown_answer(rig) == kept);
-    CHECK_FALSE(rig.details.canRetry());
   }
   SECTION("a station selected meanwhile has none to show") {
     rig.select(buoy());
+    CHECK_FALSE(rig.details.refreshing());
     REQUIRE(rig.settle());
-    REQUIRE(rig.details.kind() != Details::Kind::Ready);
-    CHECK_FALSE(rig.details.canShowSaved());
+    CHECK(rig.details.kind() == Details::Kind::Failed);
+    CHECK(rig.details.notRefreshed().isEmpty());
   }
 }
 
@@ -650,15 +643,12 @@ TEST_CASE("Retry asks the network of a site whose series were not known",
     REQUIRE(rig.details.kind() == Details::Kind::Ready);
     CHECK(shown_answer(rig) == nullptr);
   }
-  SECTION("they do not: the saved data are offered") {
+  SECTION("they do not: the saved data are better than none") {
     answer_all(refuse);
-    REQUIRE(rig.details.kind() == Details::Kind::Failed);
-    REQUIRE(rig.details.canShowSaved());
-    rig.details.showSaved();
-    REQUIRE(rig.settle());
+    REQUIRE(rig.details.kind() == Details::Kind::Ready);
     CHECK(shown_answer(rig) == kept);
     rig.time.advance(0ms);
     REQUIRE(rig.settle());
-    CHECK(rig.details.canRetry());
+    CHECK(shown_answer(rig) == kept);
   }
 }

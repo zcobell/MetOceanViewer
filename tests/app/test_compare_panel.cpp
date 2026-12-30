@@ -457,8 +457,12 @@ TEST_CASE("an opened session names the rows, and says how old its data are",
   CHECK(rig.panel.savedText().startsWith("Saved Oct 1"));
   CHECK(rig.column(ComparePanel::NoteRole) == Lines{""});
   // Asked for newer ones in vain: nobody lists it.
-  rig.compare->refresh();
-  CHECK(rig.panel.savedText().isEmpty());
+  CHECK(rig.panel.refreshNote().isEmpty());
+  rig.panel.refresh();
+  CHECK(rig.panel.savedText().startsWith("Saved Oct 1"));
+  CHECK(rig.panel.loadedText() == "Refreshing 1 station");
+  CHECK_FALSE(rig.panel.allLoaded());
+  CHECK(rig.panel.refreshNote() == "Data are on their way");
   rig.turn();
   REQUIRE(rig.land());
   CHECK(rig.panel.savedText().startsWith("Saved Oct 1"));
@@ -787,15 +791,66 @@ TEST_CASE("a row that was refreshed in vain can be asked again",
   CHECK(rig.action(0) == RowAction::NoAction);
   rig.time.advance(std::chrono::hours{5});
   rig.compare->refresh();
-  const auto went_back = [&rig] {
-    rig.turn();
-    return rig.kind(0) == RowKind::Drawn;
-  };
-  REQUIRE(mov::test::drive_until(went_back, 10s));
-  CHECK(rig.action(0) == RowAction::Retry);
-  rig.panel.retry(0);
-  CHECK(rig.kind(0) == RowKind::Loading);
+  CHECK(rig.kind(0) == RowKind::Drawn);
   CHECK(rig.action(0) == RowAction::Cancel);
+  rig.turn();
+  REQUIRE(rig.land());
+  CHECK(rig.action(0) == RowAction::Retry);
+  CHECK(rig.panel.loadedText() == "1 of 1 station not refreshed");
+  CHECK_FALSE(rig.panel.allLoaded());
+  rig.panel.retry(0);
+  CHECK(rig.panel.loadedText() == "Refreshing 1 station");
+  CHECK(rig.kind(0) == RowKind::Drawn);
+  CHECK(rig.action(0) == RowAction::Cancel);
+}
+
+TEST_CASE("the footer counts the stations that were not refreshed",
+          "[app][compare_panel]") {
+  bool broken = false;
+  Rig rig{[&broken](const HttpRequest& r) {
+    const bool first = r.url.toString().contains(QStringLiteral("42001"));
+    return broken and first ? json("no", 403) : any_buoy(r);
+  }};
+  rig.landed(buoy(1));
+  rig.landed(buoy(2));
+  rig.landed(buoy(3));
+  CHECK(rig.panel.allLoaded());
+  broken = true;
+  rig.compare->refresh();
+  CHECK(rig.panel.loadedText() == "Refreshing 3 stations");
+  rig.turn();
+  SECTION("one got nothing") {
+    REQUIRE(rig.land());
+    CHECK(rig.panel.loadedText() == "1 of 3 stations not refreshed");
+  }
+  SECTION("and another was cancelled") {
+    rig.panel.cancel(1);
+    REQUIRE(rig.land());
+    CHECK(rig.panel.loadedText() == "2 of 3 stations not refreshed");
+  }
+  CHECK_FALSE(rig.panel.allLoaded());
+  broken = false;
+  rig.compare->refresh();
+  rig.turn();
+  REQUIRE(rig.land());
+  CHECK(rig.panel.loadedText() == "3 of 3 stations loaded");
+  CHECK(rig.panel.allLoaded());
+}
+
+TEST_CASE("Refresh says why it is off", "[app][compare_panel]") {
+  Rig rig;
+  CHECK(rig.panel.refreshNote() == "Add a station to compare first");
+  rig.add(mov::test::app::project_station(rig));
+  rig.turn();
+  REQUIRE(rig.land());
+  CHECK(rig.panel.refreshNote() == "The data come from a file");
+  const Count words{rig.panel, &ComparePanel::wordsChanged};
+  rig.add(buoy(1));
+  CHECK(rig.panel.refreshNote() == "Data are on their way");
+  rig.turn();
+  REQUIRE(rig.land());
+  CHECK(rig.panel.refreshNote().isEmpty());
+  CHECK(words.times() > 0);
 }
 
 TEST_CASE("a row that failed says why, beside one without data",

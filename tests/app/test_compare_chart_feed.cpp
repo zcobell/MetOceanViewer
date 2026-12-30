@@ -440,9 +440,11 @@ TEST_CASE("the same range fetched again leaves the window as it was",
   REQUIRE(rig.window() == zoomed);
   rig.time.advance(6min);
   rig.compare->refresh();
-  CHECK(rig.content().series().empty());
   rig.turn();
+  // The lines stay until the newer ones are here.
+  CHECK(rig.content().series().size() == 2);
   REQUIRE(rig.land());
+  CHECK(rig.content().series().size() == 2);
   CHECK(rig.window() == zoomed);
   CHECK(panel.keyed() == keyed);
 
@@ -467,13 +469,16 @@ TEST_CASE("the keyboard's crosshair waits for a line that is shown",
   panel.stepCursor(1);
   const core::Time keyed = must(panel.keyed());
 
-  // Fetched again, and the hidden one is there first.
+  // On another datum, which only the gauge has: the hidden one stays.
   late = true;
-  rig.time.advance(6min);
-  rig.compare->refresh();
+  rig.layers.install<Coops>(
+      mov::test::app::layer_of<Coops>(mov::test::app::catalog_of<Coops>(
+          mov::test::app::catalog_text("noaa_coops", R"(
+{"id": "8729840", "name": "Pensacola", "lon": -87.2112, "lat": 30.4044,
+ "coops": {"observed": ["six_minute"], "datums_offered": ["MLLW"],
+           "datums": {"MLLW": -0.188}}})"))));
   rig.turn();
-  REQUIRE(
-      mov::test::drive_until([&] { return rig.shows<Drawn>(hidden); }, 30s));
+  REQUIRE(rig.shows<Drawn>(hidden));
   REQUIRE(rig.content().series().size() == 1);
   REQUIRE(rig.shown().isEmpty());
   rig.turn();
@@ -843,13 +848,13 @@ TEST_CASE("a member hidden in the set has a hidden line",
   CHECK(rig.contents == 3);
 }
 
-TEST_CASE("a member hidden while a refresh clears the chart stays hidden",
+TEST_CASE("a member hidden during a refresh stays hidden",
           "[app][compare_chart]") {
   Rig rig{answer};
   const MemberId a = rig.landed(pensacola());
   rig.time.advance(1h);
   rig.compare->refresh();
-  REQUIRE(rig.content().series().empty());
+  REQUIRE(rig.content().series().size() == 1);
   rig.set.set_shown(a, false);
   rig.turn();
   REQUIRE(rig.land());

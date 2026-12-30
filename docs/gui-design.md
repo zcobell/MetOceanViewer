@@ -568,7 +568,7 @@ marked ★ and ★★):
 | `Query` | `fetchAsked` ("Fetch range") | `SelectionFetch` |
 | `SelectionFetch` | calls `Query::adopt(id, SiteSeries)` ★ | `Query` (USGS menus; emits neither signal) |
 | `SelectionFetch` | `started`, `progressed`, `outcome`, each with its generation | `Details` |
-| `Details` | `retry()`, `cancel()`, `showSaved()` | `SelectionFetch` |
+| `Details` | `retry()`, `refresh()`, `cancel()` | `SelectionFetch` |
 | any view-model | `post(Toast)` | `NotificationListModel` |
 | `Appearance` | `dark`, `reduceMotion`, `frosted` | `Tokens` inputs (bound once in `Main.qml`; `frosted` from G8) |
 | `ui::tell_renderer` | whether the renderer is a GPU | `Tokens.motion` (through `Main.qml`, §6.7) |
@@ -664,19 +664,23 @@ Two objects share the work:
 - **`cancel()`** (the panel's button) stops the fetch in flight, or the restart due this turn, with
   the outcome `Cancelled`. It does nothing when neither is there. What `Details` shows then is in
   §4.7.
-- **`retry()`** restarts now, with the current selection and query, from the network.
+- **`ask_network()`** (a Retry, a Refresh) restarts now, with the current selection and query, and
+  always sends: neither the session nor the providers' cache answers.
 - **The open session's answers** (`app::SavedAnswers`, `docs/phase6-design.md` §5). A restart asks
   the table for the query's `view::Question` first. With an answer it sends nothing and ends
   `Restored{answer}`, which has no `started`; a USGS site's saved series go to `Query::adopt` on the
   way.
   - While an answer is shown, an edit restarts only if it makes another question. So neither a
     catalog that lands nor the time sends a request.
-  - `retry()` asks the network, and so does "Fetch" for a range that was not over when the answer was
-    fetched; that holds until the question is another. `cancel()` and `show_saved()` give the answer;
-    a `Fetched` outcome ends it, so older data never take the place of newer ones.
+  - `ask_network()` does so, and so does "Fetch" for a range that was not over when the answer was
+    fetched; that holds until the question is another. `cancel()` gives the answer, and so does a
+    fetch in vain of what was not shown yet. A `Fetched` outcome ends it, so older data never take
+    the place of newer ones.
+- **`asks_again()`** says whether a fetch asks the question that the data which came last answer.
+  `Details` keeps those on the screen meanwhile (§4.7).
 
 **`StationFetch`:**
-- **Requests.** `start(EditedRequest, now)` stops the fetch in flight and makes the request.
+- **Requests.** `start(EditedRequest, now, CacheUse)` stops the fetch in flight and makes the request.
   `sent()` is the request last made and its `now`. `stop()` ends the fetch without an outcome.
 - **Providers.** `FetchProviders` is `providers::DataProviderRefs`, a reference per
   `DataProviders` entry. A request goes to the provider whose `Request` is its alternative
@@ -1145,11 +1149,24 @@ frame's `pinned` slot), `RangePopover`, `UnitsButton`; design `FieldButton`, `Me
   that selects it; more are listed as on the map (`AlsoHere`, `AlsoHereRow.qml`).
 - **Header:** provider and station type, name, id and position, a favorite star (an
   outline, filled for a favorite; §4.8; in Compare mode "Remove all" has its place,
-  `docs/chart-design.md` §7.3), Export (the export dialog,
+  `docs/chart-design.md` §7.3), Refresh (D158, below), Export (the export dialog,
   `docs/chart-design.md` §7.4; enabled with a chart to export, or an export to cancel), Expand
   (the chart over the window, §7.2 there; enabled with a chart) and a close button.
+- **Refresh** (D158): one icon button in the header, in both modes, between Compare and Export: with
+  the buttons that act on what is shown. It fetches the same station, choice and datum over the same
+  range; a preset such as "Last 3 days" ends at the new now, a fixed range stays. It always sends a
+  request, through the providers' gates as any other: what the providers' cache holds is not read,
+  only replaced (`providers::CacheUse::renew`), and stays when the fetch fails. The same goes for
+  Retry.
+  - *Off with a reason*, as a field of the bar is: drawn disabled, with its tab stop and the focus
+    that pressed it, and the reason in its tooltip and description. "Data are on their way", "The
+    data come from a file", "No data are shown". So a second click does nothing.
+  - *It is the one way to ask again for what is shown.* The Retry that stood beside "Saved …" and
+    "Show the saved data" are gone. The Retry of a message stays, in the middle of it. Refresh and
+    its key do the same there, as they do in Compare mode when every station has failed.
+  - *Its command* "Refresh" is in the menus, with the platform's key (F5; ⌘R on macOS).
 - **Stat tiles:** for a gauge, peak observed, peak predicted and largest residual.
-- **Footer:** count, interval and fetch age.
+- **Footer:** count, interval and fetch age; during a refresh its progress and Cancel.
 - **Chart:** the series over time (`docs/chart-design.md` §7.1).
 
 Project stations select the same way. Their Details come from memory, with no fetch.
@@ -1170,10 +1187,18 @@ Project stations select the same way. Their Details come from memory, with no fe
   with its chart as it was left (`docs/chart-design.md` §6.2), if that still answers the current
   query: `view::edited_request` must make the same request for both (the NDBC column is not part of
   a request). Otherwise the state is `Cancelled`, which offers Retry.
+- **While what is shown is fetched again** (`SelectionFetch::asks_again`: Refresh, "Fetch range" on
+  the range set already, a new catalog) the state stays `Ready` with the older data, and nothing of
+  the chart changes: its window, its hidden series, the crosshair. `refreshing` is true, and
+  `progressKnown` and the rest are the refresh's. The newer data take the place of the older when
+  they are displayed. When none come, `notRefreshed` says why over the tiles, "Not refreshed:
+  Couldn't reach NOAA CO-OPS", with the message's icon, and aloud; it stays until the next refresh or
+  other data, and the footer has no green check meanwhile. Cancel ends it without a word, also while
+  the newer data are being displayed. The progress bar is in the gap over the tiles, in sight in the
+  smallest window too. The footer's row has the progress in words in place of the summary, and
+  Cancel in place of the fetch age. So the card keeps its height.
 - **A session's data** (`Restored`, §4.3) are shown as a fetch's are. The footer says when they were
-  fetched, "Saved Dec 20, 14:05". A message that comes after newer data were asked for offers "Show
-  the saved data" beside Retry (`canShowSaved`, `showSaved()`). Saved data that are shown again in
-  place of newer ones have Retry beside "Saved …".
+  fetched, "Saved Dec 20, 14:05". Refresh asks for newer ones.
 - **Display.** `view::display_series` (Qt-free) converts each series to the unit system
   (one that does not convert stays in its own unit), adds the residual of an observed and
   predicted pair (hidden at first), and makes the tiles: peak observed, peak predicted and
@@ -1194,7 +1219,8 @@ Project stations select the same way. Their Details come from memory, with no fe
   turn.
 - **Projection.** `kind` (`Details.Ready`, …), `loadingTitle`, `progressKnown`,
   `progressFraction` (over the steps), `progressText`, the message's title, body and details,
-  `canRetry`, the header fields,
+  `canRetry`, `refreshing`, `refreshNote` (why `refresh()` does nothing now), `notRefreshed`, the
+  header fields,
   `seriesTitle`, `unitLine`, `summary`, `fetchAge`, and the models `series`
   (`SeriesListModel`: label, unit, datum, `swatch` (the color index), `shown`,
   `predicted`;
@@ -2859,7 +2885,8 @@ As built (G4a; `src/ui/qml/design/`, tests `tests/ui/test_<control>.cpp`):
   `IconButton` with `fillsWhenChecked` shows its state in the glyph instead of a tint:
   checked, the icon filled in `filledColor` (the favorite stars: `Tokens.warning`; every eye
   that shows or hides something: `textAccent`); unchecked, the outline in the normal icon
-  color. `Toggle` and
+  color. An `IconButton` with an `unavailableReason` is off as a `FieldButton` is: it keeps its tab
+  stop and the focus, and says the reason; `requested` is its press while it is on. `Toggle` and
   `CheckBox` without text need an `Accessible.name`. A `TextField` is named by its
   placeholder unless it sets `Accessible.name`; `invalid` gives it an outline in the danger
   color and `errorText` as its description. `SearchField` adds the search icon, a key
@@ -3231,8 +3258,8 @@ tests `tests/ui/test_shell.cpp`, `test_shell_commands.cpp`, `test_toast_area.cpp
   `DetailsFrame`, `FirstRunCard`, `ToastArea`, and the Settings, About and Keyboard
   shortcuts dialogs. The map's own children are unchanged. What the card shows, a station or
   the compared stations, is one `CardShown` (`StationShown`, `CompareShown`): title, subtitle,
-  glyph, chart and the chart's accessible name. `Shell.cardShown` picks it once, for the
-  expanded chart and the Expand button. The window's minimum size is
+  glyph, chart, the chart's accessible name, and `refresh()`. `Shell.cardShown` picks it once, for
+  the expanded chart, the Expand button and Refresh. The window's minimum size is
   `Tokens.windowMinimumWidth` × `windowMinimumHeight`, 960 × 600 (D100).
 - **Commands.** `ShellActions` holds one `Command` per command, and `all`, every one in the
   brand menu's order (a test checks it is whole): a `T.Action` with a `glyph`, its `keys`
@@ -3248,6 +3275,8 @@ tests `tests/ui/test_shell.cpp`, `test_shell_commands.cpp`, `test_toast_area.cpp
   `MacMenuBar` on every OS and check. Disabled until their phase: the session commands and Import
   legacy session (Phase 6). Export is enabled with a chart to export, or an export to cancel
   (`Shell.exportOffered`), and not while its save dialog is open (`ShellActions.canOpenExport`).
+  Refresh is enabled while the card's button is on; its keys are the first of `QKeySequence::Refresh`. A key
+  held down triggers its command once.
   Settings opens through one function, `Shell.openSettings(section)`; the dialog forgets the section
   on close. Dialogs open through `Qt.callLater`, so a menu row lets its menu close first and the
   dialog gives the focus back to the menu button.

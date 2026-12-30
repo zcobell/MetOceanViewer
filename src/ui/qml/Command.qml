@@ -51,6 +51,8 @@ T.Action {
 
     readonly property Shortcut keyShortcut: Shortcut {
         sequence: command.keys
+        // Keys held down are one press.
+        autoRepeat: false
         enabled: command.enabled && command.keys !== "" && !command.keysInMenuBar
         onActivated: command.trigger()
     }

@@ -14,6 +14,7 @@
 #include <expected>
 #include <memory>
 #include <optional>
+#include <type_traits>
 #include <utility>
 #include <variant>
 
@@ -104,20 +105,25 @@ Details::Details(DetailsSubject subject, SelectionFetch& fetch,
   if (sources_.answers != nullptr) {
     QObject::connect(sources_.answers, &SavedAnswers::replaced, this,
                      &Details::headerChanged);
-    QObject::connect(sources_.answers, &SavedAnswers::newerCame, this,
-                     &Details::canShowSavedChanged, Qt::QueuedConnection);
   }
-  QObject::connect(this, &Details::stateChanged, this,
-                   &Details::canShowSavedChanged);
 }
 
 Details::~Details() = default;
 
-void Details::retry() { fetch_->retry(); }
+void Details::retry() { fetch_->ask_network(); }
 
-void Details::showSaved() { fetch_->show_saved(); }
+void Details::refresh() {
+  if (refreshNote().isEmpty()) {
+    fetch_->ask_network();
+  }
+}
 
-void Details::cancel() { fetch_->cancel(); }
+void Details::cancel() {
+  if (under_refresh() != nullptr and under_refresh()->landed) {
+    end_refresh(std::nullopt);  // the fetch is over, and only its display waits
+  }
+  fetch_->cancel();
+}
 
 // ---- Events ----
 
@@ -125,15 +131,25 @@ void Details::on_started(FetchGeneration generation) {
   fetching_ = generation;
   landed_ = false;
   retried_ = can_retry(state_);
+  if (ready() != nullptr and fetch_->asks_again()) {
+    refresh_ = Refreshing{};
+    tell_refresh();
+    return;
+  }
   set_state(Loading{});
 }
 
 void Details::on_progressed(FetchGeneration generation,
                             const FetchProgress& progress) {
-  if (generation != fetching_ or not std::holds_alternative<Loading>(state_)) {
+  if (generation != fetching_) {
     return;
   }
-  set_state(Loading{.progress = progress});
+  if (auto* const refresh = std::get_if<Refreshing>(&refresh_)) {
+    refresh->progress = progress;
+    tell_refresh();
+  } else if (std::holds_alternative<Loading>(state_)) {
+    set_state(Loading{.progress = progress});
+  }
 }
 
 void Details::on_outcome(FetchGeneration /*generation*/,
@@ -154,18 +170,66 @@ void Details::on_outcome(FetchGeneration /*generation*/,
               return;
             }
             landed_ = true;
+            if (auto* const refresh = std::get_if<Refreshing>(&refresh_)) {
+              refresh->landed = true;
+            }
             display(FetchedArrival{.raw = fetched.shared(),
                                    .station = *station,
                                    .asked = query_->request().range,
                                    .request = query_->request(),
                                    .requested = *requested,
-                                   .fetched = clock_->now()},
+                                   .fetched = fetched.arrived()},
                     std::nullopt);
           },
           [this](const Cancelled&) { on_cancelled(); },
           [this](const Restored& restored) { on_restored(restored); },
-          [this](const auto& shown_as_is) { set_state(shown_as_is); }},
+          [this](const auto& ended) { end_without_data(ended); }},
       outcome);
+}
+
+void Details::end_without_data(DetailsState state) {
+  // By the question and not by a refresh under way: that may be of another one,
+  // and an outcome that sent nothing has not started any.
+  if (ready() == nullptr or not fetch_->asks_again()) {
+    set_state(std::move(state));
+    return;
+  }
+  end_refresh(std::visit(
+      []<class S>(const S& ended) -> std::optional<NotRefreshed> {
+        if constexpr (std::is_constructible_v<decltype(NotRefreshed::why),
+                                              const S&>) {
+          return NotRefreshed{.why = ended};
+        } else {
+          return std::nullopt;
+        }
+      },
+      state));
+}
+
+void Details::end_refresh(std::optional<NotRefreshed> why) {
+  const bool landed = under_refresh() != nullptr and under_refresh()->landed;
+  if (landed) {  // its display is of no use
+    ++display_generation_;
+    under_way_.reset();
+    landed_ = false;
+  }
+  refresh_ = std::monostate{};
+  if (why) {
+    refresh_ = *std::move(why);
+  }
+  tell_refresh();
+  // A change of the units meanwhile was left to the newer data's display.
+  if (const Ready* const shown = ready();
+      landed and shown != nullptr and
+      not is_current(shown->arrival, shown->inputs)) {
+    on_display_changed();
+  }
+}
+
+void Details::tell_refresh() {
+  if (not showing_) {
+    Q_EMIT stateChanged();
+  }
 }
 
 void Details::on_selection_changed() {
@@ -192,6 +256,9 @@ void Details::show_project(const view::ProjectStationRef& ref) {
 }
 
 void Details::on_display_changed() {
+  if (under_refresh() != nullptr and under_refresh()->landed) {
+    return;  // the newer data's display, which is under way, sees to it
+  }
   if (const Ready* shown = ready()) {
     display(shown->arrival,
             DerivedSeries{.of = {.source = source_of(shown->arrival),
@@ -226,6 +293,10 @@ void Details::on_layers_changed() {
 }
 
 void Details::on_cancelled() {
+  if (under_refresh() != nullptr) {
+    end_refresh(std::nullopt);
+    return;
+  }
   // The same fetch: the request view::edited_request makes of each, at
   // one time (a Latest range resolves at it). A project station's data
   // answer any.
@@ -253,6 +324,10 @@ void Details::on_restored(const Restored& restored) {
   }
   if (last_ and
       source_of(last_->ready.arrival) == SeriesSource{restored.answer}) {
+    if (ready() != nullptr) {
+      end_refresh(std::nullopt);  // a Cancel's, or nothing to do
+      return;
+    }
     show_again(last_->ready);
     return;
   }
@@ -335,8 +410,13 @@ void Details::display(Arrival arrival,
           return;
         }
         if (not shown) {
-          set_state(Failed{.failure = {.error = fetch::error_of(shown.error()),
-                                       .unit = std::nullopt}});
+          Failed failed{.failure = {.error = fetch::error_of(shown.error()),
+                                    .unit = std::nullopt}};
+          if (under_refresh() != nullptr and under_refresh()->landed) {
+            end_refresh(NotRefreshed{.why = std::move(failed)});
+          } else {
+            set_state(std::move(failed));
+          }
           return;
         }
         install(
@@ -353,6 +433,7 @@ void Details::set_state(DetailsState state) {
     last_->left = chart_.state();
   }
   state_ = std::move(state);
+  refresh_ = std::monostate{};
   age_timer_->stop();
   show_state(Reset{});
 }
@@ -372,6 +453,9 @@ void Details::install(Ready ready) {
   std::optional<LastReady> replaced =
       std::exchange(last_, LastReady{.ready = ready, .left = std::nullopt});
   state_ = std::move(ready);
+  if (under_refresh() != nullptr and under_refresh()->landed) {
+    refresh_ = std::monostate{};
+  }
   age_timer_->start(age_refresh);
   show_state(policy);
   // Both hold whatever state a slot has made of it meanwhile: the chart no
@@ -391,6 +475,7 @@ void Details::show_state(const ContentPolicy& policy) {
   // Held: a slot may replace the state.
   std::shared_ptr<const Displayed> shown =
       now != nullptr ? now->shown : nullptr;
+  showing_ = true;
   // An empty chart stays as it is through a fetch's progress.
   if (shown != nullptr or not chart_.content().series().empty()) {
     chart_.set_content(now != nullptr ? as_drawn(*now) : ChartContent{},
@@ -405,6 +490,7 @@ void Details::show_state(const ContentPolicy& policy) {
     drop_on_pool(std::move(shown));  // perhaps its last owner
     return;
   }
+  showing_ = false;
   Q_EMIT stateChanged();
 }
 
@@ -449,26 +535,35 @@ QString Details::loadingTitle() const {
 
 namespace {
 
-/// The loading step's request counts, when they are known (a total above 0).
-std::optional<fetch::Units> known_units(const DetailsState& state) {
-  const auto* loading = std::get_if<Loading>(&state);
-  if (loading == nullptr or not loading->progress.units or
-      loading->progress.units->total == 0) {
-    return std::nullopt;
-  }
-  return loading->progress.units;
+/// The step's request counts, when they are known (a total above 0).
+std::optional<fetch::Units> known_units(
+    const std::optional<FetchProgress>& progress) {
+  return progress and progress->units and progress->units->total > 0
+             ? progress->units
+             : std::nullopt;
 }
 
 }  // namespace
 
-bool Details::progressKnown() const { return known_units(state_).has_value(); }
+std::optional<FetchProgress> Details::progress() const {
+  if (const Refreshing* const refresh = under_refresh()) {
+    return refresh->progress;
+  }
+  const auto* const loading = std::get_if<Loading>(&state_);
+  return loading != nullptr ? std::optional{loading->progress} : std::nullopt;
+}
+
+bool Details::progressKnown() const {
+  return known_units(progress()).has_value();
+}
 
 double Details::progressFraction() const {
-  const std::optional<fetch::Units> units = known_units(state_);
-  if (not units) {
+  const std::optional<FetchProgress> now = progress();
+  const std::optional<fetch::Units> units = known_units(now);
+  if (not now or not units) {
     return 0.0;
   }
-  const FetchStep step = std::get<Loading>(state_).progress.step;
+  const FetchStep step = now->step;
   const double count = std::max(1, int{step.count});
   const double step_done =
       static_cast<double>(units->done) / static_cast<double>(units->total);
@@ -476,11 +571,37 @@ double Details::progressFraction() const {
 }
 
 QString Details::progressText() const {
-  const auto* loading = std::get_if<Loading>(&state_);
-  return loading != nullptr ? progress_words(loading->progress) : QString{};
+  return progress().transform(&progress_words).value_or(QString{});
 }
 
-std::optional<Message> Details::message() const {
+bool Details::refreshing() const { return under_refresh() != nullptr; }
+
+QString Details::refreshNote() const {
+  if (progress()) {
+    return data_on_their_way();
+  }
+  const Ready* const shown = ready();
+  if (shown == nullptr) {
+    return canRetry() ? QString{} : QStringLiteral("No data are shown");
+  }
+  return std::holds_alternative<ProjectArrival>(shown->arrival)
+             ? data_from_a_file()
+             : QString{};
+}
+
+QString Details::notRefreshed() const {
+  const auto* const ended = std::get_if<NotRefreshed>(&refresh_);
+  if (ended == nullptr) {
+    return {};
+  }
+  const auto why = message_of(std::visit(
+      [](const auto& state) { return DetailsState{state}; }, ended->why));
+  return not_refreshed_words(why ? why->title : QString{});
+}
+
+std::optional<Message> Details::message() const { return message_of(state_); }
+
+std::optional<Message> Details::message_of(const DetailsState& state) const {
   const QString provider = sourceName();
   return std::visit(
       core::Overloaded{
@@ -509,7 +630,7 @@ std::optional<Message> Details::message() const {
                            .details = {}};
           },
           [](const auto&) -> std::optional<Message> { return std::nullopt; }},
-      state_);
+      state);
 }
 
 QString Details::messageTitle() const {
@@ -527,15 +648,12 @@ QString Details::messageDetails() const {
   return m ? m->details : QString{};
 }
 
-bool Details::canRetry() const {
-  return can_retry(state_) or (has_chart() and fetch_->not_refreshed());
-}
+bool Details::canRetry() const { return can_retry(state_); }
 
-bool Details::canShowSaved() const {
-  return message().has_value() and fetch_->has_saved();
+Severity::Level Details::severity() const {
+  const auto* const ended = std::get_if<NotRefreshed>(&refresh_);
+  return ended == nullptr ? severity_of(state_) : severity_of(ended->why);
 }
-
-Severity::Level Details::severity() const { return severity_of(state_); }
 
 StationFacts Details::header() const {
   const auto& current = selection_->current();

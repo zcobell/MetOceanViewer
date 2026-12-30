@@ -128,11 +128,16 @@ class ComparePanel : public QAbstractListModel {
   /// The expanded chart's title (compare_words::heading).
   Q_PROPERTY(QString heading READ heading NOTIFY wordsChanged FINAL)
   Q_PROPERTY(QString unitLine READ unitLine NOTIFY wordsChanged FINAL)
-  /// "3 of 4 stations loaded".
+  /// Why refresh() does nothing now, for its button: "Data are on their way",
+  /// "The data come from a file"; empty when it does.
+  Q_PROPERTY(QString refreshNote READ refreshNote NOTIFY wordsChanged FINAL)
+  /// "3 of 4 stations loaded", "Refreshing 2 stations", or "1 of 4 stations not
+  /// refreshed".
   Q_PROPERTY(QString loadedText READ loadedText NOTIFY wordsChanged FINAL)
   /// "Saved Dec 20, 14:05" while a station shows data of the open session, the
   /// oldest of them; empty otherwise.
   Q_PROPERTY(QString savedText READ savedText NOTIFY wordsChanged FINAL)
+  /// Every station has answered what was asked last.
   Q_PROPERTY(bool allLoaded READ allLoaded NOTIFY wordsChanged FINAL)
   /// The chart has a line, shown or hidden.
   Q_PROPERTY(bool hasChart READ hasChart NOTIFY wordsChanged FINAL)
@@ -220,6 +225,8 @@ class ComparePanel : public QAbstractListModel {
   [[nodiscard]] QString clearedText() const;
   [[nodiscard]] QString undoName() const;
   Q_INVOKABLE void setShown(int row, bool shown);
+  /// CompareData::refresh.
+  Q_INVOKABLE void refresh();
   /// CompareData::retry and cancel of the row's member.
   Q_INVOKABLE void retry(int row);
   Q_INVOKABLE void cancel(int row);
@@ -261,14 +268,16 @@ class ComparePanel : public QAbstractListModel {
   [[nodiscard]] QString chartTitle() const;
   [[nodiscard]] QString heading() const;
   [[nodiscard]] QString unitLine() const;
+  [[nodiscard]] QString refreshNote() const;
   [[nodiscard]] QString loadedText() const;
   [[nodiscard]] QString savedText() const;
   [[nodiscard]] bool allLoaded() const;
   [[nodiscard]] bool hasChart() const;
   [[nodiscard]] QString noChartText() const;
 
-  /// Why the data of member `id` did not come, as its row says; empty when
-  /// they did, and for one that has left.
+  /// Why the data of member `id` did not come, or no newer ones, as its row
+  /// says; empty when they did, for one that has left, and after a Cancel of a
+  /// refresh.
   [[nodiscard]] QString problem_text(MemberId id) const;
 
   /// Has the card tell a screen reader `text`.
@@ -309,6 +318,11 @@ class ComparePanel : public QAbstractListModel {
   /// How many rows are of one of `kinds`.
   [[nodiscard]] std::size_t count_of(
       std::initializer_list<RowKind> kinds) const;
+  /// How many members wait for newer data than they show.
+  [[nodiscard]] std::size_t refreshing() const;
+  /// How many show their data from before, since a refresh brought them nothing
+  /// or was cancelled.
+  [[nodiscard]] std::size_t not_refreshed() const;
   /// How many members have answered, with a line or without.
   [[nodiscard]] std::size_t answered() const;
   [[nodiscard]] QVariant member_data(const Row& row, const Member& member,

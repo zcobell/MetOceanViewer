@@ -12,6 +12,7 @@
 #include <chrono>
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "catalog_test_support.hpp"
@@ -40,6 +41,8 @@ using mov::test::app::Ndbc;
 using mov::test::app::ref;
 using mov::test::app::test_now;
 using mov::test::providers::any_buoy;
+using mov::test::providers::FakeResponse;
+using mov::test::providers::FakeTransport;
 using mov::test::providers::HttpRequest;
 using mov::test::providers::json;
 using mov::view::StationRef;
@@ -49,15 +52,15 @@ using Lines = std::vector<std::string>;
 
 const auto buoy = [](int n) { return ref<Ndbc>(std::to_string(42000 + n)); };
 
+/// Buoy 42002 has no data; any other station has.
+FakeResponse all_but_one(const HttpRequest& r) {
+  return r.url.toString().contains(QStringLiteral("42002")) ? json("no", 403)
+                                                            : any_buoy(r);
+}
+
 struct Rig : mov::test::app::AppStateRig {
-  /// Buoy 42002 has no data; any other station has.
-  Rig()
-      : AppStateRig{[](const HttpRequest& r) {
-                      return r.url.toString().contains(QStringLiteral("42002"))
-                                 ? json("no", 403)
-                                 : any_buoy(r);
-                    },
-                    mov::app::no_usgs_key, test_now()} {
+  explicit Rig(FakeTransport::Script script = all_but_one)
+      : AppStateRig{std::move(script), mov::app::no_usgs_key, test_now()} {
     QObject::connect(
         &panel, &ComparePanel::announced, &panel,
         [this](const QString& text) { said.push_back(text.toStdString()); });
@@ -91,8 +94,7 @@ struct Rig : mov::test::app::AppStateRig {
     return mov::test::drive_until(
         [this] {
           return std::ranges::none_of(set.members(), [this](const auto& m) {
-            return m and
-                   mov::app::can_cancel(*state->compare().data().state(m->id));
+            return m and state->compare().data().takes_cancel(m->id);
           });
         },
         30s);
@@ -191,6 +193,55 @@ TEST_CASE("a whole set's data are one message, when the last has settled",
     CHECK(rig.said ==
           Lines{"42001 removed from compare", "5 of 5 stations loaded"});
   }
+}
+
+TEST_CASE("a refresh is told of when it is over", "[app][compare_announcer]") {
+  Rig rig;
+  rig.panel.setComparing(true);
+  rig.set.add(buoy(1));
+  rig.set.add(buoy(3));
+  REQUIRE(rig.land());
+  rig.said.clear();
+  rig.panel.refresh();
+  rig.time.advance(0ms);
+  CHECK(rig.said.empty());
+  SECTION("all of it") {
+    REQUIRE(rig.land());
+    CHECK(rig.said == Lines{"2 of 2 stations loaded"});
+  }
+  SECTION("given up for one, which the user knows") {
+    rig.panel.cancel(0);
+    CHECK(rig.said.empty());
+    REQUIRE(rig.land());
+    CHECK(rig.said == Lines{"1 of 2 stations not refreshed"});
+  }
+  SECTION("in vain for both, which stall") {
+    rig.time.advance(mov::app::StationFetch::stall_timeout);
+    REQUIRE(rig.land());
+    REQUIRE(rig.said.size() == 2);  // and nothing of "2 of 2 loaded"
+    CHECK(rig.said.front().starts_with("42001: Not refreshed: "));
+    CHECK(rig.said.back().starts_with("42003: Not refreshed: "));
+  }
+}
+
+TEST_CASE("a refresh that one station did not get says so of it",
+          "[app][compare_announcer]") {
+  bool broken = false;
+  Rig rig{[&broken](const HttpRequest& r) {
+    const bool first = r.url.toString().contains(QStringLiteral("42001"));
+    return broken and first ? json("no", 403) : any_buoy(r);
+  }};
+  rig.panel.setComparing(true);
+  rig.set.add(buoy(1));
+  rig.set.add(buoy(3));
+  REQUIRE(rig.land());
+  rig.said.clear();
+  broken = true;
+  rig.panel.refresh();
+  REQUIRE(rig.land());
+  REQUIRE(rig.said.size() == 2);
+  CHECK(rig.said.front().starts_with("42001: Not refreshed: "));
+  CHECK(rig.said.back() == "1 of 2 stations not refreshed");
 }
 
 TEST_CASE("the last station on its way can be taken out",

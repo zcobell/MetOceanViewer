@@ -66,6 +66,7 @@ using mov::app::MemberId;
 using mov::app::Ready;
 using mov::app::SettledRange;
 using mov::app::SharedAnswer;
+using mov::app::Waiting;
 using mov::test::must;
 using mov::test::app::answered;
 using mov::test::app::Coops;
@@ -465,18 +466,22 @@ TEST_CASE("a refresh that brings nothing costs no curve",
   Rig rig{refuse};
   open_session(rig, answers);
   const CompareRange before = rig.range();
-  rig.compare->refresh();
-  CHECK(rig.range() != before);
-  rig.turn();
   const auto shows_answers = [&] {
-    rig.turn();
     return std::ranges::all_of(
         std::array{std::size_t{0}, std::size_t{1}}, [&](std::size_t i) {
           return std::holds_alternative<Ready>(rig.state(member_at(rig, i))) and
                  shown_answer(rig, member_at(rig, i)) == answers[i];
         });
   };
-  REQUIRE(mov::test::drive_until(shows_answers, 10s));
+  int without = 0;
+  QObject::connect(rig.compare.get(), &CompareData::stateChanged, &rig.context,
+                   [&] { without += static_cast<int>(not shows_answers()); });
+  rig.compare->refresh();
+  rig.turn();
+  CHECK(rig.refreshes<Fetching>(member_at(rig, 0)));
+  REQUIRE(rig.land());
+  CHECK(without == 0);
+  CHECK(shows_answers());
   CHECK(rig.range() == before);
   CHECK(rig.sent() > 0);
   // Why the old ones are there still.
@@ -490,7 +495,6 @@ TEST_CASE("a refresh that brings nothing costs no curve",
   const std::size_t sent = rig.sent();
   rig.time.advance(1h);
   CHECK(rig.sent() == sent);
-  CHECK(shows_answers());
 }
 
 TEST_CASE("a refresh that is given up costs no curve",
@@ -502,12 +506,13 @@ TEST_CASE("a refresh that is given up costs no curve",
   const CompareRange before = rig.range();
   rig.compare->refresh();
   rig.turn();
-  REQUIRE(rig.shows<Fetching>(member_at(rig, 0)));
+  REQUIRE(rig.refreshes<Fetching>(member_at(rig, 0)));
   rig.compare->cancel(member_at(rig, 0));
   rig.turn();
+  CHECK_FALSE(rig.on_its_way(member_at(rig, 0)));
   // The other one may bring data of now yet.
-  CHECK(rig.shows<Cancelled>(member_at(rig, 0)));
-  CHECK(rig.range() != before);
+  CHECK(rig.on_its_way(member_at(rig, 1)));
+  CHECK_FALSE(rig.compare->can_refresh());
   // It leaves, or is given up as well.
   const bool leaves = GENERATE(false, true);
   INFO("leaves " << leaves);
@@ -542,13 +547,18 @@ TEST_CASE("a refresh that brings one its data leaves the session's instants",
   CHECK(
       (rig.compare->session_instants() == answers.front()->parts().range.at()));
   rig.compare->refresh();
+  CHECK(rig.compare->session_instants().has_value());
+  rig.turn();
+  REQUIRE(rig.land());
+  rig.turn();
+  REQUIRE(rig.land());
   CHECK_FALSE(rig.compare->session_instants().has_value());
-  rig.turn();
-  REQUIRE(rig.land());
-  rig.turn();
-  REQUIRE(rig.land());
-  // Its answer is of other instants than the set's: it is not mixed in.
-  CHECK(rig.shows<Failed>(member_at(rig, 0)));
+  // It keeps its answer, which is said to be the one from before.
+  CHECK(shown_answer(rig, member_at(rig, 0)) == answers[0]);
+  const mov::app::Unanswered* const why =
+      rig.compare->not_refreshed(member_at(rig, 0));
+  REQUIRE(why != nullptr);
+  CHECK(std::holds_alternative<Failed>(*why));
   CHECK(shown_answer(rig, member_at(rig, 1)) == nullptr);
   const CompareRange now = rig.range();
   CHECK((instants_of(now) != answers.front()->parts().range.at()));
@@ -614,14 +624,16 @@ TEST_CASE("the session's instants do not follow newer ones of another station",
   }
   SECTION("a refresh in vain") {
     refused = true;
+    const CompareRange before = rig.range();
     rig.time.advance(1h);
     rig.compare->refresh();
     rig.turn();
     REQUIRE(rig.land());
     rig.turn();
     REQUIRE(rig.land());
-    CHECK((instants_of(rig.range()) == of_now(rig, latest_days)));
-    CHECK(rig.shows<Failed>(level));
+    CHECK(rig.range() == before);
+    CHECK(shown_answer(rig, level) == nullptr);
+    CHECK(rig.compare->not_refreshed(level) != nullptr);
   }
   SECTION("all taken out, and another of the session's put in") {
     std::ignore = rig.set.clear();
@@ -686,7 +698,7 @@ TEST_CASE("a set without the session's stations does not go back to its days",
   SECTION("all taken out while a refresh is under way") {
     rig.compare->refresh();
     rig.turn();
-    REQUIRE(rig.shows<Fetching>(member_at(rig, 0)));
+    REQUIRE(rig.refreshes<Fetching>(member_at(rig, 0)));
     std::ignore = rig.set.clear();
     const MemberId other = rig.add(river());
     rig.turn();
@@ -701,11 +713,23 @@ TEST_CASE("a set without the session's stations does not go back to its days",
   SECTION("the session's taken out one by one") {
     const MemberId other = rig.add(river());
     rig.turn();
+    fails(other);
+    const CompareRange before = rig.range();
     rig.compare->refresh();
     rig.turn();
     rig.set.remove(member_at(rig, 0));
+    // Nobody has newer data: the range is what it was, and is of now when the
+    // first ones come.
     fails(other);
-    CHECK(rig.shows<Failed>(other));
+    CHECK(rig.range() == before);
+    rig.compare->refresh();
+    rig.turn();
+    REQUIRE(mov::test::drive_until(
+        [&] {
+          static_cast<void>(rig.fake.transport->complete_all(answer));
+          return not rig.on_its_way(other);
+        },
+        10s));
     CHECK((instants_of(rig.range()) == of_now(rig, days)));
   }
 }
@@ -723,8 +747,7 @@ TEST_CASE("a member that was refreshed in vain takes another Retry",
   rig.compare->refresh();
   const auto went_back = [&] {
     rig.turn();
-    return std::holds_alternative<Ready>(rig.state(id)) and
-           rig.compare->not_refreshed(id) != nullptr;
+    return rig.compare->not_refreshed(id) != nullptr;
   };
   // As often as it is asked.
   for (int tries = 0; tries < 2; ++tries) {
@@ -733,7 +756,8 @@ TEST_CASE("a member that was refreshed in vain takes another Retry",
     CHECK(rig.compare->takes_retry(id));
     const std::size_t sent = rig.sent();
     rig.compare->retry(id);
-    CHECK_FALSE(std::holds_alternative<Ready>(rig.state(id)));
+    CHECK(rig.refreshes<Waiting>(id));
+    CHECK(shown_answer(rig, id) == level);
     rig.turn();
     REQUIRE(mov::test::drive_until([&] { return rig.sent() > sent; }, 10s));
   }
@@ -744,29 +768,6 @@ TEST_CASE("a member that was refreshed in vain takes another Retry",
   REQUIRE(rig.land());
   CHECK(shown_answer(rig, id) == nullptr);
   CHECK_FALSE(rig.compare->takes_retry(id));
-}
-
-TEST_CASE("Details hears that the comparison has newer data",
-          "[app][compare_data][saved_answers][details]") {
-  const SharedAnswer level = answered(saved_pensacola(hourly_observed));
-  bool refused = true;
-  Rig rig{[&refused](const HttpRequest& r) {
-    return refused ? refuse(r) : answer(r);
-  }};
-  open_session(rig, {level});
-  rig.details.retry();
-  REQUIRE(rig.settle());
-  REQUIRE(rig.details.canShowSaved());
-  std::vector<bool> told;
-  QObject::connect(&rig.details, &mov::app::Details::canShowSavedChanged,
-                   &rig.context,
-                   [&] { told.push_back(rig.details.canShowSaved()); });
-  refused = false;
-  rig.compare->refresh();
-  rig.turn();
-  REQUIRE(rig.land());
-  REQUIRE(mov::test::drive_until([&] { return not told.empty(); }, 10s));
-  CHECK_FALSE(told.back());
 }
 
 TEST_CASE("over the same instants each goes back for itself",
@@ -866,11 +867,12 @@ TEST_CASE("a catalog that lands while the network is asked",
   open_session(rig, {level});
   rig.compare->refresh();
   rig.turn();
-  REQUIRE(rig.shows<Fetching>(member_at(rig, 0)));
+  REQUIRE(rig.refreshes<Fetching>(member_at(rig, 0)));
   // Another list of the same: the user still waits for newer data.
   rig.layers.install<Coops>(layer_of<Coops>(mov::test::app::coops_stations()));
   rig.turn();
-  CHECK(rig.shows<Fetching>(member_at(rig, 0)));
+  CHECK(rig.refreshes<Fetching>(member_at(rig, 0)));
+  CHECK(shown_answer(rig, member_at(rig, 0)) == level);
 }
 
 TEST_CASE("what a station no longer offers is said of its member",

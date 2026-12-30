@@ -328,12 +328,11 @@ TEST_CASE("a change that does not concern the window or the series keeps them",
   }
   SECTION("a refresh that fails, then one that does not") {
     refuse = true;
+    const auto contents = count(chart, &Chart::contentChanged);
     rig.details.retry();
-    CHECK(chart.content().series().empty());
-    CHECK_FALSE(chart.viewport().has_value());
     REQUIRE(rig.settle());
-    REQUIRE(rig.details.kind() == Details::Kind::Failed);
-    CHECK(chart.content().series().empty());
+    REQUIRE_FALSE(rig.details.notRefreshed().isEmpty());
+    CHECK(*contents == 0);
     refuse = false;
     rig.details.retry();
     REQUIRE(rig.settle());
@@ -388,10 +387,10 @@ TEST_CASE("the keyboard's crosshair outlives all but another range or station",
     CHECK(panel.cursor().x == before.x);
     CHECK(panel.cursor().time_text != before.time_text);
   }
-  SECTION("a refresh, which clears the chart meanwhile") {
+  SECTION("a refresh, during which it stays") {
     rig.details.retry();
     rig.time.advance(0ms);
-    CHECK_FALSE(panel.cursor().shown);
+    CHECK(panel.cursor() == before);
     REQUIRE(rig.settle());
     rig.time.advance(0ms);
     CHECK(panel.cursor() == before);
@@ -409,7 +408,7 @@ TEST_CASE("the keyboard's crosshair outlives all but another range or station",
     hang = true;
     rig.details.retry();
     rig.time.advance(0ms);
-    REQUIRE_FALSE(panel.cursor().shown);
+    REQUIRE(rig.details.refreshing());
     rig.details.cancel();
     rig.time.advance(0ms);
     CHECK(panel.cursor() == before);
@@ -530,11 +529,12 @@ TEST_CASE("a cancelled fetch gives the chart back as it was left",
   const auto shown = ready(rig).shown;
   hang = true;
 
-  SECTION("the same units and zone: the same content, at once") {
+  SECTION("the same units and zone: the same content, untouched") {
+    const auto contents = count(chart, &Chart::contentChanged);
     rig.details.retry();
-    REQUIRE(chart.content().series().empty());
     rig.details.cancel();
     CHECK(ready(rig).shown == shown);
+    CHECK(*contents == 0);
   }
   SECTION("another zone since: the same view of it, in that zone") {
     rig.details.retry();
@@ -544,14 +544,18 @@ TEST_CASE("a cancelled fetch gives the chart back as it was left",
     CHECK(chart.content().zone().clock_at(test_now()).offset == -5h);
   }
   SECTION("cancelled from the signal that cleared the chart") {
-    // set_state is still showing Loading when the last data are installed.
+    // set_state is still showing Loading when the last data are installed: of
+    // the same question, but for the datum there and back.
     bool cancel = true;
     QObject::connect(&chart, &Chart::contentChanged, &chart, [&] {
       if (std::exchange(cancel, false)) {
+        rig.query.chooseDatum(1);
         rig.details.cancel();
       }
     });
-    rig.details.retry();
+    rig.query.chooseDatum(0);
+    rig.time.advance(0ms);
+    CHECK_FALSE(cancel);
     CHECK(rig.stat_values().size() == 3);
   }
   REQUIRE(rig.details.kind() == Details::Kind::Ready);
@@ -589,7 +593,8 @@ TEST_CASE("data that a fetch brings for another subject are new to the chart",
   }
   SECTION("Retry after a failure") {
     refuse = true;
-    rig.details.retry();
+    rig.query.chooseDatum(0);
+    rig.time.advance(0ms);
     REQUIRE(rig.settle());
     REQUIRE(rig.details.kind() == Details::Kind::Failed);
     refuse = false;
@@ -639,7 +644,7 @@ TEST_CASE("the same data in another form are not new to the chart",
   SECTION("a cancelled fetch") {
     hang = true;
     rig.details.retry();
-    REQUIRE(rig.details.kind() == Details::Kind::Loading);
+    REQUIRE(rig.details.refreshing());
     rig.details.cancel();
   }
   REQUIRE(rig.details.kind() == Details::Kind::Ready);
@@ -778,9 +783,9 @@ TEST_CASE("a slot may change the state while a display is shown",
   SECTION("another fetch") {
     once = [&rig] { rig.details.retry(); };
     REQUIRE(mov::test::drive_until([&] { return not once; }, 30s));
-    CHECK(rig.details.kind() == Details::Kind::Loading);
-    CHECK(chart.content().series().empty());
-    CHECK(rig.stat_values().isEmpty());
+    // The display that called is shown whole while its data are refreshed.
+    CHECK(rig.details.refreshing());
+    CHECK(chart.content().series().size() == 3);
     REQUIRE(rig.settle());
     CHECK(landed(rig));
   }
