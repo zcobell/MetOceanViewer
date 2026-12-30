@@ -56,6 +56,22 @@ fixtures="${checkout}/tests/fixtures/cli/utm15n"
 font_notices="${checkout}/packaging/licenses/fonts"
 [[ -f "${fixtures}/fort.61" ]] || { echo "smoke-test: no ${fixtures}/fort.61" >&2; exit 2; }
 render="${MOV_SMOKE_RENDER:-1}"
+
+# The package has to do with what it carries. Where Qt is installed for the
+# build (GitHub's install-qt-action), the environment points at that one: on
+# macOS the application would load its plugins, and with them a second Qt, and
+# on Windows its DLLs would stand in for missing ones.
+if [[ -n "${QT_ROOT_DIR:-}" ]]; then
+  build_qt="${QT_ROOT_DIR}/bin"
+  if command -v cygpath >/dev/null; then
+    build_qt="$(cygpath -u "${build_qt}")"
+  fi
+  path=":${PATH}:"
+  path="${path//":${build_qt}:"/:}"
+  path="${path#:}"
+  export PATH="${path%:}"
+fi
+unset QT_ROOT_DIR QT_PLUGIN_PATH QT_QPA_PLATFORM_PLUGIN_PATH QML_IMPORT_PATH QML2_IMPORT_PATH
 work="$(mktemp -d)"
 cleanup_steps=()
 cleanup() {
