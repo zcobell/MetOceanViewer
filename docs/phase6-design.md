@@ -867,7 +867,8 @@ line, in both themes. The CLI's `hwm-stats` and the application give equal numbe
   path (105 ms) had no edge. The lines, the band and the rings are still a `Shape`.
 - **Order.** The outer classes are drawn last, for they are few and are what one looks for.
 - **Discs** have the map's colors, its dark edge and its difference in size between the classes
-  (5.5 px for the outer two), but not its light outline: they lie closer than on the map.
+  (6.5 px for the outer two), but not its light outline: they lie closer than on the map. The edges of
+  a class are under all its fills, so that marks in a crowd run together and do not turn dark.
 - **Of marks at one place on the map** the selected one is on top: two circle layers over the marks',
   whose source is the selection's ring. A mark that is only pointed at in the plot has its ring and its
   label, and stays under those that cover it.

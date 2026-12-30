@@ -242,9 +242,11 @@ bool HwmPlotPanel::choosePointed() {
     return false;
   }
   const view::HwmRef ref{.layer = *layer_, .mark = *mark};
-  // First: the mark may be the selected one, which is no change to follow.
-  close();
+  // This closes the plot, with the mark's card there already: without a card
+  // in between the focus would leave for the map. A mark that is the selected
+  // one is no change to follow.
   selection_.select(ref, Selection::Reveal::fly_to);
+  close();
   return true;
 }
 

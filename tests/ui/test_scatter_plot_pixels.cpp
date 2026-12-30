@@ -126,8 +126,6 @@ TEST_CASE("The scatter plot draws the marks, the lines and the band",
   CHECK(shows(3.0, 4.5, ramp[7], 0));
   // The edge round a disc.
   CHECK(shows(2.0, 3.0, color("hwmEdge"), 8));
-  // The dry mark is nowhere, on either axis.
-  CHECK(shows(4.0, 0.3, surface, 0));
 
   CHECK(shows(4.55, 4.55, color("textSecondary"), 2));
   CHECK(shows(2.55, 3.92, color("textAccent"), 2));

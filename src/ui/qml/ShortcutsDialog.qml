@@ -118,7 +118,11 @@ DialogFrame {
     readonly property var plotKeys: [
         {
             text: qsTr("Go from mark to mark"),
-            keys: qsTr("Arrow keys, Home, End")
+            keys: qsTr("Arrow keys")
+        },
+        {
+            text: qsTr("Go to the lowest or highest"),
+            keys: qsTr("Home, End")
         },
         {
             text: qsTr("Select the mark"),
@@ -192,10 +196,10 @@ DialogFrame {
         }
     }
 
-    // In two columns: in one they are taller than the smallest window.
+    // In three columns: in two they are taller than the smallest window.
     RowLayout {
         objectName: "shortcutList"
-        spacing: Tokens.space6
+        spacing: Tokens.space5
 
         ColumnLayout {
             Layout.alignment: Qt.AlignTop
@@ -214,9 +218,14 @@ DialogFrame {
 
             KeySection {
                 Layout.topMargin: Tokens.space2
-                heading: qsTr("On the chart")
-                keyRows: dialog.chartKeys
+                heading: qsTr("On the map")
+                keyRows: dialog.mapKeys
             }
+        }
+
+        KeySection {
+            heading: qsTr("On the chart")
+            keyRows: dialog.chartKeys
         }
 
         ColumnLayout {
@@ -224,12 +233,6 @@ DialogFrame {
             spacing: Tokens.space2
 
             KeySection {
-                heading: qsTr("On the map")
-                keyRows: dialog.mapKeys
-            }
-
-            KeySection {
-                Layout.topMargin: Tokens.space2
                 heading: qsTr("On a compared station")
                 keyRows: dialog.compareKeys
             }

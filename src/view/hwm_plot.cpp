@@ -55,7 +55,7 @@ namespace {
 [[nodiscard]] std::optional<HwmAxes> axes_of(
     const std::optional<HwmTotals::Heights>& heights, core::LengthUnit unit) {
   // About as many as the plot in the Details card has room to label.
-  constexpr std::size_t intervals = 6;
+  constexpr std::size_t intervals = 7;
   // A mark with the lowest height of all and the highest is in a corner where
   // both are on a step, and the regression through it has left the plot: such
   // axes get a step more. Not where an end is zero: the line through a mark in

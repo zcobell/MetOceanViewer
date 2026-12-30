@@ -363,7 +363,7 @@ QtObject {
     // mark that stands out, the dashes of the band's limits, the least width of
     // the values in its card; a line of the statistics, and their column in the
     // Details card; the column of the classes in the expanded plot.
-    readonly property real plotDiscRadius: 5.5
+    readonly property real plotDiscRadius: 6.5
     readonly property int plotRingGap: 3
     readonly property int plotRingWidth: tokens.highContrast ? 3 : 2
     readonly property list<real> plotBandDashes: [3, 3]

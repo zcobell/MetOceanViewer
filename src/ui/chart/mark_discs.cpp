@@ -66,6 +66,8 @@ void add_discs(DiscMesh& mesh, std::span<const QPointF> centers,
                const DiscLook& look) {
   std::ranges::for_each(centers, [&](const QPointF& center) {
     add_disc(mesh, center, look.radius, look.edge);
+  });
+  std::ranges::for_each(centers, [&](const QPointF& center) {
     add_disc(mesh, center, look.radius - look.edge_width, look.fill);
   });
 }

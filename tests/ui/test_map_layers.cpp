@@ -3594,6 +3594,8 @@ TEST_CASE("Screenshots of the scatter plot of high-water marks",
         REQUIRE(QMetaObject::invokeMethod(expanded, "open"));
         REQUIRE(mov::test::drive_until(
             [&] { return expanded->property("opened").toBool(); }, 5s));
+        panel.step(mov::app::HwmPlotPanel::Step::First);
+        panel.step(mov::app::HwmPlotPanel::Step::Right);
         shoot(std::string{name} + "-expanded");
         REQUIRE(QMetaObject::invokeMethod(expanded, "close"));
         REQUIRE(mov::test::drive_until(

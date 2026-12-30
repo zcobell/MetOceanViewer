@@ -32,7 +32,8 @@ struct DiscLook {
   QColor edge;
 };
 
-/// Adds to `mesh` a disc at each of `centers`, the later over the earlier.
+/// Adds to `mesh` a disc at each of `centers`, the later over the earlier. All
+/// edges are under all fills: in a crowd they would cover the colors.
 void add_discs(DiscMesh& mesh, std::span<const QPointF> centers,
                const DiscLook& look);
 

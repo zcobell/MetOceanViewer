@@ -209,6 +209,7 @@ Item {
         id: modeledName
 
         objectName: "modeledName"
+        visible: own.lines.plotted
         name: qsTr("Modeled")
     }
 
@@ -216,6 +217,7 @@ Item {
         id: observedName
 
         objectName: "observedName"
+        visible: own.lines.plotted
         name: qsTr("Observed")
         x: square.x + square.width - width
         y: square.y + square.height + Tokens.chartAxisHeight

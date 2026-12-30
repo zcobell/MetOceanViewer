@@ -129,7 +129,7 @@ struct PlotRig {
 
 // ---- The discs ----
 
-TEST_CASE("Every disc is two fans, the later over the earlier",
+TEST_CASE("The edges of a class lie under all its discs",
           "[ui][scatter_plot]") {
   mov::ui::DiscMesh mesh;
   const std::array<QPointF, 2> centers{QPointF{10, 10}, QPointF{20, 10}};
@@ -138,15 +138,16 @@ TEST_CASE("Every disc is two fans, the later over the earlier",
                       .edge_width = 1.0,
                       .fill = QColor{10, 20, 30},
                       .edge = QColor{40, 50, 60}});
-  // The edge's outline, then the fill's, of 16 corners and 14 triangles each.
+  // Two edges, then two fills, of 16 corners and 14 triangles each.
   CHECK(mesh.corners.size() == 2 * 2 * 16);
   CHECK(mesh.triangles.size() == 2 * 2 * 14 * 3);
   CHECK(std::ranges::max(mesh.triangles) + 1 == mesh.corners.size());
   CHECK(mesh.corners[0].x == 15.0F);
   CHECK(mesh.corners[0].r == 40);
-  CHECK(mesh.corners[16].x == 14.0F);
-  CHECK(mesh.corners[16].r == 10);
-  CHECK(mesh.corners[32].x == 25.0F);
+  CHECK(mesh.corners[16].x == 25.0F);
+  CHECK(mesh.corners[16].r == 40);
+  CHECK(mesh.corners[32].x == 14.0F);
+  CHECK(mesh.corners[32].r == 10);
 }
 
 TEST_CASE("A class without a color has no discs", "[ui][scatter_plot]") {
@@ -215,7 +216,15 @@ TEST_CASE("A mark's card leads to the plot, and the plot back",
   rig.selection().select(rig.mark(1));
   QQuickItem& frame = rig.frame();
   REQUIRE(drive_until([&] { return frame.isVisible(); }, 5s));
-  harness.click(*item_in(frame, "scatterPlotButton"));
+  const QQuickItem& way = *item_in(frame, "scatterPlotButton");
+  // Under the numbers, once the card is laid out.
+  REQUIRE(drive_until(
+      [&] {
+        return way.isVisible() and
+               way.mapToItem(&frame, QPointF{0, 0}).y() > 100.0;
+      },
+      5s));
+  harness.click(way);
   REQUIRE(drive_until(
       [&] { return item_in(frame, "hwmPlotCard")->isVisible(); }, 5s));
   CHECK_FALSE(item_in(frame, "hwmPanel")->isVisible());
