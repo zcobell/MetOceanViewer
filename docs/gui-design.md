@@ -1169,7 +1169,9 @@ frame's `pinned` slot), `RangePopover`, `UnitsButton`; design `FieldButton`, `Me
 - **Footer:** count, interval and fetch age; during a refresh its progress and Cancel.
 - **Chart:** the series over time (`docs/chart-design.md` §7.1).
 
-Project stations select the same way. Their Details come from memory, with no fetch.
+Project stations select the same way. Their Details come from memory, with no fetch. A model run's
+station is shown beside its gauge, which is fetched, and a gauge beside its runs
+(`docs/phase6-design.md` §3.5); Refresh is then the gauge's.
 
 **As built (G10c).** `mov/app/details.hpp`, `data_state.hpp`, `displayed.hpp`, `series_list_model.hpp`;
 `mov/view/series_display.hpp`; QML `DetailsFrame`, `DetailsPanel`, `StatTile` and

@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <variant>
 
 #include "mov/app/chart.hpp"
@@ -20,6 +21,7 @@
 #include "mov/app/displayed.hpp"
 #include "mov/app/layer_color.hpp"
 #include "mov/app/message.hpp"
+#include "mov/app/model_comparison.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/query.hpp"
 #include "mov/app/selection.hpp"
@@ -32,6 +34,7 @@
 #include "mov/fetch/steps.hpp"
 #include "mov/view/layer_id.hpp"
 #include "mov/view/query_state.hpp"
+#include "mov/view/series_display.hpp"
 #include "mov/view/station_ref.hpp"
 
 namespace mov::app {
@@ -104,6 +107,14 @@ struct DetailsSubject {
 ///   it is under way. When it fails, notRefreshed() says why, until the next
 ///   one or other data. Cancel ends it without a word, also when the newer data
 ///   have come and only their display is not ready.
+/// - **The lines beside it.** The chart has the runs that stand beside a gauge,
+///   or a run's gauge and the other runs there, behind the station's own series
+///   (ModelComparison, which Details tells what it shows). They come when they
+///   are ready: then the chart is composed again, in the window as it is, and
+///   the state stays Ready. The title, the tiles and the footer's count are the
+///   selected station's, and so is what Compare takes over. New units appear on
+///   all of them in one turn: whichever is made first waits for the other. For
+///   a run's station refresh(), cancel() and the progress are the gauge's.
 /// - Cancelled shows the last Ready again, its chart as the user left it,
 ///   when it is of the selected station and the current request (the same
 ///   view::edited_request); otherwise the state is Cancelled.
@@ -129,7 +140,8 @@ class Details : public QObject {
   Q_PROPERTY(mov::app::Details::Kind kind READ kind NOTIFY stateChanged FINAL)
   /// There is a chart to show and to expand: Ready.
   Q_PROPERTY(bool hasChart READ has_chart NOTIFY stateChanged FINAL)
-  /// Newer data than those shown are being fetched, with the progress below.
+  /// Newer data than those shown are being fetched, or the gauge beside the
+  /// run's station that is shown, with the progress below.
   Q_PROPERTY(bool refreshing READ refreshing NOTIFY stateChanged FINAL)
   /// Why refresh() does nothing now, for its button: "Data are on their way",
   /// "The data come from a file"; empty when it does.
@@ -147,6 +159,10 @@ class Details : public QObject {
   /// "Step 1 of 2 · 3 of 5 requests", "Waiting for other requests"
   /// (progress_words).
   Q_PROPERTY(QString progressText READ progressText NOTIFY stateChanged FINAL)
+  /// The same for the footer while refreshing: "Refreshing · 3 of 5 requests",
+  /// or "Fetching · ..." of a gauge that was not here before.
+  Q_PROPERTY(
+      QString refreshingText READ refreshingText NOTIFY stateChanged FINAL)
   // Unlisted, NotOffered, Failed, Stalled, Cancelled and Empty.
   Q_PROPERTY(QString messageTitle READ messageTitle NOTIFY stateChanged FINAL)
   Q_PROPERTY(QString messageBody READ messageBody NOTIFY stateChanged FINAL)
@@ -185,8 +201,15 @@ class Details : public QObject {
   /// Why predictions are shown without the observations asked for: hourly
   /// ones are published only once verified. Empty otherwise.
   Q_PROPERTY(QString observedNote READ observedNote NOTIFY stateChanged FINAL)
+  /// Of a run's station, why no gauge is beside it, or not yet: "No gauge
+  /// within 100 m to compare with", "Fetching Pensacola from NOAA CO-OPS".
+  /// Empty otherwise.
+  Q_PROPERTY(
+      QString comparisonNote READ comparisonNote NOTIFY stateChanged FINAL)
   /// "Updated 2 min ago", refreshed every age_refresh; of a session's answer
-  /// when it was fetched, "Saved Dec 20, 14:05".
+  /// when it was fetched, "Saved Dec 20, 14:05". Of a run's station its layer
+  /// and the age of its gauge's data: "From Fine mesh · gauge updated 2 min
+  /// ago".
   Q_PROPERTY(QString fetchAge READ fetchAge NOTIFY fetchAgeChanged FINAL)
   /// The chart of the series. The panel draws Chart::panel, the expanded
   /// chart Chart::expanded.
@@ -211,9 +234,11 @@ class Details : public QObject {
   /// How often fetchAge is worded again while Ready.
   static constexpr std::chrono::seconds age_refresh{30};
 
-  /// Every argument must outlive the object. `chart_timers` are the chart's
+  /// Every argument must outlive the object. `comparison` is this object's
+  /// alone: it shows what this one tells it. `chart_timers` are the chart's
   /// (Chart), `timers` all the others.
-  Details(DetailsSubject subject, SelectionFetch& fetch, StationSources sources,
+  Details(DetailsSubject subject, SelectionFetch& fetch,
+          ModelComparison& comparison, StationSources sources,
           const Clock& clock, TimerSource& timers, TimerSource& chart_timers);
   Details(const Details&) = delete;
   Details& operator=(const Details&) = delete;
@@ -241,6 +266,7 @@ class Details : public QObject {
   [[nodiscard]] bool progressKnown() const;
   [[nodiscard]] double progressFraction() const;
   [[nodiscard]] QString progressText() const;
+  [[nodiscard]] QString refreshingText() const;
   [[nodiscard]] QString messageTitle() const;
   [[nodiscard]] QString messageBody() const;
   [[nodiscard]] QString messageDetails() const;
@@ -257,15 +283,15 @@ class Details : public QObject {
   [[nodiscard]] QString unitLine() const;
   [[nodiscard]] QString summary() const;
   [[nodiscard]] QString observedNote() const;
+  [[nodiscard]] QString comparisonNote() const;
   [[nodiscard]] QString fetchAge() const;
   /// How many displays derived their series rather than share them: for
   /// tests.
   [[nodiscard]] std::uint64_t series_derived() const noexcept {
     return series_derived_;
   }
-  /// The selected station's chart. All its series are that station's: the
-  /// export takes the first one's owner for the whole chart, and refuses a
-  /// chart with several (station_snapshot, view::StationSnapshot).
+  /// The selected station's chart: its series, then the lines beside it, each
+  /// with its owner.
   [[nodiscard]] Chart* chart() noexcept { return &chart_; }
   [[nodiscard]] SeriesListModel* series() noexcept { return &series_; }
   [[nodiscard]] StatListModel* stats() noexcept { return &stats_; }
@@ -293,8 +319,10 @@ class Details : public QObject {
   void on_display_changed();
   /// Displays a shown station of `layer` again, as its settings are now.
   void on_layer_settings(view::LayerId layer);
-  /// Draws a shown station of `layer` in its style, in the window as it is.
-  void on_line_style(view::LayerId layer);
+  /// The lines beside the shown station are others.
+  void on_lines_changed();
+  /// What the user is told of the gauge beside it changed.
+  void on_comparison_changed();
   /// A project layer came, went, or has another name or color.
   void on_layers_changed();
   /// Ends the refresh, or else shows `state`.
@@ -310,6 +338,11 @@ class Details : public QObject {
   }
   /// The progress of what is on its way; nullopt when nothing is.
   [[nodiscard]] std::optional<FetchProgress> progress() const;
+  /// The shown station's own; and its gauge's, while a run's is shown.
+  [[nodiscard]] std::optional<FetchProgress> own_progress() const;
+  [[nodiscard]] std::optional<FetchProgress> gauge_progress() const;
+  /// The gauge's data beside a run's station that is shown; null without.
+  [[nodiscard]] const PairHere* gauge() const;
   /// Shows the last Ready again, or Cancelled.
   void on_cancelled();
   void on_restored(const Restored& restored);
@@ -335,19 +368,37 @@ class Details : public QObject {
   /// Retry); the last display's for the same data shown again and for a
   /// refresh. Call it before `next` is the last display.
   [[nodiscard]] std::optional<Debut> debut_of(const Ready& next);
-  /// Puts state_ on the chart and the models, then emits stateChanged.
-  /// Nothing may follow it that takes the state for the one put on: a slot
-  /// may have changed it.
-  void show_state(const ContentPolicy& policy);
-  /// The chart of `ready` with its debut, and in the style of its layer.
-  [[nodiscard]] ChartContent as_drawn(const Ready& ready) const;
-  /// The last Ready and how the user left its chart; nullopt without one, or
-  /// when its chart had no time to show.
+  /// Puts state_ on the models and `content`, which is of it, on the chart,
+  /// then emits stateChanged. Nothing may follow it that takes the state for
+  /// the one put on: a slot may have changed it.
+  void show_state(ChartContent content, const ContentPolicy& policy);
+  /// The chart of `ready`, its own series in the style of its layer, with the
+  /// lines beside it. A line that was in `before` is not drawn in again.
+  [[nodiscard]] ChartContent composed(const Ready& ready,
+                                      std::span<const ChartSeries> before);
+  /// Has `subject` compared, without a word of it yet.
+  void compare(std::optional<ComparisonSubject> subject);
+  /// Composes the chart again, in the window as it is, unless a display under
+  /// way will.
+  void recompose();
+  /// The series of `ready` that its runs' comparison is of, in its own color;
+  /// nullopt for any station but a run's.
+  [[nodiscard]] std::optional<view::SeriesColor> compared_color(
+      const Ready& ready) const;
+  /// What its tiles have in place of that color: its layer's.
+  [[nodiscard]] std::optional<Recolored> recolored(const Ready& ready) const;
+  /// The last Ready and how the user left its chart, the lines beside it
+  /// included; nullopt without one, or when its chart had no time to show.
   [[nodiscard]] std::optional<LastChart> last_chart() const;
   /// The message of a state that has one.
   [[nodiscard]] std::optional<Message> message() const;
-  [[nodiscard]] std::optional<Message> message_of(
-      const DetailsState& state) const;
+  /// The message of `state`, of data asked of `provider` that are `published`
+  /// so.
+  [[nodiscard]] static std::optional<Message> message_of(
+      const DetailsState& state, const QString& provider,
+      view::Published published);
+  /// How old `arrival` is: "Updated 2 min ago", "Saved Dec 20, 14:05".
+  [[nodiscard]] QString age_of(const FetchedArrival& arrival) const;
   [[nodiscard]] const Ready* ready() const noexcept {
     return std::get_if<Ready>(&state_);
   }
@@ -356,6 +407,7 @@ class Details : public QObject {
   const Query* query_;
   const DisplaySetting* display_;
   SelectionFetch* fetch_;
+  ModelComparison* comparison_;
   StationSources sources_;
   const Clock* clock_;
   DetailsState state_;
@@ -366,9 +418,14 @@ class Details : public QObject {
   /// screen (while it is shown, the chart knows).
   struct LastReady {
     Ready ready;
-    std::optional<ChartState> left;
+    std::optional<LastChart> left;
   };
   std::optional<LastReady> last_;
+  /// A display that is made and waits for the lines beside it, which are being
+  /// made in its units.
+  std::optional<Ready> held_;
+  /// Within compare, whose caller composes the chart and tells of it.
+  bool comparing_ = false;
   /// The fetch whose started came last, until its outcome.
   std::optional<FetchGeneration> fetching_;
   /// Counts displays and state changes: a display installs only if

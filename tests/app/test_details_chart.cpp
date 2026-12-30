@@ -219,7 +219,8 @@ TEST_CASE("chart_subject: the station, its parameter and the range",
               mov::app::ProjectArrival{
                   .raw = {.layer = nullptr,
                           .station = ref.station,
-                          .settings = core::SeriesSettings::as_read({})},
+                          .settings = core::SeriesSettings::as_read({}),
+                          .role = view::LayerRole::observations},
                   .station = ref},
               nothing) ==
           ChartSubject{.station = ref, .parameter = {}, .range = std::nullopt});

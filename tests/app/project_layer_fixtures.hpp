@@ -61,7 +61,8 @@ namespace mov::test::app {
       core::SeriesSettings::as_read(content->table->schema());
   return {.layer = std::move(content),
           .station = station,
-          .settings = std::move(settings)};
+          .settings = std::move(settings),
+          .role = mov::view::LayerRole::observations};
 }
 
 /// A run's table: Pensacola and Dauphin Island, four hours of 2020 each, of

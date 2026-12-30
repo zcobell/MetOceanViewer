@@ -366,6 +366,26 @@ TEST_CASE("the toast of a written file", "[app][export][messages]") {
   CHECK(lines[7].contains(QStringLiteral("water_level")));
 }
 
+TEST_CASE("a change of one station of several names it",
+          "[app][export][messages]") {
+  const auto line = [](bool one_of_several) {
+    return mov::app::altered_lines(
+        {.skipped = {},
+         .stand_ins = {},
+         .out_of_view = {},
+         .computed = {},
+         .altered = {{.slot = std::nullopt,
+                      .station = named("871", "Bay (Fine mesh)"),
+                      .one_of_several = one_of_several,
+                      .series = "Water level",
+                      .note = {.moved = "raised 0.12 m", .stated = ""}}}});
+  };
+  CHECK(line(false) ==
+        QStringList{QStringLiteral("Water level: raised 0.12 m")});
+  CHECK(line(true) == QStringList{QStringLiteral(
+                          "Bay (Fine mesh), Water level: raised 0.12 m")});
+}
+
 TEST_CASE("the toast of a file that may not have reached the disk",
           "[app][export][messages]") {
   const io::FileWritten written{

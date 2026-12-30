@@ -652,6 +652,34 @@ the measure is Observed again.
   and so do the runs beside one gauge. `nearest_beyond` takes 7 µs with a gauge 4 km away and 12 µs
   in the middle of the South Atlantic. An index of the 16,902 USGS sites takes 2.5 ms to build.
 
+**As built (P10).** In `app`; the chart of a run's station and its gauge, and of a gauge and its runs:
+- `RunPairs` makes the `PairingInputs` of the layers and the networks' gauges, and says `changed` only
+  when they differ. It holds what the user or a gauge's answer adds: `compare_with_tide` (for P11) and
+  `found_without`. The pairs that the user makes (`PairingInputs::manual`) come to it with P11.
+- `StationLayers::set_unavailable` is called where a network's catalog could not be read, so a pair
+  does not wait for it.
+- `PairFetch` has the one fetch of the gauge. It asks the session's answers, then `first`, then
+  `if_none`; `HasNone` is only after "no data" to each. While newer data are asked for, the series
+  shown stay, unless they are of another time than a request that failed.
+- `ModelComparison` works out what stands beside the station that Details shows: the gauge and the other
+  runs at it, or the runs beside a gauge, six runs at most. It has the series made on the pool and
+  gives them as lines. `settling` says that a line is still in the units or the time before.
+- `Details` composes the chart: its own series, then those lines, with the window, what is hidden, and
+  the drawing-in of each kept. New units come to all lines in one turn. A line without a value in the
+  chart's span is left out. A name, a color or a line style is drawn again and nothing is fetched.
+- A run's line has its layer's color, name and style, whichever station is selected (`ChartColor` has a
+  `view::LayerColor` for it), and its tiles that color. The gauge's lines keep the series colors.
+- The title, the tiles, the count in the footer and what Compare takes over are the selected
+  station's. For a run's station the footer has the age of the gauge's data ("From Fine mesh · gauge
+  updated 3 min ago"), and Refresh and Cancel are the gauge's. `Details.comparisonNote`, under the
+  chart, says why there is no gauge, or that it is on its way.
+- A gauge that is selected beside runs starts on their datum (`Query`, `DatumBy::follows_run`) unless
+  the user picked one. A run that comes later does not change the datum of the gauge that is shown.
+- **For P11.** The quantity compared is the run's first (`compared_quantities`), a water level where it
+  has one; for a gauge it is the one shown. `ModelComparison::pairing` has the pair for the row, and
+  `comparisonNote` gives way to that row.
+- **For P14.** Neither `against_tide` nor `FoundWithout` is in a session.
+
 ### 3.6 All stations of a run (D136)
 
 A layer's menu has "Compare all stations…": a table with a row per pair and its measures, sortable,
@@ -894,7 +922,7 @@ with its own answer; Refresh, its failure, and the way back; a product that is g
   carries it over.
 - **A save while newer data are being asked for** (P14) writes the saved answers of what is asked, as
   they are what can be shown. It may also share the `RawSeries` instead of copying it.
-- `PairFetch` (P10) is to ask the table as the other two do.
+- `PairFetch` (P10) asks the table as the other two do.
 
 ---
 
@@ -1182,9 +1210,9 @@ the same toasts and the same folder:
 - an **image source that is no `Chart`**: what makes an `ImagePage` of a size and a theme, which the
   scatter plot has as well as the chart.
 
-**The composed chart of P10** has series of two stations, which `app::station_snapshot` refuses
-(`SeveralStations`): one `ExportStation` files the whole chart. P10 moves the station into
-`view::ChartedSeries`, and the refusal goes.
+**The composed chart of P10** has series of several stations, each with its own in
+`view::ChartedSeries`. In a file of several stations a layer's has the layer's name behind its own
+(`view::stations_of`: "Pensacola (Fine mesh)"), and a CSV has a table for each.
 
 Tests: a read-back of each; the statistics' columns against `core::skill`.
 

@@ -120,6 +120,9 @@ void CatalogStartup::load_layer() {
 template <io::CatalogProvider P>
 void CatalogStartup::loaded(CatalogLoad load) {
   log_load<P>(load);
+  if (not load) {
+    layers_->set_unavailable<P>();
+  }
   loads_[view::network_of<P>] = std::move(load);
   gate_step_done();
 }

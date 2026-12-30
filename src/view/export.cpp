@@ -53,6 +53,81 @@ namespace mov::view {
 
 namespace {
 
+/// A station of a layer, by its own name and its layer's: "Shell Beach (Fine
+/// mesh)", or the layer's alone where the file only repeats its id.
+NamedStation with_layer(const ExportStation& station) {
+  const NamedStation& own = station.named();
+  if (station.layer().empty()) {
+    return own;
+  }
+  const bool nameless = own.name.empty() or own.name.view() == own.id.view();
+  return {.id = own.id,
+          .name = nameless ? station.layer()
+                           // Texts of a file make another.
+                           : core::StationText::make(
+                                 std::format("{} ({})", own.name.view(),
+                                             station.layer().view()))
+                                 .value()};
+}
+
+/// `id` as none of `taken` has it: with its layer behind it, and then a number.
+core::StationKey apart_from(std::span<const ExportStation> taken,
+                            const core::StationKey& id,
+                            const core::StationText& layer) {
+  const auto is_free = [taken](const core::StationKey& key) {
+    return std::ranges::none_of(taken, [&key](const ExportStation& other) {
+      return other.named().id == key;
+    });
+  };
+  if (is_free(id)) {
+    return id;
+  }
+  const auto key = [](std::string text) {
+    // Of texts of a file, and not empty.
+    return core::StationKey::make(std::move(text)).value();
+  };
+  const core::StationKey of_layer =
+      layer.empty() ? id : key(std::format("{}_{}", id.view(), layer.view()));
+  if (is_free(of_layer)) {
+    return of_layer;
+  }
+  const auto numbered = [&](std::size_t n) {
+    return key(std::format("{}_{}", of_layer.view(), n));
+  };
+  // One more than are taken: one of them is free.
+  const auto numbers = std::views::iota(std::size_t{2}, taken.size() + 3);
+  return numbered(*std::ranges::find_if(
+      numbers, [&](std::size_t n) { return is_free(numbered(n)); }));
+}
+
+}  // namespace
+
+std::vector<ExportStation> stations_of(const StationSnapshot& chart) {
+  std::vector<ExportStation> stations;
+  // A loop: distinct in the chart's order, which no algorithm keeps.
+  for (const ChartedSeries& s : chart.series) {
+    if (not std::ranges::contains(
+            stations, s.station.ref(),
+            [](const ExportStation& station) { return station.ref(); })) {
+      stations.push_back(s.station);
+    }
+  }
+  if (stations.size() < 2) {
+    return stations;
+  }
+  std::vector<ExportStation> apart;
+  apart.reserve(stations.size());
+  // A loop: each is named apart from those before it.
+  for (const ExportStation& station : stations) {
+    NamedStation named = with_layer(station);
+    named.id = apart_from(apart, named.id, station.layer());
+    apart.push_back(station.called(std::move(named)));
+  }
+  return apart;
+}
+
+namespace {
+
 using SharedSeries = std::shared_ptr<const ShownSeries>;
 
 // ---- What goes into the file, whatever its format ----
@@ -128,7 +203,8 @@ std::optional<TimeSpan> ends_of(const ShownSeries& shown,
 /// A station that goes into the file, with the series it gives (at least
 /// one).
 struct Contributor {
-  /// Its place in the compare set; nullopt for the Details station.
+  /// Its place in the compare set; nullopt for a station of the Details
+  /// chart.
   std::optional<CompareSlot> slot;
   ExportStation station;
   std::vector<SharedSeries> series;
@@ -186,11 +262,12 @@ std::vector<SharedSeries> with_samples(std::vector<SharedSeries> series,
 }
 
 Selection select(const StationSnapshot& chart, const Wanted& wanted) {
-  std::vector<SharedSeries> asked = core::to_vector(
-      chart.series | std::views::filter([&](const ChartedSeries& s) {
-        return s.shown or wanted.series == SeriesChoice::all;
-      }) |
-      std::views::transform(&ChartedSeries::series));
+  const auto is_asked = [&wanted](const ChartedSeries& s) {
+    return s.shown or wanted.series == SeriesChoice::all;
+  };
+  const auto asked =
+      core::to_vector(chart.series | std::views::filter(is_asked) |
+                      std::views::transform(&ChartedSeries::series));
   Selection selection{.offered = chart.series.size(),
                       .asked = asked.size(),
                       .only_computed = not wanted.computed and
@@ -200,13 +277,24 @@ Selection select(const StationSnapshot& chart, const Wanted& wanted) {
                       .skipped = {},
                       .stand_ins = {},
                       .computed = {}};
-  std::vector<SharedSeries> series = with_samples(
-      without_computed(std::move(asked), wanted, selection.computed), wanted);
-  if (not series.empty()) {
-    selection.contributors.push_back(Contributor{.slot = std::nullopt,
-                                                 .station = chart.station,
-                                                 .series = std::move(series)});
-  }
+  const auto contribution =
+      [&](const ExportStation& station) -> std::optional<Contributor> {
+    std::vector<SharedSeries> series = with_samples(
+        without_computed(
+            core::to_vector(
+                chart.series | std::views::filter([&](const ChartedSeries& s) {
+                  return s.station.ref() == station.ref() and is_asked(s);
+                }) |
+                std::views::transform(&ChartedSeries::series)),
+            wanted, selection.computed),
+        wanted);
+    return series.empty()
+               ? std::nullopt
+               : std::optional{Contributor{.slot = std::nullopt,
+                                           .station = station,
+                                           .series = std::move(series)}};
+  };
+  selection.contributors = core::filter_map(stations_of(chart), contribution);
   return selection;
 }
 
@@ -395,7 +483,8 @@ Problem duplicate_station(DataFormat format,
     if (a == b) {
       continue;
     }
-    // Both have one: a contributor without is the Details chart's only one.
+    // Both have one: those without are the Details chart's, whose ids differ
+    // (stations_of).
     const std::optional<CompareSlot> first = a->slot;
     const std::optional<CompareSlot> second = b->slot;
     if (first and second) {
@@ -673,7 +762,7 @@ std::vector<PlannedTable> table_per_key(
   return tables;
 }
 
-/// The set's stations are in slots; the Details station is not.
+/// The set's stations are in slots; those of Details are not.
 bool is_compare(std::span<const Contributor> contributors) {
   return contributors.front().slot.has_value();
 }
@@ -697,11 +786,13 @@ std::vector<AlteredSeries> altered_of(
         c.series | std::views::filter([](const SharedSeries& s) {
           return not s->note().empty();
         }),
-        std::back_inserter(altered), [&c](const SharedSeries& s) {
-          return AlteredSeries{.slot = c.slot,
-                               .station = c.station.named(),
-                               .series = name_alone(*s),
-                               .note = s->note()};
+        std::back_inserter(altered), [&](const SharedSeries& s) {
+          return AlteredSeries{
+              .slot = c.slot,
+              .station = c.station.named(),
+              .one_of_several = not c.slot and contributors.size() > 1,
+              .series = name_alone(*s),
+              .note = s->note()};
         });
   }
   return altered;
@@ -747,7 +838,7 @@ DataPlan::Tables tables_of(DataFormat format,
                            std::span<const Contributor> contributors) {
   switch (format) {
     case DataFormat::csv:
-      return CsvPlan{is_compare(contributors)
+      return CsvPlan{contributors.size() > 1 or is_compare(contributors)
                          ? table_per_key(contributors)
                          : std::vector<PlannedTable>{one_table(contributors)}};
     case DataFormat::imeds:
@@ -881,6 +972,7 @@ std::string_view role_in_name(SeriesRole role) {
     case SeriesRole::residual:
       return "-residual";
     case SeriesRole::observed:
+    case SeriesRole::model:
     case SeriesRole::other:
       break;
   }
@@ -941,7 +1033,7 @@ std::optional<TimeSpan> ends_of(std::span<const Contributor> contributors,
 }
 
 /// The members of an image, all with a line somewhere, that have no value in
-/// its window; none for a station.
+/// its window; none for the stations of Details.
 std::vector<NamedMember> out_of(core::TimeRange window,
                                 std::span<const Contributor> contributors) {
   const Samples in_window{.extent = window, .values_only = true};

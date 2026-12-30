@@ -27,6 +27,7 @@
 #include "mov/app/details_words.hpp"
 #include "mov/app/display_setting.hpp"
 #include "mov/app/menu_list_model.hpp"
+#include "mov/app/run_pairs.hpp"
 #include "mov/app/saved_answers.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/station_layers.hpp"
@@ -40,11 +41,13 @@
 #include "mov/core/time.hpp"
 #include "mov/io/station_catalog.hpp"
 #include "mov/view/civil_time.hpp"
+#include "mov/view/coops_choice.hpp"
 #include "mov/view/coops_menus.hpp"
 #include "mov/view/edit_effect.hpp"
 #include "mov/view/history_limit.hpp"
 #include "mov/view/menu_rows.hpp"
 #include "mov/view/network_table.hpp"
+#include "mov/view/pairing.hpp"
 #include "mov/view/query_state.hpp"
 #include "mov/view/range_preset.hpp"
 #include "mov/view/saved_answer.hpp"
@@ -82,11 +85,12 @@ void warn_no_such_row(const char* what) {
 }  // namespace
 
 Query::Query(const Selection& selection, const StationLayers& layers,
-             const SavedAnswers& saved, const Clock& clock,
-             const DisplaySetting& display, QObject* parent)
+             const RunPairs& pairs, const SavedAnswers& saved,
+             const Clock& clock, const DisplaySetting& display, QObject* parent)
     : RangeField{clock, display, parent},
       selection_{&selection},
       layers_{&layers},
+      pairs_{&pairs},
       saved_{&saved} {
   on_selection_changed();
   QObject::connect(selection_, &Selection::changed, this,
@@ -132,9 +136,33 @@ view::Relisted<view::StationChoice> Query::start_of(
   if (saved) {
     return {.choice = view::station_choice(saved->choice), .gone = saved->gone};
   }
-  return {.choice = view::start_choice(selected, choice_catalog(*layers_),
-                                       picked_datum_),
+  return {.choice = beside_run(view::start_choice(
+              selected, choice_catalog(*layers_), picked_datum_)),
           .gone = std::nullopt};
+}
+
+view::StationChoice Query::beside_run(view::StationChoice start) const {
+  const auto* const coops = std::get_if<view::CoopsChoice>(&start);
+  if (coops == nullptr or coops->datum_by() != view::DatumBy::by_default) {
+    return start;
+  }
+  const auto range = core::range_at(request_.range, clock().now());
+  const auto datum =
+      range ? view::datum_beside(
+                  pairs_->inputs(),
+                  view::CatalogRef<core::provider::Coops>{.id =
+                                                              coops->station()},
+                  *range)
+            : std::nullopt;
+  if (not datum) {
+    return start;
+  }
+  const auto on_it =
+      view::CoopsChoice::wished(coops->station(), coops->caps(),
+                                {.product = coops->product().choice,
+                                 .datum = *datum,
+                                 .datum_by = view::DatumBy::follows_run});
+  return on_it ? view::StationChoice{*on_it} : start;
 }
 
 std::optional<view::Relisted<view::MemberChoice>> Query::saved_choice_of(
@@ -185,6 +213,12 @@ void Query::on_catalog_installed(core::DataSource source) {
     return;
   }
   view::Relisted<view::StationChoice> relisted = listed(request_.station);
+  const auto* const waited =
+      std::get_if<view::CoopsUnlisted>(&request_.station);
+  if (waited != nullptr and not waited->wish) {
+    // It starts only now.
+    relisted.choice = beside_run(std::move(relisted.choice));
+  }
   if (relisted.choice == request_.station) {
     return;
   }

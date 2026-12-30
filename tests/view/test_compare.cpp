@@ -46,6 +46,8 @@ core::TimeSeries waves() { return hourly(wave_height, {1.0, 2.0}); }
 struct Case {
   std::string_view name;
   std::vector<core::TimeSeries> series;
+  /// Of all of them; nullopt: each its quantity's.
+  std::optional<view::InputRole> role = std::nullopt;
   std::expected<std::size_t, SitsOut> observed;
   std::expected<std::size_t, SitsOut> predicted;
   std::expected<std::size_t, SitsOut> residual;
@@ -94,6 +96,18 @@ std::vector<Case> cases() {
        .observed = 0,
        .predicted = out(unpredicted),
        .residual = out(unpredicted)},
+      {.name = "a run: its water level, not measured",
+       .series = {hourly(discharge, {3.0}), level(1.0)},
+       .role = view::InputRole::model,
+       .observed = 1,
+       .predicted = out(unpredicted),
+       .residual = out(unpredicted)},
+      {.name = "a run without a water level: its first",
+       .series = {waves(), hourly(discharge, {3.0})},
+       .role = view::InputRole::model,
+       .observed = 0,
+       .predicted = out(unpredicted),
+       .residual = out(unpredicted)},
       {.name = "a tide on another datum",
        .series = {level(1.0), hourly(predicted_at(VerticalDatum::msl), {0.5})},
        .observed = 0,
@@ -120,7 +134,7 @@ TEST_CASE("a measure draws one series of a member, or says why none",
           "[view][compare]") {
   for (const Case& c : cases()) {
     CAPTURE(c.name);
-    const auto display = display_of(c.series);
+    const auto display = display_of(c.series, c.role);
     // The series drawn, by its place in the display.
     const auto drawn = [&display](Measure measure) {
       return view::member_series(measure, display)

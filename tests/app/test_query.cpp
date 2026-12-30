@@ -23,7 +23,9 @@
 #include "catalog_test_support.hpp"
 #include "mov/app/display_setting.hpp"
 #include "mov/app/menu_list_model.hpp"
+#include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/query.hpp"
+#include "mov/app/run_pairs.hpp"
 #include "mov/app/saved_answers.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/settings_store.hpp"
@@ -41,6 +43,8 @@
 #include "mov/view/saved_answer.hpp"
 #include "mov/view/settings.hpp"
 #include "mov/view/station_ref.hpp"
+#include "project_layer_fixtures.hpp"
+#include "run_pair_support.hpp"
 
 namespace {
 
@@ -136,7 +140,7 @@ struct Rig {
       : time{now},
         settings{settings_with(choice)},
         display{settings, zones, time},
-        query{selection, layers, saved, time, display} {}
+        query{selection, layers, pairs, saved, time, display} {}
 
   mov::test::ManualTime time;
   mov::test::FakeZones zones{known_zones()};
@@ -144,6 +148,8 @@ struct Rig {
   mov::app::DisplaySetting display;
   mov::app::Selection selection;
   mov::app::StationLayers layers;
+  mov::app::ProjectLayerListModel projects;
+  mov::app::RunPairs pairs{projects, layers};
   mov::app::SavedAnswers saved;
   Query query;
 };
@@ -767,6 +773,57 @@ TEST_CASE("the datum picked last is where the next stations start",
     REQUIRE(datum_at("8735180").isEmpty());  // not in this list
     rig.layers.install<Coops>(layer_of<Coops>(catalog));
     CHECK(q.datumMenu()->chosenLabel() == "NAVD88");
+  }
+}
+
+TEST_CASE("a gauge beside a run starts on the run's datum", "[app][query]") {
+  Rig rig;
+  Query& q = rig.query;
+  const auto choice = [&q] {
+    const auto* const coops =
+        std::get_if<mov::view::CoopsChoice>(&q.request().station);
+    REQUIRE(coops != nullptr);
+    return *coops;
+  };
+  const auto add_the_run = [&rig] {
+    static_cast<void>(mov::test::app::add_run(
+        rig.projects, mov::test::app::run_of_five_days(),
+        QStringLiteral("Run")));
+  };
+  const auto pensacola = ref<Coops>("8729840");
+
+  SECTION("which is above NAVD88") {
+    add_the_run();
+    rig.layers.install<Coops>(layer_of<Coops>(coops_stations()));
+    rig.selection.select(pensacola);
+    CHECK(q.datumMenu()->chosenLabel() == "NAVD88");
+    CHECK(choice().datum_by() == mov::view::DatumBy::follows_run);
+    // Nobody picked it: the next station starts at its default.
+    CHECK_FALSE(q.picked_datum().has_value());
+  }
+  SECTION("also where the catalog comes later") {
+    add_the_run();
+    rig.selection.select(pensacola);
+    rig.layers.install<Coops>(layer_of<Coops>(coops_stations()));
+    CHECK(q.datumMenu()->chosenLabel() == "NAVD88");
+    CHECK(choice().datum_by() == mov::view::DatumBy::follows_run);
+  }
+  SECTION("but on the user's own, once they picked one") {
+    add_the_run();
+    rig.layers.install<Coops>(layer_of<Coops>(coops_stations()));
+    rig.selection.select(pensacola);
+    q.chooseDatum(row_of(*q.datumMenu(), "MLLW"));
+    rig.selection.select(ref<Coops>("8729108"));
+    rig.selection.select(pensacola);
+    CHECK(q.datumMenu()->chosenLabel() == "MLLW");
+    CHECK(choice().datum_by() == mov::view::DatumBy::user);
+  }
+  SECTION("and a run that comes later changes nothing") {
+    rig.layers.install<Coops>(layer_of<Coops>(coops_stations()));
+    rig.selection.select(pensacola);
+    add_the_run();
+    CHECK(q.datumMenu()->chosenLabel() == "MSL");
+    CHECK(choice().datum_by() == mov::view::DatumBy::by_default);
   }
 }
 

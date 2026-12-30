@@ -18,6 +18,7 @@
 #include "mov/app/map_pointer.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/query.hpp"
+#include "mov/app/run_pairs.hpp"
 #include "mov/app/saved_answers.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/settings_store.hpp"
@@ -72,7 +73,8 @@ struct PointerRig {
   FakeZones zones{{"UTC"}};
   mov::app::DisplaySetting display{settings, zones, time};
   mov::app::SavedAnswers saved;
-  mov::app::Query query{selection, layers, saved, time, display};
+  mov::app::RunPairs pairs{projects, layers};
+  mov::app::Query query{selection, layers, pairs, saved, time, display};
   mov::app::CompareSet compared{
       query, {.catalogs = layers, .projects = projects, .answers = &saved}};
   mov::app::StationsHere here{

@@ -107,9 +107,12 @@ class ExportStation {
         named_{.id = station.id.key(), .name = {}},
         source_{P::source} {}
 
-  /// A project station, as its file describes it.
-  ExportStation(const ProjectStationRef& ref, core::FileStation station)
+  /// A project station, as its file describes it, of the layer that the user
+  /// calls `layer`.
+  ExportStation(const ProjectStationRef& ref, core::FileStation station,
+                core::StationText layer = {})
       : ref_{ref},
+        layer_{std::move(layer)},
         named_{.id = std::move(station.id), .name = std::move(station.name)},
         place_{StationPlace{.location = station.location,
                             .native = station.native}},
@@ -126,35 +129,56 @@ class ExportStation {
   [[nodiscard]] std::optional<core::DataSource> source() const noexcept {
     return source_;
   }
+  /// Its layer's name; empty for a catalog's station.
+  [[nodiscard]] const core::StationText& layer() const& noexcept {
+    return layer_;
+  }
+  [[nodiscard]] const core::StationText& layer() const&& = delete;
+
+  /// The same station under another id and name.
+  [[nodiscard]] ExportStation called(NamedStation named) const {
+    ExportStation other = *this;
+    other.named_ = std::move(named);
+    return other;
+  }
 
   friend bool operator==(const ExportStation&, const ExportStation&) = default;
 
  private:
   StationRef ref_;
+  core::StationText layer_;
   NamedStation named_;
   std::optional<StationPlace> place_;
   std::optional<core::DataSource> source_;
 };
 
-/// A series of the Details chart, and whether the user shows it.
+/// A series of the Details chart, the station it is of, and whether the user
+/// shows it.
 struct ChartedSeries {
+  ExportStation station;
   /// Precondition of plan_export: not null.
   std::shared_ptr<const ShownSeries> series;
   bool shown;
 };
 
 /// The Details chart as it is when the snapshot is taken: again and again
-/// while the export dialog is open, and at the press of Export. All of its
-/// series are `station`'s, and a file or an image names no other: a chart with
-/// series of several stations has no such snapshot (app::station_snapshot
-/// refuses it), and needs a type of its own here.
+/// while the export dialog is open, and at the press of Export. First come the
+/// series of the station that is selected, then those of the runs and the gauge
+/// it is compared with.
 struct StationSnapshot {
-  ExportStation station;
   /// In the chart's order.
   std::vector<ChartedSeries> series;
   /// The visible window; nullopt for a chart that spans no time.
   std::optional<core::TimeRange> window;
 };
+
+/// The stations of `chart`, each once and in its order, as a file of it names
+/// them. Where there are several, a layer's station has its layer's name behind
+/// its own, "Shell Beach (Fine mesh)", since runs call their stations after the
+/// gauges. So they have one id, too: a later one has its layer behind it,
+/// "8761305_Fine mesh", and no two are alike.
+[[nodiscard]] std::vector<ExportStation> stations_of(
+    const StationSnapshot& chart);
 
 /// What keeps a compare member from having series.
 enum class NotReady : std::uint8_t {
@@ -246,9 +270,11 @@ struct NamedMember {
 /// A series that the file has otherwise than it was fetched or read, and what
 /// the user did to it.
 struct AlteredSeries {
-  /// nullopt for the station in Details.
+  /// nullopt for a station of the Details chart.
   std::optional<CompareSlot> slot;
   NamedStation station;
+  /// The file has other stations: without its name nobody knows whose it is.
+  bool one_of_several = false;
   /// What it is of ("Water level"), also where the chart says "Observed".
   std::string series;
   /// Not empty.
@@ -452,7 +478,8 @@ class ExportPlan {
   [[nodiscard]] const MemberNotes& notes() const&& = delete;
 
   /// The file name to propose, `<stem>-<YYYYMMDD>-<YYYYMMDD>.<extension>`:
-  /// file_stem of the station, or `compare-<n>-stations` with the number
+  /// file_stem of the station, of several the first with a series in it, or
+  /// `compare-<n>-stations` with the number
   /// exported (`compare-1-station` for one), then `-predicted` or `-residual`
   /// when that is all the file has, then the UTC days of the first and last
   /// sample written (for an image, of its window). Without the days when there

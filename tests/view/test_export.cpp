@@ -156,6 +156,94 @@ TEST_CASE("a station's shown series make one table", "[view][export]") {
   }
 }
 
+namespace {
+
+/// A gauge between two runs, whose stations have the names of the gauge or
+/// none, as `runs` have them.
+view::StationSnapshot beside_runs(
+    const std::vector<view::ExportStation>& runs) {
+  const auto level = [](double value) {
+    return display_of({hourly(
+        {.quantity = Quantity::water_level, .datum = VerticalDatum::navd88},
+        {value, value})});
+  };
+  auto chart = station_chart(gauge("8761305", "Shell Beach"), level(1.0));
+  std::ranges::for_each(runs, [&](const view::ExportStation& run) {
+    std::ranges::copy(charted(run, level(2.0)),
+                      std::back_inserter(chart.series));
+  });
+  return chart;
+}
+
+using IdAndName = std::pair<std::string, std::string>;
+std::vector<IdAndName> named_in(const view::StationSnapshot& chart) {
+  return core::to_vector(
+      view::stations_of(chart) |
+      std::views::transform([](const view::ExportStation& s) {
+        return IdAndName{s.named().id.view(), s.named().name.view()};
+      }));
+}
+
+}  // namespace
+
+TEST_CASE("the stations of a chart are told apart", "[view][export]") {
+  const auto fine = run_station(1, "Fine mesh", "8761305", "Shell Beach");
+  const IdAndName shell_beach{"8761305", "Shell Beach"};
+  CHECK(named_in(beside_runs({})) == std::vector{shell_beach});
+  // Alone it is as its file has it.
+  CHECK(named_in(station_chart(fine, display_of(tide_gauge()))) ==
+        std::vector{shell_beach});
+  CHECK(named_in(beside_runs(
+            {fine, run_station(2, "Coarse mesh", "13", "13"),
+             // Again, and a layer of the same name.
+             fine, run_station(3, "Fine mesh", "8761305", ""),
+             run_station(4, "Fine mesh", "8761305", "Shell Beach")})) ==
+        std::vector<IdAndName>{
+            shell_beach,
+            {"8761305_Fine mesh", "Shell Beach (Fine mesh)"},
+            {"13", "Coarse mesh"},
+            {"8761305_Fine mesh_2", "Fine mesh"},
+            {"8761305_Fine mesh_3", "Shell Beach (Fine mesh)"}});
+}
+
+TEST_CASE("each series of a chart goes under its own station",
+          "[view][export]") {
+  const auto chart =
+      beside_runs({run_station(1, "Fine mesh", "8761305", "Shell Beach"),
+                   run_station(2, "Coarse mesh", "8761305", "Shell Beach")});
+  const std::vector<std::string> ids{"8761305", "8761305_Fine mesh",
+                                     "8761305_Coarse mesh"};
+  for (const DataFormat format :
+       {DataFormat::csv, DataFormat::station_netcdf}) {
+    CAPTURE(format);
+    const auto planned = view::plan_export(shown_as(format), chart);
+    std::vector<std::string> written;
+    for (const core::StationTable& table : tables_of(data_of(planned))) {
+      std::ranges::transform(table.stations(), std::back_inserter(written),
+                             [&table](core::StationIndex i) {
+                               return std::string{table.station(i).id.view()};
+                             });
+    }
+    CHECK(written == ids);
+    CHECK(planned->file_name().starts_with("8761305-Shell_Beach-"));
+  }
+  // The gauge hidden: the file is the first run's.
+  auto of_runs = chart;
+  of_runs.series.front().shown = false;
+  const auto planned = view::plan_export(shown_as(DataFormat::csv), of_runs);
+  CHECK(planned_tables(planned).front().size() == 1);
+}
+
+TEST_CASE("an IMEDS file of a chart has a line of every station",
+          "[view][export]") {
+  const auto chart =
+      beside_runs({run_station(1, "Fine mesh", "8761305", "Shell Beach")});
+  const auto planned = view::plan_export(shown_as(DataFormat::imeds), chart);
+  const auto tables = tables_of(data_of(planned));
+  REQUIRE(tables.size() == 1);
+  CHECK(tables.front().stations().size() == 2);
+}
+
 TEST_CASE("all of a station's series include the hidden ones",
           "[view][export]") {
   const auto chart =

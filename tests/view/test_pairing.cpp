@@ -567,6 +567,60 @@ TEST_CASE("what is asked of a partner", "[view][pairing]") {
   CHECK(asked(t::coops("8729840"), water_level) == std::nullopt);
 }
 
+namespace {
+
+constexpr std::string_view heights_on_navd88 =
+    R"({"series":[{"id":"00000000000000000000000000000001",
+    "parameter":"62620","statistic":"00011","primary":true,
+    "first":"2001-01-01","last":"2026-10-14"}]})";
+
+}  // namespace
+
+TEST_CASE("a gauge starts on the datum of the run beside it",
+          "[view][pairing]") {
+  using enum VerticalDatum;
+  using core::coops::Datum;
+  const auto starts_on = [](std::string_view says,
+                            const std::vector<std::optional<VerticalDatum>>& on,
+                            view::RunsAgainstTide against_tide = {}) {
+    view::PairingInputs inputs{
+        .gauges = t::installed(
+            {.coops = {{.id = "8729840", .place = here(), .says = says}}}),
+        .against_tide = std::move(against_tide)};
+    std::ranges::transform(
+        on, std::back_inserter(inputs.layers),
+        [id = std::uint32_t{0}](std::optional<VerticalDatum> datum) mutable {
+          return t::run(++id, {here()}, {t::level(datum)});
+        });
+    return view::datum_beside(inputs, t::coops("8729840"),
+                              days(2020, 9, 1, 30));
+  };
+  constexpr std::string_view levels =
+      R"({"observed":["six_minute"],"predictions":"any_interval",
+          "datums_offered":["MSL","MLLW","NAVD88"],
+          "datums":{"MLLW":-0.2,"NAVD88":-0.09}})";
+  CHECK(starts_on(levels, {navd88}) == Datum::navd88);
+  CHECK(starts_on(levels, {std::nullopt, mllw, navd88}) == Datum::mllw);
+  // The gauge's own default, which nobody chose.
+  CHECK(starts_on(levels, {std::nullopt, stnd}) == std::nullopt);
+  CHECK(starts_on(levels, {}) == std::nullopt);
+  // Beside its tide it is the water level's, too.
+  CHECK(starts_on(levels, {navd88}, {LayerId{1}}) == Datum::navd88);
+
+  // A run of wind has no datum, and no other network has the choice.
+  const view::PairingInputs others{
+      .layers = {t::run(
+          1, {here()},
+          {{.quantity = wind_speed,
+            .unit = core::Unit{core::SpeedUnit::meter_per_second}},
+           t::level(navd88)})},
+      .gauges = t::installed({.usgs = {{.id = "USGS-08474395",
+                                        .place = here(),
+                                        .says = heights_on_navd88}}})};
+  CHECK(view::datum_beside(others, t::usgs("USGS-08474395"),
+                           days(2020, 9, 1, 30)) == std::nullopt);
+}
+
 // ---- The time of the run ----------------------------------------------------
 
 namespace {
@@ -679,10 +733,6 @@ namespace {
 constexpr std::string_view levels_on_navd88 =
     R"({"observed":["six_minute"],"datums_offered":["MSL","NAVD88"],
         "datums":{"NAVD88":0.109}})";
-constexpr std::string_view heights_on_navd88 =
-    R"({"series":[{"id":"00000000000000000000000000000001",
-    "parameter":"62620","statistic":"00011","primary":true,
-    "first":"2001-01-01","last":"2026-10-14"}]})";
 
 const view::RunDatum on_navd88 =
     must(view::RunDatum::of(VerticalDatum::navd88));

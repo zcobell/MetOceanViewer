@@ -47,10 +47,13 @@
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
+#include <format>
 #include <initializer_list>
+#include <iterator>
 #include <memory>
 #include <numbers>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <utility>
@@ -1292,6 +1295,136 @@ TEST_CASE("Screenshots of the chart", "[screenshot][chart_window]") {
   chart.zoomAt(0.43, 0.3);
   rig.shoot("chart-future-zoomed.png", cards_quiet);
   rig.set_theme(Theme::Light);
+}
+
+namespace {
+
+// What the gauge at Pensacola does while the pictures of a run are taken.
+enum class GaugeDoes : std::uint8_t { answers, hangs, refuses };
+
+// Its water level and its prediction over the days of run_of_five_days, every
+// six minutes: a surge a little lower and later than the run's, on its tide.
+[[nodiscard]] mov::test::providers::FakeResponse gauge_beside_run(
+    const mov::test::providers::HttpRequest& r) {
+  if (not mov::test::providers::is_coops(r)) {
+    return mov::test::providers::answer(r);
+  }
+  const bool predictions =
+      QUrlQuery{r.url}.queryItemValue(QStringLiteral("product")) ==
+      QStringLiteral("predictions");
+  const auto start = std::chrono::sys_days{std::chrono::year{2020} / 9 / 14};
+  QStringList rows;
+  std::ranges::transform(
+      std::views::iota(0, 1201), std::back_inserter(rows), [&](int step) {
+        const double t = step / 10.0;
+        const double tide = 0.33 * std::sin(2.0 * std::numbers::pi * t / 12.42);
+        const double surge = 1.45 * std::exp(-std::pow((t - 56.0) / 17.0, 2)) +
+                             0.04 * std::sin(t * 2.9);
+        const std::string at = std::format(
+            "{:%Y-%m-%d %H:%M}",
+            std::chrono::sys_time<std::chrono::minutes>{start} + step * 6min);
+        return QStringLiteral(R"({"t":"%1","v":"%2"%3})")
+            .arg(QString::fromStdString(at))
+            .arg(predictions ? tide : tide + surge, 0, 'f', 3)
+            .arg(predictions
+                     ? QString{}
+                     : QStringLiteral(R"(,"s":"0","f":"0,0,0,0","q":"v")"));
+      });
+  const QString body =
+      predictions
+          ? QStringLiteral(R"({"predictions":[%1]})")
+          : QStringLiteral(R"({"metadata":{"id":"8729840"},"data":[%1]})");
+  return mov::test::providers::json(
+      body.arg(rows.join(QLatin1Char(','))).toUtf8());
+}
+
+}  // namespace
+
+// Saves, as above, a run's station with what stands beside it, in light and
+// dark:
+// - run-gauge-{light,dark}.png: its gauge, on one datum;
+// - run-waiting-{light,dark}.png: that gauge's data are on their way;
+// - run-alone-{light,dark}.png: no gauge is near;
+// - run-failed-{light,dark}.png: the gauge's request failed;
+// - gauge-runs-{light,dark}.png: the gauge selected, with two runs beside it.
+TEST_CASE("Screenshots of a run beside its gauge",
+          "[screenshot][chart_window]") {
+  auto does = std::make_shared<GaugeDoes>(GaugeDoes::hangs);
+  PictureRig rig{
+      [does](const mov::test::providers::HttpRequest& r) {
+        auto response = gauge_beside_run(r);
+        if (*does == GaugeDoes::hangs) {
+          response.when = mov::test::providers::Hang{};
+        }
+        return *does == GaugeDoes::refuses
+                   ? mov::test::providers::json(
+                         mov::test::providers::bytes_of(
+                             "io/coops/error_datum_not_at_station.json"),
+                         400)
+                   : response;
+      },
+      mov::test::ui::gauge_time};
+  mov::app::AppState& state = rig.state();
+  mov::app::ProjectLayerListModel& projects = *state.projectLayers();
+  const mov::app::Details& details = *state.details();
+  const auto add_run = [&projects](auto table, const char* name) {
+    const mov::view::LayerId layer = mov::test::app::add_table(
+        projects, std::move(table), QString::fromLatin1(name));
+    projects.setModel(projects.rowCount({}) - 1, true);
+    return layer;
+  };
+  using Theme = mov::app::Appearance::Theme;
+  const auto both = [&rig](const std::string& name) {
+    rig.shoot((name + "-light.png").c_str());
+    rig.set_theme(Theme::Dark);
+    rig.shoot((name + "-dark.png").c_str());
+    rig.set_theme(Theme::Light);
+  };
+  const auto lines = [&details](std::size_t count) {
+    return mov::test::drive_until(
+        [&] {
+          return details.kind() == mov::app::Details::Kind::Ready and
+                 details.chart()->content().series().size() == count and
+                 not details.refreshing();
+        },
+        30s);
+  };
+  rig.window().resize(1280, 1000);
+
+  const mov::view::LayerId fine =
+      add_run(mov::test::app::run_of_five_days(), "Fine mesh");
+  const mov::view::StationRef station =
+      mov::view::ProjectStationRef{.layer = fine, .station = 0};
+  rig.select(station);
+  CHECK(details.refreshing());
+  both("run-waiting");
+  state.details()->cancel();
+  *does = GaugeDoes::refuses;
+  state.details()->refresh();
+  REQUIRE(lines(1));
+  both("run-failed");
+  *does = GaugeDoes::answers;
+  state.details()->refresh();
+  REQUIRE(lines(4));
+  both("run-gauge");
+
+  const mov::view::LayerId far =
+      add_run(mov::test::app::run_table(), "Coarse mesh");
+  rig.select(mov::view::ProjectStationRef{.layer = far, .station = 1});
+  REQUIRE(lines(3));
+  both("run-alone");
+
+  static_cast<void>(
+      add_run(mov::test::app::run_of_five_days(2.0, 0.2), "Shifted mesh"));
+  rig.select(coops("8729840"));
+  const qint64 first =
+      std::chrono::sys_time<std::chrono::milliseconds>{
+          std::chrono::sys_days{std::chrono::year{2020} / 9 / 14}}
+          .time_since_epoch()
+          .count();
+  rig.fetch_range(first, first + 5 * qint64{86'400'000});
+  REQUIRE(lines(6));  // the coarse run's four hours are within these days
+  both("gauge-runs");
 }
 
 // Saves, as above, the expanded chart over the recorded gauge, with its

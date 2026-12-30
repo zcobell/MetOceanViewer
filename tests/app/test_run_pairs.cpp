@@ -1,0 +1,131 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+#include <QObject>
+#include <QString>
+#include <catch2/catch_test_macros.hpp>
+#include <chrono>
+#include <optional>
+#include <tuple>
+#include <variant>
+
+#include "catalog_test_support.hpp"
+#include "mov/app/project_layer_list_model.hpp"
+#include "mov/app/run_pairs.hpp"
+#include "mov/app/station_layers.hpp"
+#include "mov/core/quantity.hpp"
+#include "mov/core/time.hpp"
+#include "mov/view/layer_id.hpp"
+#include "mov/view/pairing.hpp"
+#include "mov/view/station_ref.hpp"
+#include "mov/view/station_settings.hpp"
+#include "project_layer_fixtures.hpp"
+#include "run_pair_support.hpp"
+
+namespace {
+
+namespace core = mov::core;
+namespace view = mov::view;
+using mov::app::RunPairs;
+using mov::test::app::add_run;
+using mov::test::app::Coops;
+using mov::test::app::five_days;
+using mov::test::app::Ndbc;
+using mov::test::app::Usgs;
+using namespace std::chrono_literals;
+
+struct Rig {
+  Rig() {
+    QObject::connect(&pairs, &RunPairs::changed, &pairs, [this] { ++changes; });
+  }
+  void install_coops() {
+    layers.install<Coops>(
+        mov::test::app::layer_of<Coops>(mov::test::app::coops_stations()));
+  }
+
+  mov::app::ProjectLayerListModel projects;
+  mov::app::StationLayers layers;
+  RunPairs pairs{projects, layers};
+  int changes = 0;
+};
+
+[[nodiscard]] view::SeriesOfGauge pensacola_level() {
+  return {.gauge =
+              view::CatalogRef<Coops>{
+                  .id = mov::test::providers::station<Coops>("8729840")},
+          .series = core::Quantity::water_level};
+}
+
+}  // namespace
+
+TEST_CASE("pairing follows the layers", "[app][run_pairs]") {
+  Rig rig;
+  CHECK(rig.pairs.inputs().layers.empty());
+  const view::LayerId run =
+      add_run(rig.projects, mov::test::app::run_of_five_days(),
+              QStringLiteral("Fine mesh"));
+  REQUIRE(rig.pairs.inputs().layers.size() == 1);
+  CHECK(rig.pairs.inputs().layers.front().id == run);
+  CHECK(rig.pairs.inputs().layers.front().role == view::LayerRole::model);
+
+  SECTION("a run that the user moves is another") {
+    rig.changes = 0;
+    mov::test::app::shift(rig.projects, run, 0.0, 1h);
+    CHECK(rig.changes == 1);
+  }
+  SECTION("a name, a color and a line are nothing to a pair") {
+    rig.changes = 0;
+    rig.projects.rename(mov::app::LayerKey{run}, QStringLiteral("Other"));
+    rig.projects.setPaletteSlot(0, 3);
+    rig.projects.setLineStyle(0, 1);
+    CHECK(rig.changes == 0);
+  }
+  SECTION("a removed one is gone") {
+    rig.projects.remove(0);
+    CHECK(rig.pairs.inputs().layers.empty());
+  }
+}
+
+TEST_CASE("pairing follows the catalogs", "[app][run_pairs]") {
+  Rig rig;
+  const auto& gauges = rig.pairs.inputs().gauges;
+  CHECK(std::holds_alternative<view::Pending>(
+      std::get<view::NetworkGauges<Coops>>(gauges)));
+  rig.layers.set_unavailable<Ndbc>();
+  CHECK(std::holds_alternative<view::Unavailable>(
+      std::get<view::NetworkGauges<Ndbc>>(gauges)));
+  CHECK(std::holds_alternative<view::Pending>(
+      std::get<view::NetworkGauges<Usgs>>(gauges)));
+  rig.install_coops();
+  const auto& coops = std::get<view::NetworkGauges<Coops>>(gauges);
+  REQUIRE(std::holds_alternative<view::SharedGauges<Coops>>(coops));
+  CHECK(std::get<view::SharedGauges<Coops>>(coops).catalog().size() == 2);
+  CHECK(rig.changes == 2);
+}
+
+TEST_CASE("a run is compared with the tide until it is not",
+          "[app][run_pairs]") {
+  Rig rig;
+  const view::LayerId run{7};
+  rig.pairs.compare_with_tide(run, true);
+  rig.pairs.compare_with_tide(run, true);
+  CHECK(rig.changes == 1);
+  CHECK(rig.pairs.inputs().against_tide == view::RunsAgainstTide{run});
+  rig.pairs.compare_with_tide(run, false);
+  CHECK(rig.changes == 2);
+  CHECK(rig.pairs.inputs().against_tide.empty());
+}
+
+TEST_CASE("what a gauge was found without is kept once, until forgotten",
+          "[app][run_pairs]") {
+  Rig rig;
+  rig.pairs.found_without(pensacola_level(), five_days());
+  rig.pairs.found_without(pensacola_level(), five_days());
+  CHECK(rig.changes == 1);
+  // In parentheses: Catch2 cannot print a TimeRange.
+  CHECK((rig.pairs.inputs().without ==
+         view::FoundWithout{{pensacola_level(), {five_days()}}}));
+  rig.pairs.forget_without();
+  CHECK(rig.changes == 2);
+  CHECK(rig.pairs.inputs().without.empty());
+}

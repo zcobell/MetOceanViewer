@@ -121,7 +121,7 @@ class DeafRead {
             [started = started_, released = released_](
                 const io::ReadContext&) -> std::expected<bool, io::Error> {
               *started = true;
-              while (not *released) {
+              while (not*released) {
                 std::this_thread::yield();
               }
               return true;
@@ -338,11 +338,12 @@ TEST_CASE("a snapshot is the chart: its station, series and window",
   rig.chart.zoomAt(0.5, 0.5);
   const auto snapshot = snapshot_of(
       rig.chart, {.catalogs = rig.layers, .projects = rig.projects});
-  CHECK(snapshot.station.ref() == mov::test::chart::station("8729840"));
-  CHECK(snapshot.station.named().name.view() == "Pensacola");
-  CHECK(snapshot.station.place().has_value());
   const auto series = rig.chart.content().series();
   REQUIRE(snapshot.series.size() == series.size());
+  const view::ExportStation& station = snapshot.series.front().station;
+  CHECK(station.ref() == mov::test::chart::station("8729840"));
+  CHECK(station.named().name.view() == "Pensacola");
+  CHECK(station.place().has_value());
   for (std::size_t i = 0; i < series.size(); ++i) {
     CHECK(snapshot.series[i].series == series[i].series);  // shared
   }
@@ -360,12 +361,13 @@ TEST_CASE("a station that its catalog does not hold is its id",
   const app::StationSources sources{.catalogs = rig.layers,
                                     .projects = rig.projects};
   const auto dropped = snapshot_of(rig.chart, sources);
-  CHECK(dropped.station.named().id.view() == "9999999");
-  CHECK(dropped.station.named().name.empty());
-  CHECK_FALSE(dropped.station.place().has_value());
+  const view::ExportStation& station = dropped.series.front().station;
+  CHECK(station.named().id.view() == "9999999");
+  CHECK(station.named().name.empty());
+  CHECK_FALSE(station.place().has_value());
   rig.layers.install<mov::test::app::Coops>(nullptr);
   const auto without = snapshot_of(rig.chart, sources);
-  CHECK(without.station == dropped.station);
+  CHECK(without.series.front().station == station);
   // Without a position only the CSV can be written.
   CHECK(rig.file().refusal(Scope::Station, Format::Csv, Series::Shown,
                            Range::Whole) == QString{});
@@ -389,7 +391,9 @@ TEST_CASE("a project station is its file's", "[app][export]") {
   const auto snapshot = snapshot_of(rig.chart, sources);
   const core::FileStation* const in_file = rig.projects.station(ref);
   REQUIRE(in_file != nullptr);
-  CHECK(snapshot.station == view::ExportStation{ref, *in_file});
+  CHECK(snapshot.series.front().station ==
+        view::ExportStation{ref, *in_file,
+                            core::StationText::make("a.imeds").value()});
 
   rig.projects.remove(0);
   const auto gone = station_snapshot(rig.chart, sources);
@@ -397,25 +401,42 @@ TEST_CASE("a project station is its file's", "[app][export]") {
   CHECK(gone.error() == app::NoSnapshot{app::NothingSelected{}});
 }
 
-TEST_CASE("a chart of several stations is not exported as the first one's",
+TEST_CASE("a chart of several stations is exported with each under its own",
           "[app][export]") {
   using mov::test::chart::chart_series;
   using mov::test::chart::station;
-  const Rig rig{mov::test::chart::content_of(
+  const ScratchDir dir;
+  Rig rig{mov::test::chart::content_of(
       {chart_series(gauge_specs()[0], station("8729840")),
        chart_series(gauge_specs()[1], station("8729108"))})};
-  const auto snapshot = station_snapshot(
+  const auto snapshot = snapshot_of(
       rig.chart, {.catalogs = rig.layers, .projects = rig.projects});
-  REQUIRE_FALSE(snapshot.has_value());
-  CHECK(snapshot.error() == app::NoSnapshot{app::SeveralStations{}});
-  for (const Format format : {Format::Csv, Format::Imeds, Format::Png}) {
-    CHECK(rig.file()
-              .refusal(Scope::Station, format, Series::All, Range::Whole)
-              .contains(QStringLiteral("series of several stations")));
-    CHECK(rig.file()
-              .propose(Scope::Station, format, Series::All, Range::Whole)
-              .isEmpty());
-  }
+  REQUIRE(snapshot.series.size() == 2);
+  CHECK(snapshot.series[0].station.ref() == station("8729840"));
+  CHECK(snapshot.series[1].station.ref() == station("8729108"));
+  rig.save(Format::StationNetcdf, dir / "a.nc", Series::All);
+  rig.finish();
+  CHECK(read_nc(dir / "a.nc").stations().size() == 2);
+}
+
+TEST_CASE("a line whose layer is gone is left out of the export",
+          "[app][export]") {
+  using mov::test::chart::chart_series;
+  Rig rig;
+  const view::LayerId layer = mov::test::app::add_project(
+      rig.projects, "io/imeds/msl_small.imeds", QStringLiteral("a.imeds"));
+  rig.chart.set_content(
+      mov::test::chart::content_of(
+          {chart_series(gauge_specs()[0], mov::test::chart::station("8729840")),
+           chart_series(
+               gauge_specs()[1],
+               view::ProjectStationRef{.layer = layer, .station = 0})}),
+      app::Reset{});
+  const app::StationSources sources{.catalogs = rig.layers,
+                                    .projects = rig.projects};
+  CHECK(snapshot_of(rig.chart, sources).series.size() == 2);
+  rig.projects.remove(0);
+  CHECK(snapshot_of(rig.chart, sources).series.size() == 1);
 }
 
 TEST_CASE("a chart without series exports nothing", "[app][export]") {
@@ -516,7 +537,8 @@ TEST_CASE("an export says what the user did to its series", "[app][export]") {
   const app::Displayed shown = app::derive_display(
       {.source = app::ProjectSeries{.layer = layer.data(),
                                     .station = 0,
-                                    .settings = layer.set().series},
+                                    .settings = layer.set().series,
+                                    .role = view::LayerRole::observations},
        .inputs = {.units = core::UnitSystem::metric, .column = std::nullopt}},
       {.owner = view::ProjectStationRef{.layer = id, .station = 0},
        .requested = {},

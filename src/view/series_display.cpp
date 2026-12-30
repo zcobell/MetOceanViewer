@@ -199,9 +199,10 @@ DisplayedSeries display_series(std::vector<SeriesInput> inputs,
   out.series.reserve(inputs.size() + 1);
   std::size_t others = 0;
   for (SeriesInput& input : inputs) {
-    const bool other = input.role == InputRole::other;
+    const bool takes_a_color =
+        input.role == InputRole::other or input.role == InputRole::model;
     out.series.push_back(shown(std::move(input), units, others));
-    others += other ? 1 : 0;
+    others += takes_a_color ? 1 : 0;
   }
   if (out.series.empty()) {
     return out;
@@ -245,6 +246,7 @@ std::string series_label(const ShownSeries& shown) {
       return "Predicted";
     case SeriesRole::residual:
       return "Residual";
+    case SeriesRole::model:
     case SeriesRole::other:
       break;
   }

@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -24,6 +25,7 @@
 #include "mov/core/station.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/core/unit_system.hpp"
 #include "mov/core/units.hpp"
 #include "mov/test/must.hpp"
@@ -113,12 +115,14 @@ inline const Kind discharge{
   return view::InputRole::other;
 }
 
-/// The series as Details and compare show them, in metric units.
+/// The series as Details and compare show them, in metric units; all with
+/// `role`, else each with its quantity's.
 [[nodiscard]] inline std::shared_ptr<const view::DisplayedSeries> display_of(
-    std::vector<core::TimeSeries> all) {
+    std::vector<core::TimeSeries> all,
+    std::optional<view::InputRole> one_role = std::nullopt) {
   std::vector<view::SeriesInput> inputs;
   for (core::TimeSeries& s : all) {
-    const view::InputRole role = role_of(s);
+    const view::InputRole role = one_role.value_or(role_of(s));
     inputs.push_back({.series = std::move(s), .role = role});
   }
   return std::make_shared<const view::DisplayedSeries>(
@@ -149,6 +153,16 @@ inline const Kind discharge{
     std::string id, std::string name, std::uint32_t number = 0) {
   return {view::ProjectStationRef{.layer = view::LayerId{1}, .station = number},
           file_station(std::move(id), std::move(name))};
+}
+
+/// The first station of a layer `number` that the user calls `layer`.
+[[nodiscard]] inline view::ExportStation run_station(std::uint32_t number,
+                                                     std::string layer,
+                                                     std::string id,
+                                                     std::string name) {
+  return {view::ProjectStationRef{.layer = view::LayerId{number}, .station = 0},
+          file_station(std::move(id), std::move(name)),
+          core::StationText::make(std::move(layer)).value()};
 }
 
 using CoopsRef = view::CatalogRef<core::provider::Coops>;
@@ -183,21 +197,27 @@ using CoopsRef = view::CatalogRef<core::provider::Coops>;
           .source = station.source()};
 }
 
+/// The series of `station` in the Details chart, each as it is shown at first.
+[[nodiscard]] inline std::vector<view::ChartedSeries> charted(
+    const view::ExportStation& station,
+    const std::shared_ptr<const view::DisplayedSeries>& display) {
+  return core::to_vector(
+      display->series | std::views::transform([&](const view::ShownSeries& s) {
+        return view::ChartedSeries{
+            .station = station,
+            .series = std::shared_ptr<const view::ShownSeries>{display, &s},
+            .shown = s.visible()};
+      }));
+}
+
 /// The Details chart of `display`: the residual hidden, the window all of
 /// October 1 to 3.
 [[nodiscard]] inline view::StationSnapshot station_chart(
-    view::ExportStation station,
+    const view::ExportStation& station,
     const std::shared_ptr<const view::DisplayedSeries>& display) {
-  view::StationSnapshot chart{
-      .station = std::move(station),
-      .series = {},
+  return {
+      .series = charted(station, display),
       .window = core::TimeRange::make(t0, t0 + std::chrono::days{3}).value()};
-  for (const view::ShownSeries& s : display->series) {
-    chart.series.push_back(
-        {.series = std::shared_ptr<const view::ShownSeries>{display, &s},
-         .shown = s.visible()});
-  }
-  return chart;
 }
 
 [[nodiscard]] inline view::CompareMember member(

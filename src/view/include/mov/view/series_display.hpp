@@ -37,6 +37,8 @@ enum class SeriesRole : std::uint8_t {
   predicted,
   /// Observed minus predicted, derived here.
   residual,
+  /// A series of a model run, whatever it is of: it was not measured.
+  model,
   /// Any other series (a met product, a USGS series, an NDBC column).
   other,
 };
@@ -51,8 +53,8 @@ enum class SeriesRole : std::uint8_t {
 
 /// A shown series' color: an index into Tokens.seriesColors, which holds
 /// series_color_count colors. The observed, predicted and residual series
-/// have theirs (0, 1, 2); the other series take the rest in their order,
-/// starting over after the last, so that three wind series differ.
+/// have theirs (0, 1, 2); the other series and those of a run take the rest in
+/// their order, starting over after the last, so that three wind series differ.
 struct SeriesColor {
   std::uint8_t index;
   friend constexpr bool operator==(SeriesColor, SeriesColor) = default;
@@ -61,8 +63,8 @@ struct SeriesColor {
 /// The number of Tokens.seriesColors (tests/ui/test_tokens.cpp pins it).
 inline constexpr std::uint8_t series_color_count = 7;
 
-/// The color of a series of `role`; `other_index` counts the other series
-/// before it.
+/// The color of a series of `role`; `other_index` counts the series before it
+/// that have no color of their own (other, model).
 [[nodiscard]] constexpr SeriesColor series_color(
     SeriesRole role, std::size_t other_index) noexcept {
   constexpr std::uint8_t own = 3;  // observed, predicted, residual
@@ -73,6 +75,7 @@ inline constexpr std::uint8_t series_color_count = 7;
       return {1};
     case SeriesRole::residual:
       return {2};
+    case SeriesRole::model:
     case SeriesRole::other:
       break;
   }
@@ -82,7 +85,7 @@ inline constexpr std::uint8_t series_color_count = 7;
 
 /// A fetched series' part. Not a residual: display_series alone makes that,
 /// so a list holds at most one, and none beside a residual_error.
-enum class InputRole : std::uint8_t { observed, predicted, other };
+enum class InputRole : std::uint8_t { observed, predicted, model, other };
 
 [[nodiscard]] constexpr SeriesRole series_role(InputRole role) noexcept {
   switch (role) {
@@ -90,6 +93,8 @@ enum class InputRole : std::uint8_t { observed, predicted, other };
       return SeriesRole::observed;
     case InputRole::predicted:
       return SeriesRole::predicted;
+    case InputRole::model:
+      return SeriesRole::model;
     case InputRole::other:
       break;
   }
@@ -142,10 +147,9 @@ struct SeriesInput {
 /// follow from its role.
 class ShownSeries {
  public:
-  /// `series` as it is; `other_index` counts the other series before it
-  /// (series_color). O(n), up to about 15 ms for a year of minutes
-  /// (PlotSeries::make): run it on the pool. Its digits are those of its
-  /// values.
+  /// `series` as it is; `other_index` as series_color has it. O(n), up to
+  /// about 15 ms for a year of minutes (PlotSeries::make): run it on the pool.
+  /// Its digits are those of its values.
   [[nodiscard]] static ShownSeries make(core::TimeSeries series,
                                         SeriesRole role,
                                         std::size_t other_index);

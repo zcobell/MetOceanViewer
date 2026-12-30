@@ -33,6 +33,7 @@
 #include "mov/app/station_fetch.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/app/to_list.hpp"
+#include "mov/core/filter_map.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/to_vector.hpp"
@@ -70,6 +71,12 @@ template <io::CatalogProvider P>
                : view::ExportStation{ref};
 }
 
+/// A layer's name as a file can have it: the user can type what no file takes.
+[[nodiscard]] core::StationText layer_text(const QString& name) {
+  return core::StationText::make(name.toStdString())
+      .value_or(core::StationText{});
+}
+
 /// nullopt for a project station whose layer is gone.
 [[nodiscard]] std::optional<view::ExportStation> export_station(
     StationSources stations, const view::StationRef& ref) {
@@ -82,8 +89,11 @@ template <io::CatalogProvider P>
           [&](const view::ProjectStationRef& r) -> Found {
             const core::FileStation* const station =
                 stations.projects.station(r);
-            return station != nullptr ? Found{view::ExportStation{r, *station}}
-                                      : std::nullopt;
+            const ProjectLayer* const layer = stations.projects.find(r.layer);
+            return station != nullptr and layer != nullptr
+                       ? Found{view::ExportStation{r, *station,
+                                                   layer_text(layer->name)}}
+                       : std::nullopt;
           }},
       ref);
 }
@@ -194,26 +204,22 @@ std::expected<view::StationSnapshot, NoSnapshot> station_snapshot(
   if (series.empty()) {
     return std::unexpected{NoSnapshot{NothingSelected{}}};
   }
-  const view::StationRef& owner = series.front().owner;
-  if (not std::ranges::all_of(series, [&owner](const ChartSeries& s) {
-        return s.owner == owner;
-      })) {
-    return std::unexpected{NoSnapshot{SeveralStations{}}};
-  }
   // None when its layer has just gone, and the selection with it.
-  std::optional<view::ExportStation> station = export_station(stations, owner);
-  if (not station) {
+  if (not export_station(stations, series.front().owner)) {
     return std::unexpected{NoSnapshot{NothingSelected{}}};
   }
-  auto charted = core::to_vector(
-      std::views::zip(series, chart.visibility()) |
-      std::views::transform([](const auto& charted_one) {
-        const auto& [s, shown] = charted_one;
-        return view::ChartedSeries{.series = s.series, .shown = bool{shown}};
-      }));
   return view::StationSnapshot{
-      .station = *std::move(station),
-      .series = std::move(charted),
+      .series = core::filter_map(
+          std::views::zip(series, chart.visibility()),
+          [stations](const auto& charted) {
+            const auto& [s, shown] = charted;
+            return export_station(stations, s.owner)
+                .transform([&](view::ExportStation station) {
+                  return view::ChartedSeries{.station = std::move(station),
+                                             .series = s.series,
+                                             .shown = bool{shown}};
+                });
+          }),
       .window = chart.viewport().transform(&view::Viewport::window)};
 }
 

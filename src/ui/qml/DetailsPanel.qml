@@ -372,6 +372,19 @@ ColumnLayout {
         wrapMode: Text.WordWrap
     }
 
+    TextLabel {
+        objectName: "detailsComparisonNote"
+        Layout.fillWidth: true
+        visible: text !== ""
+        transform: LagsBehind {
+            lag: panel.lag
+        }
+        text: panel.details.comparisonNote
+        color: Tokens.textSecondary
+        font.pixelSize: Tokens.captionSize
+        wrapMode: Text.WordWrap
+    }
+
     Rectangle {
         visible: panel.ready
         Layout.fillWidth: true
@@ -406,7 +419,7 @@ ColumnLayout {
         NumberLabel {
             objectName: "detailsSummary"
             Layout.fillWidth: true
-            text: panel.details.refreshing ? qsTr("Refreshing · %1").arg(panel.details.progressText) : panel.details.summary
+            text: panel.details.refreshing ? panel.details.refreshingText : panel.details.summary
             color: Tokens.textSecondary
             font.pixelSize: Tokens.captionSize
         }

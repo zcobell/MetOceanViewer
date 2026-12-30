@@ -46,6 +46,7 @@
 #include "mov/view/query_state.hpp"
 #include "mov/view/saved_answer.hpp"
 #include "mov/view/series_display.hpp"
+#include "mov/view/station_settings.hpp"
 #include "mov/view/zone_offsets.hpp"
 
 namespace mov::app {
@@ -66,6 +67,13 @@ using view::SeriesInput;
     return InputRole::predicted;
   }
   return InputRole::other;
+}
+
+/// The same in a layer used as `use`: nobody measured what a run says.
+[[nodiscard]] InputRole role_in(view::LayerRole use, InputRole role) {
+  return use == view::LayerRole::model and role != InputRole::predicted
+             ? InputRole::model
+             : role;
 }
 
 [[nodiscard]] SeriesInput input(const core::TimeSeries& series) {
@@ -251,13 +259,14 @@ namespace {
           const view::ValueDigits digits = view::file_digits(
               view::digits_of(computed), computed.meta().unit());
           return SeriesInput{.series = std::move(computed),
-                             .role = InputRole::other,
+                             .role = role_in(project.role, InputRole::other),
                              .note = note,
                              .origin = view::SeriesOrigin::components,
                              .digits = digits};
         }
         const core::SeriesMeta& said = table.schema()[column->value()];
         SeriesInput out = input(stations.values(station, series));
+        out.role = role_in(project.role, out.role);
         out.note = layer_words::series_note(locale, said, project.settings,
                                             *column, units);
         // Of the values as read: the sums have the noise of their addition. An
@@ -306,6 +315,30 @@ std::vector<SeriesInput> all_inputs(const RawSeries& raw) {
       std::views::transform([](const core::TimeSeries& column) {
         return SeriesInput{.series = column, .role = InputRole::other};
       }));
+}
+
+bool has_series(const AnswerSource& answer, const core::QuantityId& quantity) {
+  const auto is_it = [&quantity](const core::TimeSeries& series) {
+    return series.meta().quantity() == quantity and series.size() > 0;
+  };
+  return std::visit(
+      core::Overloaded{
+          [&](const std::shared_ptr<const RawSeries>& raw) {
+            // A buoy's columns are many and long: looked at, not copied.
+            const auto* const buoy =
+                std::get_if<fetch::Fetched<providers::NdbcValue>>(raw.get());
+            return buoy != nullptr
+                       ? std::ranges::any_of(
+                             buoy->value.data.columns() | std::views::values,
+                             is_it)
+                       : std::ranges::any_of(inputs_of(*raw, std::nullopt),
+                                             is_it, &SeriesInput::series);
+          },
+          [&](const std::shared_ptr<const view::SavedAnswer>& saved) {
+            return std::ranges::any_of(saved->parts().inputs, is_it,
+                                       &SeriesInput::series);
+          }},
+      answer);
 }
 
 std::shared_ptr<const view::DisplayedSeries> derive_series(

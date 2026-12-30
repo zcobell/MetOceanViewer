@@ -26,15 +26,19 @@
 #include <utility>
 #include <variant>
 
+#include "../app/project_layer_fixtures.hpp"
 #include "control_checklist.hpp"
 #include "mov/app/chart.hpp"
+#include "mov/app/chart_content.hpp"
 #include "mov/app/chart_surface.hpp"
 #include "mov/app/data_state.hpp"
 #include "mov/app/details.hpp"
 #include "mov/app/display_setting.hpp"
+#include "mov/app/model_comparison.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/provider_layer.hpp"
 #include "mov/app/query.hpp"
+#include "mov/app/run_pairs.hpp"
 #include "mov/app/saved_answers.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/selection_fetch.hpp"
@@ -57,6 +61,7 @@
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/quick_harness.hpp"
 #include "mov/view/display.hpp"
+#include "mov/view/layer_id.hpp"
 #include "mov/view/query_state.hpp"
 #include "mov/view/settings.hpp"
 #include "mov/view/station_ref.hpp"
@@ -127,14 +132,21 @@ struct Rig {
   mov::app::SettingsStore settings{in_utc()};
   mov::app::DisplaySetting display{settings, zones, time};
   mov::app::SavedAnswers saved;
-  mov::app::Query query{selection, layers, saved, time, display};
+  mov::app::RunPairs pairs{projects, layers};
+  mov::app::Query query{selection, layers, pairs, saved, time, display};
   mov::app::SelectionFetch fetch{
       {.selection = selection, .query = query, .saved = saved},
       providers.refs(),
       time,
       time};
+  mov::app::ModelComparison comparison{
+      {.pairs = pairs, .layers = projects, .query = query, .saved = saved},
+      providers.refs(),
+      time,
+      time};
   Details details{{.selection = selection, .query = query, .display = display},
                   fetch,
+                  comparison,
                   {.catalogs = layers, .projects = projects},
                   time,
                   time,
@@ -279,6 +291,49 @@ TEST_CASE("Details shows a station's data", "[ui][details]") {
   CHECK_FALSE(
       series.data(series.index(0), mov::app::SeriesListModel::VisibleRole)
           .toBool());
+}
+
+TEST_CASE("Details says why no gauge is beside a run", "[ui][details]") {
+  Rig rig{[](const HttpRequest& r) {
+    FakeResponse response = mov::test::providers::answer(r);
+    response.when = Hang{};
+    return response;
+  }};
+  const mov::view::LayerId run = mov::test::app::add_table(
+      rig.projects, mov::test::app::run_of_five_days(),
+      QStringLiteral("Fine mesh"));
+  rig.projects.setModel(0, true);
+  QuickHarness harness;
+  load(harness, rig);
+  rig.selection.select(
+      mov::view::ProjectStationRef{.layer = run, .station = 0});
+  rig.time.advance(0ms);
+  REQUIRE(mov::test::drive_until(
+      [&] { return rig.details.kind() == Details::Kind::Ready; }, 30s));
+  CHECK(text_of(harness, "detailsComparisonNote") ==
+        QStringLiteral("Waiting for the station lists."));
+  CHECK(shown(harness, "detailsComparisonNote"));
+
+  rig.layers.set_unavailable<mov::core::provider::Usgs>();
+  rig.layers.set_unavailable<mov::core::provider::Ndbc>();
+  CHECK(text_of(harness, "detailsComparisonNote") ==
+        QStringLiteral("Fetching Pensacola from NOAA CO-OPS."));
+  CHECK(text_of(harness, "detailsSummary")
+            .startsWith(QStringLiteral("Fetching · ")));
+
+  static_cast<void>(
+      rig.fake.transport->complete_all(mov::test::providers::answer));
+  REQUIRE(mov::test::drive_until(
+      [&] {
+        static_cast<void>(
+            rig.fake.transport->complete_all(mov::test::providers::answer));
+        return not rig.details.refreshing() and
+               rig.details.chart()->content().series().size() > 1;
+      },
+      30s));
+  CHECK_FALSE(shown(harness, "detailsComparisonNote"));
+  CHECK(text_of(harness, "detailsFetchAge") ==
+        QStringLiteral("From Fine mesh · gauge updated just now"));
 }
 
 TEST_CASE("A tile shows the whole of a long time", "[ui][details]") {

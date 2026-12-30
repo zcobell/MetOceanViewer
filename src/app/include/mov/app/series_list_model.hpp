@@ -10,8 +10,11 @@
 #include <QObject>
 #include <QVariant>
 #include <memory>
+#include <optional>
 
+#include "mov/app/chart_color.hpp"
 #include "mov/app/displayed.hpp"
+#include "mov/view/series_display.hpp"
 
 namespace mov::app {
 
@@ -69,6 +72,14 @@ class SeriesListModel : public QAbstractListModel {
   bool resetting_ = false;
 };
 
+/// A series' color on the chart in place of its own: a run's, which has its
+/// layer's.
+struct Recolored {
+  view::SeriesColor from;
+  ChartColor to;
+  friend bool operator==(const Recolored&, const Recolored&) = default;
+};
+
 /// The Details panel's stat tiles (DisplayText::tiles): label, value, when
 /// and color per tile. Registered for QML by ui as the uncreatable type
 /// `StatListModel`. GUI thread. Not final: QML's registration derives from
@@ -94,7 +105,10 @@ class StatListModel : public QAbstractListModel {
   ~StatListModel() override;
 
   /// Shows `shown`'s tiles (none when null).
-  void set(std::shared_ptr<const Displayed> shown);
+  void set(std::shared_ptr<const Displayed> shown,
+           std::optional<Recolored> recolored = std::nullopt);
+  /// Colors the tiles shown otherwise.
+  void recolor(std::optional<Recolored> recolored);
 
   [[nodiscard]] int rowCount(const QModelIndex& parent) const override;
   [[nodiscard]] QVariant data(const QModelIndex& index,
@@ -103,6 +117,7 @@ class StatListModel : public QAbstractListModel {
 
  private:
   std::shared_ptr<const Displayed> shown_;
+  std::optional<Recolored> recolored_;
 };
 
 }  // namespace mov::app

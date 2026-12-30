@@ -29,6 +29,7 @@
 #include "mov/view/in_view.hpp"
 #include "mov/view/network_table.hpp"
 #include "mov/view/network_tree.hpp"
+#include "mov/view/pairing.hpp"
 #include "mov/view/type_visibility.hpp"
 
 namespace mov::app {
@@ -108,6 +109,8 @@ void StationLayers::install(SharedLayer<P> layer) {
   recount_one<P>();
   update_rows();
   Q_EMIT countsChanged();
+  unavailable_[view::network_of<P>] = false;
+  Q_EMIT gaugesChanged();
   Q_EMIT installed(P::source);
   const SharedLayer<P>& now = std::get<SharedLayer<P>>(layers_);
   sources_[view::network_of<P>].set_geojson(now ? now->geojson : QString{});
@@ -116,6 +119,31 @@ void StationLayers::install(SharedLayer<P> layer) {
 template void StationLayers::install(SharedLayer<Coops>);
 template void StationLayers::install(SharedLayer<Usgs>);
 template void StationLayers::install(SharedLayer<Ndbc>);
+
+template <io::CatalogProvider P>
+void StationLayers::set_unavailable() {
+  if (layer<P>() == nullptr and
+      not std::exchange(unavailable_[view::network_of<P>], true)) {
+    Q_EMIT gaugesChanged();
+  }
+}
+
+template void StationLayers::set_unavailable<Coops>();
+template void StationLayers::set_unavailable<Usgs>();
+template void StationLayers::set_unavailable<Ndbc>();
+
+view::Gauges StationLayers::gauges() const {
+  view::Gauges gauges;
+  view::for_each_catalog_provider([&]<class P>() {
+    auto& network = std::get<view::NetworkGauges<P>>(gauges);
+    if (const SharedLayer<P>& installed = this->template layer<P>()) {
+      network = installed->gauges;
+    } else if (unavailable_[view::network_of<P>]) {
+      network = view::Unavailable{};
+    }
+  });
+  return gauges;
+}
 
 const view::StationPayload* StationLayers::payload(
     view::Network network) const noexcept {

@@ -214,8 +214,8 @@ using RunsAgainstTide = std::set<LayerId>;
 /// All that a pair depends on. Whoever keeps pairs makes these anew when
 /// something may have changed, and has nothing to do where they are equal to
 /// those it had. That is
-/// - for ProjectLayerListModel::settingsChanged: a layer's role, which is in no
-///   display's identity (app::ProjectSeries), and what is stated or shifted;
+/// - for ProjectLayerListModel::settingsChanged: a layer's role, and what is
+///   stated or shifted;
 /// - for layersChanged: a layer that came, went, was shown or hidden, and not
 ///   its name or color;
 /// - for a catalog that is installed or cannot be read, the tolerance, the
@@ -414,5 +414,12 @@ const RunStation& drawn_station(
     const PairingInputs& inputs, const StationRef& partner,
     const ComparedWith& what, const core::TimeRange& range,
     const std::optional<core::coops::Datum>& picked);
+
+/// The datum of the first run beside `gauge` whose datum the gauge has in
+/// `range`: on it a CO-OPS station that is selected starts, with its own
+/// default product. nullopt beside no such run, and for any other station.
+[[nodiscard]] std::optional<core::coops::Datum> datum_beside(
+    const PairingInputs& inputs, const StationRef& gauge,
+    const core::TimeRange& range);
 
 }  // namespace mov::view

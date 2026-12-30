@@ -706,6 +706,23 @@ std::optional<ObservedChoice> observed_choice(
       partner);
 }
 
+std::optional<core::coops::Datum> datum_beside(const PairingInputs& inputs,
+                                               const StationRef& gauge,
+                                               const core::TimeRange& range) {
+  const std::vector<RunBeside> runs =
+      runs_beside(inputs, gauge, core::QuantityId{core::Quantity::water_level});
+  if (runs.empty()) {
+    return std::nullopt;
+  }
+  const std::optional<ObservedChoice> asked =
+      observed_choice(inputs, gauge, runs.front().against, range, std::nullopt);
+  const auto* const choice =
+      asked ? std::get_if<CoopsChoice>(&asked->first) : nullptr;
+  return choice != nullptr and choice->datum_by() == DatumBy::follows_run
+             ? std::optional{choice->datum().datum}
+             : std::nullopt;
+}
+
 std::optional<core::TimeRange> run_times(const PairingInputs& inputs,
                                          const ProjectStationRef& run) {
   const PairingLayer* const layer = layer_of(inputs, run.layer);

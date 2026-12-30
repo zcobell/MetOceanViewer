@@ -446,6 +446,11 @@ QtObject {
             return tokens.seriesColors[series.index] ?? tokens.observed;
         case "compare":
             return tokens.compareSlots[series.index] ?? tokens.observed;
+        case "layer":
+            return tokens.layerColor({
+                slot: series.index,
+                own: series.own
+            });
         }
         console.warn("Tokens: no palette of series colors", series.palette);
         return tokens.observed;

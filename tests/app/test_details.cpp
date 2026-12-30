@@ -1240,9 +1240,11 @@ TEST_CASE("a computed speed takes the stated unit and the time, and no shift",
   const auto series_of = [&](core::SeriesSettings settings) {
     return mov::app::derive_series(
                {.source =
-                    mov::app::ProjectSeries{.layer = *built,
-                                            .station = 0,
-                                            .settings = std::move(settings)},
+                    mov::app::ProjectSeries{
+                        .layer = *built,
+                        .station = 0,
+                        .settings = std::move(settings),
+                        .role = mov::view::LayerRole::observations},
                 .inputs = {.units = mov::core::UnitSystem::metric,
                            .column = std::nullopt}})
         ->series;

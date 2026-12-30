@@ -27,12 +27,15 @@
 #include "mov/app/map_settings.hpp"
 #include "mov/app/mapbox_setting.hpp"
 #include "mov/app/mapbox_token_check.hpp"
+#include "mov/app/model_comparison.hpp"
 #include "mov/app/netcdf_queue.hpp"
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/query.hpp"
 #include "mov/app/quit_guard.hpp"
 #include "mov/app/release_check.hpp"
+#include "mov/app/run_pairs.hpp"
+#include "mov/app/saved_answers.hpp"
 #include "mov/app/saved_stations.hpp"
 #include "mov/app/secret_store.hpp"
 #include "mov/app/selection.hpp"
@@ -264,9 +267,11 @@ class AppState : public QObject {
   MapSettings map_settings_;
   Selection selection_;
   DisplaySetting display_setting_;
+  RunPairs run_pairs_;
   Query query_;
   MapScale map_scale_;
   SelectionFetch selection_fetch_;
+  ModelComparison model_comparison_;
   Details details_;
   Compare compare_;
   StationsHere stations_here_;
