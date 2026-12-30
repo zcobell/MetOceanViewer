@@ -29,6 +29,9 @@ import QtQuick.Templates as T
 // focus, as a FieldButton does: its tooltip says the reason, on a press too,
 // and screen readers hear it as its description. For a button that is off for a
 // while under its own press, or whose reason is not to be seen beside it.
+// `clicked` comes while it is off too, so take `requested`. A button that sets
+// its own Accessible.description, as one with a badge does, no longer says the
+// reason to screen readers.
 //
 //     IconButton { glyph: Icons.refresh; text: qsTr("Refresh")
 //                  unavailableReason: details.refreshNote

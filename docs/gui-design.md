@@ -1162,8 +1162,8 @@ frame's `pinned` slot), `RangePopover`, `UnitsButton`; design `FieldButton`, `Me
     that pressed it, and the reason in its tooltip and description. "Data are on their way", "The
     data come from a file", "No data are shown". So a second click does nothing.
   - *It is the one way to ask again for what is shown.* The Retry that stood beside "Saved …" and
-    "Show the saved data" are gone. The Retry of a message stays: there is nothing to refresh there,
-    and Refresh is off. So a panel never has both.
+    "Show the saved data" are gone. The Retry of a message stays, in the middle of it. Refresh and
+    its key do the same there, as they do in Compare mode when every station has failed.
   - *Its command* "Refresh" is in the menus, with the platform's key (F5; ⌘R on macOS).
 - **Stat tiles:** for a gauge, peak observed, peak predicted and largest residual.
 - **Footer:** count, interval and fetch age; during a refresh its progress and Cancel.
@@ -1193,8 +1193,10 @@ Project stations select the same way. Their Details come from memory, with no fe
   `progressKnown` and the rest are the refresh's. The newer data take the place of the older when
   they are displayed. When none come, `notRefreshed` says why over the tiles, "Not refreshed:
   Couldn't reach NOAA CO-OPS", with the message's icon, and aloud; it stays until the next refresh or
-  other data. Cancel ends it without a word. The footer's row has the progress in place of the
-  summary, Cancel in place of the fetch age, and the bar on the divider, so the card keeps its height.
+  other data, and the footer has no green check meanwhile. Cancel ends it without a word, also while
+  the newer data are being displayed. The progress bar is in the gap over the tiles, in sight in the
+  smallest window too. The footer's row has the progress in words in place of the summary, and
+  Cancel in place of the fetch age. So the card keeps its height.
 - **A session's data** (`Restored`, §4.3) are shown as a fetch's are. The footer says when they were
   fetched, "Saved Dec 20, 14:05". Refresh asks for newer ones.
 - **Display.** `view::display_series` (Qt-free) converts each series to the unit system

@@ -102,7 +102,8 @@ struct DetailsSubject {
 ///   SelectionFetch::asks_again) leaves the state Ready and the chart as it is
 ///   until the newer data are displayed; refreshing() and the progress say that
 ///   it is under way. When it fails, notRefreshed() says why, until the next
-///   one or other data. Cancel ends it without a word.
+///   one or other data. Cancel ends it without a word, also when the newer data
+///   have come and only their display is not ready.
 /// - Cancelled shows the last Ready again, its chart as the user left it,
 ///   when it is of the selected station and the current request (the same
 ///   view::edited_request); otherwise the state is Cancelled.
@@ -222,10 +223,11 @@ class Details : public QObject {
 
   /// Fetches the selected station again (SelectionFetch::ask_network).
   Q_INVOKABLE void retry();
-  /// The same for the data shown, while refreshNote() is empty: so however
-  /// often it is pressed, one fetch is under way.
+  /// The same, for the data shown or in place of a Retry, while refreshNote()
+  /// is empty: so however often it is pressed, one fetch is under way.
   Q_INVOKABLE void refresh();
-  /// Stops the fetch under way (SelectionFetch::cancel).
+  /// Stops the fetch under way (SelectionFetch::cancel), or the display of a
+  /// refresh's data: those shown stay.
   Q_INVOKABLE void cancel();
 
   [[nodiscard]] Kind kind() const;

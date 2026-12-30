@@ -125,7 +125,12 @@ void Details::refresh() {
   }
 }
 
-void Details::cancel() { fetch_->cancel(); }
+void Details::cancel() {
+  if (under_refresh() != nullptr and under_refresh()->landed) {
+    end_refresh(std::nullopt);  // the fetch is over, and only its display waits
+  }
+  fetch_->cancel();
+}
 
 // ---- Events ----
 
@@ -190,10 +195,9 @@ void Details::on_outcome(FetchGeneration /*generation*/,
 }
 
 void Details::end_without_data(DetailsState state) {
-  // One that sends nothing (Unlisted) has not started a refresh.
-  const bool keeps_data = under_refresh() != nullptr or
-                          (ready() != nullptr and fetch_->asks_again());
-  if (not keeps_data) {
+  // By the question and not by a refresh under way: that may be of another one,
+  // and an outcome that sent nothing has not started any.
+  if (ready() == nullptr or not fetch_->asks_again()) {
     set_state(std::move(state));
     return;
   }
@@ -569,7 +573,7 @@ QString Details::refreshNote() const {
   }
   const Ready* const shown = ready();
   if (shown == nullptr) {
-    return QStringLiteral("No data are shown");
+    return canRetry() ? QString{} : QStringLiteral("No data are shown");
   }
   return std::holds_alternative<ProjectArrival>(shown->arrival)
              ? data_from_a_file()

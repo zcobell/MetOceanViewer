@@ -20,6 +20,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <format>
 #include <memory>
 #include <optional>
 #include <string>
@@ -680,6 +681,7 @@ TEST_CASE("each outcome's state and its words", "[app][details]") {
     CHECK(rig.details.kind() == Details::Kind::NotOffered);
     CHECK_FALSE(rig.details.messageTitle().isEmpty());
     CHECK_FALSE(rig.details.canRetry());
+    CHECK(rig.details.refreshNote() == "No data are shown");
   }
   SECTION("a refused request: Failed, then Retry") {
     bool refuse = true;
@@ -692,13 +694,18 @@ TEST_CASE("each outcome's state and its words", "[app][details]") {
     REQUIRE(rig.settle());
     CHECK(rig.details.kind() == Details::Kind::Failed);
     CHECK(rig.details.canRetry());
+    CHECK(rig.details.refreshNote().isEmpty());  // Refresh is a Retry then
     // Plain words first; the account behind the disclosure.
     CHECK(rig.details.messageTitle() ==
           QStringLiteral("NOAA CO-OPS couldn't provide this data."));
     CHECK_FALSE(rig.details.messageDetails().isEmpty());
     CHECK(rig.details.series()->rowCount({}) == 0);
     refuse = false;
-    rig.details.retry();
+    if (GENERATE(false, true)) {
+      rig.details.refresh();
+    } else {
+      rig.details.retry();
+    }
     CHECK(rig.details.kind() == Details::Kind::Loading);
     REQUIRE(rig.settle());
     CHECK(rig.details.kind() == Details::Kind::Ready);
@@ -870,6 +877,105 @@ TEST_CASE("a refresh in vain keeps the data and says why",
   CHECK_FALSE(rig.details.notRefreshed().isEmpty());
   then = Then::answers;
   rig.select(buoy());
+  CHECK(rig.details.notRefreshed().isEmpty());
+}
+
+TEST_CASE("Cancel ends a refresh whose data wait for their display",
+          "[app][details][refresh]") {
+  const GlobalPool pool{1};  // one display after the other
+  Rig rig{answer};
+  rig.select(pensacola());
+  REQUIRE(rig.settle());
+  const bool saved = GENERATE(false, true);
+  CAPTURE(saved);
+  if (saved) {
+    rig.saved.replace({mov::test::app::kept_by(rig)});
+    rig.time.advance(0ms);
+    REQUIRE(rig.settle());
+  }
+  const auto fetched = [&rig] {
+    return std::get<FetchedArrival>(
+               std::get<Ready>(rig.details.state()).arrival)
+        .fetched;
+  };
+  const core::Time came = fetched();
+  const QObject context;
+  QObject::connect(&rig.fetch, &mov::app::SelectionFetch::outcome, &context,
+                   [&rig] {
+                     CHECK(rig.details.refreshing());
+                     rig.details.cancel();
+                     CHECK_FALSE(rig.details.refreshing());
+                   });
+  rig.time.advance(1h);
+  rig.details.refresh();
+  REQUIRE(rig.settle());
+  CHECK(fetched() == came);
+  CHECK(rig.details.notRefreshed().isEmpty());
+  CHECK(rig.details.refreshNote().isEmpty());
+  // Nor are the newer ones shown once their display is made.
+  rig.display.chooseUnits(1);
+  REQUIRE(mov::test::drive_until(
+      [&] { return rig.series_role(0, Role::UnitRole) == "ft"; }, 10s));
+  CHECK(fetched() == came);
+}
+
+TEST_CASE("after a refresh whose display was cancelled, no older answer comes",
+          "[app][details][refresh][saved_answers]") {
+  Rig rig{answer};
+  rig.select(pensacola());
+  REQUIRE(rig.settle());
+  rig.saved.replace({mov::test::app::kept_by(rig)});
+  rig.time.advance(0ms);
+  REQUIRE(rig.settle());
+  {
+    const QObject context;
+    QObject::connect(&rig.fetch, &mov::app::SelectionFetch::outcome, &context,
+                     [&rig] { rig.details.cancel(); });
+    rig.time.advance(1h);
+    rig.details.refresh();
+    REQUIRE(rig.settle());
+  }
+  // The network has answered since the session was saved.
+  rig.select(buoy());
+  REQUIRE(rig.settle());
+  rig.select(pensacola());
+  REQUIRE(rig.settle());
+  CHECK(rig.details.fetchAge() == "Updated just now");
+}
+
+TEST_CASE("a refresh ends when another question can't be asked",
+          "[app][details][refresh]") {
+  using mov::test::app::Coops;
+  bool late = false;
+  Rig rig{[&late](const HttpRequest& r) {
+    return late ? FakeResponse{.when = Hang{}} : answer(r);
+  }};
+  const auto install = [&rig](std::string_view capabilities) {
+    rig.layers.install<Coops>(mov::test::app::layer_of<Coops>(
+        mov::test::app::catalog_of<Coops>(mov::test::app::catalog_text(
+            "noaa_coops",
+            std::format(
+                R"({{"id": "8729840", "name": "Pensacola", "lon": -87.2112,
+                     "lat": 30.4044, "coops": {}}})",
+                capabilities)))));
+  };
+  rig.select(pensacola());
+  REQUIRE(rig.settle());
+  late = true;
+  rig.details.refresh();
+  REQUIRE(rig.details.refreshing());
+  SECTION("the same one: the data stay") {
+    install("{}");
+    rig.time.advance(0ms);
+    CHECK(rig.details.kind() == Details::Kind::Ready);
+  }
+  SECTION("another product, and then none at all") {
+    install(R"({"predictions": "any_interval"})");
+    install("{}");
+    rig.time.advance(0ms);
+    CHECK(rig.details.kind() == Details::Kind::Unlisted);
+  }
+  CHECK_FALSE(rig.details.refreshing());
   CHECK(rig.details.notRefreshed().isEmpty());
 }
 

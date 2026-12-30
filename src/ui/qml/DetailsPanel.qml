@@ -226,6 +226,21 @@ ColumnLayout {
 
     // ---- Ready -------------------------------------------------------------
 
+    // A refresh's progress, in the gap over the content: a small window shows it
+    // there without a scroll, and nothing moves for it.
+    ProgressBar {
+        id: refreshProgress
+
+        objectName: "detailsRefreshProgress"
+        visible: panel.details.refreshing
+        Layout.fillWidth: true
+        Layout.topMargin: -Tokens.space3
+        Layout.bottomMargin: Tokens.space3 - refreshProgress.implicitHeight - panel.spacing
+        indeterminate: !panel.details.progressKnown
+        value: panel.details.progressFraction
+        label: panel.details.progressText
+    }
+
     // On top, where a small window shows it without a scroll.
     RowLayout {
         visible: panel.ready && panel.details.notRefreshed !== ""
@@ -370,7 +385,6 @@ ColumnLayout {
         wrapMode: Text.WordWrap
     }
 
-    // The divider, with a refresh's progress on it.
     Rectangle {
         visible: panel.ready
         Layout.fillWidth: true
@@ -379,20 +393,14 @@ ColumnLayout {
         transform: LagsBehind {
             lag: panel.lag
         }
-
-        ProgressBar {
-            objectName: "detailsRefreshProgress"
-            visible: panel.details.refreshing
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            indeterminate: !panel.details.progressKnown
-            value: panel.details.progressFraction
-            label: panel.details.progressText
-        }
     }
 
     RowLayout {
+        id: footer
+
+        // What was asked for last is what is shown.
+        readonly property bool current: !panel.details.refreshing && panel.details.notRefreshed === ""
+
         visible: panel.ready
         Layout.fillWidth: true
         spacing: Tokens.space2
@@ -401,10 +409,11 @@ ColumnLayout {
         }
 
         Icon {
-            glyph: panel.details.refreshing ? Icons.refresh : Icons.check_circle
-            filled: !panel.details.refreshing
+            objectName: "detailsFooterIcon"
+            glyph: panel.details.refreshing ? Icons.refresh : footer.current ? Icons.check_circle : Icons.info
+            filled: footer.current
             size: Tokens.iconSize - 4
-            color: panel.details.refreshing ? Tokens.textSecondary : Tokens.positive
+            color: footer.current ? Tokens.positive : Tokens.textSecondary
         }
 
         NumberLabel {

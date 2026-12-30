@@ -499,11 +499,21 @@ TEST_CASE("Details keep their data while newer ones are fetched",
   CHECK_FALSE(shown(harness, "detailsRefreshProgress"));
   CHECK_FALSE(shown(harness, "detailsCancelRefreshButton"));
   CHECK_FALSE(shown(harness, "detailsNotRefreshed"));
+  const auto footer_icon = [&harness] {
+    return mov::test::item_named(harness, "detailsFooterIcon")
+        ->property("glyph")
+        .toString();
+  };
+  const QString check = footer_icon();
   const auto height = [&harness] {
     REQUIRE_FALSE(harness.window().grabWindow().isNull());
     return mov::test::item_named(harness, "detailsPanel")->implicitHeight();
   };
   const double before = height();
+  const auto tiles_at = [&harness] {
+    return mov::test::item_named(harness, "detailsStats")->mapToScene({}).y();
+  };
+  const double tiles_before = tiles_at();
   const mov::test::Announcements announcements;
 
   then = Then::hangs;
@@ -515,15 +525,23 @@ TEST_CASE("Details keep their data while newer ones are fetched",
   CHECK(text_of(harness, "detailsSummary") ==
         QStringLiteral("Refreshing · Starting"));
   CHECK(height() == before);  // nothing moves
+  CHECK(tiles_at() == tiles_before);
+  // Over the tiles: a small window shows it without a scroll.
+  const auto* const bar =
+      mov::test::item_named(harness, "detailsRefreshProgress");
+  CHECK(bar->height() > 0);
+  CHECK(bar->mapToScene({0, bar->height()}).y() <= tiles_at());
+  CHECK(footer_icon() != check);
   SECTION("Cancel leaves them") {
     harness.click(
         *mov::test::item_named(harness, "detailsCancelRefreshButton"));
     CHECK_FALSE(rig.details.refreshing());
+    CHECK(footer_icon() == check);
     CHECK(text_of(harness, "detailsFetchAge").startsWith(u"Saved "));
     CHECK_FALSE(shown(harness, "detailsNotRefreshed"));
     CHECK(announcements.heard().empty());
   }
-  SECTION("a failure is said under the chart, and aloud") {
+  SECTION("a failure is said over the tiles, and aloud") {
     REQUIRE(mov::test::drive_until(
         [&] { return rig.fake.transport->hanging() > 0; }, 30s));
     then = Then::refuses;
@@ -534,6 +552,7 @@ TEST_CASE("Details keep their data while newer ones are fetched",
     REQUIRE(lands());
     CHECK(shown(harness, "detailsChart"));
     CHECK(shown(harness, "detailsNotRefreshed"));
+    CHECK(footer_icon() != check);
     const QString why = text_of(harness, "detailsNotRefreshed");
     CHECK(why.startsWith(u"Not refreshed: "));
     CHECK(text_of(harness, "detailsFetchAge").startsWith(u"Saved "));
@@ -545,6 +564,7 @@ TEST_CASE("Details keep their data while newer ones are fetched",
     CHECK_FALSE(shown(harness, "detailsNotRefreshed"));
     REQUIRE(lands());
     CHECK(text_of(harness, "detailsFetchAge").startsWith(u"Updated "));
+    CHECK(footer_icon() == check);
   }
 }
 
