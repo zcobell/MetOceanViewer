@@ -238,8 +238,15 @@ TEST_CASE("A mark's card leads to the plot, and the plot back",
 
   const QQuickItem& back = *item_in(frame, "backButton");
   CHECK(text_of(back) == QStringLiteral("Back to Mark 2 of ivan_marks.csv"));
-  REQUIRE(
-      drive_until([&] { return back.isVisible() and back.width() > 0; }, 5s));
+  // Until the header is laid out it lies where Close is.
+  const QQuickItem& expand = *item_in(frame, "expandButton");
+  REQUIRE(drive_until(
+      [&] {
+        return back.isVisible() and back.width() > 0.0 and
+               back.mapToScene({back.width(), 0.0}).x() <=
+                   expand.mapToScene({0.0, 0.0}).x();
+      },
+      5s));
   harness.click(back);
   CHECK(item_in(frame, "hwmPanel")->isVisible());
   CHECK(rig.selection().mark() == rig.mark(1));
