@@ -53,7 +53,7 @@ Other pages: `docs/rearchitecture-plan.md` (plan), `docs/gui-design.md` (GD),
 |---|---|---|
 | L1 | A station layer has a **role**, *Model* or *Observations*. Model output's layers are Model; station netCDF and IMEDS start as Observations and can be switched. | A station netCDF may hold either, and pairing must know. |
 | L2 | What the user states or changes about a layer is kept **beside** the file's data, per column, never written into it. | It can be undone, and a session stores both. |
-| L3 | Observations from the user's own files are paired before a network's gauge. | D134, which amends D51. |
+| L3 | Observations from the user's own files are paired before a network's gauge, unless they have nothing for the run's time. | D134, which amends D51, and D169. |
 | L4 | A run is never shifted by itself (D52). Instead **the gauge is asked for in the run's datum**, where the network offers it. | D133: no number of ours enters the comparison. |
 | L5 | A high-water mark is not a station: it has its own reference type, so it cannot enter Compare or favorites. | `ProjectStationRef` leads to a time series everywhere (`station_ref.hpp:31`). |
 | L6 | An HWM layer's classes stay as they were when it was added; a change of display units converts the legend and never recolors a mark. | Colors that change with a unit would be read as changed errors. |
