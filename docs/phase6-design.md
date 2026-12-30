@@ -705,7 +705,8 @@ red-green color blindness, and 3:1 on the map. `tests/ui/test_tokens.cpp` measur
 gains this distance, at least 10 between an end class and each network's color.
 
 **Choosing a mark** shows its card: observed, modeled, error, ground, the water's depth over the
-ground, the class, the position, and "Mark 37 of gustav.csv" (the file has no names).
+ground, the class, the position, and "Mark 37 of gustav.csv" (the file has no names). Nothing asks for or
+shows a datum: both heights are on the same one, and that is the user's part (D167).
 
 **The scatter plot** is reached from the layer's menu and from a mark's card. It is a card of
 its own in the panel, the plot with its statistics beside it, and Expand shows it large (D58's frame),
