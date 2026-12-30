@@ -7,14 +7,13 @@ import QtQuick
 import QtQuick.Layouts
 import MetOceanViewer.Design
 
-// The Data tab (docs/gui-design.md §6.6): "Projects" first, a ProjectRow per
+// The Data panel (docs/gui-design.md §6.6): "Projects" first, a ProjectRow per
 // project layer and the drop zone (large while there is none, a line after
 // them), then "Observation networks" (decision 113): its heading with the
 // network count and Collapse all, a filter over the country, network and
 // type names with a line saying what it matches, and the network tree. A
 // drop lands anywhere in the window (AddDataDropArea); the zone says so.
-// The Add data button is the tab's footer, pinned under the page
-// (Shell.qml, SidePanel's footers).
+// The Add data button is pinned under it (Shell.qml, SidePanel's footer).
 ColumnLayout {
     id: panel
 

@@ -43,6 +43,7 @@ qt_add_qml_module(
         CompareMemberRow.qml
         CompareMembers.qml
         CompareShown.qml
+        DataButton.qml
         DataPanel.qml
         DetailsFrame.qml
         DetailsPanel.qml
@@ -71,7 +72,6 @@ qt_add_qml_module(
         ProjectRow.qml
         QueryBar.qml
         QuitDialog.qml
-        RailStrip.qml
         RangeButton.qml
         RangePopover.qml
         ReleaseNotesDialog.qml

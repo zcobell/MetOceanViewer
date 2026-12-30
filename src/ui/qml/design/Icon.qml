@@ -9,7 +9,7 @@ import QtQuick
 //
 // `glyph` is one of the Icons singleton's codepoints, so the lint rejects an
 // icon the bundled subset lacks. The font's variable axes are set here:
-// `filled` (FILL, the open rail tab), `weight` (wght, 100 to 700), `grade`
+// `filled` (FILL, the current rail tab), `weight` (wght, 100 to 700), `grade`
 // (GRAD, -25 to 200) and the optical size (opsz), which follows the pixel size
 // within the font's range, opticalSizeMin to opticalSizeMax. A filled icon
 // shows its filled glyph's own codepoint (Icons.filledGlyphs), not the outline

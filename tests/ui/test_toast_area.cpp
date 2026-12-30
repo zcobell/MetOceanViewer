@@ -45,7 +45,7 @@ constexpr mov::core::Time start{std::chrono::sys_days{
 
 /// The area at the bottom center of the narrowest window the app allows,
 /// its toasts capped at the window's width less the margins (the Shell
-/// caps them tighter, clear of the map's corner), with a button before it (the
+/// caps them tighter, clear of Details), with a button before it (the
 /// focus's owner before a toast takes it; in a Loader, so a test can destroy
 /// it) and `fallback`, the map's stand-in.
 const QByteArray area_in_window = R"(

@@ -3,19 +3,15 @@
 
 import QtQuick
 
-// The tabs that switch the left panel, stacked down the window's edge
-// (docs/gui-design.md §6.4, §6.6): a page tab list of RailTabs, exactly
-// one of them current, the first unless currentIndex says otherwise. It
-// draws no surface of its own; put it in a Card.
+// The tabs that switch a page, stacked at its left, as Settings' sections are: a
+// page tab list of RailTabs, exactly one of them current, the first unless
+// currentIndex says otherwise. It draws no surface of its own.
 //
-//     Card {
-//         padding: Tokens.space2
-//         Rail {
-//             id: rail
-//             Accessible.name: qsTr("Panels")
-//             RailTab { glyph: Icons.database; text: qsTr("Data") }
-//             RailTab { glyph: Icons.map; text: qsTr("Map") }
-//         }
+//     Rail {
+//         id: rail
+//         Accessible.name: qsTr("Settings sections")
+//         RailTab { glyph: Icons.dark_mode; text: qsTr("Appearance") }
+//         RailTab { glyph: Icons.map; text: qsTr("Map") }
 //     }
 //     StackLayout { currentIndex: rail.currentIndex; ... }
 //

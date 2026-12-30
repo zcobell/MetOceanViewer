@@ -104,7 +104,7 @@ struct NotificationListModelForeign {
 };
 
 /// The catalog station layers: their GeoJSON sources, shown types and the
-/// Data tab's rows (AppState::stationLayers).
+/// Data panel's rows (AppState::stationLayers).
 struct StationLayersForeign {
   Q_GADGET
   QML_FOREIGN(mov::app::StationLayers)
@@ -120,7 +120,7 @@ struct LayerSourceForeign {
   QML_UNCREATABLE("Created by the composition")
 };
 
-/// The Data tab's network tree, a list model (StationLayers::network_tree).
+/// The Data panel's network tree, a list model (StationLayers::network_tree).
 struct NetworkTreeListModelForeign {
   Q_GADGET
   QML_FOREIGN(mov::app::NetworkTreeListModel)
@@ -323,7 +323,7 @@ struct FirstRunForeign {
   QML_UNCREATABLE("Created by the composition")
 };
 
-/// Whether the rail's drawer is open (AppState::sidePanel).
+/// Whether the drawer is open (AppState::sidePanel).
 struct SidePanelStateForeign {
   Q_GADGET
   QML_FOREIGN(mov::app::SidePanelState)

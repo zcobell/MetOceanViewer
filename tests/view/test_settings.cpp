@@ -733,7 +733,7 @@ TEST_CASE("the side panel's open state is remembered, closed at first",
                                              ValueFault::unreadable)});
 }
 
-TEST_CASE("the Data tab's open groups are remembered, each by its key",
+TEST_CASE("the Data panel's open groups are remembered, each by its key",
           "[view][settings]") {
   CHECK(UserSettings{}.remembered.network_groups.empty());
   UserSettings some;

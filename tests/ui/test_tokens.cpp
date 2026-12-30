@@ -157,7 +157,7 @@ const std::array themes{
 /// surfaceSolid unless frosted, and frosted it is drawn over the blurred
 /// map, which no fixed color stands for.
 constexpr std::array surfaces{"surfaceSolid", "surfaceSunken", "surfaceHover",
-                              "surfaceSelected", "railStrip"};
+                              "surfaceSelected"};
 
 /// Checks that `foreground` (a token) has at least `minimum` contrast on
 /// `background`, `where` naming it. Both must be opaque: the ratio of a
@@ -274,8 +274,7 @@ TEST_CASE("Control labels and marks meet WCAG contrast on their fills",
     // A chosen ChoiceRow's caption.
     check_on_fill(tokens, "textPrimary", "accentSoft", "surfaceSolid", 4.5);
     check_at_least(tokens, "textAccent", "surfaceSolid", 4.5);
-    // A rail tab beside the open one, and an eye in a hovered row.
-    check_at_least(tokens, "textAccent", "railStrip", 4.5);
+    // An eye in a hovered row.
     check_at_least(tokens, "textAccent", "surfaceHover", 3.0);
     // A checked box and an on switch against the card; SearchField's
     // focused icon on the field.

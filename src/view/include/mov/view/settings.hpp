@@ -356,7 +356,7 @@ struct SavedStationList {
   [[nodiscard]] std::string format(
       const std::vector<SavedStation>& stations) const;
 };
-/// The codec of `state/networkGroups` (decision 113: the Data tab's groups
+/// The codec of `state/networkGroups` (decision 113: the Data panel's groups
 /// the user opened or closed) and `state/networkTypes` (decision 122: the
 /// station types' switches): keys separated by commas, each after "+" (open,
 /// on) or "-" (closed, off): "+country:US,-network:ndbc". Reading drops an
@@ -451,14 +451,14 @@ struct Remembered {
   /// `state/firstRunDismissed`: the user closed the first-run card
   /// (docs/gui-design.md §6.6), which then never shows again.
   bool first_run_dismissed = false;
-  /// `state/sidePanelOpen`: the side panel (the rail's drawer) was open
+  /// `state/sidePanelOpen`: the side panel (the shell's drawer) was open
   /// when the user last left it (decision 104). Closed at first, so the
   /// map has the space.
   bool side_panel_open = false;
-  /// `state/networkGroups`: the Data tab's groups (countries, networks) the
+  /// `state/networkGroups`: the Data panel's groups (countries, networks) the
   /// user opened or closed (decision 113); the others have their default.
   GroupStates network_groups = {};
-  /// `state/networkTypes`: every station type's switch in the Data tab as
+  /// `state/networkTypes`: every station type's switch in the Data panel as
   /// the user last had it (decision 122), written from the first run on;
   /// empty before it. A type the map lacks has its default.
   TypeStates network_types = {};

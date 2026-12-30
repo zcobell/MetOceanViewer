@@ -106,7 +106,7 @@ struct AppStateServices {
   ImagePageSource image_page;
   /// Where images are painted (ExportServices::image_pool).
   QThreadPool& image_pool;
-  /// The home country (system_country): first in the Data tab (decision
+  /// The home country (system_country): first in the Data panel (decision
   /// 113), and the one whose networks a first run shows (decision 122).
   std::optional<view::CountryCode> home_country;
 };

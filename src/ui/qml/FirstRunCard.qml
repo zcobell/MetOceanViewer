@@ -112,7 +112,7 @@ Card {
             StartTile {
                 glyph: Icons.upload_file
                 title: qsTr("Add your data")
-                body: qsTr("Observations or model output. Drop files on the map, or use Add data in the Data tab.")
+                body: qsTr("Observations or model output. Drop files on the map, or use Add data in the Data panel.")
             }
         }
 

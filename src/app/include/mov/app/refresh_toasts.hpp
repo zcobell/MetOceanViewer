@@ -11,7 +11,7 @@
 
 namespace mov::app {
 
-/// The toast a requested refresh of `network` (its name as the Data tab
+/// The toast a requested refresh of `network` (its name as the Data panel
 /// shows it) ends in (docs/gui-design.md §4.5): success when accepted and
 /// saved; a warning when accepted but not saved, kept or stalled; an error
 /// when the layer could not be built; none after a cancel, which the user

@@ -105,14 +105,13 @@ Item {
         windowWidth: root.width
         windowHeight: root.height
         topRowBottom: 66
-        railRight: 80
+        closedDrawerRight: 80
         drawerRight: 80
         bottomInset: 32
         detailsOpen: root.detailsOpen
         detailsX: root.detailsX
         detailsY: 74
         detailsImplicitHeight: 400
-        toastShown: false
     }
     Item {
         id: mapItem
@@ -491,7 +490,7 @@ TEST_CASE("a long list scrolls in the room there is", "[ui][here]") {
   check_drawn_in_window(rig.harness, list);
   const QRectF face = scene_rect(*part(list, "background"));
   CHECK(face.top() >= 66);
-  CHECK(face.bottom() <= size.y() - 32);
+  CHECK(face.bottom() <= size.y() - 66);
   const QQuickItem& rows = *HereRig::in(list, QStringLiteral("stationChoices"));
   CHECK(rows.property("count") == 36);
   CHECK(rows.height() <= 8 * 46);
@@ -502,6 +501,21 @@ TEST_CASE("a long list scrolls in the room there is", "[ui][here]") {
   rig.harness.press_key(Qt::Key_Return);
   CHECK(rig.selected() != gauge());
   CHECK(wait_until_closed(list));
+}
+
+TEST_CASE("a long list beside Details ends above the map's buttons",
+          "[ui][here]") {
+  const ScratchDir dir;
+  HereRig rig{dir.path(), 35, {960, 600}};
+  QObject& root = rig.harness.root();
+  root.setProperty("detailsX", 424);
+  root.setProperty("detailsOpen", true);
+  const QObject& list = rig.open();
+  const QRectF face = scene_rect(*part(list, "background"));
+  // Over the buttons' columns, 16 to 169 px from the left.
+  CHECK(face.left() < 169);
+  // The row of buttons begins at 542.
+  CHECK(face.bottom() <= 542 - 8);
 }
 
 TEST_CASE("the list stays clear of the open Details", "[ui][here]") {

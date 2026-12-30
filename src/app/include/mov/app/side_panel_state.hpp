@@ -9,7 +9,7 @@
 
 namespace mov::app {
 
-/// Whether the side panel, the drawer on the rail's current tab, is open
+/// Whether the side panel, the drawer with the Data panel, is open
 /// (decision 104): remembered in the settings (`state/sidePanelOpen`,
 /// §4.10), closed at first. Read from the store now and on every
 /// SettingsStore::changed. GUI thread. Registered for QML by ui as the

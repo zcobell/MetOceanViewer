@@ -23,7 +23,7 @@
 
 namespace mov::app {
 
-/// Stations in view, as the Data tab counts them; nullopt while not known
+/// Stations in view, as the Data panel counts them; nullopt while not known
 /// (no layer installed, or no view settled yet).
 struct TreeCounts {
   /// By view::TypeNumber: the type's stations in view,
@@ -35,7 +35,7 @@ struct TreeCounts {
   friend bool operator==(const TreeCounts&, const TreeCounts&) = default;
 };
 
-/// The Data tab's "Observation networks" (docs/gui-design.md §6.6, decision
+/// The Data panel's "Observation networks" (docs/gui-design.md §6.6, decision
 /// 113): the rows of a view::NetworkTree that show, country › network ›
 /// type, each with its eye or switch, its caption and its count in view.
 /// It holds the user's open groups, the filter and what the open state

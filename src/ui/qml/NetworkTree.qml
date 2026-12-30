@@ -5,7 +5,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 
-// The Data tab's network tree (docs/gui-design.md §6.6, decision 113): a
+// The Data panel's network tree (docs/gui-design.md §6.6, decision 113): a
 // NetworkTreeRow per row of the model, as one Tab stop, a tree to screen
 // readers. The current row holds the focus inside it (so the side panel
 // scrolls to it) and shows the focus ring while the keyboard brought it.

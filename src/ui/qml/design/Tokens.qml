@@ -101,9 +101,6 @@ QtObject {
     // surfaceSolid's value by coincidence: a thumb and a card are restyled
     // for different reasons.
     readonly property color surfaceSelected: tokens.dark ? "#343a45" : "#ffffff"
-    // The rail's column beside the open panel, which the open tab is cut out
-    // of: a step below the card, as the light theme's surfaceSunken is.
-    readonly property color railStrip: tokens.dark ? "#15181d" : tokens.surfaceSunken
     // Behind a modal.
     readonly property color scrim: tokens.dark ? Qt.rgba(0, 0, 0, 0.55) : Qt.alpha(tokens._ink, 0.32)
     // Small labels laid straight on the map (the basemap attribution).
@@ -230,9 +227,7 @@ QtObject {
     readonly property color switchKnob: "#ffffff"
     readonly property int railTabWidth: 48
     readonly property int railTabHeight: 52
-    // The rail with the room round its tabs: the closed drawer's width.
-    readonly property int railWidth: tokens.railTabWidth + 2 * tokens.space2
-    // A count on a rail tab's icon, and the ring of the surface around it.
+    // A count at a button's icon, and the ring of the surface around it.
     readonly property int badgeSize: 16
     readonly property int badgeRing: 2
     // A button's feedback: its foreground color over its fill, at these
@@ -254,13 +249,14 @@ QtObject {
     // area caps each toast and its body wraps.
     readonly property int windowMinimumWidth: 960
     readonly property int windowMinimumHeight: 600
-    // The left panel beside the rail, and the Details panel.
+    // The closed drawer's button, an icon over its caption; open, the gap
+    // between its icon and its title (DataButton.qml).
+    readonly property int dataButtonWidth: 48
+    readonly property int dataButtonHeight: 52
+    readonly property int dataTitleGap: 10
+    // The open drawer, and the Details panel.
     readonly property int sidePanelWidth: 328
     readonly property int detailsPanelWidth: 520
-    // The room at the window's bottom right corner for the map controls,
-    // the scale bar and the attribution (§5.6): a Details card that needs
-    // some of it sends the controls aside (MapLayout.qml).
-    readonly property int detailsBottomClearance: 240
     // The Details panel: the provider's badge, a stat tile's least height and
     // the loading bar.
     readonly property int detailsBadgeSize: 40
@@ -270,11 +266,11 @@ QtObject {
     readonly property int scrollIndicatorWidth: 4
     // A ProgressBar's width when nothing lays it out.
     readonly property int progressBarWidth: 160
-    // The map controls' column at the right edge (MapControls.qml): an
-    // icon button on a card padded by space1. The toasts stay clear of it.
-    readonly property int mapControlsWidth: tokens.controlHeight + 2 * tokens.space1
-    // The scale bar left of the controls (ScaleBar.qml): a 144 px room for
-    // the bar, padded by space1. The toasts stay clear of it too.
+    // The row of the map's controls (MapControls.qml): icon buttons on a card
+    // padded by space1.
+    readonly property int mapControlsHeight: tokens.controlHeight + 2 * tokens.space1
+    // The scale bar beside the attribution (ScaleBar.qml): a 144 px room for
+    // the bar, padded by space1.
     readonly property int mapScaleWidth: 144 + 2 * tokens.space1
     // How far a station's marks reach at most: a compared one's letter, 14.8 px
     // up and to the right of a gauge at its largest (view::compare_letter_offset)
@@ -293,6 +289,9 @@ QtObject {
     // The same of the toasts' room there: a toast's two actions, Details
     // and Close fit in it.
     readonly property int toastRoomMinWidth: 330
+    // What a toast leaves free on both sides while Details is closed: at the
+    // left, the map's style menu fits in it.
+    readonly property int toastSideRoom: 230
     // The station search field at its widest.
     readonly property int searchFieldMaxWidth: 440
     // The first-run card.
@@ -304,11 +303,11 @@ QtObject {
     readonly property int addDataHeight: 484
     readonly property int fileListWidth: 312
     readonly property int fileRowHeight: 52
-    // A provider's color dot in the Data tab.
+    // A provider's color dot in the Data panel.
     readonly property int providerDotSize: 12
-    // The Data tab's network tree (decision 113): the indent of each level.
+    // The Data panel's network tree (decision 113): the indent of each level.
     readonly property int treeIndent: 16
-    // The Data tab's drop zone: the hint, and the line it is under projects.
+    // The Data panel's drop zone: the hint, and the line it is under projects.
     readonly property int dropZoneHeight: 84
     readonly property int dropLineHeight: 36
 

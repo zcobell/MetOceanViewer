@@ -35,7 +35,7 @@ namespace mov::app {
 
 /// The project layers (docs/gui-design.md §1.3, §4.9, §6.6): the files
 /// the user added, in the order they were added, and what the user says of
-/// each. One row per layer for the Data tab's "Projects"; for the
+/// each. One row per layer for the Data panel's "Projects"; for the
 /// map, one GeoJSON source of every layer's stations (geoJson) and the
 /// layers' ids, colors and visibility (mapLayers), from which the style
 /// colors and filters them; for C++, the layers themselves (pick, search,
@@ -57,7 +57,7 @@ namespace mov::app {
 /// `ProjectLayerListModel`. Not final: QML's registration derives from it.
 class ProjectLayerListModel : public QAbstractListModel {
   Q_OBJECT
-  /// The number of layers (the Data tab's badge).
+  /// The number of layers (the Data panel's badge).
   Q_PROPERTY(int count READ count NOTIFY countChanged FINAL)
   /// Every layer's stations, as one FeatureCollection; each feature has
   /// its layer's view::project_property. Empty-featured with no layer.

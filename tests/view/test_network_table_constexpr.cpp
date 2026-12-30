@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
-// The Data tab's network rows and the order networks are
+// The Data panel's network rows and the order networks are
 // listed in (mov/view/network_table.hpp).
 
 #include <algorithm>

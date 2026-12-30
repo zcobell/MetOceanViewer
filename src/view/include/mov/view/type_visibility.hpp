@@ -15,7 +15,7 @@
 namespace mov::view {
 
 /// How the view shows a station type (docs/gui-design.md section 5.2): the
-/// name its Data tab row shows, and whether its layer is on when a session
+/// name its Data panel row shows, and whether its layer is on when a session
 /// starts (decision 70: every type is, except the CO-OPS prediction-only
 /// stations). Which station has which type is core's (core::station_types);
 /// only this is the view's.

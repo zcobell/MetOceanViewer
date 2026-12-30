@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
-// Whether the rail's drawer is open (mov/app/side_panel_state.hpp,
-// decision 104): closed at first, remembered in the settings.
+// Whether the drawer of the Data panel is open (mov/app/side_panel_state.hpp):
+// closed at first, remembered in the settings.
 
 #include <QObject>
 #include <catch2/catch_test_macros.hpp>

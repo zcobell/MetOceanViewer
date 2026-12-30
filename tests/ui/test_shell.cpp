@@ -3,7 +3,7 @@
 
 // The shell over the map (src/ui/qml/Shell.qml; docs/gui-design.md §6.6),
 // on the composition's AppState in a scratch directory, without the map:
-// Tab order across the shell, the rail and its panel, the Data tab's rows
+// Tab order across the shell, the Data button and its panel, the panel's rows
 // bound to StationLayers, the Details frame, the first-run card (its
 // dismissal remembered in the settings file), and the layout in the
 // narrowest window. The commands: test_shell_commands.cpp.
@@ -83,13 +83,13 @@ using mov::test::providers::HttpRequest;
 
 namespace {
 
-/// The Data tab's row `index` (NetworkTreeListModel's order, as shown).
+/// The Data panel's row `index` (NetworkTreeListModel's order, as shown).
 QQuickItem* network_row(const QuickHarness& harness, int index) {
   return item_named(harness, ("networkRow" + std::to_string(index)).c_str());
 }
 
 /// The index of `source`'s network row, or with `type` of that type's
-/// row, among the Data tab's rows now.
+/// row, among the Data panel's rows now.
 int row_of(const mov::app::NetworkTreeListModel& rows,
            mov::core::DataSource source,
            std::optional<StationType> type = std::nullopt) {
@@ -148,7 +148,7 @@ const QStringList first_run_order{
     QStringLiteral("Use dark theme"),
     QStringLiteral("Help"),
     QStringLiteral("Settings"),
-    // The rail: one stop, the current tab.
+    // The drawer's button, the open panel's header.
     QStringLiteral("Data"),
     // The Data panel.
     QStringLiteral("Hide panel"),
@@ -177,7 +177,7 @@ void lay_out(QuickHarness& harness) {
   REQUIRE_FALSE(harness.window().grabWindow().isNull());
 }
 
-/// Opens the drawer, as a click on its current tab does, and waits until
+/// Opens the drawer, as a click on its button does, and waits until
 /// it is laid out round the panel: the shell's cases that look into the
 /// panel start with it open.
 void open_drawer(mov::test::ShellRig& rig) {
@@ -191,15 +191,6 @@ void open_drawer(mov::test::ShellRig& rig) {
       },
       std::chrono::seconds{5}));
   lay_out(rig.harness);
-}
-
-/// Closes Details and waits until the card, a few frames later, is back to its
-/// empty height: the next opening does not start with this station's.
-void close_details(ShellRig& rig) {
-  const QQuickItem* const frame = item_named(rig.harness, "detailsFrame");
-  rig.state().selection()->clear();
-  REQUIRE(drive_until([&] { return frame->implicitHeight() < short_card; },
-                      std::chrono::seconds{5}));
 }
 
 }  // namespace
@@ -269,8 +260,7 @@ TEST_CASE("The shell's accessibility tree", "[ui][shell]") {
           "  Button \"Use dark theme\"\n"
           "  Button \"Help\"\n"
           "  Button \"Settings\"\n"
-          "  PageTabList \"Panels\"\n"
-          "    PageTab \"Data\" checked selected\n"
+          "  Button \"Data\"\n"
           "  Pane \"Data\"\n"
           "    Button \"Hide panel\"\n"
           "    Heading \"Projects\"\n"
@@ -304,7 +294,7 @@ TEST_CASE("The shell's accessibility tree", "[ui][shell]") {
           ". Its data loads in the Details panel.\"\n"
           "    StaticText \"Add your data\"\n"
           "    StaticText \"Observations or model output. Drop files on the "
-          "map, or use Add data in the Data tab.\"\n"
+          "map, or use Add data in the Data panel.\"\n"
           "    StaticText \"" +
           app +
           " checks for a new version each time it starts.\"\n"
@@ -312,75 +302,62 @@ TEST_CASE("The shell's accessibility tree", "[ui][shell]") {
           "    Button \"Dismiss\"\n");
 }
 
-// Decision 104: the panel is a drawer on the rail's current tab. Decision
-// 120: the rail has one tab, Data, which opens and closes it.
-TEST_CASE("The drawer opens on its tab and closes", "[ui][shell][drawer]") {
+// The Data panel is a drawer: the Data card, unfolded, whose button stays as
+// the panel's header.
+TEST_CASE("The drawer opens from the Data button and closes",
+          "[ui][shell][drawer]") {
   const ScratchDir dir;
   ShellRig rig{dir.path()};
   QuickHarness& harness = rig.harness;
   const mov::app::SidePanelState& state = *rig.state().sidePanel();
-  QObject* const rail = item_named(harness, "rail");
-  QQuickItem* const data = container_item(*rail, 0);
+  QQuickItem* const data = item_named(harness, "dataButton");
   const QQuickItem* const drawer = item_named(harness, "drawer");
   const QQuickItem* const panel = item_named(harness, "sidePanel");
-  const QQuickItem* const data_page = item_named(harness, "dataPanel");
   // Closed at first: the map has the space.
   REQUIRE_FALSE(panel->isVisible());
-  const double closed_width = drawer->width();
-
-  // One tab, Data.
-  CHECK(rail->property("count").toInt() == 1);
-  CHECK(harness.find_object(QStringLiteral("queryPanel")) == nullptr);
+  const QRectF closed = scene_rect(*drawer);
+  CHECK(closed == QRectF{16, 74, 64, 68});
 
   SECTION("never on hover") {
     harness.hover(*data);
     CHECK_FALSE(panel->isVisible());
   }
 
-  SECTION("a tab opens it, grown out of the rail, the tab joined to it") {
+  SECTION("a click unfolds the card into the panel, its button the header") {
+    const double level = scene_rect(*data).center().y();
     harness.click(*data);
     REQUIRE(panel->isVisible());
     CHECK(state.open());
-    CHECK(data_page->isVisible());
+    CHECK(item_named(harness, "dataPanel")->isVisible());
     CHECK(panel->property("title").toString() == QStringLiteral("Data"));
-    // One surface: the drawer grows (at its next polish); the panel is
-    // inside it.
-    CHECK(drive_until([&] { return drawer->width() > closed_width; },
-                      std::chrono::seconds{5}));
-    const QRectF surface = scene_rect(*drawer);
-    CHECK(surface.contains(scene_rect(*panel)));
-    CHECK(surface.contains(scene_rect(*data)));
-    // The tab is cut from the panel's surface: no tint, no seam. The strip
-    // round it, the rail's column, is a step darker.
-    const QQuickItem* const strip = item_named(harness, "railStrip");
-    const QQuickItem* const joined = item_named(harness, "openTab");
-    CHECK(strip->isVisible());
-    CHECK(color_of(*strip) == token_color(harness, "railStrip"));
-    CHECK(color_of(*joined) == token_color(harness, "surfaceSolid"));
-    const QRectF tab = scene_rect(*data);
-    CHECK(scene_rect(*joined).topLeft() == tab.topLeft());
-    CHECK(scene_rect(*joined).bottom() == tab.bottom());
-    CHECK(scene_rect(*joined).right() == scene_rect(*panel).left());
-    CHECK(scene_rect(*strip).right() == scene_rect(*panel).left());
-    const auto* const background =
-        data->findChild<QQuickItem*>(QStringLiteral("railTabBackground"));
-    REQUIRE(background != nullptr);
-    CHECK(color_of(*background).alpha() == 0);
-    CHECK(icon_of(harness, *data, "database")->property("filled").toBool());
-    // The title and Hide panel are level with the tab, to half a pixel.
     lay_out(harness);
-    const auto level = [&](const char* name) {
-      return std::abs(scene_rect(*item_named(harness, name)).center().y() -
-                      tab.center().y()) <= 0.5;
-    };
-    CHECK(level("panelTitle"));
-    CHECK(level("hidePanelButton"));
+    // One surface, from where the closed card was.
+    const QRectF surface = scene_rect(*drawer);
+    CHECK(surface.topLeft() == closed.topLeft());
+    CHECK(surface.width() == token(harness, "sidePanelWidth").toDouble());
+    CHECK(surface == scene_rect(*panel));
+    // The header: the filled icon in line with the page, the title beside it,
+    // Hide panel at the right, all level with the closed button.
+    const QQuickItem* const icon = icon_of(harness, *data, "database");
+    const QRectF page = scene_rect(*item_named(harness, "dataPanel"));
+    CHECK(scene_rect(*icon).left() == page.left());
+    CHECK(page.left() == surface.left() + 16);
+    CHECK(page.width() == 296);
+    CHECK(scene_rect(*item_named(harness, "panelTitle")).left() ==
+          scene_rect(*icon).right() + 10);
+    for (const char* const name :
+         {"dataButton", "panelTitle", "hidePanelButton"}) {
+      INFO(name);
+      CHECK(std::abs(scene_rect(*item_named(harness, name)).center().y() -
+                     level) <= 0.5);
+    }
+    CHECK(scene_rect(*data).right() <
+          scene_rect(*item_named(harness, "hidePanelButton")).left());
   }
 
-  SECTION("open, it runs the full height, whatever its groups do") {
+  SECTION("open, it ends above the map's controls, whatever its groups do") {
     harness.click(*data);
-    const double bottom = rig.shell().property("height").toDouble() -
-                          token(harness, "space4").toDouble();
+    const double bottom = layout_number(rig, "aboveControls");
     const QQuickItem* const add = item_named(harness, "addDataButton");
     REQUIRE(drive_until([&] { return scene_rect(*drawer).bottom() == bottom; },
                         std::chrono::seconds{5}));
@@ -392,33 +369,49 @@ TEST_CASE("The drawer opens on its tab and closes", "[ui][shell][drawer]") {
     CHECK(scene_rect(*add).top() == before);
   }
 
-  SECTION("closed, its tab is a plain button") {
-    const auto plain = [&] {
-      return not icon_of(harness, *data, "database")
-                     ->property("filled")
-                     .toBool() and
-             color_of(*icon_of(harness, *data, "database")) ==
-                 token_color(harness, "textSecondary") and
-             color_of(*part(*data, "background")).alpha() == 0;
-    };
-    CHECK(plain());
-    CHECK_FALSE(item_named(harness, "railStrip")->isVisible());
+  SECTION("its button closes it, and says which it does") {
+    CHECK(accessible_description(*data) == QStringLiteral("collapsed"));
     harness.click(*data);
-    CHECK_FALSE(plain());
-    harness.click(*data);
-    CHECK(plain());
-  }
-
-  SECTION("the current tab closes it") {
-    harness.click(*data);
+    CHECK(accessible_description(*data) == QStringLiteral("expanded"));
+    CHECK(data->property("text").toString() == QStringLiteral("Data"));
     harness.click(*data);
     CHECK_FALSE(panel->isVisible());
     CHECK_FALSE(state.open());
-    CHECK(drive_until([&] { return drawer->width() == closed_width; },
+    CHECK(data->hasActiveFocus());
+    CHECK(drive_until([&] { return scene_rect(*drawer) == closed; },
                       std::chrono::seconds{5}));
   }
 
-  SECTION("Esc inside it closes it; the focus goes to the current tab") {
+  SECTION("a screen reader's press closes it and brings the focus there") {
+    harness.click(*data);
+    QQuickItem* const add = item_named(harness, "addDataButton");
+    add->forceActiveFocus(Qt::TabFocusReason);
+    REQUIRE(add->hasActiveFocus());
+    QAccessibleInterface* const node =
+        QAccessible::queryAccessibleInterface(data);
+    REQUIRE(node != nullptr);
+    REQUIRE(node->actionInterface() != nullptr);
+    node->actionInterface()->doAction(
+        QAccessibleActionInterface::pressAction());
+    CHECK_FALSE(state.open());
+    CHECK_FALSE(panel->isVisible());
+    CHECK(data->hasActiveFocus());
+  }
+
+  SECTION("the keys open and close it on the same button") {
+    tab_to(harness, *data);
+    for (const ActivationKey& key : activation_keys) {
+      INFO("key " << key.name);
+      press(harness, key);
+      CHECK(state.open());
+      CHECK(focus_ring_shown(*data));
+      press(harness, key);
+      CHECK_FALSE(state.open());
+      CHECK(focus_ring_shown(*data));
+    }
+  }
+
+  SECTION("Esc inside it closes it; the focus goes to its button") {
     harness.click(*data);
     tab_to(harness, *item_named(harness, "hidePanelButton"));
     harness.press_key(Qt::Key_Escape);
@@ -426,7 +419,7 @@ TEST_CASE("The drawer opens on its tab and closes", "[ui][shell][drawer]") {
     CHECK(data->hasActiveFocus());
   }
 
-  SECTION("Hide panel gives the focus to the current tab, ring shown") {
+  SECTION("Hide panel gives the focus to its button, ring shown") {
     harness.click(*data);
     tab_to(harness, *item_named(harness, "hidePanelButton"));
     harness.press_key(Qt::Key_Space, Qt::NoModifier, QStringLiteral(" "));
@@ -441,7 +434,7 @@ TEST_CASE("The drawer's open state is remembered by the next start",
   const ScratchDir dir;
   {
     ShellRig rig{dir.path()};
-    rig.harness.click(*container_item(*item_named(rig.harness, "rail"), 0));
+    rig.harness.click(*item_named(rig.harness, "dataButton"));
     REQUIRE(rig.state().sidePanel()->open());
   }
   {
@@ -478,7 +471,7 @@ TEST_CASE("Add data has a line over it while the list goes on under it",
 
 // A type's name starts under its network's, and every count ends at one edge,
 // left of an eye or of a switch.
-TEST_CASE("The Data tab has one column of names and one of counts",
+TEST_CASE("The Data panel has one column of names and one of counts",
           "[ui][shell][tree]") {
   const ScratchDir dir;
   ShellRig rig{dir.path()};
@@ -526,7 +519,7 @@ TEST_CASE("The drop zone is a dashed hint", "[ui][shell]") {
   CHECK(color_of(*outline) == token_color(rig.harness, "outlineControl"));
 }
 
-TEST_CASE("The Data tab's rows show StationLayers and switch its types",
+TEST_CASE("The Data panel's rows show StationLayers and switch its types",
           "[ui][shell]") {
   const ScratchDir dir;
   ShellRig rig{dir.path()};
@@ -949,10 +942,6 @@ TEST_CASE("The Details frame shows while a station is selected",
   REQUIRE(frame->isVisible());
   // Its content slot holds what the Shell put in it.
   CHECK(item_named(harness, "detailsPanel")->isVisible());
-  // Its height leaves the map controls free (§5.6).
-  CHECK(frame->y() + frame->height() <=
-        rig.shell().property("height").toDouble() -
-            token(harness, "detailsBottomClearance").toDouble());
   const mov::app::Selection& selection = *rig.state().selection();
   QQuickItem* const close = item_named(harness, "detailsCloseButton");
 
@@ -1074,10 +1063,9 @@ TEST_CASE("The first-run card waits while Details has its place",
   CHECK(card->isVisible());
 }
 
-// docs/chart-design.md §7.1, at the least window: the card takes the
-// controls' corner and ends above the attribution, so that the chart's
-// time axis, 459 px below the card's top, is in its viewport.
-TEST_CASE("A tall Details card takes the map controls' corner", "[ui][shell]") {
+// In the least window the card needs all the height down to the attribution:
+// the chart's time axis is 459 px below the card's top.
+TEST_CASE("A tall Details card ends above the attribution", "[ui][shell]") {
   const ScratchDir dir;
   ShellRig rig{dir.path(), ShellWindow::narrowest};
   QuickHarness& harness = rig.harness;
@@ -1100,25 +1088,6 @@ TEST_CASE("A tall Details card takes the map controls' corner", "[ui][shell]") {
       },
       std::chrono::seconds{5}));
   CHECK(scene_rect(*content).bottom() - card.top() > 459);
-  CHECK(layout_number(rig, "controlsLeft") <
-        card.left() - token(harness, "mapControlsWidth").toDouble());
-}
-
-// The controls beside the card move at most once per opening: with real
-// data the card grows from its loading part to the chart, and nothing asks
-// for more than it ends with.
-TEST_CASE("With real data the controls move once per opening", "[ui][shell]") {
-  const ScratchDir dir;
-  ShellRig rig{dir.path(), ShellWindow::narrowest,
-               mov::test::providers::answer};
-  rig.state().stationLayers()->install<Coops>(four_coops_layer());
-  for (int opening = 1; opening <= 2; ++opening) {
-    INFO("opening " << opening);
-    open_chart(rig, "8729840");
-    CHECK(rig.counter("asideMoves") == (2 * opening) - 1);
-    close_details(rig);
-    CHECK(rig.counter("asideMoves") == 2 * opening);
-  }
 }
 
 // docs/chart-design.md §7.1: the card without scrolling, with the real chart.
@@ -1248,51 +1217,9 @@ TEST_CASE("Over the chart the card still scrolls, and a drag across pans",
   CHECK(start() == panned);
 }
 
-// In a window with room for the card with one pane over the controls, but not
-// with two.
-TEST_CASE("Residual moves the map's controls once", "[ui][shell]") {
-  const ScratchDir dir;
-  ShellRig rig{dir.path(), ShellWindow::usual, mov::test::providers::answer};
-  REQUIRE(rig.shell().setProperty("height", 900));
-  rig.state().stationLayers()->install<Coops>(four_coops_layer(
-      R"({"id":"8729840","name":"Pensacola","lon":-87.2112,"lat":30.4044,"coops":{"observed":["six_minute"],"predictions":"any_interval"}},
-{"id":"8729108","name":"Panama City","lon":-85.6669,"lat":30.1523,"coops":{"predictions":"any_interval"}})"));
-  open_chart(rig, "8729840");
-  const QQuickItem* const frame = item_named(rig.harness, "detailsFrame");
-  const double one_pane = frame->implicitHeight();
-  CHECK(rig.counter("asideMoves") == 0);
-
-  mov::app::SeriesListModel& series = *rig.state().details()->series();
-  REQUIRE(series.rowCount({}) == 3);
-  const auto show_residual = [&](bool shown) {
-    series.setVisible(2, shown);
-    REQUIRE(drive_until(
-        [&] { return (frame->implicitHeight() > one_pane) == shown; },
-        std::chrono::seconds{5}));
-  };
-  show_residual(true);
-  const double two_panes = frame->implicitHeight();
-  CHECK(rig.counter("asideMoves") == 1);
-  const double controls = layout_number(rig, "controlsLeft");
-  show_residual(false);
-  show_residual(true);
-  CHECK(frame->implicitHeight() == two_panes);
-  CHECK(layout_number(rig, "neededHeight") == two_panes);
-  CHECK(layout_number(rig, "controlsLeft") == controls);
-  CHECK(rig.counter("asideMoves") == 1);
-
-  // The next station's card does not start with this one's two panes.
-  close_details(rig);
-  CHECK(rig.counter("asideMoves") == 2);
-  open_chart(rig, "8729108");
-  CHECK(layout_number(rig, "neededHeight") <= one_pane);
-  CHECK(rig.counter("asideMoves") == 2);
-}
-
-// The controls stay aside after the card has shrunk under them: the
-// first-run card has no room there, which it had while they were in the
-// corner. In a wide window it also keeps clear of the scale bar.
-TEST_CASE("The first-run card waits for the controls beside Details",
+// It shows beside Details or under a short one, and hides where they would
+// meet.
+TEST_CASE("The first-run card shows where Details leaves it room",
           "[ui][shell]") {
   const ScratchDir dir;
   ShellRig rig{dir.path()};
@@ -1300,26 +1227,14 @@ TEST_CASE("The first-run card waits for the controls beside Details",
   QQuickItem* const frame = item_named(rig.harness, "detailsFrame");
   REQUIRE(frame->setProperty("implicitHeight", short_card));
   select_a_station(rig);
-  SECTION("under a short Details") {
-    REQUIRE(scene_rect(*card).top() >= scene_rect(*frame).bottom());
-    CHECK(card->isVisible());
-    REQUIRE(frame->setProperty("implicitHeight", two_pane_card));
-    REQUIRE(frame->setProperty("implicitHeight", short_card));
-    REQUIRE(scene_rect(*card).top() >= scene_rect(*frame).bottom());
-    CHECK_FALSE(card->isVisible());
-  }
-  SECTION("left of a tall one") {
-    REQUIRE(frame->setProperty("implicitHeight", two_pane_card));
-    // Clear of Details at 1264, but not of the scale bar at 1046.
-    REQUIRE(rig.shell().setProperty("width", 1800));
-    REQUIRE(scene_rect(*card).right() == 1180);
-    CHECK_FALSE(card->isVisible());
-    // Details at 1564, the scale bar at 1346.
-    REQUIRE(rig.shell().setProperty("width", 2100));
-    REQUIRE(scene_rect(*card).right() == 1330);
-    CHECK(card->isVisible());
-  }
-  rig.state().selection()->clear();
+  REQUIRE(scene_rect(*card).right() > scene_rect(*frame).left());
+  REQUIRE(scene_rect(*card).top() >= scene_rect(*frame).bottom());
+  CHECK(card->isVisible());
+  REQUIRE(frame->setProperty("implicitHeight", two_pane_card));
+  CHECK_FALSE(card->isVisible());
+  // Clear of Details at 1264.
+  REQUIRE(rig.shell().setProperty("width", 1800));
+  REQUIRE(scene_rect(*card).right() == 1180);
   CHECK(card->isVisible());
 }
 
@@ -1511,8 +1426,8 @@ TEST_CASE("A fetch takes the focus to Cancel, and its landing to the chart",
   CHECK(has_focus("detailsChart"));
 }
 
-// Beside the controls aside, a toast has the room left of them: clear of
-// the card, and every part of it readable there.
+// Beside Details a toast has the room the card leaves: clear of it, and every
+// part of the toast readable there.
 TEST_CASE("A toast beside a tall Details card is clear of it", "[ui][shell]") {
   const ScratchDir dir;
   ShellRig rig{dir.path(), ShellWindow::narrowest};
@@ -1523,36 +1438,34 @@ TEST_CASE("A toast beside a tall Details card is clear of it", "[ui][shell]") {
   IdleToasts source;
   rig.state().notifications()->post(toast_with_two_actions(source));
   const QQuickItem* const area = item_named(harness, "toastArea");
-  REQUIRE(area->property("count").toInt() == 1);
+  REQUIRE(rig.state().notifications()->rowCount({}) == 1);
   const QList<QQuickItem*> children = area->childItems();
   const auto toast = std::ranges::find_if(children, [](const QQuickItem* item) {
     return item->property("title").isValid();
   });
   REQUIRE(toast != children.end());
   const QQuickItem* const close = item_in(**toast, "closeButton");
-  const double controls = layout_number(rig, "controlsLeft");
-  CHECK(controls < scene_rect(*frame).left());
-  const double bottom = rig.shell().property("height").toDouble() -
-                        rig.shell().property("mapBottomInset").toDouble();
+  const double card = scene_rect(*frame).left();
+  const double bottom = layout_number(rig, "aboveControls");
   REQUIRE(drive_until(
       [&] {
         const QRectF box = scene_rect(**toast);
         return box.width() > 0 and box.bottom() <= bottom;
       },
       std::chrono::seconds{5}));
-  CHECK(scene_rect(**toast).left() >= 0);
-  CHECK(scene_rect(**toast).right() < controls);
-  CHECK(scene_rect(*close).right() < controls);
+  CHECK(scene_rect(**toast).left() >=
+        scene_rect(*item_named(harness, "drawer")).right());
+  CHECK(scene_rect(**toast).right() < card);
+  CHECK(scene_rect(*close).right() < card);
   const QQuickItem* const title =
       text_item(**toast, QStringLiteral("The station list is not new"));
   CHECK_FALSE(title->property("truncated").toBool());
-  CHECK(scene_rect(*title).right() < controls);
+  CHECK(scene_rect(*title).right() < card);
 }
 
 // Decision 100: in the narrowest window the shell's cards stay inside it,
-// and the widest toast stays clear of the map's corner (its controls'
-// column, the scale bar and the attribution under them) with its Close
-// button showing.
+// and the widest toast stays clear of Details and of the map's controls, with
+// its Close button showing.
 TEST_CASE("The shell in the narrowest window", "[ui][shell]") {
   const ScratchDir dir;
   ShellRig rig{dir.path(), ShellWindow::narrowest};
@@ -1594,20 +1507,15 @@ TEST_CASE("The shell in the narrowest window", "[ui][shell]") {
       children,
       [](const QQuickItem* item) { return item->property("title").isValid(); });
   REQUIRE(toasts != children.end());
-  const double bottom_limit =
-      height - rig.shell().property("mapBottomInset").toDouble();
+  const double bottom_limit = layout_number(rig, "aboveControls");
   // The area lays its toast out at the next polish.
   CHECK(
       drive_until([&] { return scene_rect(**toasts).bottom() <= bottom_limit; },
                   std::chrono::seconds{5}));
   const QRectF toast = scene_rect(**toasts);
-  // Clear of the controls and the scale bar beside them.
-  const double corner = token(harness, "space4").toDouble() +
-                        token(harness, "mapControlsWidth").toDouble() +
-                        token(harness, "space3").toDouble() +
-                        token(harness, "mapScaleWidth").toDouble();
   INFO("toast " << toast.left() << " to " << toast.right());
-  CHECK(toast.right() <= width - corner);
+  CHECK(toast.right() <
+        scene_rect(*item_named(harness, "detailsFrame")).left());
   CHECK(toast.bottom() <= bottom_limit);
   const QRectF close = scene_rect(*item_in(*area, "closeButton"));
   CHECK(close.right() <= toast.right());

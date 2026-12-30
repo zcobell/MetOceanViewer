@@ -84,6 +84,7 @@
 #include "mov/app/app_services.hpp"
 #include "mov/app/app_state.hpp"
 #include "mov/app/appearance.hpp"
+#include "mov/app/compare_panel.hpp"
 #include "mov/app/compare_set.hpp"
 #include "mov/app/details.hpp"
 #include "mov/app/geo_point.hpp"
@@ -101,6 +102,7 @@
 #include "mov/app/saved_stations.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/shift_form.hpp"
+#include "mov/app/side_panel_state.hpp"
 #include "mov/app/station_facts.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/app/station_search.hpp"
@@ -1368,7 +1370,7 @@ TEST_CASE("One map shows each of Mapbox's styles in turn",
   auto* const attribution =
       rig.window().findChild<QQuickItem*>(QStringLiteral("attribution"));
   REQUIRE(attribution != nullptr);
-  // Inside the first card of the map's controls, clear of its button's glyph.
+  // On the map's controls, clear of the first button's glyph.
   const auto corner_of_controls = [&rig] {
     auto* const button =
         rig.window().findChild<QQuickItem*>(QStringLiteral("basemapButton"));
@@ -1445,8 +1447,8 @@ TEST_CASE("One map shows each of Mapbox's styles in turn",
   CHECK(mapbox.requests().size() == asked);
 }
 
-// docs/gui-design.md §5.1: the longest attribution, in the least window, beside
-// the Details card or not.
+// The longest attribution, in the least window, with the scale bar beside it,
+// under Data and Details or not.
 TEST_CASE("The satellite styles' attribution fits the least window",
           "[map-layers][mapbox-styles]") {
   mov::test::require_maplibre_provider();
@@ -1461,9 +1463,10 @@ TEST_CASE("The satellite styles' attribution fits the least window",
     REQUIRE(found != nullptr);
     return found;
   };
-  for (const bool details : {false, true}) {
-    INFO("details " << details);
-    if (details) {
+  for (const bool cards : {false, true}) {
+    INFO("cards " << cards);
+    if (cards) {
+      rig.state().sidePanel()->setOpen(true);
       const auto pensacola =
           mov::core::StationId<mov::core::provider::Coops>::make("8729840");
       REQUIRE(pensacola.has_value());
@@ -1475,11 +1478,15 @@ TEST_CASE("The satellite styles' attribution fits the least window",
     REQUIRE(rig.wait_for_settled_frames(20s));
     const QRectF strip = mov::test::scene_rect(*item("attribution"));
     CHECK(QRectF{0, 0, 960, 600}.contains(strip));
-    CHECK(strip.width() < 480);
-    for (const char* const name : {"scaleBar", "mapControls", "detailsFrame"}) {
+    REQUIRE(item("scaleBar")->isVisible());
+    const QRectF bar = mov::test::scene_rect(*item("scaleBar"));
+    CHECK_FALSE(bar.intersects(strip));
+    for (const char* const name : {"drawer", "mapControls", "detailsFrame"}) {
       INFO(name);
       if (item(name)->isVisible()) {
-        CHECK_FALSE(mov::test::scene_rect(*item(name)).intersects(strip));
+        const QRectF card = mov::test::scene_rect(*item(name));
+        CHECK_FALSE(card.intersects(strip));
+        CHECK_FALSE(card.intersects(bar));
       }
     }
   }
@@ -1791,9 +1798,10 @@ TEST_CASE("A click on a marker selects its station and rings it",
               dot_zoom);
   selection.select(mov::view::StationRef{*selected},
                    mov::app::Selection::Reveal::fly_to);
-  // It lands in the middle of the map Details leaves free.
+  // It lands in the middle of the map between the Data button's card, which
+  // ends at 80 px, and Details.
   const QPointF middle = rig.free_map().center();
-  CHECK(middle.x() < details->x() / 2 + 40);
+  CHECK(middle.x() == (80 + details->x()) / 2);
   CHECK(mov::test::drive_until(
       [&] {
         const QPointF off = rig.scene_of(buoy) - middle;
@@ -1870,17 +1878,17 @@ class ClickRig {
   std::optional<mov::test::HeldHeight> held_;
 };
 
-// In the usual window the controls' place aside is at x 690, and a mark is
-// 24 px round (Tokens.mapMarkRadius).
-constexpr double free_map_edge = 690 - 24;
+// In the usual window the card is at x 744, and a mark is 24 px round
+// (Tokens.mapMarkRadius).
+constexpr double free_map_edge = 744 - 24;
 
 }  // namespace
 
 // docs/chart-design.md §7.1, N6: a station picked on the map stays where
-// it is, unless the card or the controls' place beside it cover it; then
-// the map pans by the least that shows it whole.
+// it is, unless the card covers it; then the map pans by the least that shows
+// it whole.
 TEST_CASE("A click moves the map only from under the card",
-          "[map-layers][aside]") {
+          "[map-layers][uncover]") {
   mov::test::require_maplibre_provider();
   MapRig rig{{.answer = mov::test::providers::answer}};
   ClickRig click{rig};
@@ -1904,9 +1912,9 @@ TEST_CASE("A click moves the map only from under the card",
   click.check_comes_to({free_map_edge, 200});
   click_and_wait_for_data({1000, 500});
   click.check_comes_to({free_map_edge, 500});
-  // Under the controls' place.
-  click_and_wait_for_data({710, 700});
-  click.check_comes_to({free_map_edge, 700});
+  // Just clear of it.
+  click_and_wait_for_data({free_map_edge - 1, 200});
+  click.check_stays_at({free_map_edge - 1, 200});
 
   // A window so tall that the card ends far above the station.
   rig.window().resize(1280, 1300);
@@ -1919,7 +1927,7 @@ TEST_CASE("A click moves the map only from under the card",
 // docs/chart-design.md §7.3: a member's letter reaches farther right than any
 // ring.
 TEST_CASE("The card uncovers all of a compared station's marks",
-          "[map-layers][aside]") {
+          "[map-layers][uncover]") {
   mov::test::require_maplibre_provider();
   MapRig rig;
   ClickRig click{rig};
@@ -1936,11 +1944,11 @@ TEST_CASE("The card uncovers all of a compared station's marks",
                                *mov::view::StyleZoom::make(16)),
       0);
   CHECK(free_map_edge + letter.x + mov::view::compare_sprite_size.value() / 2 <=
-        690);
+        744);
 }
 
 TEST_CASE("The card uncovers a clicked station when it grows over it",
-          "[map-layers][aside]") {
+          "[map-layers][uncover]") {
   mov::test::require_maplibre_provider();
   MapRig rig;
   ClickRig click{rig};
@@ -1972,7 +1980,7 @@ TEST_CASE("The card uncovers a clicked station when it grows over it",
 
 // The user has the map: a click stops a flight, so the station clicked
 // stays under the pointer.
-TEST_CASE("A click on a station stops a flight", "[map-layers][aside]") {
+TEST_CASE("A click on a station stops a flight", "[map-layers][uncover]") {
   mov::test::require_maplibre_provider();
   MapRig rig;
   ClickRig click{rig};
@@ -3210,15 +3218,14 @@ TEST_CASE("Screenshots of the main window with markers",
                              .toStdString());
 }
 
-// Saves, for review, the whole window with Pensacola's Details closed and
-// open (docs/chart-design.md §7.1), as aside-<size>-<closed|open>-<light|
-// dark>.png: at 1280 x 800, 960 x 600 and 960 x 1400; and in the least
-// window, with a toast beside the open card, and with the side panel open
-// too (the controls hidden). On OpenFreeMap's basemaps (network), so
-// hidden. The card's height is the two-pane chart's where its content has
-// no chart yet.
-TEST_CASE("Screenshots of the map beside Details",
-          "[.][screenshot][aside-screenshot]") {
+// Saves, for review, the whole window round the map's controls, as
+// place-<size>-<what is open>-<light|dark>.png, at 1280 x 800 and
+// 960 x 600: nothing, Data, both of these with twelve project layers counted
+// (-badge), Pensacola's Details, both, both with the style menu, that with a
+// toast, and both with Compare of five stations; and in the least window toasts
+// beside Details. On OpenFreeMap's basemaps (network), so hidden.
+TEST_CASE("Screenshots of the map's controls under Data and beside Details",
+          "[.][screenshot][place-screenshot]") {
   mov::test::require_maplibre_provider();
   MapRig rig{{.real_basemaps = true, .answer = mov::test::providers::answer}};
   const auto pensacola =
@@ -3244,48 +3251,77 @@ TEST_CASE("Screenshots of the map beside Details",
         },
         30s));
   };
-  struct Size {
-    int width;
-    int height;
+  mov::app::SidePanelState& data = *rig.state().sidePanel();
+  mov::app::ComparePanel& compared = *rig.state().comparePanel();
+  auto* const menu =
+      rig.window().findChild<QObject*>(QStringLiteral("basemapMenu"));
+  REQUIRE(menu != nullptr);
+  auto* const button =
+      rig.window().findChild<QQuickItem*>(QStringLiteral("dataButton"));
+  REQUIRE(button != nullptr);
+  mov::app::NotificationListModel& toasts = *rig.state().notifications();
+  const auto post_update = [&toasts] {
+    toasts.post(mov::app::Toast{
+        .kind = mov::app::Toast::Kind::info,
+        .message = {.title = QStringLiteral("USGS stations updated"),
+                    .body =
+                        QStringLiteral("17,204 stations, 6 more than before."),
+                    .details = {}},
+        .origin = std::nullopt});
   };
-  for (const Size size :
-       {Size{.width = 1280, .height = 800}, Size{.width = 960, .height = 600},
-        Size{.width = 960, .height = 1400}}) {
-    rig.window().resize(size.width, size.height);
+  for (const char* const id :
+       {"8729840", "8735180", "8729108", "8737048", "8729210"}) {
+    const auto station =
+        mov::core::StationId<mov::core::provider::Coops>::make(id);
+    REQUIRE(station.has_value());
+    rig.state().compare().set().add(
+        mov::view::CatalogRef<mov::core::provider::Coops>{.id = *station});
+  }
+  for (const QSize size : {QSize{1280, 800}, QSize{960, 600}}) {
+    rig.window().resize(size);
     REQUIRE(mov::test::drive_until(
-        [&] { return rig.map().height() == size.height; }, 5s));
-    const std::string name =
-        std::format("aside-{}x{}", size.width, size.height);
+        [&] { return rig.map().height() == size.height(); }, 5s));
     for (const bool dark : {false, true}) {
       rig.state().appearance()->setTheme(
           dark ? mov::app::Appearance::Theme::Dark
                : mov::app::Appearance::Theme::Light);
-      const char* const theme = dark ? "dark" : "light";
+      const auto shoot_as = [&](const char* what) {
+        shoot(std::format("place-{}x{}-{}-{}", size.width(), size.height(),
+                          what, dark ? "dark" : "light"));
+      };
       selection.clear();
+      data.setOpen(false);
       rig.look_at(QGeoCoordinate{32.0, -86.0}, 6);
-      shoot(std::format("{}-closed-{}", name, theme));
+      shoot_as("closed");
+      REQUIRE(button->setProperty("projects", 12));
+      shoot_as("closed-badge");
+      data.setOpen(true);
+      shoot_as("data-badge");
+      REQUIRE(button->setProperty("projects", 0));
+      shoot_as("data");
+      data.setOpen(false);
       open();
-      shoot(std::format("{}-open-{}", name, theme));
+      shoot_as("details");
+      data.setOpen(true);
+      shoot_as("both");
+      REQUIRE(QMetaObject::invokeMethod(menu, "open"));
+      shoot_as("both-styles");
+      post_update();
+      shoot_as("both-styles-toast");
+      toasts.dismiss(0);
+      REQUIRE(QMetaObject::invokeMethod(menu, "close"));
+      compared.setComparing(true);
+      shoot_as("both-compare");
+      compared.setComparing(false);
     }
   }
   rig.state().appearance()->setTheme(mov::app::Appearance::Theme::Light);
-  rig.window().resize(960, 600);
-  REQUIRE(
-      mov::test::drive_until([&] { return rig.map().height() == 600; }, 5s));
-  rig.state().sidePanel()->setOpen(true);
-  shoot("aside-960x600-panel");
-  rig.state().sidePanel()->setOpen(false);
+  data.setOpen(false);
   // With no actions, and with the four buttons a toast may have.
-  rig.state().notifications()->post(mov::app::Toast{
-      .kind = mov::app::Toast::Kind::info,
-      .message = {.title = QStringLiteral("USGS stations updated"),
-                  .body =
-                      QStringLiteral("17,204 stations, 6 more than before."),
-                  .details = {}},
-      .origin = std::nullopt});
+  post_update();
   mov::test::IdleToasts source;
-  rig.state().notifications()->post(mov::test::toast_with_two_actions(source));
-  shoot("aside-960x600-toast");
+  toasts.post(mov::test::toast_with_two_actions(source));
+  shoot("place-960x600-toasts");
 }
 
 // Saves map-mapbox-light.png beside main-window-light.png: the same view on
