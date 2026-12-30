@@ -588,9 +588,10 @@ fails is a row with the reason.
 ### 4.1 What the user sees
 
 **On the map** each mark is a disc in the color of its error class, the ramp `Tokens.hwmClasses`
-(`Tokens.qml:158`) from blue (model too low) to red (too high). A dry mark is an empty ring. The
+from blue (model too low) to red (too high). A dry mark is an empty ring. The
 layer's row opens to show the legend, all eight classes, with the count in each: "−1.0 to −0.5 m ·
-14". The discs lie above the network layers, like all project data (D108).
+14". The highest is "1.5 m or more", since an error on the limit is in it, and the lowest "below
+−1.5 m". The discs lie above the network layers, like all project data (D108).
 
 **The ramp's ends** were changed (P12): its lowest class had nearly the blue of CO-OPS, and its
 highest nearly the orange of NDBC, whose discs stand beside the marks. The networks' colors stay.
@@ -634,9 +635,9 @@ What P12 built of this, and how it differs, is §4.5.
 
 | Layer | New |
 |---|---|
-| `view` | `MarkContent`: the marks and the file's unit. `hwm_payload(marks, classes)`: a feature per mark, its class a property. `MarkRef{LayerId, uint32}` and `Selected = variant<StationRef, MarkRef>`. `HwmPlotSettings{Intercept, optional<BandWidth>}`, `BandWidth` an enum of one, two, three. `HwmPlot`: `expected<HwmStats, HwmStatsError>`, the common range if there is a wet mark, ticks, the lines clipped to it, the band if σ exists, the discs by class |
-| `app` | `HwmLayerModel` (legend, breaks, statistics), `HwmPlotSurface` (size in, drawing and readout out, as `ChartSurface`) |
-| `ui` | `ScatterPlot.qml`, `MarkCard.qml`, `ClassesDialog.qml`; the marks' layer in `StationMapStyle.qml` |
+| `view` | `MarkContent`: the marks, the file's unit and its name. `hwm_payload(id, marks, classes)`: a feature per mark, its class a property. `MarkRef{LayerId, uint32}` and `Selected = variant<StationRef, MarkRef>`. `HwmPlotSettings{Intercept, optional<BandWidth>}`, `BandWidth` an enum of one, two, three. `HwmPlot`: `expected<HwmStats, HwmStatsError>`, the common range if there is a wet mark, ticks, the lines clipped to it, the band if σ exists, the discs by class |
+| `app` | `MarkLayer`, `MarkClassesForm`, `MarkCard`, `MarkWalk` (built, §4.5); `HwmPlotSurface` (size in, drawing and readout out, as `ChartSurface`) |
+| `ui` | `ScatterPlot.qml`; built: `MarkPanel.qml`, `MarkLegend.qml`, `ClassesDialog.qml`, the marks' layers in `StationMapStyle.qml` |
 
 - The class on the map, in the plot and in the legend is `core::classify`'s and nothing else's:
   its ties go by a decimal grid (CD §3), which a comparison in the map's style would not repeat.
@@ -672,19 +673,29 @@ line, in both themes. The CLI's `hwm-stats` and the application give equal numbe
   which is the application's. `io::SessionMarks::unit` is the same type and the same thing. Another
   unit means that the file is read again. `MarkContent` has the file's name too, for the card.
 - **Types.** `view::MarkPayload` holds the classes, each mark's `HwmCategory`, the counts and the
-  features. `app::MarkLayer` is a value of shared `MarkData` (the marks, their `PointIndex`) and a
-  shared payload; `classified(classes)` gives another payload over the same marks. Both it and `make`
-  belong on the pool. New layers take `Preferences::mark_classes.for_unit(unit)`.
-- **No `HwmLayerModel`.** The legend is a role of `ProjectLayerListModel` (`legend`), so that it
-  changes in the turn in which the map's source does (`set_marks`). `MarkCard` is the selected
-  mark's, `MarkClassesForm` the dialog's.
-- **The limits as typed** are `MarkBreaks`, one for the dialog and one for Add data's pane
-  (`MarksOptions`), with the same fields (`LimitFields.qml`).
+  features. `app::MarkLayer` is a value: shared `MarkData` (the marks, their `PointIndex`), the classes
+  the user gave it, and the payload shown. `MarkLayer::make` and `sort_marks(data, classes)` belong on
+  the pool. New layers take `Preferences::mark_classes.for_unit(unit)`.
+- **New classes** are the layer's at once (`ProjectLayerListModel::set_classes`), so that whoever reads
+  the project meanwhile, as a session's save does, has what the user chose. The pool then returns a
+  payload, and `set_payload` takes it if the layer still wants its classes. When the sorting fails,
+  the layer keeps the classes that it shows.
+- **No model of its own for a layer.** The legend is a role of `ProjectLayerListModel` (`legend`), so
+  that it changes in the turn in which the map's source does. `MarkCard` is the selected mark's,
+  `MarkClassesForm` the dialog's, and `MarkWalk` goes from mark to mark (`view::next_mark`).
+- **The limits as typed** are `view::ClassLimits`: seven, each the exact break it was, or the text that
+  was typed over it with the number that it is, if any. A limit that nobody typed over is thus never
+  read back from what its field shows. `MarkBreaks` has them for QML, one for the dialog and one for
+  Add data's pane (`MarksOptions`), with the same fields (`LimitFields.qml`).
 - **In Add data** the classes are under "More". They start as those of new layers for the unit, and
   choosing another unit enters that unit's. The file cannot be added while a limit is wrong, and "More"
-  stays open then. Text that cannot be right is not kept when the user goes on to another file.
+  stays open then. What is typed stays with its file (`view::MarksForm`), right or wrong, while the
+  user looks at another.
 - **On the map** the marks have one source of their own, and two circle layers under the project
-  stations' rings and over the networks' (`view::mark_layer_rank`). Color is not the only sign of an
+  stations' rings and over the networks' (`view::mark_layer_rank`). Of marks at one place the first of
+  the file is on top, and the first layer over the later ones, and a click selects that one. Over
+  satellite imagery the rings of project stations are filled; the fill is a layer under the marks, so
+  that a mark in a ring is seen as well as the ring. Color is not the only sign of an
   error's size: a disc is a fifth larger for each class that it is farther from the middle, 6 px at
   style zoom 12 for the two middle classes and 9.6 px for the outer two (`view::mark_radius_stops`).
   The legend's swatches differ in the same way.
@@ -692,12 +703,19 @@ line, in both themes. The CLI's `hwm-stats` and the application give equal numbe
   has a thin dark edge round it (`MapPalette.hwmEdge`), which has 3:1. In the dark theme every class has
   3:1 itself.
 - **A click** selects a mark, and nothing else: Shift does nothing on one, and the list of the
-  stations here leaves marks out. The ring goes round the mark's own disc, and its label is "Mark 74 ·
+  stations here leaves marks out. So what lies below cannot be clicked where they meet: a network's
+  station under a mark is reached by search or with the marks hidden, a mark in the ring of a project
+  station from the legend. The list for things on top of each other is to have the marks as well, once
+  the overlap list is in. The ring goes round the mark's own disc, and its label is "Mark 74 ·
   +0.55 m".
 - **The legend** shows while the layer is shown. A click on a row, or Enter, goes to the next mark of
   its class: without the pointer this is the way to a mark.
 - **The card** has only Close. While stations are compared, the card stays Compare's; the selected
-  mark's label on the map tells its error.
+  mark's label on the map tells its error, and the card's button leads to the mark ("Back to Mark 74
+  of ivan_marks.csv"). A mark whose ground is above the observed water has no depth: the card says
+  "Ground is above the observed water".
+- **Hidden, a layer keeps the selection:** the ring and the card of its mark stay, as those of a
+  project station do.
 - **The menu** has "Rename…", "Classes…", "Zoom to" and "Remove".
 - **Cost.** Of 20,000 marks: 8.7 ms to sort them into classes and write their features, on the pool,
   as the layer comes and after each edit of its classes; 0.19 ms to join the map's source on the GUI

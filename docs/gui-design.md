@@ -129,8 +129,8 @@ real-hardware runs (GH1, GH2) measure that, and G16 records their numbers.
 | Per-user / per-session table (§4.10) | which value belongs where | Phase 6 session format |
 | `Tokens` | series colors, the 8-class HWM ramp, the project palette | Phases 5 and 6 |
 
-`Selection` stays a single `std::optional<StationRef>` until the D59 mockup says what
-comparing several stations looks like.
+`Selection` holds a single `std::optional<view::Selected>`, a station or a high-water mark; the
+stations compared are `CompareSet`'s.
 
 ---
 
@@ -2082,7 +2082,7 @@ table.
 | 2 | USGS | circle in `Tokens.usgs`, `Tokens.markerStroke` stroke, opacity from `active`; glyph symbol from zoom 9 (D99) |
 | 3 | NDBC | as USGS, in `Tokens.ndbc` |
 | 4 | CO-OPS gauges | as USGS, in `Tokens.coops` |
-| 5 | high-water marks, and over them project stations | circle: a disc in its class's color (`docs/phase6-design.md` §4.5); circle: a ring in the layer's palette color, no fill (D108) |
+| 5 | high-water marks, and over them project stations | circle: a disc in its class's color (`docs/phase6-design.md` §4.5); circle: a ring in the layer's palette color, no fill (D108). Over satellite imagery the ring's fill is a circle under the marks |
 | 6 | compared stations' halos and rings | one source, with a feature for each member; one circle layer for the halos and one for the rings, and above them the same two for the highlighted member |
 | 7 | hover | one-feature source, ring; over imagery, on a halo |
 | 8 | selection | one-feature source, ring in `Tokens.selectionRing`; over imagery, on a halo |
