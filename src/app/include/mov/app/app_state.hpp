@@ -267,6 +267,17 @@ class AppState : public QObject {
             .answers = &saved_answers_};
   }
 
+  [[nodiscard]] StationSearchServices search_services(
+      const SettingsStore& settings) noexcept {
+    return {.stations = stations(),
+            .selection = selection_,
+            .compared = compare_.set(),
+            .camera = map_camera_,
+            .display = display_setting_,
+            .settings = settings,
+            .favorites = favorites_};
+  }
+
   [[nodiscard]] ModelComparison::Sources comparison_sources() noexcept {
     return {.pairs = run_pairs_,
             .layers = project_layers_,

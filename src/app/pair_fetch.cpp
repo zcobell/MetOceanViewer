@@ -154,7 +154,8 @@ void PairFetch::ask(std::optional<PairQuestion> question,
   if (shown == nullptr) {
     begin(*question_);
   } else if (shown->requested == question_->range) {
-    set(PairHere{.arrival = *shown, .newer = {}});  // the run is back where it was
+    set(PairHere{.arrival = *shown,
+                 .newer = {}});  // the run is back where it was
   } else {
     state_ = StandsIn{.arrival = *shown};
     begin(*question_);
@@ -258,10 +259,10 @@ bool PairFetch::give_saved(const PairQuestion& question, Part part) {
   }
   part_ = part;
   request_ = *request;
-  set(PairHere{.arrival = saved_arrival(std::move(answer),
-                                        view::station_of(question.choice.first),
-                                        *request),
-               .newer = {}});
+  set(PairHere{
+      .arrival = saved_arrival(
+          std::move(answer), view::station_of(question.choice.first), *request),
+      .newer = {}});
   return true;
 }
 

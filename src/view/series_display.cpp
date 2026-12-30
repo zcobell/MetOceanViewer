@@ -89,7 +89,7 @@ StatTile tile(TileKind kind, const ShownSeries& of, std::size_t place,
 /// 0.12 m".
 [[nodiscard]] SeriesNote note_of_difference(const SeriesNote& observed,
                                             const SeriesNote& predicted) {
-  const auto both = [&](std::string SeriesNote::*part) {
+  const auto both = [&](std::string SeriesNote::* part) {
     std::string text;
     if (not(observed.*part).empty()) {
       text = "observed " + observed.*part;
