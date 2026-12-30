@@ -64,7 +64,7 @@ Rectangle {
         // With its year, or the zone of an hour that comes twice, a time can
         // be wider than the tile: on two lines then, never cut.
         NumberLabel {
-            objectName: "statTime"
+            objectName: "statNote"
             Layout.fillWidth: true
             text: tile.note
             color: Tokens.textTertiary

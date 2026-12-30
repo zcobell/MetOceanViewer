@@ -176,10 +176,10 @@ TEST_CASE("a time is entered in the unit chosen", "[app][layer_forms]") {
   };
   const auto row = GENERATE(
       Row{"90", in_seconds, 90s, "90 s later", "+90", in_seconds},
-      Row{"-90", in_minutes, -90min, "90 min earlier", "-90", in_minutes},
+      Row{"-90", in_minutes, -90min, "90 min earlier", "−90", in_minutes},
       Row{"0.5", in_hours, 30min, "30 min later", "+30", in_minutes},
       Row{"2", in_days, 48h, "2 d later", "+2", in_days},
-      Row{"-1.5", in_days, -36h, "36 h earlier", "-36", in_hours},
+      Row{"-1.5", in_days, -36h, "36 h earlier", "−36", in_hours},
       Row{"24", in_hours, 24h, "1 d later", "+1", in_days},
       // No whole number of any unit: hours.
       Row{"4.5", in_seconds, 4500ms, "4.5 s later", "+4.5", in_seconds});
@@ -194,7 +194,7 @@ TEST_CASE("a time is entered in the unit chosen", "[app][layer_forms]") {
   CHECK(rig.settings().later() == row.later);
 
   rig.shift.open(rig.key());
-  CHECK(rig.shift.later() == QString::fromLatin1(row.shown));
+  CHECK(rig.shift.later() == QString::fromUtf8(row.shown));
   CHECK(rig.shift.laterUnit() == row.shown_in);
   // Applied without an edit, not a millisecond is lost.
   REQUIRE(rig.shift.apply());

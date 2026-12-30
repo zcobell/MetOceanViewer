@@ -290,12 +290,12 @@ StatTile {
     width: 126
     title: "Peak observed"
     number: "1.254 m"
-    time: "Nov 2, 2008, 01:30 CDT"
+    note: "Nov 2, 2008, 01:30 CDT"
 }
 )",
                                                        {})));
   REQUIRE(harness.show());
-  const QQuickItem* const time = mov::test::item_named(harness, "statTime");
+  const QQuickItem* const time = mov::test::item_named(harness, "statNote");
   CHECK_FALSE(time->property("truncated").toBool());
   CHECK(time->property("lineCount").toInt() == 2);
   CHECK(time->property("contentWidth").toDouble() <= time->width());

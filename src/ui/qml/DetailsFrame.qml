@@ -310,7 +310,7 @@ Card {
     readonly property ProgressBar refreshProgress: ProgressBar {
         objectName: "detailsRefreshProgress"
         parent: scroller
-        visible: !frame.comparing && frame.details.refreshing
+        visible: frame.mode === DetailsFrame.Station && frame.details.refreshing
         x: scroller.room
         width: scroller.width - 2 * scroller.room
         indeterminate: !frame.details.progressKnown
