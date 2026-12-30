@@ -18,6 +18,7 @@
 #include "mov/io/file_type.hpp"
 #include "mov/view/layer_color.hpp"
 #include "mov/view/layer_id.hpp"
+#include "mov/view/line_style.hpp"
 #include "mov/view/mark_content.hpp"
 #include "mov/view/project_payload.hpp"
 #include "mov/view/project_summary.hpp"
@@ -54,7 +55,8 @@ class StationLayer {
   /// Precondition: `data` is not null.
   [[nodiscard]] static std::expected<StationLayer, core::SettingsError> make(
       std::shared_ptr<const StationContent> data, view::LayerRole role,
-      view::LayerColor color, core::SeriesSettings::Fields series);
+      view::LayerColor color, view::LineStyle line,
+      core::SeriesSettings::Fields series);
 
   [[nodiscard]] view::LayerId id() const noexcept { return data_->id; }
   /// Never null.
@@ -71,6 +73,7 @@ class StationLayer {
 
   void set_role(view::LayerRole role) noexcept { set_.role = role; }
   void set_color(view::LayerColor color) noexcept { set_.color = color; }
+  void set_line(view::LineStyle line) noexcept { set_.line = line; }
   /// Changes nothing when `series` does not fit the file.
   [[nodiscard]] std::expected<void, core::SettingsError> set_series(
       core::SeriesSettings::Fields series);
@@ -105,6 +108,11 @@ struct ProjectLayer {
 
 /// `layer`'s stations; null for a layer of marks.
 [[nodiscard]] const StationLayer* stations_of(const ProjectLayer& layer);
+
+/// Whether each of the layer's series is a predicted tide, as the file says or
+/// the user states. Such a line keeps its short dashes, so the layer has no
+/// line style to choose (view::pattern_of).
+[[nodiscard]] bool only_predictions(const StationLayer& layer);
 
 /// The box that holds all of `layer`; nullopt for an empty one.
 [[nodiscard]] std::optional<view::GeoBounds> bounds_of(

@@ -62,6 +62,7 @@
 #include "mov/test/qt_drive.hpp"
 #include "mov/view/display.hpp"
 #include "mov/view/layer_id.hpp"
+#include "mov/view/line_style.hpp"
 #include "mov/view/ndbc_column_menu.hpp"
 #include "mov/view/plot_series.hpp"
 #include "mov/view/query_state.hpp"
@@ -137,9 +138,13 @@ TEST_CASE("a gauge's data: Loading, then Ready with its series and tiles",
   };
   CHECK(color(series, 1, Role::ColorRole) == mov::view::SeriesColor{1});
   CHECK(color(series, 2, Role::ColorRole) == mov::view::SeriesColor{2});
-  CHECK_FALSE(series.data(series.index(0), Role::PredictedRole).toBool());
-  CHECK(series.data(series.index(1), Role::PredictedRole).toBool());
-  CHECK_FALSE(series.data(series.index(2), Role::PredictedRole).toBool());
+  const auto pattern = [&series](int row) {
+    return static_cast<view::LinePattern>(
+        series.data(series.index(row), Role::PatternRole).toInt());
+  };
+  CHECK(pattern(0) == view::LinePattern::solid);
+  CHECK(pattern(1) == view::LinePattern::short_dashes);
+  CHECK(pattern(2) == view::LinePattern::solid);
   const mov::app::StatListModel& tiles = *rig.details.stats();
   CHECK(color(tiles, 2, mov::app::StatListModel::ColorRole) ==
         mov::view::SeriesColor{2});
@@ -841,7 +846,7 @@ TEST_CASE("the series' rows: visibility by row", "[app][details]") {
   CHECK_FALSE(series.data(series.index(9), Role::LabelRole).isValid());
   CHECK_FALSE(series.data(series.index(0), Qt::DisplayRole).isValid());
   CHECK(series.roleNames().size() == 6);
-  CHECK(series.roleNames().value(Role::PredictedRole) == "predicted");
+  CHECK(series.roleNames().value(Role::PatternRole) == "linePattern");
   CHECK(rig.details.stats()->roleNames().size() == 4);
   const mov::app::StatListModel& stats = *rig.details.stats();
   CHECK(stats.data(stats.index(0), mov::app::StatListModel::LabelRole) ==

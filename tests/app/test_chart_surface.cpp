@@ -37,6 +37,7 @@
 #include "mov/test/manual_time.hpp"
 #include "mov/test/must.hpp"
 #include "mov/test/qt_drive.hpp"
+#include "mov/view/line_style.hpp"
 #include "mov/view/time_ticks.hpp"
 
 namespace app = mov::app;
@@ -1533,10 +1534,11 @@ TEST_CASE("the overview's dashes ask its own width, and high contrast's limit",
   expanded.setActive(true);
   rig.show(content_from({hourly_tide(14)}));  // 336 of 364 hours
   const auto dashed = [&expanded] {
-    return expanded.overview_drawing().series.front().dashed;
+    return expanded.overview_drawing().series.front().pattern !=
+           view::LinePattern::solid;
   };
   CHECK(dashed());
-  geometry.min_dashed_swing_px = 12.5;
+  geometry.other_line_px = 2.5;
   expanded.setGeometry(geometry);
   rig.turn();
   CHECK_FALSE(dashed());

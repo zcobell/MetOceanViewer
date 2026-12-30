@@ -212,6 +212,7 @@ template <core::Provider P>
   auto run = station_layer("Ike, run 3", table());
   {
     auto& data = std::get<io::SessionStations>(run.data);
+    data.line = io::LineStyle::long_dashes;
     data.settings = settings_of(
         *data.table,
         {.later = -std::chrono::hours{6},

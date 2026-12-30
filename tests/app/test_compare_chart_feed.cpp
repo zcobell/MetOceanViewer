@@ -48,6 +48,7 @@
 #include "mov/test/time_zone.hpp"
 #include "mov/view/chart_span.hpp"
 #include "mov/view/compare.hpp"
+#include "mov/view/line_style.hpp"
 #include "mov/view/series_display.hpp"
 #include "mov/view/station_ref.hpp"
 #include "mov/view/viewport.hpp"
@@ -566,6 +567,33 @@ TEST_CASE("files' stations alone show all their data, beside a gauge its range",
     CHECK(rig.content().span() == own);
     CHECK(must(rig.chart->viewport()).at_full_span());
   }
+}
+
+TEST_CASE("a layer's line style is its member's line's, in the same window",
+          "[app][compare_chart]") {
+  Rig rig{answer};
+  const view::StationRef file = view::ProjectStationRef{
+      .layer = mov::test::app::add_table(rig.projects,
+                                         mov::test::app::run_of_five_days(),
+                                         QStringLiteral("run")),
+      .station = 0};
+  rig.landed(file);
+  const core::TimeRange zoomed = rig.zoom();
+  const std::size_t sent = rig.sent();
+  const ChartSeries before = rig.content().series()[0];
+  CHECK(app::pattern_of(before) == view::LinePattern::solid);
+  const int contents = rig.contents;
+  rig.projects.setLineStyle(0, 1);
+  CHECK(rig.contents == contents + 1);
+  const ChartSeries& after = rig.content().series()[0];
+  CHECK(app::pattern_of(after) == view::LinePattern::long_dashes);
+  // The same line otherwise: its data, letter, color and name.
+  CHECK(after.series == before.series);
+  CHECK(after.color == before.color);
+  CHECK(after.label == before.label);
+  CHECK(after.debut == before.debut);
+  CHECK(rig.window() == zoomed);
+  CHECK(rig.sent() == sent);
 }
 
 // ---- The zone ----

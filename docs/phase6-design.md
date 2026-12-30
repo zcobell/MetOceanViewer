@@ -124,7 +124,9 @@ programs' sources (branch `model-formats`); P8 follows what that finds.
 
 **A layer's row** in the Data tab has its name, a second line ("Model · NAVD88", "Model · raised
 0.12 m", "Observations · datum not stated"), the eye, and a menu button. The menu holds, from the top:
-- Rename…; Color (the eight palette slots, then a color of one's own); Use as (Model, Observations);
+- Rename…; Color (the eight palette slots, then a color of one's own); Line style (solid, long
+  dashes, dotted; decision 156; disabled for a layer of predictions alone, which keep their short
+  dashes); Use as (Model, Observations);
   "Units and datum…" for what the file leaves out (an IMEDS or v4 file calls its series only
   `value`); "Shift…", with the present shift beside it;
 - "Compare all stations…" (§3.6, for a Model layer); Zoom to;
@@ -155,8 +157,8 @@ struct ColumnSettings { ColumnStatement stated;                    // quantity, 
                         std::optional<std::variant<Raise, Rebase, PlainOffset>> shift; };
 ```
 
-- `StationSettings` (`view`) has the role, the color (`variant<PaletteSlot, OwnColor>`) and the
-  `SeriesSettings` (`core`): the time shift and a `ColumnSettings` per column.
+- `StationSettings` (`view`) has the role, the color (`variant<PaletteSlot, OwnColor>`), the
+  `LineStyle` and the `SeriesSettings` (`core`): the time shift and a `ColumnSettings` per column.
   `SeriesSettings::make(schema, …)` checks them once
   and names the column at fault: a statement must not contradict what the file says, a height shift
   needs a length, `Rebase` leaves the datum that the heights are on, and one that is the same at
@@ -226,8 +228,11 @@ struct LayerPlan { ReadRequest read; std::optional<core::VerticalDatum> datum; L
 ### 2.5 As built (P4)
 
 - **What a display's identity has.** `ProjectSeries` carries the `SeriesSettings` (time shift and
-  columns), not the whole `StationSettings`: a new color or role derives no series again.
-  `SeriesSettings::make` does the checking; role and color have nothing to check.
+  columns), not the whole `StationSettings`: a new color, line style or role derives no
+  series again. A new line style is drawn at once, in the window as it is
+  (`ProjectLayerListModel::lineStyleChanged`).
+  `SeriesSettings::make` does the checking; role, color and line style have nothing to
+  check.
 - **The legend** says the shift after the series' name ("raised 0.12 m, 1 h later",
   `ShownSeries::note`). A hidden series stays hidden when its shift changes. The dialog and the
   toast of an export, and a netCDF file itself, say the shift and what the user stated.
@@ -254,7 +259,8 @@ struct LayerPlan { ReadRequest read; std::optional<core::VerticalDatum> datum; L
 - **"Compare all stations…"** comes with P19, and the drawing of a `MarkLayer`, its menu's rows and
   its settings with P12.
 - **The Shift dialog** asks for heights in the display units and for anything else in the series' own.
-  A field that was not edited keeps the exact amount, of which it shows three decimals.
+  A field that was not edited keeps the exact amount, of which it shows three decimals. A shift in
+  time has a unit to choose (decision 155, `docs/gui-design.md` §4.9).
 
 ### 2.6 Tests
 
@@ -877,7 +883,7 @@ told "the lines are in the wrong order", not "damaged".
 | `display` | `units`? (`metric`, `english`), `zone` (as `defaults/displayZone`) |
 | `work` | `layers`, `types` (token to bool, unknown ones kept), `pairing`, `compare`? |
 | a layer | `name`, `source` (file name only), `shown`, and either `stations` or `marks` |
-| `stations` | `kind`? (`io::FileType` token, for information), `role` (`model`, `observations`), `color` (`{"slot"}` or `{"rgb"}`), `time_shift_ms`, `columns`, `station`: a list of `{id, name, lon, lat, native?, network?}` (`native`: `{x, y, epsg}`, which a station netCDF export writes) |
+| `stations` | `kind`? (`io::FileType` token, for information), `role` (`model`, `observations`), `color` (`{"slot"}` or `{"rgb"}`), `line`? (`solid`, `long_dashes`, `dotted`), `time_shift_ms`, `columns`, `station`: a list of `{id, name, lon, lat, native?, network?}` (`native`: `{x, y, epsg}`, which a station netCDF export writes) |
 | a column | `quantity`, `standard_name`? (of a quantity that is not in the registry), `label`?, `unit`?, `datum`? as in the file; `stated`?: `{quantity?, unit?, datum?}`; `shift`?: `{"raise_m"}`, `{"rebase_m", "from", "onto"}` or `{"add"}` |
 | `marks` | `unit` (`m`, `ft`), `breaks_m` (7), `plot`: `{intercept: "free" or "through_zero", band: 1, 2, 3 or null}` |
 | `pairing` | `tolerance_m`, `manual`: a list of `{layer, station, with: a station or null}` |
@@ -1027,10 +1033,11 @@ then tries that folder for all the missing ones by name.
 | cold start, station file, EPSG | the file's options. The cold start is taken as UTC |
 | a D-Flow row | a row with its name and "D-Flow FM files cannot be read yet" (D142); the others are imported |
 | name, color, checked | layer name, own color (L11), shown |
+| line style | solid; dash as long dashes; dash-dot and dash-dot-dot as dotted (decision 156). v4's "none", which drew nothing, is solid too |
 | unit multiplier, y shift | below |
 | x shift (hours) | the layer's time shift, but see below |
 | velocity and wind files | v4 drew the speed, and so does v5, from the components (§2.4). Its y shift and factor are not carried over: the computed speed has no settings. A factor that only changes the unit needs nothing; any other, and a shift, is named in the import's report as not taken over |
-| plot title, axis labels, line style, y range, dates | not imported, and said so. The dates become the range asked for when "use all data" was off |
+| plot title, axis labels, y range, dates | not imported, and said so. The dates become the range asked for when "use all data" was off |
 
 **An ADCIRC row with an x shift waits for the user.** v4 read ADCIRC's cold start in the computer's
 time zone (LF N5): in Chicago every such line stood 5 or 6 hours late, and who noticed typed −5

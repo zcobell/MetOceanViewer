@@ -218,12 +218,13 @@ class ReadoutListModel : public ChartListModel {
   [[nodiscard]] static State state_of(ReadoutState state);
 
   enum Role : int {
-    /// QML's names are `label`, `predicted`, and so on: the role's, unless
-    /// said otherwise. `predicted` is as PaneSeries'.
+    /// QML's names are `label`, `drawn`, and so on: the role's, unless said
+    /// otherwise.
     LabelRole = first_role,
     /// A ChartColor. QML's name is `seriesColor`.
     ColorRole,
-    PredictedRole,
+    /// A view::LinePattern, PaneSeries::pattern. QML's name is `linePattern`.
+    PatternRole,
     /// Not hidden by the user. QML's name is `seriesVisible`.
     VisibleRole,
     DrawnRole,

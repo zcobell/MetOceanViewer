@@ -271,7 +271,7 @@ Item {
                         anchors.rightMargin: Tokens.space2
                         anchors.verticalCenter: parent.verticalCenter
                         seriesColor: column.modelData.seriesColor
-                        predicted: column.modelData.predicted
+                        linePattern: column.modelData.linePattern
                     }
 
                     TextLabel {

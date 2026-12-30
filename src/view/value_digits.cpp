@@ -75,6 +75,46 @@ struct Rounding {
   return decimals;
 }
 
+[[nodiscard]] constexpr int decimals_in(core::LengthUnit unit) noexcept {
+  switch (unit) {
+    case core::LengthUnit::foot:
+    case core::LengthUnit::inch:
+      return 2;
+    case core::LengthUnit::meter:
+    case core::LengthUnit::kilometer:
+    case core::LengthUnit::statute_mile:
+    case core::LengthUnit::nautical_mile:
+      break;
+  }
+  return 3;
+}
+[[nodiscard]] constexpr int decimals_in(core::PressureUnit unit) noexcept {
+  switch (unit) {
+    case core::PressureUnit::pascal:
+      return 0;
+    case core::PressureUnit::meter_of_water:
+      return 3;
+    case core::PressureUnit::hectopascal:
+    case core::PressureUnit::millibar:
+      break;
+  }
+  return 1;
+}
+[[nodiscard]] constexpr int decimals_in(core::DischargeUnit unit) noexcept {
+  return unit == core::DischargeUnit::cubic_foot_per_second ? 1 : 2;
+}
+[[nodiscard]] constexpr int decimals_in(core::ConductivityUnit unit) noexcept {
+  switch (unit) {
+    case core::ConductivityUnit::siemens_per_meter:
+      return 3;
+    case core::ConductivityUnit::microsiemens_per_centimeter:
+      return 0;
+    case core::ConductivityUnit::millisiemens_per_centimeter:
+      break;
+  }
+  return 2;
+}
+
 /// `digits` once `value` counts too, which is read with `most` decimals at
 /// most.
 [[nodiscard]] ValueDigits with_value(ValueDigits digits, double value, int most,
@@ -161,6 +201,29 @@ LabelNotation notation_of(ValueDigits digits,
     return FixedNotation{.decimals = digits.decimals};
   }
   return refined(over, FixedNotation{.decimals = digits.decimals});
+}
+
+int display_decimals(const std::optional<core::Unit>& unit) {
+  constexpr int not_known = 3;
+  if (not unit) {
+    return not_known;
+  }
+  return std::visit(
+      core::Overloaded{[](core::SpeedUnit) { return 2; },
+                       [](core::TemperatureUnit) { return 2; },
+                       [](const core::OtherUnit& other) {
+                         return other.symbol() == "degree" ? 1 : not_known;
+                       },
+                       [](auto family) { return decimals_in(family); }},
+      *unit);
+}
+
+ValueDigits file_digits(ValueDigits as_read,
+                        const std::optional<core::Unit>& unit) {
+  const int most = display_decimals(unit);
+  return as_read.computed or as_read.decimals > most
+             ? ValueDigits{.decimals = most, .computed = true}
+             : as_read;
 }
 
 ValueDigits adjusted_digits(ValueDigits as_read, const core::SeriesMeta& meta,

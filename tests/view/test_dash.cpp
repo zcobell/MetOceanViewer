@@ -75,7 +75,7 @@ std::vector<double> tides(std::size_t days) {
 
 /// A plot of the screen's own unit.
 constexpr view::DashScale logical(double width) {
-  return {.width_px = width, .min_swing_px = view::min_dashed_swing_px};
+  return {.width_px = width, .line_px = view::LineWidths{}.other};
 }
 
 double hours(std::optional<view::SwingTime> swing) {
@@ -246,9 +246,9 @@ TEST_CASE("Laws of the dashes' rule", "[view][dash]") {
   for (const double k : {0.5, 3.125, 7.0}) {
     CAPTURE(k);
     const view::DashScale scaled{.width_px = k * plot.width_px,
-                                 .min_swing_px = k * plot.min_swing_px};
+                                 .line_px = k * plot.line_px};
     const view::DashScale wider{.width_px = k * plot.width_px,
-                                .min_swing_px = plot.min_swing_px};
+                                .line_px = plot.line_px};
     for (const std::int64_t ms : {solid - 2, solid + 1}) {
       CHECK(view::dashes_show(swing, core::Time::duration{ms}, scaled) ==
             shown(ms));

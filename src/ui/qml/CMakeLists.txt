@@ -120,6 +120,7 @@ qt_add_qml_module(
         chart/LetterDisc.qml
         chart/LineDebuts.qml
         chart/LineLayer.qml
+        chart/LineSample.qml
         chart/NowLine.qml
         chart/OverviewBrush.qml
         chart/ReadoutCard.qml

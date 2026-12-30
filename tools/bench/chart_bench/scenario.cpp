@@ -96,6 +96,8 @@ class Outages {
       return view::SeriesRole::observed;
     case Content::predicted:
       return view::SeriesRole::predicted;
+    case Content::run:
+      return view::SeriesRole::other;
     case Content::gauge:
       return index == 0   ? view::SeriesRole::observed
              : index == 1 ? view::SeriesRole::predicted

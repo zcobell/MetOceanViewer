@@ -11,6 +11,7 @@
 #include <QVariant>
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <chrono>
 #include <cstddef>
 #include <memory>
@@ -21,6 +22,8 @@
 #include <vector>
 
 #include "details_rig.hpp"
+#include "mov/app/chart.hpp"
+#include "mov/app/chart_content.hpp"
 #include "mov/app/layer_color.hpp"
 #include "mov/app/layer_key.hpp"
 #include "mov/app/project_layer.hpp"
@@ -29,14 +32,18 @@
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/series_settings.hpp"
 #include "mov/core/station_table.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/core/unit_system.hpp"
 #include "mov/core/units.hpp"
 #include "mov/test/must.hpp"
 #include "mov/test/providers/station_answers.hpp"
 #include "mov/test/qt_drive.hpp"
+#include "mov/test/time_range_strings.hpp"
 #include "mov/view/layer_id.hpp"
+#include "mov/view/line_style.hpp"
 #include "mov/view/mark_content.hpp"
 #include "mov/view/station_ref.hpp"
+#include "mov/view/viewport.hpp"
 #include "project_layer_fixtures.hpp"
 
 namespace {
@@ -73,10 +80,13 @@ struct Told {
                      [this] { ++sources; });
     QObject::connect(&model, &ProjectLayerListModel::settingsChanged, &context,
                      [this](view::LayerId id) { settings.push_back(id); });
+    QObject::connect(&model, &ProjectLayerListModel::lineStyleChanged, &context,
+                     [this](view::LayerId id) { lines.push_back(id); });
   }
   int layers = 0;
   int sources = 0;
   std::vector<view::LayerId> settings;
+  std::vector<view::LayerId> lines;
   QObject context;
 };
 
@@ -125,6 +135,57 @@ TEST_CASE("a layer takes a palette color or one of its own",
   }
   // The map's points are the same: only their color is not.
   CHECK(told.settings.empty());
+}
+
+TEST_CASE("a layer's lines are solid until the user says otherwise",
+          "[app][project_layers]") {
+  ProjectLayerListModel projects;
+  add_run(projects, QStringLiteral("a"));
+  const auto id = add_run(projects, QStringLiteral("b"));
+  const view::StationRef station =
+      view::ProjectStationRef{.layer = id, .station = 1};
+  const Told told{projects};
+  CHECK(role(projects, 1, R::LineStyleRole) == 0);
+  CHECK(projects.line_style(station) == view::LineStyle::solid);
+  projects.setLineStyle(1, 2);
+  CHECK(role(projects, 1, R::LineStyleRole) == 2);
+  CHECK(role(projects, 0, R::LineStyleRole) == 0);
+  CHECK(projects.line_style(station) == view::LineStyle::dotted);
+  projects.setLineStyle(1, 2);  // the same
+  projects.setLineStyle(1, 3);  // no style
+  projects.setLineStyle(1, -1);
+  projects.setLineStyle(7, 1);  // no layer
+  // Only the charts have to know.
+  CHECK(told.lines == std::vector{id});
+  CHECK(told.settings.empty());
+  CHECK(told.layers == 0);
+  CHECK(projects.line_style(mov::test::app::pensacola()) ==
+        view::LineStyle::solid);
+  projects.remove(1);
+  CHECK(projects.line_style(station) == view::LineStyle::solid);
+}
+
+TEST_CASE("a layer of predictions alone has no line style to choose",
+          "[app][project_layers]") {
+  ProjectLayerListModel projects;
+  add_run(projects, QStringLiteral("a run"));
+  CHECK(role(projects, 0, R::OnlyPredictionsRole) == false);
+  mov::test::app::add_table(projects, mov::test::app::prediction_table(),
+                            QStringLiteral("a tide"));
+  CHECK(role(projects, 1, R::OnlyPredictionsRole) == true);
+  // The file may not say so, and the user does.
+  const auto id = mov::test::app::add_table(
+      projects,
+      mov::test::app::prediction_table(core::GenericQuantity::value()),
+      QStringLiteral("unnamed"));
+  CHECK(role(projects, 2, R::OnlyPredictionsRole) == false);
+  const Told told{projects};
+  auto fields = stations_of(*projects.find(id))->set().series.fields();
+  fields.columns[0].stated.quantity = core::Quantity::water_level_prediction;
+  const auto accepted = projects.set_series(id, std::move(fields));
+  REQUIRE(accepted);
+  CHECK(told.settings == std::vector{id});
+  CHECK(role(projects, 2, R::OnlyPredictionsRole) == true);
 }
 
 TEST_CASE("a layer is used as a model's or as observations",
@@ -226,7 +287,8 @@ TEST_CASE("only settings that fit the file make a layer",
   const mov::app::StationLayer& layer = *stations_of(projects.layers()[0]);
   CHECK(layer.id() == projects.layers()[0].id);
   const auto refused = mov::app::StationLayer::make(
-      layer.data(), view::LayerRole::model, layer.set().color, {});
+      layer.data(), view::LayerRole::model, layer.set().color,
+      view::LineStyle::solid, {});
   REQUIRE_FALSE(refused);
   CHECK(refused.error().fault == core::SettingsFault::column_count);
   const Told told{projects};
@@ -255,8 +317,11 @@ TEST_CASE("a layer of marks is a row without stations",
   const Told told{projects};
   projects.setPaletteSlot(1, 3);
   projects.setModel(1, true);
+  projects.setLineStyle(1, 1);
   CHECK(told.layers == 0);
   CHECK(told.settings.empty());
+  CHECK(told.lines.empty());
+  CHECK(role(projects, 1, R::LineStyleRole) == 0);
   // It takes no color of the palette.
   CHECK(projects.next_color() == view::PaletteSlot::make(1));
 }
@@ -283,6 +348,50 @@ struct Shown {
 }
 
 }  // namespace
+
+TEST_CASE("a model's values are shown to the millimetre, and kept in full",
+          "[app][project_layers][details]") {
+  const double computed = GENERATE(1.934930585, 2.0 / 3.0);
+  const auto [metric, feet] =
+      computed > 1.0
+          ? std::pair{QStringLiteral("1.935 m"), QStringLiteral("6.348 ft")}
+          : std::pair{QStringLiteral("0.667 m"), QStringLiteral("2.187 ft")};
+  CAPTURE(computed);
+  mov::test::app::DetailsRig rig{mov::test::providers::answer};
+  const auto id = mov::test::app::add_table(
+      rig.projects,
+      mov::test::app::prediction_table(core::Quantity::water_level, computed),
+      QStringLiteral("run"));
+  rig.select(view::ProjectStationRef{.layer = id, .station = 0});
+  REQUIRE(rig.settle());
+  const auto highest = [&rig] {
+    const auto* const ready = std::get_if<Ready>(&rig.details.state());
+    return ready != nullptr ? ready->shown->text().tiles.front().value
+                            : QString{};
+  };
+  CHECK(highest() == metric);
+  // What the exports write.
+  CHECK(shown_in(rig).value == computed);
+  rig.display.chooseUnits(1);
+  CHECK(mov::test::drive_until([&] { return highest() == feet; }, 10s));
+}
+
+TEST_CASE("a zoomed chart of Details stays zoomed under another line style",
+          "[app][project_layers][details]") {
+  mov::test::app::DetailsRig rig{mov::test::providers::answer};
+  const auto id = mov::test::app::add_table(
+      rig.projects, mov::test::app::run_of_five_days(), QStringLiteral("run"));
+  rig.select(view::ProjectStationRef{.layer = id, .station = 0});
+  REQUIRE(rig.settle());
+  mov::app::Chart& chart = *rig.details.chart();
+  chart.zoomAt(0.5, 0.25);
+  const view::Viewport zoomed = mov::test::must(chart.viewport());
+  REQUIRE_FALSE(zoomed.at_full_span());
+  rig.projects.setLineStyle(0, 2);
+  CHECK(mov::app::pattern_of(chart.content().series()[0]) ==
+        view::LinePattern::dotted);
+  CHECK(mov::test::must(chart.viewport()).window() == zoomed.window());
+}
 
 TEST_CASE("Details follows the settings of its station's layer",
           "[app][details][project_layers]") {
@@ -340,6 +449,33 @@ TEST_CASE("Details follows the settings of its station's layer",
           return ready == nullptr or ready->shown != before;
         },
         100ms));
+  }
+  SECTION("another line style is drawn at once") {
+    const auto before = std::get<Ready>(rig.details.state()).shown;
+    mov::app::Chart& chart = *rig.details.chart();
+    rig.details.series()->setVisible(1, false);
+    int states = 0;
+    QObject::connect(&rig.details, &mov::app::Details::stateChanged,
+                     &rig.details, [&] { ++states; });
+    rig.projects.setLineStyle(0, 1);
+    const auto patterns = [&] {
+      return core::to_vector(chart.content().series() |
+                             std::views::transform(&mov::app::pattern_of));
+    };
+    CHECK(patterns() == std::vector(3, view::LinePattern::long_dashes));
+    CHECK(rig.series_role(0, mov::app::SeriesListModel::PatternRole) ==
+          QStringLiteral("2"));
+    CHECK(chart.visibility() == std::vector{true, false, true});
+    // Nothing is read, derived or said again.
+    CHECK(std::get<Ready>(rig.details.state()).shown == before);
+    CHECK(states == 0);
+    // Another layer's is not this one's.
+    rig.projects.setLineStyle(1, 2);
+    CHECK(patterns() == std::vector(3, view::LinePattern::long_dashes));
+    // It stays when the series are made anew.
+    shift(rig.projects, id, 0.12);
+    REQUIRE(shows(0.62));
+    CHECK(patterns() == std::vector(3, view::LinePattern::long_dashes));
   }
   SECTION("a new name and color are the header's at once") {
     int headers = 0;

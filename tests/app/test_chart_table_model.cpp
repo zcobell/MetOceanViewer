@@ -34,6 +34,7 @@
 #include "mov/test/global_pool.hpp"
 #include "mov/test/manual_time.hpp"
 #include "mov/test/qt_drive.hpp"
+#include "mov/view/line_style.hpp"
 #include "mov/view/series_display.hpp"
 
 namespace app = mov::app;
@@ -131,9 +132,11 @@ TEST_CASE("the table has a row per time and a column per shown series",
   REQUIRE(rig.model.columns().size() == 2);
   CHECK(rig.model.columns()[0].label == QStringLiteral("Observed"));
   CHECK(rig.model.columns()[0].unit == QStringLiteral("m"));
-  CHECK_FALSE(rig.model.columns()[0].predicted);
+  CHECK(rig.model.columns()[0].pattern ==
+        static_cast<int>(view::LinePattern::solid));
   CHECK(rig.model.columns()[1].label == QStringLiteral("Predicted"));
-  CHECK(rig.model.columns()[1].predicted);
+  CHECK(rig.model.columns()[1].pattern ==
+        static_cast<int>(view::LinePattern::short_dashes));
 
   std::vector<std::string> rows;
   for (int row = 0; row < rig.model.rowCount({}); ++row) {

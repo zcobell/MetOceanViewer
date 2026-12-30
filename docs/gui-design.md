@@ -1182,15 +1182,16 @@ Project stations select the same way. Their Details come from memory, with no fe
   count and the median step. `app::derive_display` picks the series from the `RawSeries`
   (CO-OPS shapes, the USGS instantaneous series, the NDBC shown column) and words the tiles in
   the display zone. A tile's value has the digits that its series comes with
-  (`ShownSeries::notation`, as in the chart's table), whatever the zoom; a pane's digits follow its
-  ticks instead. The tile's time is short, "Dec 21, 20:54", but never ambiguous (`app::time_text`):
-  it has the year when that is not the current one, and the zone's letters in the hour that clocks
-  read twice. `derive_display` runs on the pool through `run_guarded`. A display whose inputs
-  (`DisplayInputs`, §4.4) are no longer current when it finishes is made again. A change of the zone
-  alone shares the series shown, or those of the display under way, and words the tiles again
-  (`docs/chart-design.md` §5.1). Each series has a `view::SeriesColor`, an index into
-  `Tokens.seriesColors`: observed, predicted and residual have their own, the other series
-  (CO-OPS wind's three) take the rest in turn.
+  (`ShownSeries::notation`, as in the chart's table), whatever the zoom, and a file's no more than its
+  unit's display precision (`view::file_digits`); a pane's digits follow its ticks instead. The
+  tile's time is short, "Dec 21, 20:54", but never ambiguous (`app::time_text`): it has the year
+  when that is not the current one, and the zone's letters in the hour that clocks read twice.
+  `derive_display` runs on the pool through `run_guarded`. A display whose inputs (`DisplayInputs`,
+  §4.4) are no longer current when it finishes is made again. A change of the zone alone shares the
+  series shown, or those of the display under way, and words the tiles again (`docs/chart-design.md`
+  §5.1). Each series has a `view::SeriesColor`, an index into `Tokens.seriesColors`: observed,
+  predicted and residual have their own, the other series (CO-OPS wind's three) take the rest in
+  turn.
 - **Projection.** `kind` (`Details.Ready`, …), `loadingTitle`, `progressKnown`,
   `progressFraction` (over the steps), `progressText`, the message's title, body and details,
   `canRetry`, the header fields,
@@ -1204,8 +1205,8 @@ Project stations select the same way. Their Details come from memory, with no fe
   under the header when the Shell's cap is shorter than the panel. The panel shows one part per kind
   in one column rather than a `StackLayout`, so it is as tall as the part shown. The chart slot is a
   `Loader` of `ChartView`, made with the data and gone with them: loading, errors and "no data" are
-  the panel's other parts, never the chart's. A chip's swatch (`SeriesSwatch`) is dashed where the
-  chart dashes the line. The frame clips its scrolled content a little outside it, so no focus ring
+  the panel's other parts, never the chart's. A chip's swatch (`SeriesSwatch`) has the pattern of the
+  line: short dashes for a prediction, else the layer's own (`docs/chart-design.md` §5.2). The frame clips its scrolled content a little outside it, so no focus ring
   is cut off. The chart under the pointer and the keys: `docs/chart-design.md` §7.1, §7.5.
 
 ### 4.8 Search, favorites, recents
@@ -1415,6 +1416,12 @@ left, 52 px a row, and the pane of the selected file at the right.
   7. Pool: `build_station_content`. GUI: `AddData::on_content` puts what the user stated with it
      (`view::settings_of`), and `commit_in_order` gives the layer its color and adds it to
      `ProjectLayerListModel` when the files before it have ended.
+- **How much later** a layer is has its unit (s, min, h or d) in a picker beside the number
+  (`AmountField.units`; decision 155). It starts at hours, and choosing another keeps the number.
+  `view::amount_of` picks the unit in which a shift is shown again and told everywhere
+  (`layer_words::later`): the longest in which it is a whole number, else seconds, whose three
+  decimals are every millisecond the settings keep. Only the dialog
+  knows of units: the settings and the session files have milliseconds.
 - **From the menu to the curve.** What happens between "Shift…" and the moved line, in order:
   1. `ProjectMenu` asks for a dialog (`dialogRequested`), and `ProjectRow` adds the layer's
      `layerKey`; `DataPanel` passes both on. `Shell.editLayer` opens `ShiftDialog`.
@@ -3170,11 +3177,12 @@ The approved mockup, described:
     the section is a drop zone, 84 px high and dashed; with projects, a line. Each layer's row
     (`ProjectRow.qml`): a ring in its color, its name, elided in the middle, and under it what it
     is used as and its datum or shift ("Model · raised 0.12 m"); then the eye (filled while shown,
-    struck while hidden) and the menu (`ProjectMenu.qml`): Rename…, Color, Use as, Units and
-    datum…, Shift…, Zoom to and Remove. "N stations · span" (UTC) shows with the whole name when
-    the name is pointed at or a button has the keyboard's focus, until Escape, and is part of the
-    eye's description. Where later layers cover some of its stations, a third line says how many. A
-    removed row gives the focus to the one in its place.
+    struck while hidden) and the menu (`ProjectMenu.qml`): Rename…, Color, Line style (disabled for
+    a layer of predictions alone, with the reason under it), Use as, Units and datum…, Shift…, Zoom
+    to and Remove. "N stations · span" (UTC) shows with the whole name when the name is pointed at
+    or a button has the keyboard's focus, until Escape, and is part of the eye's description. Where
+    later layers cover some of its stations, a third line says how many. A removed row gives the
+    focus to the one in its place.
     The Data tab's badge counts the layers. The Add data button is the tab's footer.
   - **Then "Observation networks"** (D113): a heading with the network count and
     Collapse all, a filter, and the network tree. A tree row is a country (its code in a

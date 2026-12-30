@@ -30,12 +30,14 @@
 #include "mov/core/station_table.hpp"
 #include "mov/core/units.hpp"
 #include "mov/io/file_type.hpp"
+#include "mov/io/line_style.hpp"
 #include "mov/io/read_limits.hpp"
 #include "mov/io/session.hpp"
 #include "mov/test/fixture.hpp"
 #include "mov/test/must.hpp"
 #include "mov/view/layer_color.hpp"
 #include "mov/view/layer_id.hpp"
+#include "mov/view/line_style.hpp"
 #include "mov/view/palette.hpp"
 #include "mov/view/station_settings.hpp"
 #include "project_layer_fixtures.hpp"
@@ -95,6 +97,29 @@ using mov::test::must;
       color);
 }
 
+[[nodiscard]] io::LineStyle to_file(view::LineStyle line) {
+  switch (line) {
+    case view::LineStyle::solid:
+      return io::LineStyle::solid;
+    case view::LineStyle::long_dashes:
+      return io::LineStyle::long_dashes;
+    case view::LineStyle::dotted:
+      return io::LineStyle::dotted;
+  }
+  std::unreachable();
+}
+[[nodiscard]] view::LineStyle from_file(io::LineStyle line) {
+  switch (line) {
+    case io::LineStyle::solid:
+      return view::LineStyle::solid;
+    case io::LineStyle::long_dashes:
+      return view::LineStyle::long_dashes;
+    case io::LineStyle::dotted:
+      return view::LineStyle::dotted;
+  }
+  std::unreachable();
+}
+
 /// `layer`, which is one of stations. The application does not keep the name
 /// of its file apart from the layer's own: `source` is that.
 [[nodiscard]] io::SessionLayer to_file(const app::ProjectLayer& layer,
@@ -107,6 +132,7 @@ using mov::test::must;
               .kind = stations.data()->kind,
               .role = to_file(stations.set().role),
               .color = to_file(stations.set().color),
+              .line = to_file(stations.set().line),
               .settings = stations.set().series,
               .table = must(core::Shared<core::StationTable>::of(
                   stations.data()->table))}};
@@ -123,7 +149,7 @@ using mov::test::must;
   // The session's settings are made for its table: they fit.
   auto layer = app::StationLayer::make(
       *std::move(content), from_file(stations.role), from_file(stations.color),
-      stations.settings.fields());
+      from_file(stations.line), stations.settings.fields());
   REQUIRE(layer.has_value());
   const std::string_view name = saved.name.view();
   return {.id = id,
@@ -180,6 +206,9 @@ TEST_CASE("a layer of stations is itself after a session, with every setting",
   const view::LayerColor color =
       GENERATE_COPY(view::LayerColor{must(view::PaletteSlot::make(2))},
                     view::LayerColor{own});
+  const auto line =
+      GENERATE(view::LineStyle::solid, view::LineStyle::long_dashes,
+               view::LineStyle::dotted);
   const auto table = mov::test::app::run_table();
   const core::SeriesSettings::Fields fields = GENERATE_COPY(
       every_setting(), core::SeriesSettings::as_read(table->schema()).fields());
@@ -191,7 +220,7 @@ TEST_CASE("a layer of stations is itself after a session, with every setting",
                      app::build_station_content(
                          view::LayerId{3}, io::FileType::adcirc_netcdf, table)
                          .value(),
-                     role, color, fields)
+                     role, color, line, fields)
                      .value()};
 
   const io::SessionLayer saved = to_file(before, "fort.61.nc");

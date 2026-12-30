@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -30,6 +31,7 @@
 #include "mov/test/must.hpp"
 #include "mov/view/compare_slot.hpp"
 #include "mov/view/dash.hpp"
+#include "mov/view/line_style.hpp"
 #include "mov/view/value_axis.hpp"
 
 namespace app = mov::app;
@@ -71,7 +73,7 @@ const QString none_here = QStringLiteral("No values here");
       {.width_px = width_px,
        .device_pixel_ratio = 1.0,
        .time_labels = {.time_px = 60.0, .day_px = 60.0, .month_px = 60.0},
-       .min_dashed_swing_px = view::min_dashed_swing_px},
+       .line_widths = {}},
       QLocale::c());
 }
 
@@ -352,7 +354,8 @@ TEST_CASE("each series' lines say whose they are",
   for (std::size_t i = 0; i < 2; ++i) {
     const app::PaneSeries whose = app::pane_series(content.series()[i], i);
     CHECK(std::cmp_equal(whose.index, i));
-    CHECK(whose.predicted == (i == 0));
+    CHECK(whose.pattern == (i == 0 ? view::LinePattern::short_dashes
+                                   : view::LinePattern::solid));
     CHECK(whose.observed == (i == 1));
     CHECK(drawing.series[i].series == whose);
     CHECK(overview.series[i].series == whose);
@@ -367,10 +370,10 @@ TEST_CASE("a predicted line is dashed while its dashes can be seen",
   Scene scene{content_from({hourly_tide(60), observed})};
   const auto dashed = [&scene] {
     const auto drawing = scene.draw();
-    // The swatches' flag is the series' own, at every zoom.
-    CHECK(drawing.series[0].series.predicted);
-    CHECK_FALSE(drawing.series[1].dashed);
-    return drawing.series[0].dashed;
+    // The swatches' pattern is the series' own, at every zoom.
+    CHECK(drawing.series[0].series.pattern == view::LinePattern::short_dashes);
+    CHECK(drawing.series[1].pattern == view::LinePattern::solid);
+    return drawing.series[0].pattern == view::LinePattern::short_dashes;
   };
   CHECK_FALSE(dashed());
   scene.show(range(t0 + 240h, t0 + 240h + 374h));
@@ -381,7 +384,8 @@ TEST_CASE("a predicted line is dashed while its dashes can be seen",
   // change its mind in a pan.
   const auto limit = std::chrono::floor<std::chrono::minutes>(
       mov::test::must(scene.content.series()[0].series->swing()) *
-      (scene.size.width_px / scene.size.min_dashed_swing_px));
+      (scene.size.width_px /
+       (view::min_dashed_swing_widths * scene.size.line_widths.other)));
   for (const bool below : {true, false}) {
     scene.show(range(t0 + 240h, t0 + 240h + limit + (below ? -2min : 2min)));
     for (int pan = 0; pan < 100; ++pan) {
@@ -396,8 +400,56 @@ TEST_CASE("a predicted line is dashed while its dashes can be seen",
 
   const app::Overview overview =
       overview_of(scene.content, {true, true}, 440.0);
-  CHECK_FALSE(overview.series[0].dashed);
-  CHECK(overview_of(scene.content, {true, true}, 4400.0).series[0].dashed);
+  CHECK(overview.series[0].pattern == view::LinePattern::solid);
+  CHECK(overview_of(scene.content, {true, true}, 4400.0).series[0].pattern ==
+        view::LinePattern::short_dashes);
+}
+
+TEST_CASE("a layer's lines are in its style while that can be seen",
+          "[app][chart][chart_drawing]") {
+  SeriesSpec observed = hourly_tide(60);
+  observed.role = view::SeriesRole::observed;
+  observed.quantity = core::Quantity::water_level;
+  const app::ChartContent solid = content_from({observed, hourly_tide(60)});
+  const auto style =
+      GENERATE(view::LineStyle::solid, view::LineStyle::long_dashes,
+               view::LineStyle::dotted);
+  const view::LinePattern own = view::pattern_of(style);
+  CAPTURE(own);
+  Scene scene{solid.with_line(style)};
+  scene.show(range(t0 + 240h, t0 + 240h + 72h));
+  const auto near = scene.draw();
+  CHECK(near.series[0].pattern == own);
+  // A prediction among them keeps the dash that says so.
+  CHECK(near.series[1].pattern == view::LinePattern::short_dashes);
+  // The overview, of all sixty days, is too dense; in a wide one it is not.
+  const app::Overview overview =
+      overview_of(scene.content, {true, true}, 440.0);
+  CHECK(overview.series[0].pattern == view::LinePattern::solid);
+  CHECK(overview.series[0].series.pattern == own);
+  CHECK(overview_of(scene.content, {true, true}, 4400.0).series[0].pattern ==
+        own);
+  // It is the same chart: no visibility and no pane goes with the style.
+  CHECK(app::same_series(solid.series()[0], scene.content.series()[0]));
+}
+
+TEST_CASE("long dashes give way to a solid line before short ones do",
+          "[app][chart][chart_drawing]") {
+  SeriesSpec observed = hourly_tide(60);
+  observed.role = view::SeriesRole::observed;
+  observed.quantity = core::Quantity::water_level;
+  Scene scene{content_from({observed, hourly_tide(60)})
+                  .with_line(view::LineStyle::long_dashes)};
+  // 364 hours is the short dashes' limit in 440 px, for a line of 1.5 px. The
+  // run's water level is drawn 2 px wide, and 147 hours the limit of its long
+  // ones: at 196 of 1.5 px, it repeats every 26 px.
+  scene.show(range(t0 + 240h, t0 + 240h + 150h));
+  const auto drawing = scene.draw();
+  CHECK(drawing.series[0].pattern == view::LinePattern::solid);
+  CHECK_FALSE(drawing.series[0].dense);
+  CHECK(drawing.series[1].pattern == view::LinePattern::short_dashes);
+  scene.show(range(t0 + 240h, t0 + 240h + 144h));
+  CHECK(scene.draw().series[0].pattern == view::LinePattern::long_dashes);
 }
 
 TEST_CASE("one sample is a marker, and none is nothing",

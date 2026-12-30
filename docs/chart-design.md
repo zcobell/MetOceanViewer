@@ -287,10 +287,11 @@ What holds in every run:
 **The whole GUI-thread frame**: `QT_SCALE_FACTOR=2 xvfb-run -a chart_bench --scenario all`
 (2026-12-24, Release, GCC 14, no GPU: Mesa's llvmpipe with two threads, 2.2 GHz Xeon E5-2696 v4,
 load average about 17 on its 20 cores; the rows of the solid predictions and of the 60 days were run
-later, at about 15). One run of 100 frames of a steady pan; each cell is the median / the p95, in
-ms. A pan costs the GUI thread its *drawing* (`make_drawing` and the readout), its *feeding* (every
-slot of the frame, the feeder's and the paths' among them), the shapes' *triangles* with the rest of
-the polish, and their *copy* to the scene graph, for which it waits. The render thread then
+later, at about 15; those of a run's line styles on 2026-12-29, at about 12, when the 60 days of
+short dashes took 6.9 / 7.7). One run of 100 frames of a steady pan; each cell is the median / the
+p95, in ms. A pan costs the GUI thread its *drawing* (`make_drawing` and the readout), its *feeding*
+(every slot of the frame, the feeder's and the paths' among them), the shapes' *triangles* with the
+rest of the polish, and their *copy* to the scene graph, for which it waits. The render thread then
 *records* the frame's commands. The chart is six series over 1,280 × 720 px, as high as the expanded
 chart could be. In the rows named "Card" it is the Details card's three over 441 × 720:
 
@@ -307,6 +308,8 @@ chart could be. In the rows named "Card" it is the Details card's three over 441
 | A year of hourly predictions, solid (§5.2) | 6, 34,093 | 1.0 / 1.2 | 2.3 / 3.0 | 1.9 / 2.5 | 0.5 / 0.6 | **5.7 / 7.3** | 2.0 / 2.8 | 5.4 / 5.6 | 5.6 / 6.0 |
 | The same dashed, before §5.2's rule | 6, 34,093 | 0.9 / 1.1 | 2.1 / 2.3 | 32.8 / 38.2 | 5.4 / 6.2 | **41.4 / 46.6** | 27.0 / 36.6 | 36.2 / 38.5 | 13.7 / 18.3 |
 | 60 days of them, dashed | 6, 8,652 | 0.4 / 0.5 | 0.7 / 0.8 | 5.4 / 5.7 | 1.0 / 1.1 | **7.6 / 8.0** | 6.3 / 8.6 | 7.4 / 7.8 | 3.4 / 3.7 |
+| 32 days of a run in long dashes | 6, 4,620 | 0.4 / 0.4 | 0.5 / 0.5 | 1.8 / 2.0 | 0.4 / 0.4 | **3.0 / 3.3** | 1.1 / 1.3 | not run | 2.8 / 3.4 |
+| 60 days of a run in dots | 6, 8,652 | 0.4 / 0.5 | 0.6 / 0.7 | 9.2 / 10.9 | 2.1 / 2.3 | **12.3 / 14.2** | 8.4 / 9.3 | not run | 5.1 / 5.8 |
 | D69's tour, 5 series | 22, 42,291 | 1.2 / 5.0 | 2.5 / 3.4 | 2.3 / 2.9 | 0.6 / 0.8 | **6.8 / 11.8** | 2.7 / 3.1 | 6.2 / 10.1 | 7.7 / 14.8 |
 | Card, 30 days of 6 min, 3 series | 3, 7,836 | 0.4 / 0.4 | 0.6 / 0.7 | 0.8 / 0.9 | 0.2 / 0.2 | **2.0 / 2.2** | 0.6 / 0.7 | 1.9 / 2.3 | 2.0 / 2.4 |
 | Card, a year of minutes, 3 series | 3, 10,691 | 1.6 / 1.7 | 0.7 / 0.8 | 3.1 / 3.4 | 0.5 / 0.6 | **5.9 / 6.3** | 2.2 / 2.4 | 6.3 / 8.1 | 4.1 / 4.3 |
@@ -322,6 +325,9 @@ chart could be. In the rows named "Card" it is the Details card's three over 441
   frame, and the GUI thread 41 in all, more than D69 allows. The dashes could not be told apart, so
   such a line is solid now (§5.2): 5.7 ms. A window of 60 days, near the longest that keeps its
   dashes, takes 7.6. At the card's height a year of predictions took 13.7 ms dashed, and takes 5.6.
+- **The line styles of a run** (§5.2), each near the longest window that keeps its pattern: long
+  dashes cost less than half of the short ones, as their window is about half as long. Dots cost 1.8
+  times as much as short dashes over the same 60 days, and less than a year of minutes.
 - Many lines cost no more than many points: 1,536 lines, K2's cap for six series, take 11 ms.
 - **One drawing a frame** (§6.1): a frame had 31 moves with a pointer of 125 Hz and 259 with one of
   1,000 Hz (this host draws four frames a second). Each time it had one drawing and one readout.
@@ -804,11 +810,17 @@ one polyline. That gives at most n + 1 polylines before the cap and at most 256 
 columns, where `q` saturates: a column can then hold a drawn gap, and there are at most 3
 polylines.
 
+**Patterns** (`mov/view/line_style.hpp`). The predicted series has short dashes, 4 line widths and a
+gap of 3, and nothing else has them. The lines of a project layer have the style that the user chose
+in the layer's menu (decision 156): solid, long dashes (10 and 3) or dots (1 and 2). The style is
+one of the layer's settings, beside its color, and no part of a series' identity: Details and
+Compare draw a new one at once, in the same window and with the same series shown.
+
 **Dashes** (`mov/view/dash.hpp`). The predicted series is dashed while its dashes can be seen, and a
 solid line when its ups and downs are too close: a year of tides in 1,280 px is a band, where dashes
 tell nothing and cost the most of all (§2.3). `dashes_show` decides, per series and drawing. A
 series' *swing time* is the time in which its line travels its whole range once; on the time axis it
-must be 7.5 px wide or wider. That limit was chosen by eye, from tides of one and of three
+must be five line widths wide or wider, 7.5 px for the prediction. That limit was chosen by eye, from tides of one and of three
 constituents drawn at 3 to 10.5 px a swing. The smaller strokes of a mixed tide are closer together
 than a swing time. Below the limit they are less than a dash's gap apart (4.5 px), and the eye joins
 the dashes across them, into rows.
@@ -825,10 +837,29 @@ the dashes across them, into rows.
   could change it back and forth: the rule has no hysteresis, since a drawing depends on its inputs
   alone.
 - The overview has its own width, so it can be solid above a dashed pane. For an exported image the
-  rule takes its width in logical pixels, at any resolution. `SeriesLines::dashed` has the answer.
+  rule takes its width in logical pixels, at any resolution. `SeriesLines::pattern` has the answer.
   The swatches in a picture follow it (§6.4); those on the screen do not.
-- In high contrast the lines and their dashes are larger, and the limit with them: 12.5 px, five line
-  widths as before (`Tokens.chartMinDashedSwing`).
+- In high contrast the lines and their dashes are larger, and the limit with them: 12.5 px for a
+  prediction. A drawing is told how wide the lines are (`view::LineWidths`).
+- **The other patterns have the same rule** (`drawn_pattern`), its limit in proportion to their
+  period and to the line's width. Long dashes are 13 line widths from one to the next where the short
+  ones have 7. A run's water level has the role "observed", as a gauge's has, and is drawn 2 px wide
+  where a prediction has 1.5: its long dashes repeat every 26 px and need 18.6 px a swing, its dots
+  10 px. So a tide of one constituent has them for these windows:
+
+  | Line | In the card (441 px) | In 1,280 px |
+  |---|---|---|
+  | a prediction, short dashes | 15 days | 44 days |
+  | a run's water level, long dashes | 6 days | 17 days |
+  | a run's water level, dots | 11 days | 33 days |
+  | another series of a run (1.5 px), long dashes | 8 days | 23 days |
+  | another series of a run, dots | 15 days | 44 days |
+
+  Dots have the limit that short dashes of their width would have, although they stand closer: a band
+  shows them no better, and they would cost by its length. A comparison's highlighted line, which is
+  wider, keeps the pattern that it had.
+- A layer whose series are all predictions has no style to choose: they keep the short dash, and the
+  menu's Line style is disabled and says so.
 - Without its dashes a prediction is told from the observed line by its color, its width and its
   name in the readout. Without color, as in a grayscale print, its legend has blocks (§6.4).
 
@@ -1260,7 +1291,7 @@ cursor is always inside the window: once a pan, a zoom or new content leaves it 
     the panel overlays whatever the expanded chart does;
   - `setGeometry(SurfaceGeometry{widthPx, devicePixelRatio, paneHeightsPx,
     timeLabelSpacingPx, dayLabelSpacingPx, monthLabelSpacingPx, minValueSpacingPx, zoomPillPx,
-    nowLabelPx, minDashedSwingPx, overviewWidthPx})`, with the plots' width,
+    nowLabelPx, observedLinePx, otherLinePx, overviewWidthPx})`, with the plots' width,
     `ChartView.plotWidth`. The three label spacings are one `view::TimeLabelSpacing` in C++ (§5.5):
     for each kind, the widest of `tickSamples`' texts plus a gap. `zoomPillPx` and `nowLabelPx` are
     K23's free pixels, 0 where the pill or the label stands elsewhere. Where both are there, the
@@ -1279,7 +1310,7 @@ cursor is always inside the window: once a pan, a zoom or new content leaves it 
     refills a line. The minute that takes now across an end of the window is level 1: the first
     pane's room for "Now" and an empty pane's words depend on it;
   - the overview has its own mark: content, visibility, its width, the room of its dates and the
-    least swing that shows dashes.
+    widths of the lines, which decide on their dashes (§5.2).
 - **Coalescing.** An input marks what is stale and, if none is pending, arms a zero-delay
   `TimerSource` timer. The timer computes one frame per turn, while `active`, and publishes it
   once. An inactive surface computes one frame only: the empty one, when its chart is cleared. So it
@@ -1352,7 +1383,7 @@ cursor is always inside the window: once a pan, a zoom or new content leaves it 
 
 **`app::chart_picture(PictureInputs) -> ChartPicture`** is a pure function, run on the pool.
 `PictureInputs` holds the content (which shares its series), the visibility, the layout, the window,
-now, the image's size in device units, the DPI, the dashes' least swing, the title block's lines and
+now, the image's size in device units, the DPI, the lines' widths, the title block's lines and
 the footer, the locale, and a function that measures a text, since `app` has no fonts. That function
 comes from `ui` and runs on the pool. It owns plain values (family, weight and size per
 `PictureFont`) and makes its `QFont` and `QFontMetricsF` there: captured fonts would share data with
@@ -1989,7 +2020,7 @@ The tables:
 `mov/app/image_page.hpp` is `app`'s side; `mov/ui/chart/chart_image.hpp` and `chart_painter.hpp` are
 `ui`'s. `app` never sees `QImage` or `QPdfWriter`, only bytes.
 1. At the press Export asks `ui` for an `ImagePage` (`ExportServices::image_page`, with the format
-   and the number of panes): the page's size and resolution, the dashes' least swing, how wide a
+   and the number of panes): the page's size and resolution, the lines' widths, how wide a
    text is, and a function that paints a picture into a file's bytes. All are plain values.
    `ui::picture_style` reads the colors from `Tokens.palette` and the sizes from `Tokens` through
    the engine; none is copied into C++. `app::picture_inputs` adds the chart as it is and the words
@@ -2047,7 +2078,8 @@ without color only its gray tells it from the observed one. A line of 1.5 px in 
 gray poorly, so for the series of that pane the legend has blocks of color instead
 (`PictureSwatch::Shape::block`). A pane whose observed line is as dense, by the same measure
 (`SeriesLines::dense`), has blocks too, because that line is a band. A station's own image has no
-names at the lines' ends: they would stand in the band that both lines make there.
+names at the lines' ends: they would stand in the band that both lines make there. The swatch of a
+line with a pattern has the pattern (`PictureSwatch::pattern`), scaled so that two dashes fit.
 
 **Strokes in pieces.** Qt's raster engine works out all the places where a stroke crosses itself: a
 year of tides, observed and predicted, took 10 s as one stroke each. On an image `ChartPainter`
@@ -2242,9 +2274,10 @@ The units and the zone are in the chart's content.
     outranks all others.
 - **Lines:**
   - observed `chartLineWidth` (2), others `chartSecondaryLineWidth` (1.5);
-  - the predicted series is dashed (`Tokens.predictedDash`, [4, 3]) as long as its dashes can be
-    seen (§5.2), so it differs from the observed one without color too (P10; Q5). Its swatch is
-    dashed too, in the chip, the readout and the legend, at every zoom;
+  - the predicted series is dashed (`Tokens.lineDashes`) as long as its dashes can be seen (§5.2), so
+    it differs from the observed one without color too (P10; Q5). A layer's lines have its line style.
+    The swatches in the chip, the readout and the legend have the line's pattern at every zoom; a
+    compared station's letter disc has none;
   - a dimmed line is an opaque tint toward the surface.
 - **`ReadoutCard`** is a small `RaisedSurface` 12 px beside the crosshair, at the top of the first
   pane; it flips sides at the pane's edge. It has the time in the zone, then a row per shown series
@@ -2532,7 +2565,10 @@ The layout is A2's (§0.4).
     series has as many decimals as the longest of its fetched values, so a gage height of 12.34 ft
     reads "12.34" in a flood too. In another unit it has the fewest decimals that keep steps of that
     last decimal apart (`view::scaled`: 0.01 ft is 0.003 m, three decimals), not the digits that the
-    multiplication makes. A residual has the decimals of the finer of its pair. A value without a
+    multiplication makes. A file's values, which a model computed and may store with nine decimals,
+    have no more than their unit's display precision (`view::file_digits`, `view::display_decimals`:
+    three for m, two for ft, m/s and °C, one for hPa; three for a unit nobody states), unless the
+    whole series spans too little for them: 1.934930585 m reads "1.935". A residual has the decimals of the finer of its pair. A value without a
     last digit (a third) was computed, and is written as finely as on an axis over the whole series.
     The exported file has every value in full.
   - A time has its year when the chart's whole span needs one, as in the readout.
@@ -2856,7 +2892,7 @@ since 0 does the same. A press on the plots focuses the chart without the ring, 
 |---|---|---|
 | `chartLineWidth`, `chartSecondaryLineWidth` | 2, 1.5 | 3, 2.5 |
 | `crosshairWidth` | 1 (`textTertiary`) | 2 |
-| `predictedDash` | [4, 3] | [4, 3] |
+| `lineDashes`, by `view::LinePattern`: solid, short dashes, long dashes, dotted | [], [4, 3], [10, 3], [1, 2] | the same |
 | `chartPointSize` | 4 | 5 |
 | `nowLineWidth` | 1 (`textSecondary`) | 2 |
 | `crosshairDotSize` | 9, with a 1 px rim in `surfaceSolid` | 9 |
@@ -2870,7 +2906,8 @@ since 0 does the same. A press on the plots focuses the chart without the ring, 
 | `chartPaneTitleHeight`, `chartAxisHeight` | 34, 22 | |
 | `chartValueSpacing`, `chartLabelGap`, `chartZoneMaxWidth` | 24, 8, 64 | |
 | `chartRuleWidth`, `chartTickLength` | 1, 4 | |
-| `swatchWidth`, `swatchHeight` | 12, 3 | |
+| `swatchBars`, `swatchBarWidths`, by pattern; `swatchGap`, `swatchHeight` | 1, 2, 2, 6; 12, 5, 10, 2; 2, 3 | |
+| `lineSampleWidth` (the line in the menu) | 56 | |
 | `brushHandleWidth`, `brushHandleHeight`, `brushBorderWidth` | 8, 26, 2 | 8, 26, 3 |
 | `overviewShadeOpacity` (of `surfaceSolid`, beside the band) | 0.62 | |
 | `legendWidth`, `chartSharedPaneMinHeight` | 272, 120 | |

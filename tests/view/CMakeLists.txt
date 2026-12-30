@@ -80,6 +80,7 @@ mov_add_test(
         test_compare_slot_constexpr.cpp
         test_coops_product_menu_constexpr.cpp
         test_dash_constexpr.cpp
+        test_line_style_constexpr.cpp
         test_export_constexpr.cpp
         test_frosting_constexpr.cpp
         test_layer_id_constexpr.cpp
@@ -93,6 +94,7 @@ mov_add_test(
         test_state_keys_constexpr.cpp
         test_station_layer_constexpr.cpp
         test_tick_space_constexpr.cpp
+        test_time_amount_constexpr.cpp
         test_time_span_constexpr.cpp
         test_time_steps_constexpr.cpp
         test_type_visibility_constexpr.cpp

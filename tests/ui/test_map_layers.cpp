@@ -3058,7 +3058,7 @@ QQuickItem* shown_item(const QQuickItem& within, const QString& name) {
 
 // For review: the menu of a project layer and the dialogs it opens
 // (docs/phase6-design.md §2.1), as layer-<what>-<size>-<light|dark>.png.
-// Hidden: 28 pictures; run it by name.
+// Hidden: 36 pictures; run it by name.
 TEST_CASE("Screenshots of a project layer's menu and dialogs",
           "[.][screenshot][layer-screenshot]") {
   mov::test::require_maplibre_provider();
@@ -3140,6 +3140,12 @@ TEST_CASE("Screenshots of a project layer's menu and dialogs",
       open(*colors);
       shoot("colors");
       close(*colors);
+      auto* const lines = menu->findChild<QObject*>("lineStyleMenu");
+      REQUIRE(lines != nullptr);
+      REQUIRE(menu->setProperty("currentIndex", 2));
+      open(*lines);
+      shoot("line-styles");
+      close(*lines);
       close(*menu);
       for (const auto& [name, what] : {std::pair{"shiftDialog", "shift"},
                                        std::pair{"unitsDialog", "units"}}) {
@@ -3151,6 +3157,11 @@ TEST_CASE("Screenshots of a project layer's menu and dialogs",
         shoot(what);
         if (std::string_view{what} == "shift") {
           rig.state().shiftForm()->setOnAnotherDatum(true);
+          rig.state().shiftForm()->setAmount(QStringLiteral("0.12"));
+          rig.state().shiftForm()->setDatumIndex(0);
+          rig.state().shiftForm()->setLater(QStringLiteral("-90"));
+          rig.state().shiftForm()->setLaterUnit(1);
+          shoot("shift-filled");
           rig.state().shiftForm()->setAmount(QStringLiteral("0.12 m"));
           shoot("shift-problem");
         } else {

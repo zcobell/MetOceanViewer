@@ -59,7 +59,7 @@ Item {
                 x: letters.width + Tokens.letterColumnWidth - width
                 y: mark.discY - height / 2
                 seriesColor: mark.seriesColor
-                predicted: false
+                linePattern: LinePattern.Solid // the disc has none
             }
         }
     }

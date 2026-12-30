@@ -34,7 +34,7 @@ ColumnLayout {
         required property int index
         required property string label
         required property chartColor seriesColor
-        required property bool predicted
+        required property int linePattern
         required property bool seriesVisible
         required property int valueState
         required property string valueText
@@ -53,7 +53,7 @@ ColumnLayout {
             SeriesMark {
                 Layout.leftMargin: box.indicator.width + box.spacing
                 seriesColor: box.seriesColor
-                predicted: box.predicted
+                linePattern: box.linePattern
             }
 
             TextLabel {

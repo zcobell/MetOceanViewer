@@ -32,6 +32,8 @@ Item {
     property string timeLabels: ""
     property string readoutText: ""
     readonly property int letterCount: letters.count
+    readonly property list<int> linePatterns: [LinePattern.Solid, LinePattern.ShortDashes, LinePattern.LongDashes, LinePattern.Dotted]
+    readonly property list<int> lineStyles: [LineStyle.Solid, LineStyle.LongDashes, LineStyle.Dotted]
     // Of the views nested in the first pane's delegate.
     property int nestedTicks: -1
     property int nestedValues: -1
@@ -131,7 +133,7 @@ Item {
     component ReadoutProbe: Item {
         required property string label
         required property chartColor seriesColor
-        required property bool predicted
+        required property int linePattern
         required property bool seriesVisible
         required property bool drawn
         required property int valueState

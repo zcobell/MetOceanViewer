@@ -82,6 +82,7 @@ QtObject {
     readonly property string language: "\uea07"
     readonly property string left_panel_close: "\uf717"
     readonly property string light_mode: "\ue518"
+    readonly property string line_style: "\ue919"
     readonly property string logout: "\ue9ba"
     readonly property string map: "\ue55b"
     readonly property string menu: "\ue5d2"
