@@ -532,6 +532,9 @@ TEST_CASE("Details keep their data while newer ones are fetched",
   CHECK(bar->height() > 0);
   CHECK(bar->mapToScene({0, bar->height()}).y() <= tiles_at());
   CHECK(footer_icon() != check);
+  REQUIRE(
+      mov::test::drive_until([&] { return rig.details.progressKnown(); }, 30s));
+  CHECK(bar->property("indeterminate").toBool());  // none is done yet
   SECTION("Cancel leaves them") {
     harness.click(
         *mov::test::item_named(harness, "detailsCancelRefreshButton"));
