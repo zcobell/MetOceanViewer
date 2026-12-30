@@ -378,7 +378,8 @@ Implemented in Phase 1: see `docs/packaging.md` (macOS and Windows not yet run).
      for session files.
 - **Windows (x64):**
   - `windeployqt`.
-  - **Inno Setup** installer (CPack has an `INNOSETUP` generator), plus a portable zip.
+  - **Inno Setup** installer (CPack has an `INNOSETUP` generator), for the user alone
+    (§6.166; no portable zip).
   - Embed VERSIONINFO.
   - Ship an application manifest with `activeCodePage=UTF-8` and
     `longPathAware=true`: netCDF-C 4.9.3 treats Windows paths as text in the
@@ -1291,6 +1292,14 @@ style A). The mockups are not in the repository.
 166. **Windows gets one installer, into the user's own space (decided 2026-12-29, owner; amends
      §4).** It installs under the user's `AppData\Local\Programs`, never asks for administrator
      rights, and offers no choice of installing for all users. The portable zip goes.
+167. **The application says nothing of a high-water mark's datum (decided 2026-12-29, owner).** The
+     modeled and the observed height of one file are always on the same datum, and seeing to that is
+     the user's part. No question in Add data, and no "datum not stated" on the layer, the card, the
+     plot or an export.
+168. **Short guides stay in the repository (decided 2026-12-29, owner).** The command line, the file
+     formats and their schemas, building, packaging, and adding a network, each shortened, beside the
+     README. Every plan, design, research note and decision goes before the merge into `master`
+     (`docs/release-plan.md` §7).
 
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 

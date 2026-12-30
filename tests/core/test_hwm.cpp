@@ -186,14 +186,22 @@ TEST_CASE("values 1e-6 ft either side of a break are told apart",
 
 TEST_CASE("class breaks must be on distinct grid points and in range",
           "[core][hwm]") {
-  // Two breaks beyond +-1e6 m saturate to the same grid point.
-  const Breaks far{metres(-3.0), metres(-2.0),  metres(-1.0), metres(0.0),
-                   metres(1.0),  metres(2.0e6), metres(3.0e6)};
-  CHECK(ErrorClasses::make(far) ==
+  const auto with_ends = [](double first, double last) {
+    return Breaks{metres(first), metres(-2.0), metres(-1.0), metres(0.0),
+                  metres(1.0),   metres(2.0),  metres(last)};
+  };
+  // A break is a height, and has a height's bound.
+  CHECK(ErrorClasses::make(
+      with_ends(-mov::core::max_elevation_m, mov::core::max_elevation_m)));
+  CHECK(ErrorClasses::make(with_ends(-3.0, 10'000.1)) ==
+        std::unexpected{ClassBreaksError::too_large});
+  CHECK(ErrorClasses::make(with_ends(-10'000.1, 3.0)) ==
+        std::unexpected{ClassBreaksError::too_large});
+  // Before the order: these do not rise either.
+  CHECK(ErrorClasses::make(with_ends(3.0e6, 2.0e6)) ==
+        std::unexpected{ClassBreaksError::too_large});
+  CHECK(ErrorClasses::make(with_ends(-3.0, 2.0)) ==
         std::unexpected{ClassBreaksError::not_strictly_increasing});
-  const Breaks edge{metres(-3.0), metres(-2.0), metres(-1.0),    metres(0.0),
-                    metres(1.0),  metres(2.0),  metres(999999.0)};
-  CHECK(ErrorClasses::make(edge).has_value());
 }
 
 TEST_CASE("model_value and checked_elevation reject what cannot be a level",

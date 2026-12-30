@@ -19,7 +19,7 @@ void select_graphics_api();
 
 /// Sets the application identity (names, organization, desktop file name,
 /// from app_identity; it also namespaces QSettings), the version
-/// from project(VERSION) and the window icon. Must run after the
+/// (core::version()) and the window icon. Must run after the
 /// QGuiApplication exists.
 void set_application_metadata();
 

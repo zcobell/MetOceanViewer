@@ -101,7 +101,8 @@ endfunction()
 
 mov_add_cli_test(no_command CODE 2 STDERR_REGEX "^metocean-data: error: no command given")
 mov_add_cli_test(unknown_command CODE 2 ARGS tides STDERR_REGEX "unknown command 'tides'")
-mov_add_cli_test(version CODE 0 ARGS --version STDOUT_REGEX "^metocean-data [0-9]+\\.[0-9]+\\.[0-9]+\n$" STDERR_EMPTY)
+string(REPLACE "." "\\." version_regex "${MOV_VERSION}")
+mov_add_cli_test(version CODE 0 ARGS --version STDOUT_REGEX "^metocean-data ${version_regex}\n$" STDERR_EMPTY)
 mov_add_cli_test(help CODE 0 ARGS --help STDOUT_REGEX "^Usage: metocean-data" STDERR_EMPTY)
 mov_add_cli_test(
     hwm_stats_text

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
-// The keys of the on/off lists the settings remember: the Data tab's groups
+// The keys of the on/off lists the settings remember: the Data panel's groups
 // (mov/view/group_states.hpp) and the station types' switches
 // (mov/view/type_states.hpp); and the filter's word rule
 // (mov/view/word_match.hpp).

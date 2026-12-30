@@ -13,7 +13,9 @@
 #include <QCoreApplication>
 #include <QEvent>
 #include <QGeoCoordinate>
+#include <QImage>
 #include <QKeyEvent>
+#include <QList>
 #include <QMetaObject>
 #include <QObject>
 #include <QPointF>
@@ -27,6 +29,8 @@
 #include <QUrl>
 #include <QVariant>
 #include <QVariantMap>
+#include <algorithm>
+#include <array>
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
@@ -37,11 +41,14 @@
 #include <stdexcept>
 #include <string>
 
+#include "control_checklist.hpp"
 #include "map_beside_details.hpp"
 #include "maplibre_provider.hpp"
 #include "mov/app/app_services.hpp"
 #include "mov/app/app_state.hpp"
 #include "mov/app/chart.hpp"
+#include "mov/app/compare_panel.hpp"
+#include "mov/app/compare_set.hpp"
 #include "mov/app/details.hpp"
 #include "mov/app/display_setting.hpp"
 #include "mov/app/map_camera.hpp"
@@ -55,6 +62,7 @@
 #include "mov/core/mercator.hpp"
 #include "mov/core/station.hpp"
 #include "mov/test/fixture.hpp"
+#include "mov/test/manual_animation.hpp"
 #include "mov/test/pointer.hpp"
 #include "mov/test/providers/fake_transport.hpp"
 #include "mov/test/providers/station_answers.hpp"
@@ -299,11 +307,6 @@ TEST_CASE("The map's controls zoom and reset it; a click focuses the map",
   CHECK(not rig.item("mapFocusRing").isVisible());
   rig.press(Qt::Key_Equal);
   CHECK(rig.wait_for_zoom(home_zoom + 1));
-
-  // The controls keep to the corner a short Details card leaves them.
-  const QQuickItem& controls = rig.item("mapControls");
-  const double top = controls.mapToScene({0, 0}).y();
-  CHECK(top >= rig.window().height() - 240.0);  // Tokens.detailsBottomClearance
 }
 
 // Decision 162: the open menu is in nobody's way when a style cannot be shown.
@@ -346,74 +349,307 @@ TEST_CASE("The style menu leaves the toast about its pick in sight",
   }
 }
 
-// docs/chart-design.md §7.1 on the real window: a card that needs the
-// corner sends the controls and the scale bar beside it, the focus with
-// them; with no room there they hide and the map has the focus.
-TEST_CASE("The map's controls stand beside a tall Details card",
-          "[map-keys][aside]") {
+namespace {
+
+constexpr std::array map_buttons{"basemapButton", "resetViewButton",
+                                 "zoomInButton", "zoomOutButton"};
+
+/// Where the map's buttons are in the window, and what the window shows there:
+/// nothing that is drawn over one leaves its picture as it was. The outermost
+/// 4 px are left out: a square corner reaches past the card's round one, to the
+/// map.
+struct ButtonsSeen {
+  std::array<QRectF, map_buttons.size()> places;
+  std::array<QImage, map_buttons.size()> pictures;
+};
+
+[[nodiscard]] ButtonsSeen see_buttons(KeysRig& rig) {
+  const QImage window = rig.window().grabWindow();
+  REQUIRE(not window.isNull());
+  const double ratio = rig.window().devicePixelRatio();
+  ButtonsSeen seen;
+  std::ranges::transform(map_buttons, seen.places.begin(),
+                         [&rig](const char* name) {
+                           return mov::test::scene_rect(rig.item(name));
+                         });
+  std::ranges::transform(
+      seen.places, seen.pictures.begin(), [&](const QRectF& place) {
+        const QRectF at = place.marginsRemoved({4, 4, 4, 4});
+        return window.copy(
+            QRectF{at.topLeft() * ratio, at.size() * ratio}.toAlignedRect());
+      });
+  return seen;
+}
+
+/// None of the buttons is hidden or disabled, and no card reaches their row.
+/// The row is drawn over the Shell: a card under it shows in no picture.
+void check_row_clear(KeysRig& rig) {
+  CHECK(std::ranges::all_of(map_buttons, [&rig](const char* name) {
+    const QQuickItem& button = rig.item(name);
+    return button.isVisible() and button.isEnabled();
+  }));
+  const QRectF row = mov::test::scene_rect(rig.item("mapControls"));
+  for (const char* const card : {"drawer", "detailsFrame", "toastArea",
+                                 "firstRunCard", "scaleBar", "attribution"}) {
+    INFO(card);
+    const QQuickItem& item = rig.item(card);
+    CHECK_FALSE(
+        (item.isVisible() and mov::test::scene_rect(item).intersects(row)));
+  }
+  const auto* const menu =
+      rig.window().findChild<QObject*>(QStringLiteral("basemapMenu"));
+  REQUIRE(menu != nullptr);
+  CHECK_FALSE(
+      (menu->property("visible").toBool() and
+       mov::test::scene_rect(*mov::test::face_of(*menu)).intersects(row)));
+}
+
+/// The buttons are as `before`, and clear of every card.
+void check_buttons(KeysRig& rig, const ButtonsSeen& before) {
+  const ButtonsSeen now = see_buttons(rig);
+  CHECK(now.places == before.places);
+  CHECK(now.pictures == before.pictures);
+  check_row_clear(rig);
+}
+
+/// The welcome card, a toast and the style menu, each in turn.
+void check_passing_cards(KeysRig& rig, const ButtonsSeen& before) {
+  mov::app::NotificationListModel& toasts = *rig.state().notifications();
+  const QQuickItem& area = rig.item("toastArea");
+  // The test's own, and those of what it did before.
+  const auto dismiss_toasts = [&] {
+    REQUIRE(mov::test::drive_until(
+        [&] {
+          toasts.dismiss(0);
+          return toasts.rowCount({}) == 0 and area.height() == 0;
+        },
+        5s));
+  };
+  dismiss_toasts();
+  QQuickItem& shell = rig.item("shell");
+  REQUIRE(shell.setProperty("firstRunCardRequested", true));
+  REQUIRE(rig.item("firstRunCard").isVisible());
+  check_buttons(rig, before);
+
+  // It lifts the welcome card, which goes first.
+  mov::test::IdleToasts source;
+  toasts.post(mov::test::toast_with_two_actions(source));
+  REQUIRE(mov::test::drive_until([&] { return area.height() > 0; }, 5s));
+  check_buttons(rig, before);
+  REQUIRE(shell.setProperty("firstRunCardRequested", false));
+  check_buttons(rig, before);
+  dismiss_toasts();
+
+  auto* const menu =
+      rig.window().findChild<QObject*>(QStringLiteral("basemapMenu"));
+  REQUIRE(menu != nullptr);
+  REQUIRE(QMetaObject::invokeMethod(menu, "open"));
+  REQUIRE(mov::test::drive_until(
+      [&] { return menu->property("opened").toBool(); }, 5s));
+  // Its own button may look pressed.
+  CHECK(see_buttons(rig).places == before.places);
+  check_row_clear(rig);
+  REQUIRE(QMetaObject::invokeMethod(menu, "close"));
+  REQUIRE(mov::test::drive_until(
+      [&] { return not menu->property("visible").toBool(); }, 5s));
+}
+
+void resize(KeysRig& rig, QSize size) {
+  rig.window().resize(size);
+  REQUIRE(mov::test::drive_until(
+      [&] {
+        return rig.map_view().height() == size.height() and
+               rig.map_view().width() == size.width();
+      },
+      5s));
+}
+
+[[nodiscard]] mov::view::StationRef coops(const char* id) {
+  const auto made = mov::core::StationId<mov::core::provider::Coops>::make(id);
+  REQUIRE(made.has_value());
+  return mov::view::CatalogRef<mov::core::provider::Coops>{.id = *made};
+}
+
+}  // namespace
+
+// Opening Data or Details never moves, hides or covers one of the map's
+// buttons, in any window.
+TEST_CASE("The map's buttons stay whatever opens", "[map-keys]") {
   mov::test::require_maplibre_provider();
   const mov::test::ScratchDir dir;
   KeysRig rig{dir.path()};
+  mov::app::SidePanelState& data = *rig.state().sidePanel();
+  for (const char* const id :
+       {"8729840", "8735180", "8729108", "8737048", "8729210"}) {
+    rig.state().compare().set().add(coops(id));
+  }
+  for (const QSize size : {QSize{960, 600}, QSize{1000, 627}, QSize{1280, 800},
+                           QSize{1920, 1080}}) {
+    INFO(size.width() << " x " << size.height());
+    resize(rig, size);
+    const ButtonsSeen before = see_buttons(rig);
+    CHECK(before.places.front().topLeft() ==
+          QPointF{20.0, size.height() - 54.0});
+
+    data.setOpen(true);
+    check_buttons(rig, before);
+    // The panel ends 8 px above the row.
+    CHECK(mov::test::scene_rect(rig.item("drawer")).bottom() ==
+          size.height() - 66.0);
+    data.setOpen(false);
+    check_buttons(rig, before);
+    check_passing_cards(rig, before);
+
+    // A station's Details, as tall as the window lets it be.
+    rig.state().selection()->select(coops("8518750"));
+    {
+      const mov::test::HeldHeight tall{rig.item("detailsFrame"),
+                                       mov::test::two_pane_card};
+      check_buttons(rig, before);
+      data.setOpen(true);
+      check_buttons(rig, before);
+    }
+    // Compare with five stations, beside Data.
+    rig.state().comparePanel()->setComparing(true);
+    REQUIRE(rig.item("compareContent").isVisible());
+    check_buttons(rig, before);
+
+    rig.state().comparePanel()->setComparing(false);
+    rig.state().selection()->clear();
+    data.setOpen(false);
+    check_buttons(rig, before);
+  }
+}
+
+// The same in every frame on the way. The clock comes before the first window:
+// hence the tag, whose cases run in a process of their own.
+TEST_CASE("The map's buttons stay in every frame of the drawer's motion",
+          "[chart_motion]") {
+  mov::test::require_maplibre_provider();
+  mov::test::ManualAnimation clock;
+  const mov::test::ScratchDir dir;
+  KeysRig rig{dir.path()};
+  resize(rig, {960, 600});
+  REQUIRE(rig.window().setProperty("motion", true));
+  const auto& growth = *rig.item("drawer").property("motion").value<QObject*>();
+  const ButtonsSeen before = see_buttons(rig);
+  for (const bool open : {true, false}) {
+    INFO((open ? "opening" : "closing"));
+    rig.state().sidePanel()->setOpen(open);
+    const double end = open ? 1.0 : 0.0;
+    int on_the_way = 0;
+    CHECK(clock.pass_until([&] {
+      check_buttons(rig, before);
+      const double grown = growth.property("growth").toDouble();
+      on_the_way += grown > 0.0 and grown < 1.0 ? 1 : 0;
+      return grown == end and growth.property("pageOpacity").toDouble() == end;
+    }));
+    CHECK(on_the_way >= 3);
+  }
+}
+
+TEST_CASE("The map's buttons work beside the open Data panel", "[map-keys]") {
+  mov::test::require_maplibre_provider();
+  const mov::test::ScratchDir dir;
+  KeysRig rig{dir.path()};
+  resize(rig, {960, 600});
+  rig.state().sidePanel()->setOpen(true);
+  rig.look_at(pensacola, 9);
+  rig.pointer().click(centre_of(rig.item("zoomInButton")));
+  CHECK(rig.wait_for_zoom(10));
+  rig.pointer().click(centre_of(rig.item("zoomOutButton")));
+  CHECK(rig.wait_for_zoom(9));
+  // Their pointer never came to the map or to the panel.
+  CHECK(rig.center().distanceTo(pensacola) < 1.0);
+
+  // Between the buttons, on the line there, and in the card's margin.
+  const QRectF row = mov::test::scene_rect(rig.item("mapControls"));
+  const QRectF styles = mov::test::scene_rect(rig.item("basemapButton"));
+  rig.item("searchField").forceActiveFocus(Qt::OtherFocusReason);
+  for (const QPointF& at : {QPointF{styles.right() + 4, row.center().y()},
+                            QPointF{row.center().x(), row.bottom() - 2}}) {
+    rig.pointer().click(at);
+    CHECK_FALSE(rig.map_view().hasActiveFocus());
+    CHECK(rig.center().distanceTo(pensacola) < 1.0);
+    CHECK(rig.zoom() == Catch::Approx(9));
+  }
+
+  rig.pointer().click(centre_of(rig.item("resetViewButton")));
+  CHECK(rig.wait_for_view(home, home_zoom));
+  CHECK(rig.state().sidePanel()->open());
+  CHECK(rig.item("sidePanel").isVisible());
+}
+
+// Its last rows, Satellite and Labels, are nearest the buttons.
+TEST_CASE("The style menu over Data and beside Details, in the least window",
+          "[map-keys]") {
+  mov::test::require_maplibre_provider();
+  const mov::test::ScratchDir dir;
+  KeysRig rig{dir.path()};
+  resize(rig, {960, 600});
+  rig.state().sidePanel()->setOpen(true);
+  rig.state().selection()->select(coops("8518750"));
+  auto* const menu =
+      rig.window().findChild<QObject*>(QStringLiteral("basemapMenu"));
+  REQUIRE(menu != nullptr);
+  rig.pointer().click(centre_of(rig.item("basemapButton")));
+  REQUIRE(mov::test::drive_until(
+      [&] { return menu->property("opened").toBool(); }, 5s));
+
+  const QRectF face = mov::test::scene_rect(*mov::test::face_of(*menu));
+  CHECK(QRectF{0, 0, 960, 600}.contains(face));
+  CHECK(face.bottom() < mov::test::scene_rect(rig.item("mapControls")).top());
+  const mov::app::MapSettings& settings = *rig.state().mapSettings();
+  QList<QQuickItem*> rows = mov::test::container_items(*menu);
+  rows.removeIf([](const QQuickItem* row) {
+    return row->inherits("QQuickMenuSeparator");
+  });
+  REQUIRE(rows.size() == mov::app::MapSettings::satelliteRow() + 3);
+  CHECK(std::ranges::all_of(rows, [&face](const QQuickItem* row) {
+    return face.contains(mov::test::scene_rect(*row));
+  }));
+  // Each by a click: Satellite's, the last but one, enables Labels.
+  const QQuickItem* const labels = rows.takeLast();
+  for (int row = 0; row < rows.size(); ++row) {
+    INFO("row " << row);
+    rig.pointer().click(centre_of(*rows.at(row)));
+    CHECK(settings.chosenIndex() == row - 1);
+  }
+  rig.pointer().click(centre_of(*labels));
+  CHECK_FALSE(settings.satelliteLabels());
+  CHECK(menu->property("opened").toBool());
+  CHECK(rig.item("sidePanel").isVisible());
+}
+
+// Between the longest card and the attribution, at the least window.
+TEST_CASE("Details and the scale bar share the window's right end",
+          "[map-keys]") {
+  mov::test::require_maplibre_provider();
+  const mov::test::ScratchDir dir;
+  KeysRig rig{dir.path()};
+  resize(rig, {960, 600});
   const mov::app::MapScale& scale = *rig.state().mapScale();
   REQUIRE(mov::test::drive_until([&scale] { return scale.shown(); }, 5s));
   const auto rect_of = [&rig](const char* name) {
     return mov::test::scene_rect(rig.item(name));
   };
-  const QRectF corner = rect_of("mapControls");
-  CHECK(corner.right() == rig.window().width() - 16);
+  const QRectF bar = rect_of("scaleBar");
+  const QRectF attribution = rect_of("attribution");
+  CHECK(bar.right() == attribution.left() - 12);
+  CHECK(bar.bottom() == attribution.bottom());
 
-  QQuickItem& zoom_in = rig.item("zoomInButton");
-  zoom_in.forceActiveFocus(Qt::TabFocusReason);
-  REQUIRE(zoom_in.hasActiveFocus());
-  const auto battery =
-      mov::core::StationId<mov::core::provider::Coops>::make("8518750");
-  REQUIRE(battery.has_value());
-  rig.state().selection()->select(
-      mov::view::CatalogRef<mov::core::provider::Coops>{.id = *battery});
+  rig.state().sidePanel()->setOpen(true);
+  rig.state().selection()->select(coops("8518750"));
   const mov::test::HeldHeight held{rig.item("detailsFrame"),
                                    mov::test::two_pane_card};
-  const auto beside_the_card = [&] {
-    const QRectF card = rect_of("detailsFrame");
-    const QRectF controls = rect_of("mapControls");
-    const QRectF bar = rect_of("scaleBar");
-    CHECK(controls.right() == card.left() - 12);
-    CHECK(bar.right() == controls.left() - 12);
-    CHECK(controls.bottom() == bar.bottom());
-    CHECK(controls.bottom() < rect_of("attribution").top());
-    CHECK(card.bottom() < rect_of("attribution").top());
-    CHECK(rig.item("mapControls").isVisible());
-    CHECK(rig.item("scaleBar").isVisible());
-  };
-  beside_the_card();
-  CHECK(rect_of("detailsFrame").height() == mov::test::two_pane_card);
-  // The focus stays on the button that moved, and works.
-  CHECK(zoom_in.hasActiveFocus());
-  rig.press(Qt::Key_Space);
-  CHECK(rig.wait_for_zoom(home_zoom + 1));
-
-  // The least window: the card ends space2 above what the attribution
-  // keeps, its height and space1 twice.
-  rig.window().resize(960, 600);
-  REQUIRE(mov::test::drive_until(
-      [&] { return rect_of("detailsFrame").right() == 960 - 16; }, 5s));
-  beside_the_card();
-  CHECK(rect_of("detailsFrame").bottom() ==
-        600 - rect_of("attribution").height() - 16);
-  CHECK(zoom_in.hasActiveFocus());
-
-  // The side panel takes the last room.
-  rig.state().sidePanel()->setOpen(true);
-  REQUIRE(mov::test::drive_until(
-      [&] { return not rig.item("mapControls").isVisible(); }, 5s));
-  CHECK_FALSE(rig.item("scaleBar").isVisible());
-  CHECK(rig.map_view().hasActiveFocus());
-  // The keyboard had it: the ring shows where it went.
-  CHECK(rig.item("mapFocusRing").isVisible());
-  // Details closed: back in the corner.
-  rig.state().selection()->clear();
-  CHECK(rig.item("mapControls").isVisible());
   CHECK(rig.item("scaleBar").isVisible());
-  CHECK(rect_of("mapControls").right() == 960 - 16);
+  CHECK(rect_of("scaleBar") == bar);
+  // The card ends space2 above what the attribution keeps, its height and
+  // space1 twice.
+  const QRectF card = rect_of("detailsFrame");
+  CHECK(card.bottom() == 600 - attribution.height() - 16);
+  CHECK(card.bottom() < bar.top());
+  CHECK(rect_of("drawer").bottom() < bar.top());
 }
 
 // The owner's macOS report: closing a station's Details with a click drew

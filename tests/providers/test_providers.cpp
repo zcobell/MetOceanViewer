@@ -13,7 +13,9 @@
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <functional>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <type_traits>
 #include <variant>
@@ -27,12 +29,15 @@
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/timeseries.hpp"
+#include "mov/core/version.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/fetch/spec/coops.hpp"
+#include "mov/fetch/spec/github.hpp"
 #include "mov/fetch/spec/wire.hpp"
 #include "mov/io/wire/service.hpp"
 #include "mov/providers/data_providers.hpp"
 #include "mov/providers/update_check.hpp"
+#include "mov/test/must.hpp"
 #include "mov/test/providers/cassette.hpp"
 #include "mov/test/providers/provider_test_support.hpp"
 
@@ -378,6 +383,32 @@ TEST_CASE("the update check reads GitHub's latest release",
   CHECK(std::holds_alternative<NoNewerRelease>(classify_update(
       *r, core::VersionNumber{
               .major_version = 5, .minor_version = 0, .patch_version = 0})));
+}
+
+TEST_CASE("a pre-release is an update only for who runs one",
+          "[providers][update]") {
+  const auto version_of = [](std::string_view text) {
+    return mov::test::must(core::parse_version(text));
+  };
+  const auto outcome_for = [&](std::string_view latest,
+                               std::string_view current) {
+    return classify_update(
+        mov::fetch::Fetched<mov::fetch::github::Release>{
+            .value = {.info = {.tag = "v" + std::string{latest},
+                               .version = version_of(latest),
+                               .url = "",
+                               .notes = ""},
+                      .etag = std::nullopt},
+            .trail = {}},
+        version_of(current));
+  };
+  // Whatever GitHub calls the latest release.
+  CHECK(std::holds_alternative<NoNewerRelease>(
+      outcome_for("5.1.0-beta.1", "5.0.0")));
+  CHECK(std::holds_alternative<UpdateAvailable>(
+      outcome_for("5.1.0-beta.2", "5.1.0-beta.1")));
+  CHECK(std::holds_alternative<UpdateAvailable>(
+      outcome_for("5.1.0", "5.1.0-beta.1")));
 }
 
 TEST_CASE("a 304 to the update check is NotModified, not a skipped check",

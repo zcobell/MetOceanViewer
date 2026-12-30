@@ -33,18 +33,18 @@ ads_click
 keyboard
 menu_book
 
-# Rail tab: Data. Settings: the Units & time page
+# The Data button. Settings: the Units & time page
 database
 tune
 
-# Data tab: the network tree's eyes, Collapse all, International, Add data
+# Data panel: the network tree's eyes, Collapse all, International, Add data
 visibility
 visibility_off
 unfold_less
 language
 add
 
-# Data tab: a project layer's menu; its dialogs
+# Data panel: a project layer's menu; its dialogs
 more_vert
 edit
 palette

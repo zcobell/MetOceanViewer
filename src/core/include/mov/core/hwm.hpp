@@ -134,28 +134,56 @@ namespace detail {
 
 }  // namespace detail
 
+/// The unit of the heights in a file of marks: the file does not say it, the
+/// user does. The marks hold Lengths once they are read, so this is not the
+/// unit they are shown in (core::UnitSystem's). It is the unit the breaks of
+/// their classes are written in, and an export's.
+enum class MarkUnit : std::uint8_t { meter, foot };
+
+[[nodiscard]] constexpr LengthUnit length_unit(MarkUnit unit) noexcept {
+  return unit == MarkUnit::foot ? LengthUnit::foot : LengthUnit::meter;
+}
+
 enum class ClassBreaksError : std::uint8_t {
   not_finite,
+  /// Beyond max_elevation_m either way: no survey's error is, and comparisons
+  /// this far out would not hold.
+  too_large,
   not_strictly_increasing
 };
 
 /// The seven error breaks that split wet marks into eight classes (v4's map
-/// colors). Finite and strictly increasing on the 1 nm grid (breaks closer
-/// than 1 nm, or both beyond +-1e6 m, are rejected), so classify is total.
-/// There is no default ErrorClasses: breaks are stated, not assumed.
+/// colors). A break is one of the seven limits between two neighboring classes;
+/// the user's words for it are "limit". Within +-max_elevation_m and strictly
+/// increasing on the 1 nm grid (breaks closer than 1 nm are rejected), so
+/// classify is total. There is no default ErrorClasses: breaks are stated, not
+/// assumed.
 class ErrorClasses {
  public:
   using Breaks = std::array<Length, 7>;
 
-  /// not_finite is reported before the order, so a NaN is never blamed on a
-  /// neighbor.
+  /// The first break that is not above the one before it, by its index;
+  /// nullopt when they rise. Precondition: they are finite.
+  [[nodiscard]] static constexpr std::optional<std::size_t> first_not_rising(
+      const Breaks& b) noexcept {
+    const auto pair = std::ranges::adjacent_find(
+        b, std::ranges::greater_equal{}, detail::grid_nm);
+    return pair != b.end()
+               ? std::optional{static_cast<std::size_t>(pair - b.begin()) + 1}
+               : std::nullopt;
+  }
+
+  /// What is wrong with a break itself is reported before the order, so a NaN
+  /// is never blamed on a neighbor.
   [[nodiscard]] static constexpr std::expected<ErrorClasses, ClassBreaksError>
   make(const Breaks& b) noexcept {
     if (not std::ranges::all_of(b, is_finite_length)) {
       return std::unexpected{ClassBreaksError::not_finite};
     }
-    if (std::ranges::adjacent_find(b, std::ranges::greater_equal{},
-                                   detail::grid_nm) != b.end()) {
+    if (not std::ranges::all_of(b, is_within_reach)) {
+      return std::unexpected{ClassBreaksError::too_large};
+    }
+    if (first_not_rising(b)) {
       return std::unexpected{ClassBreaksError::not_strictly_increasing};
     }
     return ErrorClasses{b};
@@ -170,6 +198,11 @@ class ErrorClasses {
   [[nodiscard]] static constexpr ErrorClasses meters_default() noexcept {
     return ErrorClasses{
         in(LengthUnit::meter, {-1.5, -1.0, -0.5, 0.0, 0.5, 1.0, 1.5})};
+  }
+
+  /// Those of a file whose heights are in `unit`.
+  [[nodiscard]] static constexpr ErrorClasses defaults(MarkUnit unit) noexcept {
+    return unit == MarkUnit::foot ? feet_default() : meters_default();
   }
 
   /// The breaks, lowest first. The view points into this object, so a
@@ -188,6 +221,10 @@ class ErrorClasses {
   [[nodiscard]] static constexpr bool is_finite_length(Length v) noexcept {
     return detail::is_finite(v.as(LengthUnit::meter));
   }
+  [[nodiscard]] static constexpr bool is_within_reach(Length v) noexcept {
+    const double metres = v.as(LengthUnit::meter);
+    return metres >= -max_elevation_m and metres <= max_elevation_m;
+  }
 
   [[nodiscard]] static constexpr Breaks in(
       LengthUnit unit, const std::array<double, 7>& values) noexcept {
@@ -200,8 +237,9 @@ class ErrorClasses {
   Breaks breaks_;
 };
 
-/// Where a mark falls: dry, or one of eight error classes. bin0 is an error
-/// below the first break and bin7 an error at or above the last.
+/// Where a mark falls, its category: dry, or one of the eight error classes
+/// that the breaks part. bin0 is an error below the first break and bin7 an
+/// error at or above the last.
 enum class HwmCategory : std::uint8_t {
   dry,
   bin0,
@@ -213,6 +251,19 @@ enum class HwmCategory : std::uint8_t {
   bin6,
   bin7
 };
+/// Every category: dry, then the classes from the lowest.
+inline constexpr std::array every_hwm_category{
+    HwmCategory::dry,  HwmCategory::bin0, HwmCategory::bin1,
+    HwmCategory::bin2, HwmCategory::bin3, HwmCategory::bin4,
+    HwmCategory::bin5, HwmCategory::bin6, HwmCategory::bin7};
+
+/// Which of the eight classes it is, 0 the lowest; nullopt for dry.
+[[nodiscard]] constexpr std::optional<std::size_t> class_index(
+    HwmCategory category) noexcept {
+  return category == HwmCategory::dry
+             ? std::nullopt
+             : std::optional{static_cast<std::size_t>(category) - 1};
+}
 
 /// The class of a mark. An error on break i goes to the class above it (v4's
 /// `e < c[i]` is strict); upper_bound finds the first break greater than the

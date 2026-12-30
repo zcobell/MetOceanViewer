@@ -83,8 +83,8 @@ inline bool chart_takes_a_press(const QuickHarness& harness) {
          plots->height() > 0;
 }
 
-/// Selects a gauge and waits until its chart is drawn, takes a press, and the
-/// card, which has been no taller since it opened, is laid out.
+/// Selects a gauge and waits until its chart is drawn and takes a press, in a
+/// card as tall as it asks to be, which it is once it asks for the whole chart.
 inline void open_chart(ShellRig& rig, const char* station) {
   select_a_station(rig, station);
   const QQuickItem* const frame = item_named(rig.harness, "detailsFrame");
@@ -97,7 +97,8 @@ inline void open_chart(ShellRig& rig, const char* station) {
                rig.state().details()->chart()->panel()->panes()->rowCount({}) >
                    0 and
                chart->height() == chart->implicitHeight() and
-               frame->implicitHeight() == layout_number(rig, "neededHeight") and
+               frame->implicitHeight() >=
+                   chart->mapToItem(frame, {0, chart->height()}).y() and
                chart_takes_a_press(rig.harness);
       },
       std::chrono::seconds{30}));

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
-// The Data tab's network tree with a country level (DataPanel.qml,
+// The Data panel's network tree with a country level (DataPanel.qml,
 // NetworkTree.qml, NetworkTreeRow.qml; decision 113), over made-up networks
 // in five countries and International, since v5.0's are all in the United
 // States: the country rows, their eyes and captions, and the screenshots

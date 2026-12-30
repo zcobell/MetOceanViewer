@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "details_rig.hpp"
+#include "hwm_fixtures.hpp"
 #include "mov/app/chart.hpp"
 #include "mov/app/chart_content.hpp"
 #include "mov/app/layer_color.hpp"
@@ -41,9 +42,9 @@
 #include "mov/test/providers/station_answers.hpp"
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/time_range_strings.hpp"
+#include "mov/view/hwm_content.hpp"
 #include "mov/view/layer_id.hpp"
 #include "mov/view/line_style.hpp"
-#include "mov/view/mark_content.hpp"
 #include "mov/view/pairing.hpp"
 #include "mov/view/station_ref.hpp"
 #include "mov/view/station_settings.hpp"
@@ -347,11 +348,8 @@ TEST_CASE("a layer of marks is a row without stations",
           "[app][project_layers]") {
   ProjectLayerListModel projects;
   add_run(projects, QStringLiteral("run"));
-  const auto id = projects.reserve_id();
-  projects.add(
-      id, QStringLiteral("marks.csv"),
-      mov::app::MarkLayer{.data = std::make_shared<const view::MarkContent>(),
-                          .classes = core::ErrorClasses::feet_default()});
+  const auto id =
+      mov::test::app::add_marks(projects, QStringLiteral("marks.csv"), {});
   CHECK(role(projects, 1, R::HasStationsRole) == false);
   CHECK(role(projects, 0, R::HasStationsRole) == true);
   CHECK(role(projects, 1, R::DetailRole) == QStringLiteral("0 marks"));

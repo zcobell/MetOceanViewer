@@ -33,9 +33,18 @@ TEST_CASE("the map's description names the selected station",
 
 TEST_CASE("the map's description counts the stations on the selected one",
           "[view][map_description]") {
-  CHECK(map_description(3, "Pilottown", 1) ==
+  CHECK(map_description(3, "Pilottown", {.stations = 1}) ==
         "3 stations in view. Selected: Pilottown, 1 more station here");
-  CHECK(map_description(std::nullopt, "Tampa", 35) ==
+  CHECK(map_description(std::nullopt, "Tampa", {.stations = 35}) ==
         "Selected: Tampa, 35 more stations here");
-  CHECK(map_description(3, std::nullopt, 0) == "3 stations in view");
+  CHECK(map_description(3, std::nullopt, {}) == "3 stations in view");
+}
+
+TEST_CASE("what else is here is told by its kind", "[view][marks]") {
+  using mov::view::more_here;
+  CHECK(more_here({}).empty());
+  CHECK(more_here({.stations = 1}) == "1 more station here");
+  CHECK(more_here({.marks = 1}) == "1 more mark here");
+  CHECK(more_here({.marks = 2}) == "2 more marks here");
+  CHECK(more_here({.stations = 1, .marks = 2}) == "3 more here");
 }

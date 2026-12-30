@@ -12,15 +12,18 @@
 #include <vector>
 
 #include "mov/core/hwm.hpp"
+#include "mov/core/point_index.hpp"
 #include "mov/core/series_settings.hpp"
+#include "mov/core/shared.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/fetch/thrown.hpp"
 #include "mov/io/file_type.hpp"
 #include "mov/view/adjusted_table.hpp"
+#include "mov/view/hwm_content.hpp"
+#include "mov/view/hwm_payload.hpp"
 #include "mov/view/layer_color.hpp"
 #include "mov/view/layer_id.hpp"
 #include "mov/view/line_style.hpp"
-#include "mov/view/mark_content.hpp"
 #include "mov/view/pairing.hpp"
 #include "mov/view/project_payload.hpp"
 #include "mov/view/project_summary.hpp"
@@ -94,27 +97,123 @@ class StationLayer {
   view::StationSettings set_;
 };
 
-/// A layer of high-water marks (docs/phase6-design.md §4). It has neither a
-/// role nor a shift, and its colors are those of its classes.
-struct MarkLayer {
-  /// Never null.
-  std::shared_ptr<const view::MarkContent> data;
-  core::ErrorClasses classes;
+/// What a layer of high-water marks is made of: its file, as read, with where
+/// the marks are. Immutable, and shared: the classes are HwmLayer's.
+struct HwmData {
+  view::LayerId id;
+  view::HwmContent content;
+  view::HwmSummary summary;
+  /// Point i is mark i.
+  core::PointIndex index;
+
+  /// The rest follows from the content.
+  friend bool operator==(const HwmData& a, const HwmData& b) {
+    return a.id == b.id and a.content == b.content;
+  }
+};
+
+/// The marks of a layer sorted into classes, or what that threw (out of
+/// memory).
+using HwmSorted = std::expected<core::Shared<view::HwmPayload>, fetch::Thrown>;
+/// Sorts `marks` into `classes`. Linear in the marks, and it writes their
+/// features: run it on the pool, since it would stop the window.
+[[nodiscard]] HwmSorted sort_marks(const HwmData& marks,
+                                   const core::ErrorClasses& classes) noexcept;
+
+/// A layer of high-water marks. It has neither a role nor a shift, and its
+/// colors are those of its classes.
+///
+/// From the file to the map, and what follows:
+/// 1. A file becomes discs: AddData reads it with the unit and the classes its
+///    form gives, make() builds the layer on the pool, and
+///    ProjectLayerListModel joins the features of every such layer into the one
+///    source that StationMapStyle draws (view::hwm_source).
+/// 2. A click becomes a card: MapPointer asks view::pick, which answers with a
+///    view::HwmRef, and Selection holds it. MapMarks draws the ring and the
+///    label about it and HwmCard tells it, each from the Selection. HwmWalk
+///    selects from the legend instead.
+/// 3. Other classes become other colors: HwmClassesForm asks the layer for them
+///    (set_classes), sort_marks works on the pool, and the model takes the
+///    result (set_payload); the map's source and the legend change in one turn.
+///
+/// The heights are Lengths, so the display's units change words only. The
+/// breaks of the classes are edited in the unit of the file.
+class HwmLayer {
+ public:
+  /// A layer, or what the build threw (out of memory).
+  using Build = std::expected<HwmLayer, fetch::Thrown>;
+
+  /// The layer `id` of a file read as `content`: for the pool, as sort_marks
+  /// is.
+  [[nodiscard]] static Build make(view::LayerId id, view::HwmContent content,
+                                  const core::ErrorClasses& classes) noexcept;
+
+  [[nodiscard]] view::LayerId id() const noexcept { return data_->id; }
+  [[nodiscard]] const core::Shared<HwmData>& data() const& noexcept {
+    return data_;
+  }
+  [[nodiscard]] const core::Shared<HwmData>& data() const&& = delete;
+  /// The classes the user gave the layer: its setting. The payload is still in
+  /// the ones before while the pool sorts the marks.
+  [[nodiscard]] const core::ErrorClasses& classes() const& noexcept {
+    return classes_;
+  }
+  [[nodiscard]] const core::ErrorClasses& classes() const&& = delete;
+  /// What the map, the legend, the card and pick show: the marks as they were
+  /// last sorted, by payload().classes().
+  [[nodiscard]] const view::HwmPayload& payload() const& noexcept {
+    return *payload_;
+  }
+  [[nodiscard]] const view::HwmPayload& payload() const&& = delete;
+
+  void set_classes(const core::ErrorClasses& classes) noexcept {
+    classes_ = classes;
+  }
+  /// Shows `sorted`, of this layer's marks; whether it did: not when the layer
+  /// was given other classes since they were sorted.
+  [[nodiscard]] bool set_payload(const core::Shared<view::HwmPayload>& sorted);
+  /// The classes are again those of the payload.
+  void keep_payload_classes() noexcept { classes_ = payload_->classes(); }
+
+  /// Of the same marks in the same classes. The payload follows from both.
+  friend bool operator==(const HwmLayer& a, const HwmLayer& b) {
+    return a.data_ == b.data_ and a.classes_ == b.classes_;
+  }
+
+ private:
+  HwmLayer(const core::Shared<HwmData>& data,
+           const core::Shared<view::HwmPayload>& payload) noexcept
+      : data_{data}, classes_{payload->classes()}, payload_{payload} {}
+
+  core::Shared<HwmData> data_;
+  core::ErrorClasses classes_;
+  core::Shared<view::HwmPayload> payload_;
+};
+
+/// A mark, with its category and the layer it is of. The pointers are valid
+/// until the project's layers change.
+struct HwmAt {
+  const core::HighWaterMark* mark;
+  core::HwmCategory category;
+  const HwmLayer* layer;
 };
 
 /// One project layer in ProjectLayerListModel: what every layer has, and what
 /// its kind does.
 struct ProjectLayer {
-  /// Of stations, StationLayer::id.
+  /// StationLayer::id, or HwmLayer::id.
   view::LayerId id;
   /// The file's name at first ("gauges.imeds"); the user may give another.
   QString name;
   bool shown;
-  std::variant<StationLayer, MarkLayer> content;
+  std::variant<StationLayer, HwmLayer> content;
 };
 
 /// `layer`'s stations; null for a layer of marks.
 [[nodiscard]] const StationLayer* stations_of(const ProjectLayer& layer);
+
+/// `layer`'s marks; null for a layer of stations.
+[[nodiscard]] const HwmLayer* marks_of(const ProjectLayer& layer);
 
 /// Whether each of the layer's series is a predicted tide, as the file says or
 /// the user states. Such a line keeps its short dashes, so the layer has no

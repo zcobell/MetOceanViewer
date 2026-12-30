@@ -887,66 +887,74 @@ TEST_CASE("a refresh in vain keeps the data and says why",
 }
 
 TEST_CASE("Cancel ends a refresh whose data wait for their display",
-          "[app][details][refresh]") {
-  const GlobalPool pool{1};  // one display after the other
+          "[app][details][refresh][saved_answers]") {
+  GlobalPool pool{1};
   Rig rig{answer};
+  // Told of an outcome before `details` is, whose display so finds the pool's
+  // one thread taken.
+  bool hold = false;
+  const QObject context;
+  QObject::connect(&rig.fetch, &mov::app::SelectionFetch::outcome, &context,
+                   [&] {
+                     if (std::exchange(hold, false)) {
+                       pool.hold(1);
+                     }
+                   });
+  Details details{
+      {.selection = rig.selection, .query = rig.query, .display = rig.display},
+      rig.fetch,
+      {.catalogs = rig.layers, .projects = rig.projects, .answers = &rig.saved},
+      rig.time,
+      rig.time,
+      rig.time};
+  const auto settle = [&] {
+    return rig.settle() and
+           mov::test::drive_until(
+               [&] {
+                 return details.kind() != Details::Kind::Loading and
+                        not details.refreshing();
+               },
+               30s);
+  };
   rig.select(pensacola());
-  REQUIRE(rig.settle());
+  REQUIRE(settle());
   const bool saved = GENERATE(false, true);
   CAPTURE(saved);
   if (saved) {
     rig.saved.replace({mov::test::app::kept_by(rig)});
     rig.time.advance(0ms);
-    REQUIRE(rig.settle());
+    REQUIRE(settle());
   }
-  const auto fetched = [&rig] {
-    return std::get<FetchedArrival>(
-               std::get<Ready>(rig.details.state()).arrival)
+  const auto fetched = [&details] {
+    return std::get<FetchedArrival>(std::get<Ready>(details.state()).arrival)
         .fetched;
   };
   const core::Time came = fetched();
-  const QObject context;
-  QObject::connect(&rig.fetch, &mov::app::SelectionFetch::outcome, &context,
-                   [&rig] {
-                     CHECK(rig.details.refreshing());
-                     rig.details.cancel();
-                     CHECK_FALSE(rig.details.refreshing());
-                   });
+
   rig.time.advance(1h);
-  rig.details.refresh();
-  REQUIRE(rig.settle());
-  CHECK(fetched() == came);
-  CHECK(rig.details.notRefreshed().isEmpty());
-  CHECK(rig.details.refreshNote().isEmpty());
-  // Nor are the newer ones shown once their display is made.
+  hold = true;
+  details.refresh();
+  REQUIRE(mov::test::drive_until([&] { return pool.holding() == 1; }, 30s));
+  REQUIRE(not rig.fetch.loading());
+  CHECK(details.refreshing());
+  details.cancel();
+  CHECK_FALSE(details.refreshing());
+  CHECK(details.notRefreshed().isEmpty());
+  CHECK(details.refreshNote().isEmpty());
+  pool.release();
+  // The display of the newer ones is made before this one, and not shown.
   rig.display.chooseUnits(1);
   REQUIRE(mov::test::drive_until(
-      [&] { return rig.series_role(0, Role::UnitRole) == "ft"; }, 10s));
+      [&] { return std::get<Ready>(details.state()).inputs == rig.inputs(); },
+      10s));
   CHECK(fetched() == came);
-}
 
-TEST_CASE("after a refresh whose display was cancelled, no older answer comes",
-          "[app][details][refresh][saved_answers]") {
-  Rig rig{answer};
-  rig.select(pensacola());
-  REQUIRE(rig.settle());
-  rig.saved.replace({mov::test::app::kept_by(rig)});
-  rig.time.advance(0ms);
-  REQUIRE(rig.settle());
-  {
-    const QObject context;
-    QObject::connect(&rig.fetch, &mov::app::SelectionFetch::outcome, &context,
-                     [&rig] { rig.details.cancel(); });
-    rig.time.advance(1h);
-    rig.details.refresh();
-    REQUIRE(rig.settle());
-  }
-  // The network has answered since the session was saved.
+  // But they came: no saved answer follows them.
   rig.select(buoy());
-  REQUIRE(rig.settle());
+  REQUIRE(settle());
   rig.select(pensacola());
-  REQUIRE(rig.settle());
-  CHECK(rig.details.fetchAge() == "Updated just now");
+  REQUIRE(settle());
+  CHECK(fetched() == rig.time.now());
 }
 
 TEST_CASE("a refresh ends when another question can't be asked",
@@ -1073,7 +1081,7 @@ TEST_CASE("a selection change while the series are displayed drops them",
     const auto* ready = std::get_if<Ready>(&rig.details.state());
     mismatch =
         mismatch or (ready != nullptr and
-                     rig.selection.current() != station_of(ready->arrival));
+                     rig.selection.station() != station_of(ready->arrival));
   });
   rig.select(pensacola());
   // The pool's display finishes in this time; ManualTime does not move,
@@ -1171,7 +1179,7 @@ TEST_CASE("a project station's data, from its layer in memory",
   rig.projects.remove(0);
   rig.time.advance(0ms);
   CHECK(headers >= 1);
-  CHECK_FALSE(rig.selection.current().has_value());
+  CHECK_FALSE(rig.selection.station().has_value());
   CHECK(rig.details.kind() == Details::Kind::Empty);
 }
 

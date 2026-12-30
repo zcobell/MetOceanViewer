@@ -11,18 +11,24 @@
 
 namespace mov::view {
 
-/// The map's accessible description (docs/gui-design.md §5.6), what a
-/// screen reader says after "Map": how many stations the map draws in view
-/// ("1 station in view", "12 stations in view"; left out while `drawn` is
-/// unknown, before the first count) and the selected station's name
-/// ("Selected: Pensacola"; left out without a selection), joined by ". ".
-/// With `more` other stations on its marker, "Selected: Pensacola, 2 more
-/// stations here". Empty when both are left out.
+/// How many stations and high-water marks lie on the selected one, without it.
+struct MoreHere {
+  std::size_t stations = 0;
+  std::size_t marks = 0;
+};
+
+/// The map's accessible description, what a screen reader says after "Map": how
+/// many stations the map draws in view ("1 station in view", "12 stations in
+/// view"; left out while `drawn` is unknown, before the first count) and the
+/// name of what is selected ("Selected: Pensacola"; left out without a
+/// selection), joined by ". ". With others on its marker, "Selected: Pensacola,
+/// 2 more stations here". Empty when both are left out.
 [[nodiscard]] std::string map_description(
     std::optional<std::uint32_t> drawn,
-    std::optional<std::string_view> selected, std::size_t more = 0);
+    std::optional<std::string_view> selected, MoreHere more = {});
 
-/// "1 more station here", "35 more stations here".
-[[nodiscard]] std::string more_stations_here(std::size_t more);
+/// "1 more station here", "35 more marks here", and of both kinds "3 more
+/// here"; empty for none.
+[[nodiscard]] std::string more_here(MoreHere more);
 
 }  // namespace mov::view

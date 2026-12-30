@@ -31,6 +31,7 @@
 #include <vector>
 
 #include "control_checklist.hpp"
+#include "map_beside_details.hpp"
 #include "mov/app/add_data.hpp"
 #include "mov/app/first_run.hpp"
 #include "mov/app/message.hpp"
@@ -356,7 +357,7 @@ TEST_CASE("A dialog grows about its center as its scrim comes",
   CHECK(wait_until_nothing_leaves(clock, harness));
 }
 
-TEST_CASE("The drawer grows from its tab and folds back", "[ui][motion]") {
+TEST_CASE("The drawer grows from its button and folds back", "[ui][motion]") {
   const ScratchDir dir;
   ShellRig rig{dir.path()};
   QuickHarness& harness = rig.harness;
@@ -364,33 +365,41 @@ TEST_CASE("The drawer grows from its tab and folds back", "[ui][motion]") {
   let_move(harness);
   QQuickItem* const drawer = item_named(harness, "drawer");
   const QQuickItem* const panel = item_named(harness, "sidePanel");
-  const QQuickItem* const data =
-      container_item(*item_named(harness, "rail"), 0);
+  QQuickItem* const data = item_named(harness, "dataButton");
+  data->forceActiveFocus(Qt::TabFocusReason);
   const auto& layout = *rig.shell().property("mapLayout").value<QObject*>();
   const double closed = drawer->width();
-  const double open = token(harness, "railWidth").toDouble() +
-                      token(harness, "sidePanelWidth").toDouble();
+  const double open = token(harness, "sidePanelWidth").toDouble();
+  // Whole and inside the card in every frame, with the focus throughout.
+  const auto data_stays = [&] {
+    return data->isVisible() and data->opacity() == 1.0 and
+           data->hasActiveFocus() and
+           scene_rect(*drawer).contains(scene_rect(*data));
+  };
   mov::app::SidePanelState& state = *rig.state().sidePanel();
   state.setOpen(true);
   // Open at once for the focus and for what stands beside it.
   CHECK(panel->isVisible());
   CHECK(layout.property("drawerRight").toDouble() == drawer->x() + open);
-  CHECK(data->property("open").toBool());
+  CHECK(accessible_description(*data) == QStringLiteral("expanded"));
   CHECK(drawer->width() < open);
   // The page has its final size all along.
   CHECK(panel->width() == token(harness, "sidePanelWidth").toDouble());
 
   SECTION("open, the page is in its place") {
-    REQUIRE(clock.pass_until(
-        [&] { return drawer->width() == open and panel->opacity() == 1.0; }));
+    REQUIRE(clock.pass_until([&] {
+      CHECK(data_stays());
+      return drawer->width() == open and panel->opacity() == 1.0;
+    }));
     CHECK(drawer->y() + drawer->height() ==
-          rig.shell().property("height").toDouble() -
-              token(harness, "space4").toDouble());
-    CHECK(panel->x() == token(harness, "railWidth").toDouble());
+          layout.property("aboveControls").toDouble());
+    CHECK(panel->x() == 0.0);
     state.setOpen(false);
     CHECK(layout.property("drawerRight").toDouble() == drawer->x() + closed);
-    CHECK(clock.pass_until(
-        [&] { return drawer->width() == closed and not panel->isVisible(); }));
+    CHECK(clock.pass_until([&] {
+      CHECK(data_stays());
+      return drawer->width() == closed and not panel->isVisible();
+    }));
   }
 
   SECTION("a second click turns it round from where it is") {

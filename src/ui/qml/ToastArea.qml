@@ -24,8 +24,8 @@ import MetOceanViewer.Design
 // - Motion (docs/gui-design.md §6.7): a new Toast rises into its place, and
 //   those above it move up from where they were; one that leaves fades and
 //   sinks as a picture (Leaving), and those above it move down.
-// - Width: each Toast is capped at `maximumToastWidth` (decision 100; the
-//   Shell keeps it clear of the map's corner), its body wrapping.
+// - Width: each Toast is capped at `maximumToastWidth`, by which the Shell keeps
+//   it clear of Details, its body wrapping.
 Column {
     id: area
 
@@ -34,8 +34,6 @@ Column {
     property Item focusFallback: null
     // The widest a toast may be.
     property real maximumToastWidth: Number.POSITIVE_INFINITY
-    // The toasts on screen.
-    readonly property int count: toasts.count
 
     spacing: Tokens.space2
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
-#include "mov/view/mark_content.hpp"
+#include "mov/view/hwm_content.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -15,11 +15,11 @@
 
 namespace mov::view {
 
-MarkSummary summarize(const MarkContent& content) {
+HwmSummary summarize(const HwmContent& content) {
   const auto is_dry = [](const core::HighWaterMark& mark) {
     return std::holds_alternative<core::Dry>(mark.modeled);
   };
-  return MarkSummary{
+  return HwmSummary{
       .marks = content.marks.size(),
       .dry = static_cast<std::size_t>(
           std::ranges::count_if(content.marks, is_dry)),

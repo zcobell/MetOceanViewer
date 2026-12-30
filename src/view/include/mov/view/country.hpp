@@ -14,7 +14,7 @@
 
 #include "mov/core/overloaded.hpp"
 
-/// The countries the Data tab groups its networks by (docs/gui-design.md
+/// The countries the Data panel groups its networks by (docs/gui-design.md
 /// section 6.6, decision 113): each network sits under the country of the
 /// agency that runs it, or under International when several countries run
 /// it or it covers the globe.
@@ -58,13 +58,13 @@ struct International {
   friend constexpr bool operator==(International, International) = default;
 };
 
-/// Where a network sits in the Data tab.
+/// Where a network sits in the Data panel.
 using Country = std::variant<CountryCode, International>;
 
 /// The United States: every network v5.0 has.
 inline constexpr CountryCode united_states = *CountryCode::make("US");
 
-/// A country's name as the Data tab shows it.
+/// A country's name as the Data panel shows it.
 struct CountryInfo {
   CountryCode code;
   std::string_view name;
@@ -149,8 +149,8 @@ template <class NameOf>
 }  // namespace detail
 
 /// The order countries are listed in, everywhere: A to Z by name, then by
-/// code, International last. (The Data tab puts the home country before them.)
-/// A strict total order: only equal countries tie, so equal ones are
+/// code, International last. (The Data panel puts the home country before
+/// them.) A strict total order: only equal countries tie, so equal ones are
 /// neighbors in a sorted list, even where two codes share a name.
 [[nodiscard]] constexpr bool country_before(const Country& a,
                                             const Country& b) {

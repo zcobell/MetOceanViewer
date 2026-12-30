@@ -10,7 +10,7 @@
 #include "mov/view/country.hpp"
 
 /// The home country (decisions 113 and 122): the country the system says the
-/// user is in, first in the Data tab and the one whose networks a first run
+/// user is in, first in the Data panel and the one whose networks a first run
 /// shows.
 ///
 /// Which of QLocale's two answers holds it depends on the platform (Qt 6.11's

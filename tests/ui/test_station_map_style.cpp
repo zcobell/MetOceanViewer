@@ -164,7 +164,8 @@ TEST_CASE("StationMapStyle stacks the layers in view's draw order",
   }
 
   // One GeoJSON source per catalog provider, in network order, then the
-  // project layers', the compared stations', then the rings'.
+  // project layers', the high-water marks', the compared stations', then the
+  // rings'.
   std::vector<Layer> expected_sources;
   std::vector<std::string> expected_images;
   for (const mov::view::NetworkInfo& row : mov::view::network_table) {
@@ -183,6 +184,8 @@ TEST_CASE("StationMapStyle stacks the layers in view's draw order",
       {.id = std::string{mov::ui::project_style_ids.source},
        .type = "geojson"});
   expected_sources.push_back(
+      {.id = std::string{mov::ui::hwm_source_id}, .type = "geojson"});
+  expected_sources.push_back(
       {.id = std::string{mov::ui::compare_source_id}, .type = "geojson"});
   for (const mov::ui::Ring ring :
        {mov::ui::Ring::hover, mov::ui::Ring::selection}) {
@@ -197,8 +200,12 @@ TEST_CASE("StationMapStyle stacks the layers in view's draw order",
   // by its glyph layer, if it has one, then the project layers (above
   // every catalog layer, view::project_layer_rank, decision 108).
   std::vector<Layer> expected;
+  using mov::ui::HwmStyleLayer;
   std::vector<std::string> expected_filters{
-      std::string{mov::ui::project_style_ids.layer}};
+      std::string{mov::ui::project_fill_id},
+      std::string{mov::ui::project_style_ids.layer},
+      std::string{mov::ui::style_id(HwmStyleLayer::edge)},
+      std::string{mov::ui::style_id(HwmStyleLayer::disc)}};
   for (const mov::view::CatalogLayer layer :
        mov::view::every_catalog_layer | std::views::reverse) {
     const mov::ui::LayerStyleIds ids = mov::ui::style_ids(layer);
@@ -213,6 +220,14 @@ TEST_CASE("StationMapStyle stacks the layers in view's draw order",
     if (ids.glyph) {
       expected_filters.push_back("selected-" + ids.glyph->layer);
     }
+  }
+  // The high-water marks between them (hwm_layer_rank), over what fills the
+  // project stations' rings.
+  expected.push_back(
+      {.id = std::string{mov::ui::project_fill_id}, .type = "circle"});
+  for (const HwmStyleLayer layer : {HwmStyleLayer::edge, HwmStyleLayer::disc}) {
+    expected.push_back(
+        {.id = std::string{mov::ui::style_id(layer)}, .type = "circle"});
   }
   expected.push_back(
       {.id = std::string{mov::ui::project_style_ids.layer}, .type = "circle"});
@@ -420,7 +435,9 @@ TEST_CASE("StationMapStyle draws the marks for the ground they lie on",
     CHECK(paint(gauge, "circle-color") == light_fill);
     CHECK(paint(gauge, "circle-stroke-color") == white);
     CHECK(paint(prediction, "circle-color") == white);
-    CHECK(paint(mov::ui::project_style_ids.layer, "circle-color") == white);
+    // Under the marks: the rings themselves stay hollow.
+    CHECK(paint(mov::ui::project_fill_id, "circle-color") == white);
+    CHECK(paint(mov::ui::project_style_ids.layer, "circle-color") == hollow);
     CHECK(paint(selection, "circle-stroke-color") == light_ring);
     for (const Ring ring : {Ring::hover, Ring::selection}) {
       CHECK(halo_shown(ring));

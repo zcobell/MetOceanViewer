@@ -23,7 +23,7 @@ struct AddFile;
 /// are given (release), it is the first that needs options; without one, what
 /// the user should see first.
 ///
-/// The object for a kind of form (MarksOptions) reads form() and gives
+/// The object for a kind of form (HwmOptions) reads form() and gives
 /// change_form() the form with the user's entry: the file has the one copy.
 ///
 /// Registered for QML by ui as the uncreatable type `SelectedFile`. GUI thread.
@@ -59,6 +59,10 @@ class SelectedFile : public QObject {
   /// Its options are given: the next file that needs some takes its place.
   void release();
 
+  /// Names the file (AddFile::key); none when the list is empty.
+  [[nodiscard]] std::optional<std::uint64_t> key() const noexcept {
+    return key_;
+  }
   [[nodiscard]] int row() const;
   [[nodiscard]] QString name() const;
   [[nodiscard]] QString kind() const;

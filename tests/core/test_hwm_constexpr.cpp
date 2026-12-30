@@ -259,6 +259,44 @@ TEST_CASE("ErrorClasses::make rejects a break that does not rise",
                  std::unexpected{ClassBreaksError::not_strictly_increasing});
 }
 
+TEST_CASE("the first break that does not rise is named",
+          "[core][hwm][constexpr]") {
+  STATIC_REQUIRE(ErrorClasses::first_not_rising(metre_breaks) == std::nullopt);
+  constexpr std::array<Length, 7> fourth{
+      metres(-1.5), metres(-1.0), metres(0.0), metres(-0.5),
+      metres(0.5),  metres(1.0),  metres(0.9)};
+  STATIC_REQUIRE(ErrorClasses::first_not_rising(fourth) == std::size_t{3});
+  constexpr std::array<Length, 7> last{metres(-1.5), metres(-1.0), metres(-0.5),
+                                       metres(0.0),  metres(0.5),  metres(1.0),
+                                       metres(1.0)};
+  STATIC_REQUIRE(ErrorClasses::first_not_rising(last) == std::size_t{6});
+}
+
+TEST_CASE("the default classes of a file go by its unit",
+          "[core][hwm][constexpr]") {
+  using mov::core::MarkUnit;
+  STATIC_REQUIRE(ErrorClasses::defaults(MarkUnit::foot) ==
+                 ErrorClasses::feet_default());
+  STATIC_REQUIRE(ErrorClasses::defaults(MarkUnit::meter) ==
+                 ErrorClasses::meters_default());
+  STATIC_REQUIRE(mov::core::length_unit(MarkUnit::foot) ==
+                 mov::core::LengthUnit::foot);
+  STATIC_REQUIRE(mov::core::length_unit(MarkUnit::meter) ==
+                 mov::core::LengthUnit::meter);
+}
+
+TEST_CASE("the categories: dry, then the classes from the lowest",
+          "[core][hwm][constexpr]") {
+  using mov::core::class_index;
+  using mov::core::every_hwm_category;
+  STATIC_REQUIRE(class_index(HwmCategory::dry) == std::nullopt);
+  STATIC_REQUIRE(class_index(HwmCategory::bin0) == std::size_t{0});
+  STATIC_REQUIRE(class_index(HwmCategory::bin7) == std::size_t{7});
+  STATIC_REQUIRE(every_hwm_category.size() ==
+                 ErrorClasses::Breaks{}.size() + 2);
+  STATIC_REQUIRE(std::ranges::is_sorted(every_hwm_category));
+}
+
 TEST_CASE("classify: a dry mark is dry whatever the classes",
           "[core][hwm][constexpr]") {
   STATIC_REQUIRE(classify(mark_m(1.0, -99999.0),

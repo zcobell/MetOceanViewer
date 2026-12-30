@@ -14,13 +14,13 @@
 ///
 /// There are three rules of "the same place", each for a question of its own:
 ///
-/// | Rule | Measure | Question |
-/// |---|---|---|
-/// | at_one_place (here) | 100 m, on the ground | Which stations are of one
-/// site? Details' "Also here". | | position_key (project_payload.hpp) | about 1
-/// m | Which rings of project layers are drawn around each other? | |
-/// stations_here (pick.hpp) | pixels, at the map's zoom | Which markers cover
-/// each other, so that a click could mean any? |
+/// - at_one_place (here), 100 m on the ground: which stations are of one site?
+///   For Details' "Also here".
+/// - position_key (project_payload.hpp), about 1 m: which rings of project
+///   layers are drawn around each other?
+/// - markers_here (pick.hpp), pixels at the map's zoom: which markers cover
+/// each
+///   other, so that a click could mean any?
 namespace mov::view {
 
 /// Stations as near as this stand at one place.

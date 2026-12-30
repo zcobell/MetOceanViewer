@@ -6,9 +6,8 @@ import QtLocation
 import QtPositioning
 import MetOceanViewer.Design
 
-// The stations that lie on each other, listed over the map while the user picks
-// one (docs/gui-design.md §5.5, decision 161): AppState.stationsHere is open or
-// not, and this shows its list, under the selected station's label. It fills the
+// The stations and high-water marks that lie on each other, listed over the map
+// while the user picks one: AppState.stationsHere is open or not, and this shows its list, under the selected station's label. It fills the
 // map, so its places are the map's.
 //
 // Closed by itself, by Escape or a press outside, the list says so to
@@ -25,15 +24,16 @@ Item {
     // Has the map's keys: the focus goes back there.
     required property Item mapItem
 
-    // The part of the map for the list: between the drawer, or the rail where
-    // the open panel leaves too little, and the open card.
+    // The part of the map for the list: between the drawer, or the closed one's
+    // place where the open one leaves too little, and the open card; and above
+    // the map's buttons, which the list would otherwise cover.
     readonly property rect room: {
         const layout = view.mapLayout;
         const right = (layout.detailsOpen ? layout.detailsX : layout.windowWidth) - Tokens.space2;
         const roomy = right - layout.drawerRight - Tokens.space2 >= Tokens.stationListWidth;
-        const left = (roomy ? layout.drawerRight : layout.railRight) + Tokens.space2;
+        const left = (roomy ? layout.drawerRight : layout.closedDrawerRight) + Tokens.space2;
         const top = layout.topRowBottom + Tokens.space2;
-        return Qt.rect(left, top, Math.max(0, right - left), Math.max(0, layout.windowHeight - layout.bottomInset - Tokens.space2 - top));
+        return Qt.rect(left, top, Math.max(0, right - left), Math.max(0, layout.aboveControls - top));
     }
 
     function show() {
@@ -98,8 +98,8 @@ Item {
 
             objectName: "stationsHereList"
             rows: view.here.rows
-            heading: qsTr("%1 stations here").arg(view.here.rows.count)
-            zoomText: view.here.zoomParts ? qsTr("Zoom in to these %1 stations").arg(view.here.rows.count) : ""
+            heading: view.here.heading
+            zoomText: view.here.zoomText
             roomHeight: list.goesUp ? list.above : list.below
             width: Math.min(Tokens.stationListWidth, view.room.width)
             x: Math.max(view.room.x, Math.min(anchor.x, view.room.x + view.room.width - list.width)) - anchor.x

@@ -115,6 +115,7 @@ mov_add_test(
         test_check_box.cpp
         test_chip.cpp
         test_choice_list.cpp
+        test_data_button.cpp
         test_date_field.cpp
         test_details_panel.cpp
         test_dialog_frame.cpp
@@ -131,6 +132,7 @@ mov_add_test(
         test_picker_field.cpp
         test_popover.cpp
         test_progress_bar.cpp
+        test_marks.cpp
         test_project_menu.cpp
         test_scroll_mark.cpp
         test_query_bar.cpp

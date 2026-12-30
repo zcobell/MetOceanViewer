@@ -14,7 +14,7 @@
 #include "mov/view/country.hpp"
 #include "mov/view/state_key.hpp"
 
-/// Which of the Data tab's groups are open (docs/gui-design.md section
+/// Which of the Data panel's groups are open (docs/gui-design.md section
 /// 6.6, decision 113): the open state the user gave a country's or a
 /// network's row, remembered per user (`state/networkGroups`, section
 /// 4.10). Apart from network_tree.hpp so the settings need not see the

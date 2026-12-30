@@ -23,7 +23,7 @@
 #include "mov/view/group_states.hpp"
 #include "mov/view/network_table.hpp"
 
-/// The Data tab's "Observation networks" as a tree (docs/gui-design.md
+/// The Data panel's "Observation networks" as a tree (docs/gui-design.md
 /// section 6.6, decision 113): country › network › type, each country and
 /// network a group the user opens and closes, with a filter over the names.
 /// Pure: NetworkTree holds the tree's shape, and its rows() are the rows
@@ -63,7 +63,7 @@ struct TreeNetwork {
   std::string_view token;
   std::string_view name;
   Country country;
-  /// Its place among its country's networks in the Data tab: lower first
+  /// Its place among its country's networks in the Data panel: lower first
   /// (NetworkInfo::display_rank).
   std::size_t display_rank;
   std::vector<TreeType> types;
@@ -207,7 +207,7 @@ struct FilterSummary {
   friend bool operator==(const FilterSummary&, const FilterSummary&) = default;
 };
 
-/// The shape of the Data tab's network tree: every node in the order the
+/// The shape of the Data panel's network tree: every node in the order the
 /// rows show them, with its depth, its parent and the types under it.
 ///
 /// The order (decision 113): the country level exists only once the

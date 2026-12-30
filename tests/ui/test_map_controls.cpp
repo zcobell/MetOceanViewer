@@ -4,15 +4,16 @@
 // The map's controls and scale bar (src/ui/qml/MapControls.qml,
 // ScaleBar.qml; docs/gui-design.md §5.6) on the composition's AppState,
 // without the map: the basemap picker's rows, what each button asks of
-// Main.qml, the zoom buttons at the map's limits, the column's width
-// (Tokens.mapControlsWidth), and the scale bar showing MapScale. The map's
-// keys and Reset on a real map are in test_map_keys.cpp (label gui).
+// Main.qml, the zoom buttons at the map's limits, the row, and the scale bar
+// showing MapScale. The map's keys, Reset on a real map and the row under the
+// drawer are in test_map_keys.cpp (label gui).
 
 #include <QList>
 #include <QObject>
 #include <QPointF>
 #include <QQuickItem>
 #include <QRectF>
+#include <QSizeF>
 #include <QString>
 #include <QStringList>
 #include <QVariant>
@@ -21,8 +22,10 @@
 #include <catch2/catch_test_macros.hpp>
 #include <filesystem>
 #include <ranges>
+#include <utility>
 
 #include "control_checklist.hpp"
+#include "map_beside_details.hpp"
 #include "mov/app/app_services.hpp"
 #include "mov/app/app_state.hpp"
 #include "mov/app/display_setting.hpp"
@@ -52,18 +55,15 @@ Item {
     property int zoomIns: 0
     property int zoomOuts: 0
     property alias canZoomIn: controls.canZoomIn
-    property alias controlsFit: controls.visible
-    property alias barHasPlace: bar.hasPlace
     width: 800
     height: 600
     MapControls {
         id: controls
         objectName: "mapControls"
-        anchors.right: parent.right
+        anchors.left: parent.left
         anchors.bottom: parent.bottom
         anchors.margins: Tokens.space4
         mapSettings: root.appState.mapSettings
-        focusFallback: map
         onResetRequested: root.resets += 1
         onZoomInRequested: root.zoomIns += 1
         onZoomOutRequested: root.zoomOuts += 1
@@ -71,13 +71,9 @@ Item {
     ScaleBar {
         id: bar
         objectName: "scaleBar"
-        anchors.right: controls.left
-        anchors.bottom: controls.bottom
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
         mapScale: root.appState.mapScale
-    }
-    Item {
-        id: map
-        objectName: "map"
     }
 }
 )";
@@ -144,8 +140,28 @@ TEST_CASE("A second click on its button closes the basemap picker",
   ControlsRig rig{dir.path()};
   check_clicks_toggle(rig.harness, *item_named(rig.harness, "basemapButton"),
                       *popup_named(rig.harness, "basemapMenu"));
-  check_popup_gap(rig.harness, *item_named(rig.harness, "basemapButton"),
-                  *popup_named(rig.harness, "basemapMenu"));
+}
+
+// The least window is as high as this one: all its rows show, above the row of
+// buttons and in line with it.
+TEST_CASE("The style menu opens above the controls, whole in the least window",
+          "[ui][map_controls]") {
+  const ScratchDir dir;
+  ControlsRig rig{dir.path()};
+  REQUIRE(rig.harness.window().height() ==
+          token(rig.harness, "windowMinimumHeight").toInt());
+  QObject& menu = open_picker(rig);
+  const QQuickItem* const controls = item_named(rig.harness, "mapControls");
+  check_popup_gap(rig.harness, *controls, menu);
+  const QRectF face = scene_rect(*face_of(menu));
+  CHECK(face.bottom() < scene_rect(*controls).top());
+  CHECK(face.left() == scene_rect(*controls).left());
+  CHECK(face.top() >= 0);
+  for (const QQuickItem* const row : container_items(menu)) {
+    CHECK(face.contains(scene_rect(*row)));
+  }
+  // The toasts leave it this much (MapLayout).
+  CHECK(face.right() < token(rig.harness, "toastSideRoom").toDouble());
 }
 
 TEST_CASE("The style menu lists the theme's and every style, Labels under its",
@@ -212,7 +228,7 @@ TEST_CASE("The style menu stays open on a pick, and checks the one picked",
   CHECK(opened());
 
   SECTION("a press beside it closes it") {
-    rig.harness.press(QPointF{5, 5});
+    rig.harness.press(QPointF{795, 5});
     CHECK(wait_until_closed(menu));
   }
   SECTION("its button closes it") {
@@ -351,22 +367,22 @@ TEST_CASE("Reset and the zoom buttons ask the map", "[ui][map_controls]") {
   CHECK(rig.counter("zoomIns") == 2);
 }
 
-TEST_CASE("The controls' column is Tokens.mapControlsWidth wide",
-          "[ui][map_controls]") {
+// 16 px from the left, 42 px high, a line between the styles and what moves the
+// map.
+TEST_CASE("The controls are one row, in order", "[ui][map_controls]") {
   const ScratchDir dir;
   ControlsRig rig{dir.path()};
-  const double width = token(rig.harness, "mapControlsWidth").toDouble();
-  const QQuickItem* const controls = item_named(rig.harness, "mapControls");
-  CHECK(controls->width() == width);
-  // Each button sits inside the column.
-  for (const char* const name :
-       {"basemapButton", "resetViewButton", "zoomInButton", "zoomOutButton"}) {
+  const QRectF row = scene_rect(*item_named(rig.harness, "mapControls"));
+  CHECK(row.size() == QSizeF{153, 42});
+  CHECK(row.height() == token(rig.harness, "mapControlsHeight").toDouble());
+  double at = 20;
+  for (const auto& [name, after] :
+       {std::pair{"basemapButton", 9.0}, std::pair{"resetViewButton", 0.0},
+        std::pair{"zoomInButton", 0.0}, std::pair{"zoomOutButton", 0.0}}) {
     INFO(name);
-    const QQuickItem* const button = item_named(rig.harness, name);
-    const QRectF box = button->mapRectToItem(
-        controls, QRectF{0, 0, button->width(), button->height()});
-    CHECK(box.left() >= 0.0);
-    CHECK(box.right() <= width);
+    CHECK(scene_rect(*item_named(rig.harness, name)) ==
+          QRectF{at, row.top() + 4, 34, 34});
+    at += 34 + after;
   }
 }
 
@@ -391,61 +407,4 @@ TEST_CASE("The scale bar shows MapScale's distance and length",
   rig.root.state().displaySetting()->chooseUnits(1);
   CHECK(item_named(rig.harness, "scaleLabel")->property("text").toString() ==
         QStringLiteral("200 mi"));
-}
-
-// docs/chart-design.md §7.1: with no room beside the Details card the
-// column hides, whatever it was doing.
-TEST_CASE("The controls hide: the focus goes to the map, the menu closes",
-          "[ui][map_controls]") {
-  const ScratchDir dir;
-  ControlsRig rig{dir.path()};
-  QuickHarness& harness = rig.harness;
-  QObject& root = harness.root();
-
-  SECTION("with the focus on a button") {
-    QQuickItem* const zoom = item_named(harness, "zoomInButton");
-    zoom->forceActiveFocus(Qt::TabFocusReason);
-    REQUIRE(zoom->hasActiveFocus());
-    REQUIRE(root.setProperty("controlsFit", false));
-    CHECK(item_named(harness, "map")->hasActiveFocus());
-    // Shown again, they do not take it back.
-    REQUIRE(root.setProperty("controlsFit", true));
-    CHECK(item_named(harness, "map")->hasActiveFocus());
-  }
-  SECTION("with the basemap menu open") {
-    const QObject& menu = open_picker(rig);
-    REQUIRE(root.setProperty("controlsFit", false));
-    CHECK(wait_until_closed(menu));
-    CHECK(item_named(harness, "map")->hasActiveFocus());
-  }
-  SECTION("with the basemap menu open from the keyboard") {
-    QQuickItem* const button = item_named(harness, "basemapButton");
-    button->forceActiveFocus(Qt::TabFocusReason);
-    harness.press_key(Qt::Key_Space);
-    QObject* const menu = popup_named(harness, "basemapMenu");
-    REQUIRE(wait_until_opened(*menu));
-    REQUIRE_FALSE(button->hasActiveFocus());
-    REQUIRE(root.setProperty("controlsFit", false));
-    CHECK(wait_until_closed(*menu));
-    CHECK(item_named(harness, "map")->hasActiveFocus());
-  }
-  SECTION("with the focus elsewhere: it stays") {
-    QQuickItem* const map = item_named(harness, "map");
-    map->forceActiveFocus();
-    REQUIRE(root.setProperty("controlsFit", false));
-    CHECK(map->hasActiveFocus());
-  }
-}
-
-TEST_CASE("The scale bar hides where it has no place", "[ui][map_controls]") {
-  const ScratchDir dir;
-  ControlsRig rig{dir.path()};
-  const QQuickItem* const bar = item_named(rig.harness, "scaleBar");
-  rig.root.state().mapScale()->measure(378'403.36,
-                                       bar->property("room").toInt());
-  REQUIRE(bar->isVisible());
-  REQUIRE(rig.harness.root().setProperty("barHasPlace", false));
-  CHECK_FALSE(bar->isVisible());
-  REQUIRE(rig.harness.root().setProperty("barHasPlace", true));
-  CHECK(bar->isVisible());
 }

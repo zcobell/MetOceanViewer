@@ -5,7 +5,7 @@ import QtQuick
 import MetOceanViewer.Design
 
 // Placeholder About box, a house dialog: its title and Close button are in
-// DialogFrame's header. The version comes from project(VERSION) through
+// DialogFrame's header. The version is mov::core::version(), through
 // QCoreApplication::applicationVersion (mov::ui::set_application_metadata),
 // which QtQuick exposes as Application.version.
 DialogFrame {

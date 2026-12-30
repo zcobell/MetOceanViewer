@@ -21,14 +21,17 @@
 #include "mov/view/station_settings.hpp"
 
 /// The words for a project layer's settings (docs/phase6-design.md §2.1), in
-/// the Data tab, the layer's menu, its dialogs and the chart's legend. Heights
-/// are in the display units, everything else in the series' own.
+/// the Data panel, the layer's menu, its dialogs and the chart's legend.
+/// Heights are in the display units, everything else in the series' own.
 namespace mov::app::layer_words {
 
 /// `value` with three decimals at most and none that is 0: "0.12". A smaller
 /// one keeps its first two digits.
 [[nodiscard]] QString amount(const QLocale& locale, double value);
-/// The same with its sign, "+0.12", and the unit's symbol, if any: "+0.12 m".
+/// `amount`, which has no sign, below zero: with U+2212, as wide as a plus and
+/// told from a hyphen, whatever the locale's sign is.
+[[nodiscard]] QString below_zero(const QString& amount);
+/// amount() with its sign, "+0.12", and the unit's symbol, if any: "+0.12 m".
 [[nodiscard]] QString signed_amount(const QLocale& locale, double value,
                                     const std::optional<core::Unit>& unit);
 

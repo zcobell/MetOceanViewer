@@ -443,7 +443,7 @@ void ComparePanel::tell_candidate() {
 }
 
 std::optional<Candidate> ComparePanel::candidate() const {
-  const std::optional<view::StationRef>& selected = selection_->current();
+  const std::optional<view::StationRef> selected = selection_->station();
   if (not comparing_ or not selected) {
     return std::nullopt;
   }

@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+import QtQuick
+import QtQuick.Layouts
+import MetOceanViewer.Design
+
+// The selected high-water mark in the Details card's header: a badge in the
+// color of its class, which mark of which file it is, and its position.
+CardHeading {
+    id: heading
+
+    required property HwmCard mark
+
+    badgeColor: Tokens.hwmColor(heading.mark.hwmClass)
+    badgeGlyph: Icons.water_drop
+    overline: qsTr("High-water mark")
+    title: heading.mark.title
+
+    NumberLabel {
+        Layout.fillWidth: true
+        text: heading.mark.position
+        color: Tokens.textSecondary
+        font.pixelSize: Tokens.labelSize
+    }
+}

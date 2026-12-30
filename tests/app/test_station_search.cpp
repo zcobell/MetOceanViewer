@@ -216,7 +216,7 @@ TEST_CASE("choosing a row selects the station and flies to it",
       [&](const mov::app::GeoPoint& to) { flights.push_back(to); });
   rig.search.setText(QStringLiteral("dauphin"));
   rig.search.choose(0);
-  CHECK(rig.map.selection.current() == ref<Coops>("8735180"));
+  CHECK(rig.map.selection.station() == ref<Coops>("8735180"));
   CHECK(flights.size() == 1);
   // The chosen station is now the first recent (the empty field's list).
   rig.search.setText(QString{});
@@ -238,7 +238,7 @@ TEST_CASE("a station chosen again goes to the front of the recents",
   SearchRig rig;
   rig.search.setText(QStringLiteral("pensacola"));
   rig.search.choose(0);
-  REQUIRE(rig.map.selection.current() == ref<Coops>("8729840"));
+  REQUIRE(rig.map.selection.station() == ref<Coops>("8729840"));
   // The list as another selection left it: Pensacola, still selected, is
   // second.
   rig.settings.update([](view::UserSettings& settings) {

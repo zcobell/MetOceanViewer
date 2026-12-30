@@ -8,18 +8,19 @@ import QtQuick.Templates as T
 import MetOceanViewer.Design
 import "chart"
 
-// A popover with a few stations to choose one of (docs/gui-design.md §5.5,
-// decision 161), one row each: its disc, its name, what it is, its letter if it
-// is compared, and a check if it is the selected one. Under them, where
+// A popover with a few stations and high-water marks to choose one of, one row
+// each: its disc, its name, what it is, its letter if it is compared, and a check
+// if it is the selected one. Under them, where
 // `zoomText` says so, a row that zooms the map in.
 //
 //     StationChoiceList {
 //         rows: stationsHere.rows
-//         heading: qsTr("%1 stations here").arg(stationsHere.rows.count)
+//         heading: stationsHere.heading
 //         onChosen: row => stationsHere.choose(row)
 //     }
 //
-// A click on a row or Enter chooses it, with Shift compares it; the popover
+// A click on a row or Enter chooses it, with Shift compares it, if it is a
+// station; the popover
 // stays open until whoever shows it closes it. Up, Down, Home and End move, and
 // Escape closes. Its user places it and gives it `roomHeight`, the most height
 // it may have there: at most Tokens.stationListRows rows show, the rest scroll.
@@ -161,6 +162,8 @@ Popover {
                 required property string name
                 required property string source
                 required property layerColor layerColor
+                required property bool isMark
+                required property hwmClass hwmClass
                 required property string detail
                 required property bool selected
                 required property chartColor mark
@@ -203,12 +206,25 @@ Popover {
                 }
 
                 contentItem: Item {
-                    StationDisc {
+                    // As the map draws it; the names begin in one line.
+                    Item {
                         id: disc
 
                         anchors.verticalCenter: parent.verticalCenter
-                        source: option.source
-                        layerColor: option.layerColor
+                        width: Tokens.stationDiscSize
+                        height: Tokens.stationDiscSize
+
+                        StationDisc {
+                            visible: !option.isMark
+                            source: option.source
+                            layerColor: option.layerColor
+                        }
+                        HwmSwatch {
+                            objectName: "markSwatch"
+                            anchors.centerIn: parent
+                            visible: option.isMark
+                            hwmClass: option.hwmClass
+                        }
                     }
                     Column {
                         anchors.left: disc.right
@@ -331,7 +347,7 @@ Popover {
             width: parent.width
             leftPadding: Tokens.space2
             topPadding: Tokens.space2
-            text: qsTr("↑ ↓ move · Enter select · Shift Enter compare · Esc close")
+            text: control.rows.anyStation ? qsTr("↑ ↓ move · Enter select · Shift Enter compare · Esc close") : qsTr("↑ ↓ move · Enter select · Esc close")
             color: Tokens.textTertiary
             font.pixelSize: Tokens.captionSize
             Accessible.ignored: true

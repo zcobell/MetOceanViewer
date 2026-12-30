@@ -6,11 +6,10 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import MetOceanViewer.Design
 
-// The menu of a project layer's row (docs/gui-design.md §6.6,
-// docs/phase6-design.md §2.1): its name, and for a layer of stations its color,
-// how its lines are drawn, what it is used as, its units and datum and its
-// shift; then Zoom to and Remove. Color, line style and use change at once; the
-// rest asks its owner for a dialog.
+// The menu of the row of a layer of stations: its name, its color, how its lines
+// are drawn, what it is used as, its units and datum and its shift; then Zoom to
+// and Remove. Color, line style and use change at once; the rest asks its owner
+// for a dialog. High-water marks have HwmMenu.
 Menu {
     id: menu
 
@@ -20,16 +19,17 @@ Menu {
     required property int lineStyle
     required property bool onlyPredictions
     required property bool canZoom
-    required property bool hasStations
     required property bool isModel
     required property string shift
     required property ProjectLayerListModel layers
 
-    // The dialogs that the menu asks its owner for (Shell opens them).
+    // The dialogs that a layer's menu asks its owner for (Shell opens them);
+    // Classes is HwmMenu's.
     enum Dialog {
         Rename,
         Units,
-        Shift
+        Shift,
+        Classes
     }
 
     // One of Dialog is wanted for the layer.
@@ -48,7 +48,6 @@ Menu {
         objectName: "colorMenu"
         title: qsTr("Color")
         glyph: Icons.palette
-        enabled: menu.hasStations
         colors: Tokens.projectPalette
         names: Tokens.projectColorNames
         chosen: menu.layerColor.slot
@@ -103,8 +102,8 @@ Menu {
         glyph: Icons.line_style
         // A prediction's dash says what it is, so no style changes it.
         detail: menu.onlyPredictions ? qsTr("Predictions keep their short dashes") : ""
-        hint: menu.hasStations && !menu.onlyPredictions ? lineStyles.names[menu.lineStyle] : ""
-        enabled: menu.hasStations && !menu.onlyPredictions
+        hint: !menu.onlyPredictions ? lineStyles.names[menu.lineStyle] : ""
+        enabled: !menu.onlyPredictions
 
         StyleRow {
             objectName: "solidLine"
@@ -132,8 +131,7 @@ Menu {
         objectName: "useMenu"
         title: qsTr("Use as")
         glyph: Icons.show_chart
-        hint: !menu.hasStations ? "" : menu.isModel ? qsTr("Model") : qsTr("Observations")
-        enabled: menu.hasStations
+        hint: menu.isModel ? qsTr("Model") : qsTr("Observations")
 
         MenuRow {
             id: model
@@ -170,7 +168,6 @@ Menu {
         objectName: "units"
         glyph: Icons.straighten
         text: qsTr("Units and datum…")
-        enabled: menu.hasStations
         onTriggered: menu.dialogRequested(ProjectMenu.Units)
     }
     MenuRow {
@@ -178,7 +175,6 @@ Menu {
         glyph: Icons.swap_vert
         text: qsTr("Shift…")
         shortcutHint: menu.shift
-        enabled: menu.hasStations
         onTriggered: menu.dialogRequested(ProjectMenu.Shift)
     }
     MenuSeparator {}

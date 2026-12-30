@@ -5,7 +5,7 @@
 # tools/subset_icons.py reads this file: it downloads and verifies
 # [material-symbols-rounded] to make the icon subset; every run verifies the
 # vendored Inter files and license text against [inter], and
-# --verify-upstream (weekly in CI) Inter's release archive.
+# --verify-upstream (manual runs of package.yml) Inter's release archive.
 
 [inter]
 version = 4.1

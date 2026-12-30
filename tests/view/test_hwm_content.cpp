@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
-// view::summarize of high-water marks (mov/view/mark_content.hpp).
+// view::summarize of high-water marks (mov/view/hwm_content.hpp).
 
 #include <catch2/catch_test_macros.hpp>
 #include <optional>
@@ -11,7 +11,7 @@
 #include "mov/core/sample.hpp"
 #include "mov/core/units.hpp"
 #include "mov/test/must.hpp"
-#include "mov/view/mark_content.hpp"
+#include "mov/view/hwm_content.hpp"
 #include "mov/view/project_summary.hpp"
 
 namespace core = mov::core;
@@ -35,11 +35,12 @@ TEST_CASE("a file of marks is told by their number, the dry ones and the box",
           "[view][marks]") {
   const core::Wet wet{.elevation =
                           core::Length::in(2, core::LengthUnit::meter)};
-  const view::MarkContent content{
+  const view::HwmContent content{
+      .file = "gustav.csv",
       .marks = {mark(30, -88, wet), mark(29, -87, core::Dry{}),
                 mark(29.5, -89, wet)},
-      .unit = core::LengthUnit::foot};
-  const view::MarkSummary summary = view::summarize(content);
+      .unit = core::MarkUnit::foot};
+  const view::HwmSummary summary = view::summarize(content);
   CHECK(summary.marks == 3);
   CHECK(summary.dry == 1);
   const view::GeoBounds box = mov::test::must(summary.bounds);
@@ -50,7 +51,7 @@ TEST_CASE("a file of marks is told by their number, the dry ones and the box",
 }
 
 TEST_CASE("a file without a mark has no box", "[view][marks]") {
-  CHECK(view::summarize(
-            view::MarkContent{.marks = {}, .unit = core::LengthUnit::foot}) ==
-        view::MarkSummary{.marks = 0, .dry = 0, .bounds = std::nullopt});
+  CHECK(view::summarize(view::HwmContent{
+            .file = {}, .marks = {}, .unit = core::MarkUnit::foot}) ==
+        view::HwmSummary{.marks = 0, .dry = 0, .bounds = std::nullopt});
 }

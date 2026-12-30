@@ -9,6 +9,7 @@
 #include <optional>
 #include <utility>
 #include <variant>
+#include <vector>
 
 #include "mov/core/datum.hpp"
 #include "mov/core/geo.hpp"
@@ -26,8 +27,10 @@
 #include "mov/io/projection.hpp"
 #include "mov/test/must.hpp"
 #include "mov/view/add_form.hpp"
+#include "mov/view/class_limits.hpp"
 #include "mov/view/run_answers.hpp"
 #include "mov/view/run_form.hpp"
+#include "mov/view/settings.hpp"
 
 namespace view = mov::view;
 namespace core = mov::core;
@@ -35,24 +38,39 @@ using mov::io::FileType;
 
 TEST_CASE("marks are asked for in the unit the user reads heights in",
           "[view][add_form]") {
-  CHECK(view::marks_form(core::UnitSystem::metric).unit ==
-        core::LengthUnit::meter);
-  CHECK(view::marks_form(core::UnitSystem::english).unit ==
-        core::LengthUnit::foot);
+  const view::HwmClassDefaults none;
+  const view::HwmForm metric = hwm_form(core::UnitSystem::metric, none);
+  CHECK(metric.limits == view::limits_of(core::ErrorClasses::meters_default(),
+                                         core::MarkUnit::meter));
+  const view::HwmForm english = hwm_form(core::UnitSystem::english, none);
+  CHECK(english.limits == view::limits_of(core::ErrorClasses::feet_default(),
+                                          core::MarkUnit::foot));
 }
 
-TEST_CASE("a form of marks is complete, its classes the unit's",
+TEST_CASE("marks start with the user's classes for new layers in their unit",
           "[view][add_form]") {
-  CHECK(view::state_of(view::MarksForm{core::LengthUnit::foot}) ==
-        view::FormState::complete);
-  CHECK(view::plan_of(view::MarksForm{core::LengthUnit::foot}) ==
+  view::HwmClassDefaults kept;
+  // Another set than the metres' own, for files in metres only.
+  kept.set(core::MarkUnit::meter, core::ErrorClasses::feet_default());
+  CHECK(view::classes_of(hwm_form(core::UnitSystem::metric, kept).limits) ==
+        core::ErrorClasses::feet_default());
+  kept.set(core::MarkUnit::foot, core::ErrorClasses::meters_default());
+  CHECK(view::classes_of(hwm_form(core::UnitSystem::english, kept).limits) ==
+        core::ErrorClasses::meters_default());
+}
+
+TEST_CASE("a form of marks is complete unless a limit cannot be right",
+          "[view][add_form]") {
+  view::HwmForm form = hwm_form(core::MarkUnit::foot, view::HwmClassDefaults{});
+  CHECK(view::state_of(form) == view::FormState::complete);
+  CHECK(view::plan_of(form) ==
         view::LayerPlan{
-            view::MarksPlan{.unit = core::LengthUnit::foot,
-                            .classes = core::ErrorClasses::feet_default()}});
-  CHECK(view::plan_of(view::MarksForm{core::LengthUnit::meter}) ==
-        view::LayerPlan{
-            view::MarksPlan{.unit = core::LengthUnit::meter,
-                            .classes = core::ErrorClasses::meters_default()}});
+            view::HwmPlan{.unit = core::MarkUnit::foot,
+                          .classes = core::ErrorClasses::feet_default()}});
+  form.limits.limits[2] =
+      view::TypedLimit{.text = "low", .number = std::nullopt};
+  CHECK(view::state_of(form) == view::FormState::wrong);
+  CHECK_FALSE(view::plan_of(form));
 }
 
 TEST_CASE("only the plans of netCDF files are read on its queue",
@@ -60,8 +78,8 @@ TEST_CASE("only the plans of netCDF files are read on its queue",
   CHECK(view::reads_netcdf(view::AsDetected{FileType::station_netcdf}));
   CHECK_FALSE(view::reads_netcdf(view::AsDetected{FileType::imeds}));
   CHECK_FALSE(view::reads_netcdf(
-      view::MarksPlan{.unit = core::LengthUnit::foot,
-                      .classes = core::ErrorClasses::feet_default()}));
+      view::HwmPlan{.unit = core::MarkUnit::foot,
+                    .classes = core::ErrorClasses::feet_default()}));
 }
 
 // ---- Outputs of ADCIRC ----
@@ -199,6 +217,7 @@ TEST_CASE("a layer states the datum that was answered", "[view][add_form]") {
 
 TEST_CASE("marks never go unseen: their unit is the user's",
           "[view][add_form]") {
-  CHECK_FALSE(view::may_go_unseen(view::MarksForm{core::LengthUnit::foot}));
+  CHECK_FALSE(view::may_go_unseen(
+      hwm_form(core::UnitSystem::english, view::HwmClassDefaults{})));
   CHECK(view::may_go_unseen(answered(ascii(AdcircKind::elevation))));
 }

@@ -20,6 +20,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
 #include <cstddef>
+#include <numeric>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -73,6 +74,61 @@ double contrast(const QColor& a, const QColor& b) {
   const double la = luminance(a);
   const double lb = luminance(b);
   return (std::max(la, lb) + 0.05) / (std::min(la, lb) + 0.05);
+}
+
+// ---- OKLab (https://bottosson.github.io/posts/oklab/) as someone sees -----
+
+using Rgb = std::array<double, 3>;
+using Matrix = std::array<Rgb, 3>;
+
+/// A sight, as a matrix over linear sRGB: of the two common forms of red-green
+/// color blindness the full ones (Machado, Oliveira and Fernandes 2009,
+/// severity 1).
+struct Sight {
+  const char* name = "";
+  Matrix seen{};
+};
+constexpr std::array sights{
+    Sight{.name = "usual", .seen = {{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}}},
+    Sight{.name = "protanopia",
+          .seen = {{{0.152286, 1.052583, -0.204868},
+                    {0.114503, 0.786281, 0.099216},
+                    {-0.003882, -0.048116, 1.051998}}}},
+    Sight{.name = "deuteranopia",
+          .seen = {{{0.367322, 0.860646, -0.227968},
+                    {0.280085, 0.672501, 0.047413},
+                    {-0.011820, 0.042940, 0.968881}}}}};
+
+Rgb times(const Matrix& matrix, const Rgb& v) {
+  const auto row = [&v](const Rgb& of) {
+    return std::inner_product(of.begin(), of.end(), v.begin(), 0.0);
+  };
+  return {row(matrix[0]), row(matrix[1]), row(matrix[2])};
+}
+
+Rgb oklab(const QColor& color, const Sight& sight) {
+  Rgb seen = times(sight.seen, {linear(static_cast<double>(color.redF())),
+                                linear(static_cast<double>(color.greenF())),
+                                linear(static_cast<double>(color.blueF()))});
+  std::ranges::transform(seen, seen.begin(),
+                         [](double v) { return std::clamp(v, 0.0, 1.0); });
+  Rgb cones = times({{{0.4122214708, 0.5363325363, 0.0514459929},
+                      {0.2119034982, 0.6806995451, 0.1073969566},
+                      {0.0883024619, 0.2817188376, 0.6299787005}}},
+                    seen);
+  std::ranges::transform(cones, cones.begin(),
+                         [](double v) { return std::cbrt(v); });
+  return times({{{0.2104542553, 0.7936177850, -0.0040720468},
+                 {1.9779984951, -2.4285922050, 0.4505937099},
+                 {0.0259040371, 0.7827717662, -0.8086757660}}},
+               cones);
+}
+
+/// 100 times the distance of two colors in OKLab to that sight.
+double oklab_distance(const QColor& a, const QColor& b, const Sight& sight) {
+  const Rgb la = oklab(a, sight);
+  const Rgb lb = oklab(b, sight);
+  return 100.0 * std::hypot(la[0] - lb[0], la[1] - lb[1], la[2] - lb[2]);
 }
 
 // ---- the basemaps the themes show by default (docs/gui-design.md §5.1) ----
@@ -157,7 +213,7 @@ const std::array themes{
 /// surfaceSolid unless frosted, and frosted it is drawn over the blurred
 /// map, which no fixed color stands for.
 constexpr std::array surfaces{"surfaceSolid", "surfaceSunken", "surfaceHover",
-                              "surfaceSelected", "railStrip"};
+                              "surfaceSelected"};
 
 /// Checks that `foreground` (a token) has at least `minimum` contrast on
 /// `background`, `where` naming it. Both must be opaque: the ratio of a
@@ -274,8 +330,7 @@ TEST_CASE("Control labels and marks meet WCAG contrast on their fills",
     // A chosen ChoiceRow's caption.
     check_on_fill(tokens, "textPrimary", "accentSoft", "surfaceSolid", 4.5);
     check_at_least(tokens, "textAccent", "surfaceSolid", 4.5);
-    // A rail tab beside the open one, and an eye in a hovered row.
-    check_at_least(tokens, "textAccent", "railStrip", 4.5);
+    // An eye in a hovered row.
     check_at_least(tokens, "textAccent", "surfaceHover", 3.0);
     // A checked box and an on switch against the card; SearchField's
     // focused icon on the field.
@@ -800,6 +855,58 @@ TEST_CASE("The HWM ramp has a color for each error class", "[ui][tokens]") {
   const QList<QColor> ramp = tokens.colors("hwmClasses");
   CHECK(std::cmp_equal(ramp.size(), classes));
   CHECK(std::ranges::all_of(ramp, [](const QColor& c) { return c.isValid(); }));
+}
+
+// The map shows both at once.
+TEST_CASE("An error's class and a network are never one color",
+          "[ui][tokens]") {
+  // 100 times the distance in OKLab, the measure that the palettes were chosen
+  // by.
+  constexpr double told_apart = 10.0;
+  Tokens tokens;
+  for (const Theme& theme : themes) {
+    INFO("theme " << theme.name);
+    tokens.set("dark", theme.dark);
+    const QList<QColor> ramp = tokens.colors("hwmClasses");
+    for (const Sight& sight : sights) {
+      INFO(sight.name);
+      for (const QColor& end : {ramp.front(), ramp.back()}) {
+        for (const char* const network : {"coops", "usgs", "ndbc"}) {
+          INFO(end.name().toStdString() << " and " << network);
+          CHECK(oklab_distance(end, tokens.color(network), sight) >=
+                told_apart);
+        }
+      }
+      // Nor are the two ends each other.
+      CHECK(oklab_distance(ramp.front(), ramp.back(), sight) >= told_apart);
+    }
+  }
+}
+
+TEST_CASE("A high-water mark can be made out on the map and in a legend",
+          "[ui][tokens]") {
+  constexpr double graphic = 3.0;
+  Tokens tokens;
+  for (const Theme& theme : themes) {
+    INFO("theme " << theme.name);
+    tokens.set("dark", theme.dark);
+    const QList<QColor> ramp = tokens.colors("hwmClasses");
+    const QColor edge = tokens.color("hwmEdge");
+    for (const auto& [ground, where] :
+         {std::pair{theme.basemap->land, "land"},
+          std::pair{theme.basemap->water, "water"},
+          std::pair{tokens.color("surfaceSolid"), "surfaceSolid"}}) {
+      check_at_least(tokens, "hwmDry", ground, where, graphic);
+      // The ends themselves; of the pale classes between, the edge at least.
+      check_at_least(ramp.front(), "the lowest class", ground, where, graphic);
+      check_at_least(ramp.back(), "the highest class", ground, where, graphic);
+      for (const QColor& fill : ramp) {
+        INFO(fill.name().toStdString() << " on " << where);
+        CHECK(std::max(contrast(fill, ground), contrast(edge, ground)) >=
+              graphic);
+      }
+    }
+  }
 }
 
 TEST_CASE("The body size is the application font's", "[ui][tokens]") {

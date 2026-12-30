@@ -14,6 +14,7 @@
 #include "mov/core/geo.hpp"
 #include "mov/core/station.hpp"
 #include "mov/view/compare_slot.hpp"
+#include "mov/view/hwm_ref.hpp"
 #include "mov/view/station_ref.hpp"
 
 namespace mov::app {
@@ -22,17 +23,18 @@ class MapCamera;
 class MapPointer;
 class Selection;
 
-/// A station the map marks with a ring and a label (docs/gui-design.md
-/// §5.5), as QML reads it. `shown` is false when there is none: nothing is
-/// selected or hovered, or the station is not in an installed catalog (a
-/// refresh dropped it); the other fields are then empty. Registered for
-/// QML by ui as the value type `stationMark`.
+/// A station or a high-water mark that the map marks with a ring and a label,
+/// as QML reads it. `shown` is false when there is none: nothing is selected or
+/// hovered, or the station is not in an installed catalog (a refresh dropped
+/// it); the other fields are then empty. Registered for QML by ui as the value
+/// type `stationMark`.
 struct StationMark {
   Q_GADGET
   Q_PROPERTY(bool shown MEMBER shown FINAL)
   /// Where the station is: the label's coordinate.
   Q_PROPERTY(mov::app::GeoPoint at MEMBER at FINAL)
-  /// Its name, or its id when the catalog has no name.
+  /// Its name, or its id when the catalog has no name; of a high-water mark its
+  /// number and its error ("Mark 74 · +0.55 m", hwm_words::label).
   Q_PROPERTY(QString name MEMBER name FINAL)
   /// The ring's source: a GeoJSON FeatureCollection of the one point, or
   /// of none when not shown. A compared station's point has its letter
@@ -40,9 +42,11 @@ struct StationMark {
   /// what its catalog's feature has (its types), by which the map draws its
   /// disc on top of theirs.
   Q_PROPERTY(QString geojson MEMBER geojson FINAL)
-  /// The selected station's: how many other stations lie on its marker
-  /// (view::stations_here), of those drawn. 0 for the hovered one.
+  /// The selected one's: how many other stations and marks lie on its marker
+  /// (view::markers_here), of those drawn. 0 for the hovered one.
   Q_PROPERTY(int more MEMBER more FINAL)
+  /// "2 more stations here" (view::more_here); empty without any.
+  Q_PROPERTY(QString others READ others FINAL)
 
  public:
   bool shown = false;
@@ -50,7 +54,10 @@ struct StationMark {
   QString name;
   QString geojson = no_features();
   int more = 0;
+  /// The high-water marks among them.
+  int more_marks = 0;
 
+  [[nodiscard]] QString others() const;
   /// The empty FeatureCollection: a source the map can hold before there
   /// is a station.
   [[nodiscard]] static QString no_features();
@@ -69,10 +76,10 @@ struct StationMark {
 /// come back), and once the map settles or shows other types (which stations
 /// lie on the selected one):
 ///
-/// - **The selected and the hovered station** (docs/gui-design.md §5.5): a ring
-///   source and a label each. The hovered one's is not shown while it is the
-///   selected one, or lies on it (decision 161): its label would hide the
-///   selected one's, which counts it.
+/// - **The selected and the hovered station or high-water mark**: a ring source
+///   and a label each. The hovered one's is not shown while it is the selected
+///   one, or lies on it: its label would hide the selected one's, which counts
+///   it.
 /// - **The compared stations** (docs/chart-design.md §7.3): one source. Every
 ///   member is marked, one whose row, network or project layer is hidden too:
 ///   the mark says that the station is in the set, and under which letter. A
@@ -137,10 +144,16 @@ class MapMarks : public QObject {
   void update_compared();
   /// P's layer was installed: a reveal waiting for P flies, or ends.
   void on_installed(core::DataSource source);
-  /// The mark of `ref` (facts_of): not shown for no station, and for one that
-  /// neither an installed catalog nor a project layer holds.
-  [[nodiscard]] StationMark mark_of(const std::optional<view::StationRef>& ref,
+  /// The ring and label about `what`, a station's feature with `properties`:
+  /// not shown for nothing, and for what neither an installed catalog nor a
+  /// project layer holds.
+  [[nodiscard]] StationMark mark_of(const std::optional<view::Selected>& what,
                                     const QJsonObject& properties = {}) const;
+  [[nodiscard]] StationMark about_station(const view::StationRef& ref,
+                                          const QJsonObject& properties) const;
+  /// With the class of the high-water mark (view::hwm_feature), by which the
+  /// ring has the size of its disc.
+  [[nodiscard]] StationMark about_mark(const view::HwmRef& ref) const;
 
   const Selection& selection_;
   const MapPointer& pointer_;

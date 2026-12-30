@@ -23,6 +23,7 @@
 #include "mov/test/catalogs.hpp"
 #include "mov/test/map_view.hpp"
 #include "mov/test/must.hpp"
+#include "mov/view/hwm_ref.hpp"
 
 namespace {
 
@@ -57,16 +58,16 @@ TEST_CASE("a tap selects the station under it", "[app][pointer]") {
 
   // On the buoy's far side, outside the gauge's disc: the buoy.
   rig.pointer.tapAt(beside(buoy, 3));
-  CHECK(rig.selection.current() == ref<Ndbc>("PNSB1"));
+  CHECK(rig.selection.station() == ref<Ndbc>("PNSB1"));
   // On the buoy's centre, inside both discs: CO-OPS gauges are drawn on
   // top, and the top layer wins.
   rig.pointer.tapAt(beside(buoy, 0));
-  CHECK(rig.selection.current() == ref<Coops>("8729840"));
+  CHECK(rig.selection.station() == ref<Coops>("8729840"));
   CHECK(changes == 2);
 
   // Outside every disc but within the 8 px tolerance: the nearest.
   rig.pointer.tapAt(beside(pensacola, -7));
-  CHECK(rig.selection.current() == ref<Coops>("8729840"));
+  CHECK(rig.selection.station() == ref<Coops>("8729840"));
   CHECK(changes == 2);
   CHECK(taps == 3);
 
@@ -84,7 +85,7 @@ TEST_CASE("a tap on empty map clears the selection", "[app][pointer]") {
   QObject::connect(&rig.pointer, &mov::app::MapPointer::stationTapped,
                    &rig.pointer, [&] { ++taps; });
   rig.pointer.tapAt(beside(buoy, 3));
-  REQUIRE(rig.selection.current() == ref<Ndbc>("PNSB1"));
+  REQUIRE(rig.selection.station() == ref<Ndbc>("PNSB1"));
 
   // Just past the 8 px tolerance of the gauge's disc.
   rig.pointer.tapAt(beside(pensacola, -12));
@@ -102,13 +103,13 @@ TEST_CASE("a tap on empty map whose press closed a popup keeps the selection",
   PointerRig rig;
   rig.show();
   rig.pointer.tapAt(beside(buoy, 3));
-  REQUIRE(rig.selection.current() == ref<Ndbc>("PNSB1"));
+  REQUIRE(rig.selection.station() == ref<Ndbc>("PNSB1"));
 
   rig.pointer.tapAt(beside(pensacola, -12), Qt::NoModifier, ClosedPopup);
-  CHECK(rig.selection.current() == ref<Ndbc>("PNSB1"));
+  CHECK(rig.selection.station() == ref<Ndbc>("PNSB1"));
   // On a station such a tap selects all the same.
   rig.pointer.tapAt(beside(buoy, 0), Qt::NoModifier, ClosedPopup);
-  CHECK(rig.selection.current() == ref<Coops>("8729840"));
+  CHECK(rig.selection.station() == ref<Coops>("8729840"));
   rig.pointer.tapAt(beside(pensacola, -12), Qt::NoModifier, Plain);
   CHECK_FALSE(rig.selection.active());
 }
@@ -118,11 +119,11 @@ TEST_CASE("a tap with Shift on empty map changes nothing", "[app][pointer]") {
   rig.show();
   rig.pointer.tapAt(beside(buoy, 3), Qt::ShiftModifier);
   rig.pointer.tapAt(beside(pensacola, 0));
-  REQUIRE(rig.selection.current() == ref<Coops>("8729840"));
+  REQUIRE(rig.selection.station() == ref<Coops>("8729840"));
   REQUIRE(rig.compared.slot_of(ref<Ndbc>("PNSB1")).has_value());
 
   rig.pointer.tapAt(beside(pensacola, -12), Qt::ShiftModifier);
-  CHECK(rig.selection.current() == ref<Coops>("8729840"));
+  CHECK(rig.selection.station() == ref<Coops>("8729840"));
   CHECK(rig.compared.slot_of(ref<Ndbc>("PNSB1")).has_value());
   // Without Shift the comparison stays as it is too.
   rig.pointer.tapAt(beside(pensacola, -12));
@@ -151,7 +152,7 @@ TEST_CASE("a tap with Shift compares the station, and selects nothing",
   CHECK(taps == 0);
   // Any other key leaves a tap what it is.
   rig.pointer.tapAt(beside(buoy, 3), Qt::ControlModifier);
-  CHECK(rig.selection.current() == ref<Ndbc>("PNSB1"));
+  CHECK(rig.selection.station() == ref<Ndbc>("PNSB1"));
 }
 
 TEST_CASE("a tap picks only among the shown types", "[app][pointer]") {
@@ -162,9 +163,9 @@ TEST_CASE("a tap picks only among the shown types", "[app][pointer]") {
       rig.layers.shown() -
       mov::core::TypeSet{ST::coops_water_level, ST::coops_met});
   rig.pointer.tapAt(beside(buoy, 0));
-  CHECK(rig.selection.current() == ref<Ndbc>("PNSB1"));
+  CHECK(rig.selection.station() == ref<Ndbc>("PNSB1"));
   rig.pointer.tapAt(beside(pensacola, -3));
-  CHECK(rig.selection.current() == ref<Ndbc>("PNSB1"));
+  CHECK(rig.selection.station() == ref<Ndbc>("PNSB1"));
 }
 
 // docs/chart-design.md §7.3: view::pick_letter's own rules are
@@ -182,9 +183,10 @@ TEST_CASE("a compared station's letter is a target for its station",
   rig.pointer.hoverAt(gauge_letter);
   CHECK_FALSE(rig.pointer.overStation());
   rig.compared.add(ref<Coops>("8729840"));
-  CHECK(rig.pointer.hovered() == ref<Coops>("8729840"));
+  CHECK(mov::view::selected_station(rig.pointer.hovered()) ==
+        ref<Coops>("8729840"));
   rig.pointer.tapAt(gauge_letter);
-  CHECK(rig.selection.current() == ref<Coops>("8729840"));
+  CHECK(rig.selection.station() == ref<Coops>("8729840"));
 
   // The letter on another station's marker: the letter's station is meant.
   rig.layers.install<
@@ -198,15 +200,16 @@ TEST_CASE("a compared station's letter is a target for its station",
   REQUIRE(std::hypot(off.x(), off.y()) < 1);
   rig.selection.clear();
   rig.pointer.tapAt(gauge_letter);
-  CHECK(rig.selection.current() == ref<Coops>("8729840"));
+  CHECK(rig.selection.station() == ref<Coops>("8729840"));
 
   // Out of the set, its letter is gone: the marker is under the pointer.
   const auto slot =
       mov::test::must(rig.compared.slot_of(ref<Coops>("8729840")));
   rig.compared.remove(mov::test::must(rig.compared.members()[slot.index()]).id);
-  CHECK(rig.pointer.hovered() == ref<Ndbc>("PNSB1"));
+  CHECK(mov::view::selected_station(rig.pointer.hovered()) ==
+        ref<Ndbc>("PNSB1"));
   rig.pointer.tapAt(gauge_letter);
-  CHECK(rig.selection.current() == ref<Ndbc>("PNSB1"));
+  CHECK(rig.selection.station() == ref<Ndbc>("PNSB1"));
 }
 
 TEST_CASE("where two letters overlap, the highlighted member's is meant",
@@ -218,18 +221,21 @@ TEST_CASE("where two letters overlap, the highlighted member's is meant",
   // The stations are 4.5 px apart, so are their letters.
   const double out = 14 / std::numbers::sqrt2;
   rig.pointer.hoverAt(beside(pensacola, out + 1.5, -out));
-  CHECK(rig.pointer.hovered() == ref<Ndbc>("PNSB1"));  // the later one's
+  CHECK(mov::view::selected_station(rig.pointer.hovered()) ==
+        ref<Ndbc>("PNSB1"));  // the later one's
 
   const auto gauge =
       mov::test::must(rig.compared.slot_of(ref<Coops>("8729840")));
   rig.compared.highlight(
       mov::test::must(rig.compared.members()[gauge.index()]).id);
-  CHECK(rig.pointer.hovered() == ref<Coops>("8729840"));
+  CHECK(mov::view::selected_station(rig.pointer.hovered()) ==
+        ref<Coops>("8729840"));
   rig.pointer.tapAt(beside(pensacola, out + 1.5, -out));
-  CHECK(rig.selection.current() == ref<Coops>("8729840"));
+  CHECK(rig.selection.station() == ref<Coops>("8729840"));
 
   rig.compared.highlight(std::nullopt);
-  CHECK(rig.pointer.hovered() == ref<Ndbc>("PNSB1"));
+  CHECK(mov::view::selected_station(rig.pointer.hovered()) ==
+        ref<Ndbc>("PNSB1"));
 }
 
 TEST_CASE("before the map reports a view, the pointer picks nothing",
@@ -250,13 +256,15 @@ TEST_CASE("a hover makes the station under the pointer hovered",
                    &rig.pointer, [&] { ++changes; });
 
   rig.pointer.hoverAt(beside(buoy, 3));
-  CHECK(rig.pointer.hovered() == ref<Ndbc>("PNSB1"));
+  CHECK(mov::view::selected_station(rig.pointer.hovered()) ==
+        ref<Ndbc>("PNSB1"));
   CHECK(rig.pointer.overStation());
   CHECK(changes == 1);
   rig.pointer.hoverAt(beside(buoy, 4));  // the same station: no change
   CHECK(changes == 1);
   rig.pointer.hoverAt(beside(buoy, 0));  // the overlap: the gauge on top
-  CHECK(rig.pointer.hovered() == ref<Coops>("8729840"));
+  CHECK(mov::view::selected_station(rig.pointer.hovered()) ==
+        ref<Coops>("8729840"));
   CHECK(changes == 2);
 
   rig.pointer.hoverAt(beside(pensacola, -12));  // empty map
@@ -277,15 +285,18 @@ TEST_CASE("the hover is picked again when the map changes under the pointer",
   PointerRig rig;
   rig.show();
   rig.pointer.hoverAt(beside(buoy, 3));
-  REQUIRE(rig.pointer.hovered() == ref<Ndbc>("PNSB1"));
+  REQUIRE(mov::view::selected_station(rig.pointer.hovered()) ==
+          ref<Ndbc>("PNSB1"));
 
   // The buoy's type hidden: its marker is gone from under the pointer,
   // which is now 7.5 px from Pensacola's gauge, within the tolerance.
   const mov::core::TypeSet shown = rig.layers.shown();
   rig.layers.set_shown(shown - mov::core::TypeSet{ST::ndbc_buoy});
-  CHECK(rig.pointer.hovered() == ref<Coops>("8729840"));
+  CHECK(mov::view::selected_station(rig.pointer.hovered()) ==
+        ref<Coops>("8729840"));
   rig.layers.set_shown(shown);
-  CHECK(rig.pointer.hovered() == ref<Ndbc>("PNSB1"));
+  CHECK(mov::view::selected_station(rig.pointer.hovered()) ==
+        ref<Ndbc>("PNSB1"));
 
   // The map pans 40 px under the still pointer: once it settles, nothing
   // is under it. Before, the hover is the last pick's.
@@ -293,7 +304,8 @@ TEST_CASE("the hover is picked again when the map changes under the pointer",
   moved.centre =
       mov::test::location(30.4044, -87.2112 + (40 * 360.0 / 131072.0));
   rig.camera.setView(moved.box());
-  CHECK(rig.pointer.hovered() == ref<Ndbc>("PNSB1"));
+  CHECK(mov::view::selected_station(rig.pointer.hovered()) ==
+        ref<Ndbc>("PNSB1"));
   rig.time.advance(mov::app::MapCamera::settle_delay);
   CHECK(not rig.pointer.hovered());
 

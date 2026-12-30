@@ -24,11 +24,13 @@
 #include <string_view>
 #include <utility>
 
+#include "mov/core/hwm.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
 #include "mov/view/compare_feature.hpp"
 #include "mov/view/compare_mark.hpp"
 #include "mov/view/compare_slot.hpp"
+#include "mov/view/hwm_payload.hpp"
 #include "mov/view/marker.hpp"
 #include "mov/view/network_table.hpp"
 #include "mov/view/project_payload.hpp"
@@ -62,19 +64,64 @@ namespace {
 }
 
 /// `["interpolate", ["linear"], ["zoom"], z0, value(stop0), ...]` over the
-/// radius table's stops. The radius and the stroke both go through here:
+/// stops of a radius table. The radius and the stroke both go through here:
 /// both linear between the same stops, so the drawn marker (their sum) is
 /// view::marker_radius between stops too, and pick agrees with the drawing.
 template <class F>
-[[nodiscard]] QJsonArray at_radius_stops(view::MarkerKind kind, F value) {
+[[nodiscard]] QJsonArray at_stops(std::span<const view::RadiusStop> stops,
+                                  F value) {
   QJsonArray expression{QStringLiteral("interpolate"),
                         QJsonArray{QStringLiteral("linear")},
                         QJsonArray{QStringLiteral("zoom")}};
-  for (const view::RadiusStop& stop : view::radius_stops(kind)) {
+  for (const view::RadiusStop& stop : stops) {
     expression.append(stop.zoom.value());
     expression.append(value(stop));
   }
   return expression;
+}
+template <class F>
+[[nodiscard]] QJsonArray at_radius_stops(view::MarkerKind kind, F value) {
+  return at_stops(view::radius_stops(kind), std::move(value));
+}
+
+/// `["case", ["has", "hwm_dry"], value(dry), ["has", "hwm_0"], ...,
+/// otherwise]`: what a high-water mark's feature takes by its class
+/// (view::hwm_feature), and any other feature.
+template <class F>
+[[nodiscard]] QJsonArray by_category(F value, const QJsonValue& otherwise) {
+  QJsonArray expression{QStringLiteral("case")};
+  for (const core::HwmCategory category : core::every_hwm_category) {
+    expression.append(
+        QJsonArray{QStringLiteral("has"),
+                   to_qstring(view::hwm_feature::category(category))});
+    expression.append(value(category));
+  }
+  expression.append(otherwise);
+  return expression;
+}
+
+/// value(category, zoom) of a mark's feature at each stop of the marks' radius
+/// table, whose zooms are the same for every class.
+template <class F>
+[[nodiscard]] QJsonArray at_hwm_stops(F value) {
+  return at_stops(view::hwm_radius_stops(core::HwmCategory::dry),
+                  [&value](const view::RadiusStop& stop) {
+                    return by_category(
+                        [&](core::HwmCategory category) {
+                          return value(category, stop.zoom);
+                        },
+                        0.0);
+                  });
+}
+
+/// `["any", ["has", property], ...]`: the features of these layers; alone it
+/// keeps nothing.
+[[nodiscard]] QJsonArray has_any(const QStringList& properties) {
+  QJsonArray any{QStringLiteral("any")};
+  for (const QString& property : properties) {
+    any.append(QJsonArray{QStringLiteral("has"), property});
+  }
+  return any;
 }
 
 /// `["case", ["has", ring(last)], value(last), ..., value(0)]`: what a
@@ -95,7 +142,8 @@ template <class F>
 
 /// The radius table's stops for a mark round a station: value(r) at each, `r`
 /// the marker's radius there, a gauge's or, about a nest of project rings
-/// (view::project_feature::widest), its outermost's.
+/// (view::project_feature::widest), its outermost's; or a high-water mark's
+/// (view::hwm_feature::category), by its class.
 template <class F>
 [[nodiscard]] QJsonArray at_mark_stops(F value) {
   return at_radius_stops(
@@ -112,7 +160,12 @@ template <class F>
                         .value()));
         }
         expression.append(value(stop.radius.value()));
-        return expression;
+        return by_category(
+            [&](core::HwmCategory category) {
+              return QJsonValue{
+                  value(view::hwm_radius(category, stop.zoom).value())};
+            },
+            expression);
       });
 }
 
@@ -620,6 +673,76 @@ QJsonObject StationStyle::glyphPaint() const {
   return QJsonObject{{QStringLiteral("icon-opacity"), active_opacity()}};
 }
 
+// ---- the high-water marks
+
+QString StationStyle::hwmEdgeLayerId() const {
+  return to_qstring(style_id(HwmStyleLayer::edge));
+}
+
+QString StationStyle::hwmLayerId() const {
+  return to_qstring(style_id(HwmStyleLayer::disc));
+}
+
+QString StationStyle::hwmSourceId() const { return to_qstring(hwm_source_id); }
+
+QVariantList StationStyle::hwmFilter(const QStringList& shown) const {
+  return has_any(shown).toVariantList();
+}
+
+QJsonObject StationStyle::hwmLayout(const QStringList& shown) const {
+  return QJsonObject{
+      {QStringLiteral("visibility"), visibility(not shown.isEmpty())}};
+}
+
+QJsonObject StationStyle::hwmEdgePaint(const QColor& color) const {
+  return QJsonObject{
+      // None for a dry mark, whose ring is its edge.
+      {QStringLiteral("circle-radius"),
+       at_hwm_stops([](core::HwmCategory category, view::StyleZoom zoom) {
+         return category == core::HwmCategory::dry
+                    ? 0.0
+                    : view::hwm_radius(category, zoom).value();
+       })},
+      {QStringLiteral("circle-color"), ui::css(color)},
+  };
+}
+
+QJsonObject StationStyle::hwmPaint(const QList<QColor>& classColors,
+                                   const QColor& dry, const QColor& outline,
+                                   const QColor& inside) const {
+  return QJsonObject{
+      {QStringLiteral("circle-radius"),
+       at_hwm_stops([](core::HwmCategory category, view::StyleZoom zoom) {
+         const HwmRim rim = hwm_rim(zoom);
+         return view::hwm_radius(category, zoom).value() -
+                (category == core::HwmCategory::dry ? rim.dry
+                                                    : rim.edge + rim.outline);
+       })},
+      {QStringLiteral("circle-stroke-width"),
+       at_hwm_stops([](core::HwmCategory category, view::StyleZoom zoom) {
+         const HwmRim rim = hwm_rim(zoom);
+         return category == core::HwmCategory::dry ? rim.dry : rim.outline;
+       })},
+      {QStringLiteral("circle-color"),
+       by_category(
+           [&](core::HwmCategory category) {
+             return core::class_index(category)
+                 .transform([&](std::size_t index) {
+                   return ui::css(classColors.value(
+                       static_cast<qsizetype>(index), Qt::transparent));
+                 })
+                 .value_or(ui::css(inside));
+           },
+           ui::css(Qt::transparent))},
+      {QStringLiteral("circle-stroke-color"),
+       by_category(
+           [&](core::HwmCategory category) {
+             return ui::css(category == core::HwmCategory::dry ? dry : outline);
+           },
+           ui::css(Qt::transparent))},
+  };
+}
+
 namespace {
 
 /// An entry of ProjectLayerListModel.mapLayers, read by
@@ -644,6 +767,10 @@ struct ProjectMapLayer {
 
 QString StationStyle::projectLayerId() const {
   return to_qstring(project_style_ids.layer);
+}
+
+QString StationStyle::projectFillLayerId() const {
+  return to_qstring(project_fill_id);
 }
 
 QString StationStyle::projectSourceId() const {
@@ -675,8 +802,7 @@ QJsonObject StationStyle::projectLayout(const QVariantList& mapLayers) const {
       [](const QVariant& layer) { return project_map_layer_of(layer).shown; });
   return QJsonObject{
       {QStringLiteral("visibility"), visibility(any_shown)},
-      // The narrower ring of a nest over the wider: over imagery each is
-      // filled.
+      // The narrower ring of a nest over the wider.
       {QStringLiteral("circle-sort-key"), by_ring([](view::RingStep step) {
          return -static_cast<int>(step.index());
        })}};
@@ -684,8 +810,7 @@ QJsonObject StationStyle::projectLayout(const QVariantList& mapLayers) const {
 
 QJsonObject StationStyle::projectPaint(const QVariantList& mapLayers,
                                        const QVariantList& colors,
-                                       const QColor& fallback,
-                                       const QColor& inside) const {
+                                       const QColor& fallback) const {
   // A feature no shown layer marks is filtered out; it would be the
   // fallback.
   QJsonValue stroke = ui::css(fallback);
@@ -704,10 +829,27 @@ QJsonObject StationStyle::projectPaint(const QVariantList& mapLayers,
   constexpr view::MarkerKind kind = view::MarkerKind::project;
   return QJsonObject{
       {QStringLiteral("circle-radius"), project_radius_expression()},
-      {QStringLiteral("circle-color"), ui::css(inside)},
+      {QStringLiteral("circle-color"), ui::css(Qt::transparent)},
       {QStringLiteral("circle-stroke-width"),
        circle_stroke_width_expression(kind)},
       {QStringLiteral("circle-stroke-color"), stroke},
+  };
+}
+
+QJsonObject StationStyle::projectFillLayout(const QVariantList& mapLayers,
+                                            bool imagery) const {
+  return projectLayout(imagery ? mapLayers : QVariantList{});
+}
+
+QJsonObject StationStyle::projectFillPaint(const QColor& color) const {
+  // As wide as the ring's inside, and half its stroke more, so that no ground
+  // shows between the two.
+  constexpr double under_the_ring = 1.0;
+  return QJsonObject{
+      {QStringLiteral("circle-radius"), project_radius_expression()},
+      {QStringLiteral("circle-color"), ui::css(color)},
+      {QStringLiteral("circle-stroke-width"), under_the_ring},
+      {QStringLiteral("circle-stroke-color"), ui::css(color)},
   };
 }
 

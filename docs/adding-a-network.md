@@ -95,14 +95,14 @@ Research on the candidate networks is in `research/gauge-networks.md`.
 ## 5. view
 
 16. **[compile]** A row of `view::network_table` (`src/view/include/mov/view/network_table.hpp`)
-    at the place of the network in `CatalogProviders`: its label in the Data tab, the
+    at the place of the network in `CatalogProviders`: its label in the Data panel, the
     toasts and the log; its `country` (of the agency that runs it, or `International{}`;
     plan decision 113), with a row of `country_table` (`country.hpp`) for a country's first
     network, unless it has one; and its `display_rank`, its place among that country's
-    networks in the Data tab, the search's chips and Settings' Data sources
+    networks in the Data panel, the search's chips and Settings' Data sources
     (`display_order`), unique within the country. The static_asserts beside the table
     check the name and the rank, and one in `tests/view/test_state_keys_constexpr.cpp`
-    that its settings key can be saved. A second country's network makes the Data tab
+    that its settings key can be saved. A second country's network makes the Data panel
     show its country level.
 17. **[compile]** The map layer: a `CatalogLayer` enumerator, a case of `is_last`, and a row
     of `catalog_layer_table` (`station_layer.hpp`) with its marker and its types. The
@@ -164,7 +164,7 @@ Research on the candidate networks is in `research/gauge-networks.md`.
     `tests/ui/test_tokens.cpp` fails without the row, and checks every row's color for
     contrast on both basemaps (WCAG 3:1) and that the networks of one country have
     different colors (decision 113). Tests that state the tree's literal rows or totals
-    need the new network's: `tests/ui/test_shell.cpp` (the Data tab),
+    need the new network's: `tests/ui/test_shell.cpp` (the Data panel),
     `tests/app/test_station_layers.cpp` (`row_of`'s rows) and the chips in
     `tests/view/test_search_scope_constexpr.cpp`.
 26. **[test]** The glyph in `src/ui/qml/design/icons.txt`, then

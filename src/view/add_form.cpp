@@ -23,8 +23,10 @@
 #include "mov/io/adcirc_netcdf.hpp"
 #include "mov/io/cf_time.hpp"
 #include "mov/view/add_data.hpp"
+#include "mov/view/class_limits.hpp"
 #include "mov/view/run_answers.hpp"
 #include "mov/view/run_form.hpp"
+#include "mov/view/settings.hpp"
 
 namespace mov::view {
 
@@ -42,13 +44,6 @@ namespace {
   return any(AnswerState::missing) or any(AnswerState::checking)
              ? FormState::open
              : FormState::complete;
-}
-
-[[nodiscard]] MarksPlan plan_of_marks(const MarksForm& form) {
-  return {.unit = form.unit,
-          .classes = form.unit == core::LengthUnit::foot
-                         ? core::ErrorClasses::feet_default()
-                         : core::ErrorClasses::meters_default()};
 }
 
 /// Whether the times of the file are ADCIRC's seconds. Its own date is then
@@ -121,21 +116,29 @@ using RunRead = decltype(RunPlan::read);
 
 }  // namespace
 
-MarksForm marks_form(core::UnitSystem units) noexcept {
-  return {.unit = units == core::UnitSystem::english ? core::LengthUnit::foot
-                                                     : core::LengthUnit::meter};
+HwmForm hwm_form(core::MarkUnit unit, const HwmClassDefaults& classes) {
+  return {.limits = limits_of(classes.for_unit(unit), unit)};
+}
+
+HwmForm hwm_form(core::UnitSystem units, const HwmClassDefaults& classes) {
+  return hwm_form(units == core::UnitSystem::english ? core::MarkUnit::foot
+                                                     : core::MarkUnit::meter,
+                  classes);
 }
 
 FormState state_of(const AddForm& form) {
   return std::visit(
-      core::Overloaded{[](const MarksForm&) { return FormState::complete; },
+      core::Overloaded{[](const HwmForm& marks) {
+                         return classes_of(marks.limits) ? FormState::complete
+                                                         : FormState::wrong;
+                       },
                        [](const RunForm& run) { return state_of_run(run); }},
       form);
 }
 
 bool may_go_unseen(const AddForm& form) {
   return std::visit(
-      core::Overloaded{[](const MarksForm&) { return false; },
+      core::Overloaded{[](const HwmForm&) { return false; },
                        [](const RunForm& run) { return may_go_unseen(run); }},
       form);
 }
@@ -146,7 +149,7 @@ bool reads_netcdf(const LayerPlan& plan) {
           [](const AsDetected& as) {
             return file_kind(as.kind).route == AddRoute::read_netcdf;
           },
-          [](const MarksPlan&) { return false; },
+          [](const HwmPlan&) { return false; },
           [](const RunPlan& run) {
             return std::holds_alternative<io::AdcircNcRequest>(run.read);
           }},
@@ -176,8 +179,10 @@ std::optional<LayerPlan> plan_of(const AddForm& form) {
     return std::nullopt;
   }
   return std::visit(
-      core::Overloaded{[](const MarksForm& marks) -> std::optional<LayerPlan> {
-                         return plan_of_marks(marks);
+      core::Overloaded{[](const HwmForm& marks) -> std::optional<LayerPlan> {
+                         return HwmPlan{
+                             .unit = marks.limits.unit,
+                             .classes = classes_of(marks.limits).value()};
                        },
                        [](const RunForm& run) { return plan_of_run(run); }},
       form);

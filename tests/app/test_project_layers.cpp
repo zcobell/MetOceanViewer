@@ -264,7 +264,7 @@ TEST_CASE("a tap picks a shown project station", "[app][project_layers]") {
                          .height = 600}
           .box());
   rig.pointer.tapAt({400, 300});
-  CHECK(rig.selection.current() ==
+  CHECK(rig.selection.station() ==
         std::optional<view::StationRef>{
             view::ProjectStationRef{.layer = id, .station = 0}});
 
@@ -272,5 +272,5 @@ TEST_CASE("a tap picks a shown project station", "[app][project_layers]") {
   rig.selection.clear();
   rig.projects.setShown(0, false);
   rig.pointer.tapAt({400, 300});
-  CHECK_FALSE(rig.selection.current().has_value());
+  CHECK_FALSE(rig.selection.station().has_value());
 }

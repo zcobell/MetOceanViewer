@@ -3,6 +3,7 @@
 
 #include "mov/app/layer_words.hpp"
 
+#include <QChar>
 #include <QDateTime>
 #include <QLatin1Char>
 #include <QLocale>
@@ -28,7 +29,7 @@
 #include "mov/core/time.hpp"
 #include "mov/core/unit_system.hpp"
 #include "mov/core/units.hpp"
-#include "mov/view/mark_content.hpp"
+#include "mov/view/hwm_content.hpp"
 #include "mov/view/project_summary.hpp"
 #include "mov/view/ring_step.hpp"
 #include "mov/view/series_display.hpp"
@@ -204,11 +205,12 @@ QString amount(const QLocale& locale, double value) {
   return locale.toString(value, 'f', fewest != decimals.end() ? *fewest : most);
 }
 
+QString below_zero(const QString& amount) { return QChar{0x2212} + amount; }
+
 QString signed_amount(const QLocale& locale, double value,
                       const std::optional<core::Unit>& unit) {
-  const QString sign =
-      value < 0.0 ? locale.negativeSign() : locale.positiveSign();
-  QString text = sign + amount(locale, std::abs(value));
+  const QString size = amount(locale, std::abs(value));
+  QString text = value < 0.0 ? below_zero(size) : locale.positiveSign() + size;
   if (unit) {
     text += QStringLiteral(" ") + to_qstring(core::symbol(*unit));
   }
@@ -390,8 +392,8 @@ QString facts(const QLocale& locale, const ProjectLayer& layer) {
                 count, span_text(locale, {.first = summary.span->first + later,
                                           .last = summary.span->last + later}));
           },
-          [&locale](const MarkLayer& marks) {
-            const view::MarkSummary summary = view::summarize(*marks.data);
+          [&locale](const HwmLayer& marks) {
+            const view::HwmSummary& summary = marks.data()->summary;
             const QString count =
                 count_of(locale, summary.marks, QStringLiteral("mark"),
                          QStringLiteral("marks"));

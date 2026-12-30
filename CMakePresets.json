@@ -19,7 +19,8 @@
         "CMAKE_JOB_POOL_LINK": "link",
         "MOV_WARNINGS_AS_ERRORS": "ON",
         "MOV_ENABLE_HARDENING": "ON",
-        "MOV_REQUIRE_LOCALES": "ON"
+        "MOV_REQUIRE_LOCALES": "ON",
+        "MOV_PRERELEASE": ""
       },
       "environment": {
         "VCPKG_KEEP_ENV_VARS": "$penv{VCPKG_KEEP_ENV_VARS};QT_ROOT_DIR"
@@ -289,6 +290,7 @@
         "MOV_ENABLE_HARDENING": "OFF",
         "MOV_BUILD_CHART_BENCH": "OFF",
         "MOV_SPLIT_DEBUG_INFO": "ON",
+        "MOV_PRERELEASE": "$env{MOV_PRERELEASE}",
         "MOV_REQUIRE_STATION_SNAPSHOTS": "ON"
       },
       "condition": {
@@ -311,6 +313,7 @@
         "MOV_ENABLE_HARDENING": "OFF",
         "MOV_BUILD_CHART_BENCH": "OFF",
         "MOV_SPLIT_DEBUG_INFO": "ON",
+        "MOV_PRERELEASE": "$env{MOV_PRERELEASE}",
         "MOV_REQUIRE_STATION_SNAPSHOTS": "ON"
       }
     },
@@ -320,14 +323,15 @@
         "ci-windows",
         "qt"
       ],
-      "displayName": "Package: Windows installer and zip",
-      "description": "RelWithDebInfo build of the app (symbols split out, shipped stripped), tested (ctest -LE gui), packaged by cpack as an Inno Setup installer and a portable zip (docs/packaging.md). Run from a Visual Studio developer environment.",
+      "displayName": "Package: Windows installer",
+      "description": "RelWithDebInfo build of the app (symbols split out, shipped stripped), tested (ctest -LE gui), packaged by cpack as an Inno Setup installer (docs/packaging.md). Run from a Visual Studio developer environment.",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "RelWithDebInfo",
         "BUILD_TESTING": "ON",
         "MOV_ENABLE_HARDENING": "OFF",
         "MOV_BUILD_CHART_BENCH": "OFF",
         "MOV_SPLIT_DEBUG_INFO": "ON",
+        "MOV_PRERELEASE": "$env{MOV_PRERELEASE}",
         "MOV_REQUIRE_STATION_SNAPSHOTS": "ON",
         "CMAKE_MSVC_DEBUG_INFORMATION_FORMAT": "ProgramDatabase"
       }

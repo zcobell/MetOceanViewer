@@ -26,7 +26,7 @@
 #include <variant>
 #include <vector>
 
-#include "mov/app/marks_options.hpp"
+#include "mov/app/hwm_options.hpp"
 #include "mov/app/place_looks.hpp"
 #include "mov/app/project_layer.hpp"
 #include "mov/app/read_error.hpp"
@@ -34,6 +34,7 @@
 #include "mov/app/selected_file.hpp"
 #include "mov/app/timer.hpp"
 #include "mov/app/toast.hpp"
+#include "mov/core/hwm.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/io/error.hpp"
 #include "mov/io/file_type.hpp"
@@ -43,19 +44,19 @@
 #include "mov/view/add_data.hpp"
 #include "mov/view/add_form.hpp"
 #include "mov/view/layer_id.hpp"
-#include "mov/view/mark_content.hpp"
 #include "mov/view/run_form.hpp"
 
 namespace mov::app {
 
-class DisplaySetting;
 class NetcdfQueue;
 class NotificationListModel;
 class ProjectLayerListModel;
+class DisplaySetting;
+class SettingsStore;
 
 /// A layer made off the GUI thread. That of stations still has no color of its
 /// own: it gets the next free one as it joins the others.
-using BuiltLayer = std::variant<StationLayer, MarkLayer>;
+using BuiltLayer = std::variant<StationLayer, HwmLayer>;
 
 /// How the look for a file's stations goes (PlaceLooks).
 enum class LookState : std::uint8_t {
@@ -71,6 +72,18 @@ struct NewFile {
   /// Of an output of ADCIRC. Such a file neither takes answers from the others
   /// of the list nor gives any.
   std::optional<view::RunSeed> seed = std::nullopt;
+};
+
+/// What AddData works with; each must outlive it.
+struct AddDataServices {
+  NetcdfQueue& queue;
+  ProjectLayerListModel& projects;
+  NotificationListModel& toasts;
+  TimerSource& timers;
+  /// The units a file of marks is asked for in.
+  const DisplaySetting& display;
+  /// The classes that a layer of marks starts with.
+  const SettingsStore& settings;
 };
 
 /// A file of Add data's list, as AddData follows it.
@@ -248,7 +261,7 @@ class AddFileListModel : public QAbstractListModel {
 /// - A file that does not say all that its layer needs (docs/phase6-design.md
 ///   §2) stops at AddStatus::needs_options with a view::AddForm, which the
 ///   pane of the dialog shows for the file that is selected (SelectedFile, and
-///   an object for each kind of form: MarksOptions, RunOptions). add() reads it
+///   an object for each kind of form: HwmOptions, RunOptions). add() reads it
 ///   with the plan its form makes (view::plan_of). It holds nothing up
 ///   meanwhile: its layer joins behind those that are added before the user
 ///   answers. Where an answer puts the stations of a run is looked at on a
@@ -289,7 +302,7 @@ class AddData : public ToastSource {
   Q_PROPERTY(bool dialogOpen READ dialogOpen NOTIFY dialogOpenChanged FINAL)
   /// The file the pane shows, and its form by kind.
   Q_PROPERTY(mov::app::SelectedFile* selected READ selected CONSTANT FINAL)
-  Q_PROPERTY(mov::app::MarksOptions* marks READ marks CONSTANT FINAL)
+  Q_PROPERTY(mov::app::HwmOptions* marks READ marks CONSTANT FINAL)
   Q_PROPERTY(mov::app::RunOptions* run READ run CONSTANT FINAL)
   /// The files under way.
   Q_PROPERTY(int pendingCount READ pendingCount NOTIFY filesChanged FINAL)
@@ -316,10 +329,7 @@ class AddData : public ToastSource {
   /// its task ends.
   [[nodiscard]] static std::size_t text_read_limit() noexcept;
 
-  /// Each must outlive the object.
-  AddData(NetcdfQueue& queue, ProjectLayerListModel& projects,
-          NotificationListModel& toasts, TimerSource& timers,
-          const DisplaySetting& display, QObject* parent = nullptr);
+  explicit AddData(const AddDataServices& services, QObject* parent = nullptr);
   AddData(const AddData&) = delete;
   AddData& operator=(const AddData&) = delete;
   AddData(AddData&&) = delete;
@@ -349,7 +359,7 @@ class AddData : public ToastSource {
 
   [[nodiscard]] AddFileListModel* files() noexcept { return &files_; }
   [[nodiscard]] SelectedFile* selected() noexcept { return &selected_; }
-  [[nodiscard]] MarksOptions* marks() noexcept { return &marks_; }
+  [[nodiscard]] HwmOptions* marks() noexcept { return &marks_; }
   [[nodiscard]] RunOptions* run() noexcept { return &run_; }
   [[nodiscard]] bool dialogOpen() const noexcept { return dialog_open_; }
   [[nodiscard]] int pendingCount() const;
@@ -368,15 +378,20 @@ class AddData : public ToastSource {
   void filesChanged();
 
  private:
-  /// What a read gives, whatever the reader: stations or marks, never null,
+  /// What a read gives, whatever the reader: stations, never null, or marks,
   /// and the warnings.
   struct StationsOfKind {
     std::shared_ptr<const core::StationTable> table;
     io::FileType kind;
   };
+  /// And how the user said that they are read.
+  struct HwmRead {
+    std::vector<core::HighWaterMark> marks;
+    core::MarkUnit unit;
+    core::ErrorClasses classes;
+  };
   struct FileRead {
-    std::variant<StationsOfKind, std::shared_ptr<const view::MarkContent>>
-        content;
+    std::variant<StationsOfKind, HwmRead> content;
     std::vector<io::Warning> warnings;
   };
   /// Reads the file at `path` as `plan` says: on the netCDF queue or on the
@@ -421,12 +436,15 @@ class AddData : public ToastSource {
   /// File `key` has no value of a stage: it ends, or, for a fault of an answer,
   /// asks again.
   void on_failed(std::uint64_t key, const ReadError& error);
-  /// Its stations are read: the layer is built of them on the pool.
-  void build(std::uint64_t key, const view::LayerPlan& plan,
-             StationsOfKind stations);
-  /// Its content is there: the layer is made of it.
-  void on_content(std::uint64_t key, const view::LayerPlan& plan,
-                  StationContentBuild content);
+  /// What file `key` holds is read as `plan` says: `make`, which returns an
+  /// expected with a fetch::Thrown, makes the layer's content of it on the
+  /// pool, and `on_made` takes that unless the file moved on meanwhile.
+  template <class Make, class OnMade>
+  void build(std::uint64_t key, const view::LayerPlan& plan, Make make,
+             OnMade on_made);
+  /// The stations are there: the layer is made of them.
+  void on_stations(std::uint64_t key, const view::LayerPlan& plan,
+                   std::shared_ptr<const StationContent> stations);
   void on_built(std::uint64_t key, BuiltLayer built);
   /// Adds the built layers whose files came before every file still under
   /// way, in the order the files came.
@@ -473,11 +491,12 @@ class AddData : public ToastSource {
   NotificationListModel& toasts_;
   TimerSource& timers_;
   const DisplaySetting& display_;
+  const SettingsStore& settings_;
   AddFileListModel files_;
   /// Before the others that follow the list (PlaceLooks).
   PlaceLooks looks_;
   SelectedFile selected_;
-  MarksOptions marks_;
+  HwmOptions marks_;
   RunOptions run_;
   bool dialog_open_ = false;
   std::uint64_t next_key_ = 1;

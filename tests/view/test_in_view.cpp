@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
-// view::count_in_view (docs/gui-design.md sections 5.4, 6.6): the Data
-// tab's counts per type and the stations drawn, in a box, across the
-// antimeridian, and checked against a scan of every station on the
-// snapshots.
+// view::count_in_view: the Data panel's counts per type and the stations drawn,
+// in a box, across the antimeridian, and checked against a scan of every
+// station on the snapshots.
 
 #include <array>
 #include <catch2/catch_test_macros.hpp>

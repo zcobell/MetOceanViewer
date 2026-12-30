@@ -684,6 +684,8 @@ std::string_view describe(core::ClassBreaksError error) noexcept {
   switch (error) {
     case core::ClassBreaksError::not_finite:
       return "every break must be a finite number";
+    case core::ClassBreaksError::too_large:
+      return "no break may be beyond 10000 m (32808 ft) either way";
     case core::ClassBreaksError::not_strictly_increasing:
       return "the breaks must increase from left to right";
   }

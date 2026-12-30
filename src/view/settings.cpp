@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -19,11 +20,13 @@
 #include <vector>
 
 #include "mov/core/ascii.hpp"
+#include "mov/core/hwm.hpp"
 #include "mov/core/joined.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/to_vector.hpp"
 #include "mov/core/unit_system.hpp"
+#include "mov/core/units.hpp"
 #include "mov/core/version.hpp"
 #include "mov/fetch/spec/wire.hpp"
 #include "mov/io/detail/text.hpp"
@@ -115,6 +118,52 @@ static_assert(SettingCodec<TileCacheSize, TileCacheMiB>);
 constexpr SettingKey<TileCacheMiB, TileCacheSize> tile_cache_key{
     .name = "map/tileCacheMiB", .codec = {}};
 
+/// `defaults/hwmBreaks…`: the seven breaks in `unit`,
+/// "-1.5,-1,-0.5,0,0.5,1,1.5", to a tenth of a nanometre, which is finer than
+/// they are compared (core::ErrorClasses).
+struct BreaksCodec {
+  core::MarkUnit unit;
+
+  [[nodiscard]] std::expected<core::ErrorClasses, ValueFault> parse(
+      std::string_view text) const {
+    const auto numbers = core::to_vector(
+        std::views::split(text, ',') |
+        std::views::transform([](const auto& part) {
+          return io::detail::parse_double(std::string_view{part});
+        }));
+    core::ErrorClasses::Breaks breaks{};
+    if (numbers.size() != breaks.size() or
+        not std::ranges::all_of(numbers,
+                                [](const auto& n) { return n.has_value(); })) {
+      return std::unexpected{ValueFault::unreadable};
+    }
+    std::ranges::transform(numbers, breaks.begin(), [this](const auto& n) {
+      return core::Length::in(*n, core::length_unit(unit));
+    });
+    // They do not rise, or are too large to be told apart.
+    return core::ErrorClasses::make(breaks).transform_error(
+        [](core::ClassBreaksError) { return ValueFault::out_of_range; });
+  }
+  [[nodiscard]] std::string format(const core::ErrorClasses& classes) const {
+    return core::joined(
+        classes.breaks(), ",", [this](std::string& out, core::Length b) {
+          constexpr double steps = 1e10;
+          const double v = b.as(core::length_unit(unit));
+          // Adding 0 makes a negative zero positive.
+          out += std::format("{}", (std::round(v * steps) / steps) + 0.0);
+        });
+  }
+};
+static_assert(SettingCodec<BreaksCodec, core::ErrorClasses>);
+using BreaksKey = SettingKey<std::optional<core::ErrorClasses>,
+                             OrEmpty<core::ErrorClasses, BreaksCodec>>;
+constexpr BreaksKey breaks_meters_key{
+    .name = "defaults/hwmBreaksMeters",
+    .codec = {.codec = {.unit = core::MarkUnit::meter}}};
+constexpr BreaksKey breaks_feet_key{
+    .name = "defaults/hwmBreaksFeet",
+    .codec = {.codec = {.unit = core::MarkUnit::foot}}};
+
 constexpr SettingKey<GroupStates, StateList> network_groups_key{
     .name = "state/networkGroups", .codec = {.is_key = &is_group_key}};
 constexpr SettingKey<TypeStates, StateList> network_types_key{
@@ -185,7 +234,7 @@ struct EntityTagText {
     return std::string{tag.view()};
   }
 };
-/// "major.minor.patch" (core::parse_version).
+/// "5.1.0" (core::parse_version).
 struct VersionText {
   [[nodiscard]] static constexpr std::expected<core::VersionNumber, ValueFault>
   parse(std::string_view text) noexcept {
@@ -351,7 +400,12 @@ ParsedSettings parse_user_settings(const SettingsEntries& entries) {
                                            defaults.preferences.display.zone)},
            .basemap = read_basemap(reader),
            .tile_cache =
-               reader.read(tile_cache_key, defaults.preferences.tile_cache)},
+               reader.read(tile_cache_key, defaults.preferences.tile_cache),
+           .hwm_classes =
+               {.meters = reader.read(breaks_meters_key,
+                                      defaults.preferences.hwm_classes.meters),
+                .feet = reader.read(
+                    breaks_feet_key, defaults.preferences.hwm_classes.feet)}},
       .remembered = {
           .first_run_dismissed = reader.read(
               first_run_dismissed_key, defaults.remembered.first_run_dismissed),
@@ -385,6 +439,8 @@ SettingsEntries serialize_user_settings(const UserSettings& settings) {
       satellite_labels_key.entry(
           settings.preferences.basemap.satellite_labels()),
       tile_cache_key.entry(settings.preferences.tile_cache),
+      breaks_meters_key.entry(settings.preferences.hwm_classes.meters),
+      breaks_feet_key.entry(settings.preferences.hwm_classes.feet),
       first_run_dismissed_key.entry(settings.remembered.first_run_dismissed),
       side_panel_open_key.entry(settings.remembered.side_panel_open),
       network_groups_key.entry(settings.remembered.network_groups),

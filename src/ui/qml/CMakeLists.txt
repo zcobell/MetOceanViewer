@@ -31,6 +31,7 @@ qt_add_qml_module(
         AlsoHereRow.qml
         AmountField.qml
         BrandMenu.qml
+        ClassesDialog.qml
         CardGrowth.qml
         CardHeading.qml
         CardShown.qml
@@ -43,6 +44,7 @@ qt_add_qml_module(
         CompareMemberRow.qml
         CompareMembers.qml
         CompareShown.qml
+        DataButton.qml
         DataPanel.qml
         DetailsFrame.qml
         DetailsPanel.qml
@@ -53,8 +55,16 @@ qt_add_qml_module(
         FocusReturn.qml
         FormLabel.qml
         HelpMenu.qml
+        HwmFields.qml
+        HwmHeading.qml
+        HwmLegend.qml
+        HwmMenu.qml
+        HwmPanel.qml
+        HwmSwatch.qml
         MacMenuBar.qml
         LagsBehind.qml
+        LimitFields.qml
+        LinkButton.qml
         Main.qml
         MapAttribution.qml
         MapControls.qml
@@ -63,7 +73,6 @@ qt_add_qml_module(
         MapPointerArea.qml
         MapStationLabel.qml
         MapZoomer.qml
-        MarksFields.qml
         NetworkTree.qml
         NetworkTreeRow.qml
         OwnColorDialog.qml
@@ -71,7 +80,6 @@ qt_add_qml_module(
         ProjectRow.qml
         QueryBar.qml
         QuitDialog.qml
-        RailStrip.qml
         RangeButton.qml
         RangePopover.qml
         ReleaseNotesDialog.qml

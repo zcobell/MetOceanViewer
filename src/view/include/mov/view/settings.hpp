@@ -37,6 +37,7 @@
 #include <utility>
 #include <vector>
 
+#include "mov/core/hwm.hpp"
 #include "mov/core/joined.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/version.hpp"
@@ -356,7 +357,7 @@ struct SavedStationList {
   [[nodiscard]] std::string format(
       const std::vector<SavedStation>& stations) const;
 };
-/// The codec of `state/networkGroups` (decision 113: the Data tab's groups
+/// The codec of `state/networkGroups` (decision 113: the Data panel's groups
 /// the user opened or closed) and `state/networkTypes` (decision 122: the
 /// station types' switches): keys separated by commas, each after "+" (open,
 /// on) or "-" (closed, off): "+country:US,-network:ndbc". Reading drops an
@@ -391,6 +392,29 @@ static_assert(tile_cache_presets_mib.front() >= TileCacheMiB::min and
 /// file by hand), so the picker always shows the size in use.
 [[nodiscard]] std::vector<TileCacheMiB> tile_cache_menu(TileCacheMiB current);
 
+/// The classes that a new layer of high-water marks starts with, one set for
+/// each unit a file may be in ("Use for new layers").
+struct HwmClassDefaults {
+  /// None: core::ErrorClasses' own for that unit.
+  std::optional<core::ErrorClasses> meters;
+  std::optional<core::ErrorClasses> feet;
+
+  /// Those of a file whose heights are in `unit`.
+  [[nodiscard]] core::ErrorClasses for_unit(core::MarkUnit unit) const {
+    return (unit == core::MarkUnit::foot ? feet : meters)
+        .value_or(core::ErrorClasses::defaults(unit));
+  }
+  /// Those of `unit` are `classes` from now on; none are stored for
+  /// core::ErrorClasses' own.
+  void set(core::MarkUnit unit, const core::ErrorClasses& classes) {
+    (unit == core::MarkUnit::foot ? feet : meters) =
+        classes == core::ErrorClasses::defaults(unit) ? std::nullopt
+                                                      : std::optional{classes};
+  }
+  friend bool operator==(const HwmClassDefaults&,
+                         const HwmClassDefaults&) = default;
+};
+
 /// What the user chose. Each member's initializer is its key's default.
 struct Preferences {
   /// `appearance/theme`: light, dark, or the system's scheme (decision 49;
@@ -417,13 +441,15 @@ struct Preferences {
   /// default, decision 98). Read when the map is made, so a change takes
   /// effect at the next start.
   TileCacheMiB tile_cache = *TileCacheMiB::make(1024);
+  /// `defaults/hwmBreaksMeters` and `defaults/hwmBreaksFeet`.
+  HwmClassDefaults hwm_classes{};
   friend bool operator==(const Preferences&, const Preferences&) = default;
 };
 
 /// The latest release the update check heard of (docs/gui-design.md
 /// §4.11): newer than the running version or not.
 struct KnownRelease {
-  /// `state/updates/latest`: "major.minor.patch".
+  /// `state/updates/latest`: as core::to_string writes it.
   core::VersionNumber version;
   /// `state/updates/url`: its page, which starts with
   /// io::wire::github::release_page_prefix (the only page the app opens).
@@ -451,14 +477,14 @@ struct Remembered {
   /// `state/firstRunDismissed`: the user closed the first-run card
   /// (docs/gui-design.md §6.6), which then never shows again.
   bool first_run_dismissed = false;
-  /// `state/sidePanelOpen`: the side panel (the rail's drawer) was open
+  /// `state/sidePanelOpen`: the side panel (the shell's drawer) was open
   /// when the user last left it (decision 104). Closed at first, so the
   /// map has the space.
   bool side_panel_open = false;
-  /// `state/networkGroups`: the Data tab's groups (countries, networks) the
+  /// `state/networkGroups`: the Data panel's groups (countries, networks) the
   /// user opened or closed (decision 113); the others have their default.
   GroupStates network_groups = {};
-  /// `state/networkTypes`: every station type's switch in the Data tab as
+  /// `state/networkTypes`: every station type's switch in the Data panel as
   /// the user last had it (decision 122), written from the first run on;
   /// empty before it. A type the map lacks has its default.
   TypeStates network_types = {};

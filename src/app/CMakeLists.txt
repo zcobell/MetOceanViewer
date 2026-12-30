@@ -35,6 +35,13 @@ mov_add_module(
         chart_content.cpp
         chart_drawing.cpp
         chart_frame_models.cpp
+        hwm_breaks.cpp
+        hwm_card.cpp
+        hwm_classes_form.cpp
+        hwm_legend.cpp
+        hwm_options.cpp
+        hwm_walk.cpp
+        hwm_words.cpp
         image_page.cpp
         chart_keys.cpp
         chart_letters.cpp
@@ -82,7 +89,6 @@ mov_add_module(
         mapbox_setting.cpp
         mapbox_token.cpp
         mapbox_token_check.cpp
-        marks_options.cpp
         menu_list_model.cpp
         model_comparison.cpp
         model_inspection.cpp
@@ -93,6 +99,7 @@ mov_add_module(
         pair_fetch.cpp
         place_looks.cpp
         place_words.cpp
+        position_text.cpp
         project_layer.cpp
         project_layer_list_model.cpp
         provider_layer.cpp
@@ -130,6 +137,7 @@ mov_add_module(
         stations_here.cpp
         timer.cpp
         to_message.cpp
+        typed_number.cpp
         units_form.cpp
         usgs_key.cpp
         usgs_key_setting.cpp
@@ -166,6 +174,12 @@ mov_add_module(
         include/mov/app/export_source.hpp
         include/mov/app/first_run.hpp
         include/mov/app/geo_point.hpp
+        include/mov/app/hwm_breaks.hpp
+        include/mov/app/hwm_card.hpp
+        include/mov/app/hwm_classes_form.hpp
+        include/mov/app/hwm_legend.hpp
+        include/mov/app/hwm_options.hpp
+        include/mov/app/hwm_walk.hpp
         include/mov/app/layer_color.hpp
         include/mov/app/map_camera.hpp
         include/mov/app/map_marks.hpp
@@ -173,7 +187,6 @@ mov_add_module(
         include/mov/app/map_scale.hpp
         include/mov/app/map_settings.hpp
         include/mov/app/mapbox_setting.hpp
-        include/mov/app/marks_options.hpp
         include/mov/app/menu_list_model.hpp
         include/mov/app/network_tree_list_model.hpp
         include/mov/app/notification_list_model.hpp

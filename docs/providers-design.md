@@ -2101,10 +2101,15 @@ UpdateOutcome` says what the result means for the running version:
 
 | `UpdateOutcome` | When |
 |---|---|
-| `UpdateAvailable{release, etag}` | the latest release is newer, by core's version order (B23) |
+| `UpdateAvailable{release, etag}` | the latest release is an update for the running version: newer by core's version order (B23), and not a pre-release unless the running one is |
 | `NoNewerRelease{etag}` | it is not |
 | `NotModified` | 304: the app keeps the outcome it stored with that ETag |
 | `CheckSkipped{why}` | any other failure (403, 404, 429, the network): not an error to show |
+
+The order is SemVer's: 5.0.0-beta.2 < 5.0.0-beta.10 < 5.0.0-rc.1 < 5.0.0. GitHub's
+`releases/latest` never names what is marked as a pre-release, so someone on a beta is told
+of 5.0.0, but not of the next beta. Someone on a release is never told of a pre-release, even
+if the mark is missing (`core::VersionNumber::is_update_for`).
 
 The body reader is io's `wire::github::parse_latest_release`; an `html_url` outside
 `https://github.com/zcobell/MetOceanViewer/releases/` is `bad_member`. The release
@@ -2478,7 +2483,7 @@ then the deferred deletions flushed (`flush_deferred_deletes`).
 | `fuzz_github_release` | no crash or UB; an `html_url` outside the project's releases is refused |
 | `fuzz_to_command` (arguments separated by NUL) | never crashes; a usage error renders without a control byte; parsing twice gives the same command |
 
-### 10.5 Live tier (opt-in, nightly, non-blocking; N S13)
+### 10.5 Live tier (opt-in, non-blocking; N S13)
 
 Tests of the real APIs carry the label `live` and skip unless `MOV_LIVE_API=1` (§2.2).
 They assert **structure only**: a body is read by io's readers, so a changed shape
@@ -2503,12 +2508,12 @@ Appendix B §10.7.
 - **Key.** The optional secret `USGS_API_KEY` reaches the tests as `MOV_USGS_API_KEY`
   (§8). `live::get` sends it to USGS only: a key with any other origin fails the test
   case.
-- **Workflow.** `.github/workflows/live-api.yml` runs nightly (06:17 UTC) on `dev-qt`,
-  `continue-on-error` and never required. It builds the `live_api_tests` target and
+- **Workflow.** `.github/workflows/live-api.yml` runs on `dev-qt` when it is started by
+  hand (no nightly run until the owner turns CI on, [release-plan.md](release-plan.md)
+  §3), `continue-on-error` and never required. It builds the `live_api_tests` target and
   runs `ctest --test-dir build/dev-qt -L live -V`. It lists every skipped check in the
-  run's summary. After a failure it opens **one** issue labeled `live-api` ("Nightly
-  live-API check failed"), or comments on the open one, with the run's link. Scheduled
-  runs come from the default branch only.
+  run's summary. After a failure it opens **one** issue labeled `live-api` ("Live-API
+  check failed"), or comments on the open one, with the run's link.
 
 ### 10.6 Coverage
 
@@ -3153,7 +3158,7 @@ of §10.5 and its workflow. Recorded on 2026-12-13 (provenance in
 | "An unreachable origin (DNS, connect, 5xx after the retry) is a SKIP" | Also a timeout, a dropped connection, a 429, a CO-OPS gateway refusal, a fetch deadline, and GitHub's 403 (its keyless limit, 60 an hour, shared by a runner's address). A TLS failure, a refused redirect and the body cap fail. The workflow lists every skipped check in the run's summary and in the issue | Those would recur on every retry: they are changes, not outages. A skip is green, so a check that skips every night (a hostname retired for good) must be visible somewhere. |
 | One NDBC station | Each NDBC check asks several stations (buoys 41002, 44013, 46042; C-MAN KATP, CWCI) and passes on the first that serves; the end-to-end fetch moves to the next buoy on `NoData`. Last year's October to December are probed only once finalized (two months after each ends) | 41002 stopped reporting on 2026-10-03 (its October file ends there, `realtime2/41002.txt` is 404): a silent buoy is neither an outage of the origin nor a changed shape. |
 | NDBC: "month codes 10–12 try `a`/`b`/`c` and then decimal until §1.3 is verified" (§5.2) | October's `a` verified, its decimal spelling 404; the plan still tries the decimal spelling after a missing letter for all three months | November and December were not finalized on 2026-12-13. The rule lifts when all three are verified (the live probe checks each once finalized); until then an unfinalized late month costs one extra 404. |
-| `live-api.yml`: nightly, `continue-on-error`, `ctest -L live`, one deduplicated issue | As designed, on `dev-qt`, building only the new `live_api_tests` target (every `mov_add_test(… LIVE …)` executable, collected in `tests/CMakeLists.txt`). The issue (label `live-api`, created if missing; title "Nightly live-API check failed") is opened, or commented on, after any failed step, with the run's link and `LastTestsFailed.log`. The secret `USGS_API_KEY` reaches the tests as `MOV_USGS_API_KEY` (the CLI's variable, §8), and `live::get` refuses a key for any origin but USGS. The issue step also runs when the job is cancelled (its timeout). Scheduled runs come from the default branch only, so the job runs nightly once v5 is merged to `master`; until then only by hand on a branch. Not yet run on GitHub (CI is off); checked locally with actionlint 1.7.12 and shellcheck | A build failure also needs a look; one issue per failure streak keeps the noise down. |
+| `live-api.yml`: nightly, `continue-on-error`, `ctest -L live`, one deduplicated issue | As designed, on `dev-qt`, building only the new `live_api_tests` target (every `mov_add_test(… LIVE …)` executable, collected in `tests/CMakeLists.txt`). The issue (label `live-api`, created if missing; title "Live-API check failed") is opened, or commented on, after any failed step, with the run's link and `LastTestsFailed.log`. The secret `USGS_API_KEY` reaches the tests as `MOV_USGS_API_KEY` (the CLI's variable, §8), and `live::get` refuses a key for any origin but USGS. The issue step also runs when the job is cancelled (its timeout). Only by hand: the nightly schedule was taken out on 2026-12-29 (release-plan.md §3). Not yet run on GitHub (CI is off); checked locally with actionlint 1.7.12 and shellcheck | A build failure also needs a look; one issue per failure streak keeps the noise down. |
 | CO-OPS refusals "are HTTP 200" (§4.3) | They are HTTP 400 now (§1.1). The live wire check accepts either status and reads the envelope (`read_refusal` for a 400); the end-to-end check fetches a datum the station lacks and expects `datum_unavailable`; the cassette `coops_refusal_400` pins the classified `ServiceError` | Decision 40 (Q6, §13.2): a CO-OPS 400 is read for its refusal. |
 | "Missing fixtures" (PA §1.9, §2.6, §3.5, §6) | P2–P4 recorded most of them. Not recorded: `high_low`, `daily_mean`, `f=csv` pages and GitHub's `/releases` list (v5 does not ask for them); a USGS 429 (only by exceeding the rate limit); PA's "tidal site" USGS-02492000 (it is Bogue Chitto River near Bush, LA, a stream site) | Nothing v5 reads is left unrecorded. |
 

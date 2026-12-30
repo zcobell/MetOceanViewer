@@ -93,7 +93,12 @@ struct Rig {
   mov::test::FakeZones zones{{"UTC"}};
   mov::app::SettingsStore settings{mov::view::UserSettings{}};
   mov::app::DisplaySetting display{settings, zones, time};
-  AddData add{queue, projects, toasts, time, display};
+  AddData add{{.queue = queue,
+               .projects = projects,
+               .toasts = toasts,
+               .timers = time,
+               .display = display,
+               .settings = settings}};
   RunOptions& run = *add.run();
 
   void drop(const QList<QUrl>& urls) {

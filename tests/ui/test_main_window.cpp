@@ -170,10 +170,11 @@ void wait_for_map(const QQuickWindow& window) {
       [map] { return map->property("mapReady").toBool(); }, 30s));
 }
 
-// A pixel of the map area: the top bar and the attribution sit at the edges.
+// A pixel of the map: between the top bar and a first start's welcome card,
+// which reaches up to the window's middle.
 QColor map_area_pixel(QQuickWindow& window) {
   const QImage image = window.grabWindow();
-  return image.pixelColor(image.width() / 2, image.height() / 2);
+  return image.pixelColor(image.width() / 2, image.height() / 4);
 }
 
 // How long the frames must have stood still for a picture.
@@ -532,8 +533,7 @@ TEST_CASE("Settings' Clear empties the running map's tile cache",
 // - main-window.png, drawer-closed.png: the light theme on a first run:
 //   the shell's top row, the drawer closed (decision 104), the first-run
 //   card;
-// - drawer-open.png: the drawer open on the Data tab, each network's
-//   counts in view, the tab joined to the panel;
+// - drawer-open.png: the Data panel open, each network's counts in view;
 // - main-window-dark.png, details-error.png: the dark theme once the card
 //   is dismissed, a station selected whose fetch fails (Details' plain
 //   message, its account collapsed) and a toast shown.
@@ -770,7 +770,7 @@ class PictureRig {
     return made;
   }
 
-  // The mean over the window's lower left, which no card covers.
+  // The mean over the window's lower left, most of it map while Data is closed.
   [[nodiscard]] float map_lightness() {
     const QImage frame = window_->grabWindow();
     const QRect map{0, frame.height() / 2, frame.width() / 4,
@@ -789,7 +789,7 @@ class PictureRig {
 
 }  // namespace
 
-// Saves the open Data panel for review (docs/gui-design.md §6.6, decision 146),
+// Saves the open Data panel for review,
 // each light and dark, at 1280 x 800 and in the smallest window (-small):
 // - data-panel-*.png: every network's types on but the tide predictions;
 // - data-panel-project-*.png: with a project layer, and a network whose
@@ -1098,7 +1098,7 @@ TEST_CASE("Screenshots of the station search and the favorite stars",
 // - details-bar-custom.png, details-bar-future.png: a Custom range before
 //   now and one past it (decision 121), and details-range-future.png: the
 //   popover on that one;
-// - details-data-tab.png, details-data-tab-dark.png: the Data tab open
+// - details-data-tab.png, details-data-tab-dark.png: the Data panel open
 //   beside the card;
 // - details-units-menu.png: the units quick menu on the chart's units line;
 // - details-parameter-usgs.png: a USGS site's Parameter menu, filtered;
@@ -1155,7 +1155,7 @@ TEST_CASE("Screenshots of the Details bar", "[screenshot]") {
   close(range);
   rig.fetch([&] { state.query()->chooseRange(last_3_days); });
 
-  // The Data tab beside the card.
+  // The Data panel beside the card.
   state.sidePanel()->setOpen(true);
   shoot(window, "details-data-tab.png");
   state.appearance()->setTheme(mov::app::Appearance::Theme::Dark);
@@ -2140,7 +2140,7 @@ TEST_CASE("Screenshots of the compared stations",
 // 960 × 600 with "-small", {light,dark}:
 // - refresh-details, refresh-compare: under way, over the data from before;
 // - refresh-details-vain, refresh-compare-vain: it brought nothing.
-TEST_CASE("Screenshots of a refresh", "[screenshot][chart_window][compare]") {
+TEST_CASE("Screenshots of a refresh", "[screenshot][compare]") {
   enum class Then : std::uint8_t { answers, hangs, refuses };
   auto then = std::make_shared<Then>(Then::answers);
   PictureRig rig{[then, recorded = ComparedAnswers{}](

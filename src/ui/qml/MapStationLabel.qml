@@ -44,7 +44,7 @@ MapQuickItem {
         const reach = Tokens.space6 + pill.width;
         const besideCard = layout.detailsOpen && label.place.y > layout.detailsY - pill.height && label.place.y < layout.detailsY + layout.detailsHeight + pill.height;
         const edge = besideCard ? layout.detailsX : layout.windowWidth;
-        return label.place.x + reach > edge - Tokens.space1 && label.place.x - reach > layout.railRight;
+        return label.place.x + reach > edge - Tokens.space1 && label.place.x - reach > layout.closedDrawerRight;
     }
 
     visible: label.mark.shown
@@ -57,7 +57,7 @@ MapQuickItem {
     sourceItem: T.AbstractButton {
         id: pill
 
-        readonly property string others: label.mark.more === 1 ? qsTr("1 more station here") : qsTr("%1 more stations here").arg(label.mark.more)
+        readonly property string others: label.mark.others
         readonly property bool toolTipWanted: (pill.hovered || pill.visualFocus) && label.hasOthers && !label.othersShown
 
         objectName: "stationsHereButton"

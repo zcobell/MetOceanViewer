@@ -174,12 +174,12 @@ struct Record {
                    "Cancelled: an older fetch's");
           }
           if (const auto* f = std::get_if<Fetched>(&o)) {
-            expect(is_of(selection.current(), f->raw()),
+            expect(is_of(selection.station(), f->raw()),
                    "Fetched: not the selected station's");
           }
           if (const auto* r = std::get_if<Restored>(&o)) {
             expect(view::station_of(view::from_saved(
-                       r->answer->asked().choice)) == selection.current(),
+                       r->answer->asked().choice)) == selection.station(),
                    "Restored: not the selected station's");
             expect(not fetch.loading(), "Restored: and still loading");
           }

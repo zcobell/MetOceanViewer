@@ -4,17 +4,13 @@
 import QtQuick
 import MetOceanViewer.Design
 
-// The map's controls at the bottom right, or left of the Details card when
-// that needs their corner (MapLayout; docs/gui-design.md §5.6), top to
-// bottom: the picker of the map's style, Reset view, Zoom in and Zoom out, each on a
-// card, the two zoom buttons on one. Main.qml does what they ask, as the
-// map's keys do; the picker sets the basemap itself (MapStyleMenu). The
-// column is Tokens.mapControlsWidth wide, which the toasts stay clear of.
-//
-// A button keeps the focus when the column moves. When the column hides
-// (no room beside the card), the focus goes to `focusFallback`, the map,
-// whose keys do the same, and the basemap menu closes.
-Column {
+// The map's controls: a row at the window's bottom left that never moves or
+// hides, whatever is open, so that the hand finds them. From left to right: the
+// picker of the map's style, Reset view, Zoom in and Zoom out. Main.qml does
+// what they ask, as the map's keys do; the picker sets the basemap itself
+// (MapStyleMenu). The card is Tokens.mapControlsHeight high, above which the
+// open drawer and the toasts end (MapLayout).
+Card {
     id: controls
 
     required property MapSettings mapSettings
@@ -22,93 +18,66 @@ Column {
     // disabled.
     property bool canZoomIn: true
     property bool canZoomOut: true
-    // Where the focus goes when the column hides with it.
-    property Item focusFallback: null
 
     signal resetRequested
     signal zoomInRequested
     signal zoomOutRequested
 
-    width: Tokens.mapControlsWidth
-    spacing: Tokens.space2
-    onVisibleChanged: {
-        if (!controls.visible)
-            basemapMenu.close();
-    }
+    implicitHeight: Tokens.mapControlsHeight
+    padding: Tokens.space1
+    // The buttons speak for themselves.
+    Accessible.ignored: true
 
-    FocusReturn {
-        area: controls
-        fallback: controls.focusFallback
-    }
-
-    Card {
-        width: controls.width
-        padding: Tokens.space1
-        Accessible.ignored: true
-
+    contentItem: Row {
         IconButton {
-            id: basemapButton
-
             objectName: "basemapButton"
-            anchors.horizontalCenter: parent.horizontalCenter
             glyph: Icons.map
             text: qsTr("Map style")
             onClicked: basemapMenu.toggle()
 
-            // Opens to the left of the button, its bottom at the button's.
+            // Opens above the card, in line with its left edge.
             MapStyleMenu {
                 id: basemapMenu
 
                 objectName: "basemapMenu"
-                x: -basemapMenu.width - Tokens.space1
-                y: basemapButton.height - basemapMenu.height
+                x: -controls.leftPadding
+                y: -basemapMenu.height - controls.topPadding - Tokens.space1
                 mapSettings: controls.mapSettings
             }
         }
-    }
 
-    Card {
-        width: controls.width
-        padding: Tokens.space1
-        Accessible.ignored: true
+        // Sets the styles off from what moves the map.
+        Item {
+            width: 2 * Tokens.space1 + Tokens.outlineWidth
+            height: Tokens.controlHeight
+
+            Rectangle {
+                anchors.centerIn: parent
+                width: Tokens.outlineWidth
+                height: Tokens.iconSize
+                color: Tokens.divider
+            }
+        }
 
         IconButton {
             objectName: "resetViewButton"
-            anchors.horizontalCenter: parent.horizontalCenter
             glyph: Icons.recenter
             text: qsTr("Reset view")
             onClicked: controls.resetRequested()
         }
-    }
-
-    Card {
-        width: controls.width
-        padding: Tokens.space1
-        Accessible.ignored: true
-
-        Column {
-            anchors.horizontalCenter: parent.horizontalCenter
-
-            IconButton {
-                objectName: "zoomInButton"
-                glyph: Icons.add
-                text: qsTr("Zoom in")
-                enabled: controls.canZoomIn
-                onClicked: controls.zoomInRequested()
-            }
-            Rectangle {
-                anchors.horizontalCenter: parent.horizontalCenter
-                width: Tokens.iconSize
-                height: Tokens.outlineWidth
-                color: Tokens.divider
-            }
-            IconButton {
-                objectName: "zoomOutButton"
-                glyph: Icons.remove
-                text: qsTr("Zoom out")
-                enabled: controls.canZoomOut
-                onClicked: controls.zoomOutRequested()
-            }
+        IconButton {
+            objectName: "zoomInButton"
+            glyph: Icons.add
+            text: qsTr("Zoom in")
+            enabled: controls.canZoomIn
+            onClicked: controls.zoomInRequested()
+        }
+        IconButton {
+            objectName: "zoomOutButton"
+            glyph: Icons.remove
+            text: qsTr("Zoom out")
+            enabled: controls.canZoomOut
+            onClicked: controls.zoomOutRequested()
         }
     }
 }

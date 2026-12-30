@@ -26,7 +26,7 @@ application (decision 48; layout in `docs/packaging.md`, The command-line tool):
 |---|---|---|
 | Linux AppImage | `./MetOceanViewer-<v>-linux-x86_64.AppImage metocean-data ARGS...` | a link named `metocean-data` to the AppImage: `ln -s /path/to/MetOceanViewer-<v>-linux-x86_64.AppImage ~/.local/bin/metocean-data` |
 | macOS DMG | `/Applications/MetOceanViewer.app/Contents/MacOS/metocean-data ARGS...` | add the directory to `PATH` in `~/.zprofile`: `export PATH="/Applications/MetOceanViewer.app/Contents/MacOS:$PATH"` (not a copy or a link elsewhere: the tool finds the bundle's frameworks, plugins and `proj.db` from where it is) |
-| Windows installer or zip | `"<install dir>\bin\metocean-data.exe" ARGS...` (default install dir `C:\Program Files\MetOceanViewer`) | not added by the installer: see below |
+| Windows installer | `"<install dir>\bin\metocean-data.exe" ARGS...` (default install dir `%LOCALAPPDATA%\Programs\MetOceanViewer`) | not added by the installer: see below |
 
 The AppImage starts the tool instead of the application when its first argument is
 `metocean-data` (that argument is dropped) or when it is started through a link named
@@ -37,7 +37,7 @@ unchanged. To open a file in the application whose name is `metocean-data`, writ
 On Windows the installer leaves `PATH` alone, because `bin\` also holds Qt's and the other
 libraries' DLLs, which programs that search `PATH` for a DLL would then find. Call the tool by
 its full path, or define a PowerShell function in your profile:
-`function metocean-data { & "C:\Program Files\MetOceanViewer\bin\metocean-data.exe" @args }`.
+`function metocean-data { & "$env:LOCALAPPDATA\Programs\MetOceanViewer\bin\metocean-data.exe" @args }`.
 
 A packaged tool finds the station snapshots compiled into it and the `proj.db` the package
 ships (as the application does); `MOV_PROJ_DATA` still overrides the latter.

@@ -27,8 +27,10 @@ namespace mov::io::wire::github {
 inline constexpr std::string_view release_page_prefix =
     "https://github.com/zcobell/MetOceanViewer/releases/";
 
-/// The latest published release (GitHub's `releases/latest` never lists a
-/// draft or a pre-release).
+/// The latest published release. GitHub's `releases/latest` names neither a
+/// draft nor what is marked as a pre-release. The mark is set by hand, so who
+/// is told of a version that is one is not left to it
+/// (core::VersionNumber::is_update_for).
 struct ReleaseInfo {
   /// `tag_name` as written ("v4.5.1").
   std::string tag;
@@ -44,7 +46,7 @@ struct ReleaseInfo {
 };
 
 /// Reads a `releases/latest` body: an object whose `tag_name` is a string
-/// that, without one leading `v` or `V`, is `major.minor.patch`; `html_url` a
+/// that core::parse_version reads without one leading `v` or `V`; `html_url` a
 /// string that starts with release_page_prefix; `body` a string or null.
 /// Other members are skipped unread.
 /// Errors: as every JSON reader of io (empty_input, not_json, too_large,

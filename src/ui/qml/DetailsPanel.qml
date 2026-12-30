@@ -278,7 +278,7 @@ ColumnLayout {
                 Layout.preferredWidth: 1
                 title: tile.label
                 number: tile.value
-                time: tile.when
+                note: tile.when
                 swatchColor: Tokens.seriesColor(tile.seriesColor)
             }
         }

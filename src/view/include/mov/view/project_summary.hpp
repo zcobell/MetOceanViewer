@@ -11,7 +11,7 @@
 #include "mov/core/station_table.hpp"
 #include "mov/view/time_span.hpp"
 
-/// What the Data tab says of a project layer and where Zoom to goes
+/// What the Data panel says of a project layer and where Zoom to goes
 /// (docs/gui-design.md sections 4.9 and 6.6), from the file's table.
 namespace mov::view {
 
