@@ -143,7 +143,9 @@ TEST_CASE("the plan of an ASCII output", "[view][add_form]") {
   view::RunForm on_grid = answered(ascii(AdcircKind::ice));
   on_grid.run.units.reset();
   on_grid.run.crs.value = "26916";
-  on_grid.places->asked = must(view::question_of(on_grid));
+  view::PlaceAnswer there = must(on_grid.places);
+  there.asked = must(view::question_of(on_grid));
+  on_grid.places = std::move(there);
   CHECK_FALSE(view::plan_of(on_grid));
 }
 

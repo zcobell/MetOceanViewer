@@ -199,9 +199,11 @@ void PlaceLooks::on_found(std::uint64_t id,
     return;
   }
   AddFile& file = *files_.find(key);
-  std::get<view::RunForm>(*file.form).places = *std::move(found);
-  file.seen = file.seen and not view::is_in_doubt(
-                                *std::get<view::RunForm>(*file.form).places);
+  if (auto* const form =
+          file.form ? std::get_if<view::RunForm>(&*file.form) : nullptr) {
+    file.seen = file.seen and not view::is_in_doubt(*found);
+    form->places = *std::move(found);
+  }
   // Answered: the look goes by the rule.
   files_.changed(key);
 }

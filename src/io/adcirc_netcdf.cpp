@@ -338,7 +338,7 @@ std::expected<UnitsOfTime, Error> read_units(const nc::File& file,
       units = std::move(whole);
     }
   }
-  if (counts_otherwise(units)) {
+  if (units.text and counts_otherwise(units)) {
     return fail(
         ParseError::make(ParseErrc::bad_time_units, {.line = 1}, *units.text));
   }

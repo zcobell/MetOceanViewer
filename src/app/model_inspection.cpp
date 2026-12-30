@@ -113,9 +113,9 @@ using Answer = std::expected<PlaceAnswer, io::Error>;
   return std::ranges::contains(warnings, code, &io::Warning::code);
 }
 
-/// `answer`, whose system is known, with where `stations` are and what `told`
-/// says of that.
-[[nodiscard]] PlaceAnswer placed(PlaceAnswer answer,
+/// `answer` with where `stations`, given in `crs`, are and what `told` says of
+/// that.
+[[nodiscard]] PlaceAnswer placed(PlaceAnswer answer, const io::CrsInfo& crs,
                                  const std::vector<core::FileStation>& stations,
                                  const std::vector<io::Warning>& told) {
   using enum io::WarningCode;
@@ -128,7 +128,7 @@ using Answer = std::expected<PlaceAnswer, io::Error>;
                      has(told, station_axes_exchanged) or
                      has(told, station_axes_judged_exchanged);
   answer.either_order =
-      answer.crs->kind == io::CrsKind::geographic and
+      crs.kind == io::CrsKind::geographic and
       std::ranges::all_of(
           stations, [](double at) { return std::abs(at) <= 90.0; }, longitude);
   constexpr std::array doubtful{station_axes_judged_exchanged,
@@ -137,7 +137,7 @@ using Answer = std::expected<PlaceAnswer, io::Error>;
       told | std::views::filter([&](const io::Warning& warning) {
         return std::ranges::contains(doubtful, warning.code);
       }));
-  if (const auto& area = answer.crs->area) {
+  if (const auto& area = crs.area) {
     answer.outside = static_cast<std::size_t>(
         std::ranges::count_if(stations, [&](const core::FileStation& station) {
           return not area->contains(station.location);
@@ -146,9 +146,9 @@ using Answer = std::expected<PlaceAnswer, io::Error>;
   return answer;
 }
 
-/// Adds what the station file `file` says to `answer`, whose system is of the
-/// kind `crs`.
-[[nodiscard]] Answer places_in_station_file(PlaceAnswer answer, io::CrsKind crs,
+/// Adds what the station file `file` says to `answer`, whose system is `crs`.
+[[nodiscard]] Answer places_in_station_file(PlaceAnswer answer,
+                                            const io::CrsInfo& crs,
                                             const std::filesystem::path& file,
                                             const io::ReadContext& ctx) {
   const auto outline = io::read_adcirc_station_outline(file);
@@ -158,7 +158,7 @@ using Answer = std::expected<PlaceAnswer, io::Error>;
   answer.stations = outline->stations;
   answer.first = outline->first;
   if (outline->first) {
-    if (auto fault = misfit(crs, *outline->first)) {
+    if (auto fault = misfit(crs.kind, *outline->first)) {
       return with_fault(std::move(answer), *std::move(fault));
     }
   }
@@ -168,16 +168,17 @@ using Answer = std::expected<PlaceAnswer, io::Error>;
     return with_fault(std::move(answer),
                       station_file_fault(std::move(stations).error()));
   }
-  return placed(std::move(answer), stations->value, stations->warnings);
+  return placed(std::move(answer), crs, stations->value, stations->warnings);
 }
 
 /// The same of the netCDF file at `path`, of which `answer` has the first
 /// station.
-[[nodiscard]] Answer places_in_netcdf(PlaceAnswer answer, io::CrsKind crs,
+[[nodiscard]] Answer places_in_netcdf(PlaceAnswer answer,
+                                      const io::CrsInfo& crs,
                                       const std::filesystem::path& path,
                                       const io::ReadContext& ctx) {
   if (answer.first) {
-    if (auto fault = misfit(crs, *answer.first)) {
+    if (auto fault = misfit(crs.kind, *answer.first)) {
       return with_fault(std::move(answer), *std::move(fault));
     }
   }
@@ -186,7 +187,7 @@ using Answer = std::expected<PlaceAnswer, io::Error>;
   if (not found) {
     return with_fault(std::move(answer), fault_of(std::move(found).error()));
   }
-  return placed(std::move(answer), found->value.stations, found->warnings);
+  return placed(std::move(answer), crs, found->value.stations, found->warnings);
 }
 
 /// `form` with the answer to its question, if it has one.
@@ -209,7 +210,7 @@ using Answer = std::expected<PlaceAnswer, io::Error>;
 }
 /// Whether the file says itself that it is in the system it was tried in.
 [[nodiscard]] bool says_so(const view::RunForm& form) {
-  return fits(form) and
+  return form.places and not form.places->fault and
          not has(form.places->doubts, io::WarningCode::crs_mismatch);
 }
 
@@ -279,17 +280,16 @@ std::expected<view::RunForm, io::Error> inspect_netcdf_run(
 std::expected<PlaceAnswer, io::Error> find_places(
     const std::filesystem::path& path, const PlaceQuestion& question,
     std::optional<core::Xy> first, const io::ReadContext& ctx) {
-  auto crs = io::crs_info(question.crs);
+  const auto crs = io::crs_info(question.crs);
   if (not crs) {
     return PlaceAnswer{
         .asked = question, .first = first, .fault = fault_of(crs.error())};
   }
-  const io::CrsKind kind = crs->kind;
-  PlaceAnswer answer{.asked = question, .crs = *std::move(crs), .first = first};
+  PlaceAnswer answer{.asked = question, .crs = *crs, .first = first};
   return question.station_file
-             ? places_in_station_file(std::move(answer), kind,
+             ? places_in_station_file(std::move(answer), *crs,
                                       *question.station_file, ctx)
-             : places_in_netcdf(std::move(answer), kind, path, ctx);
+             : places_in_netcdf(std::move(answer), *crs, path, ctx);
 }
 
 }  // namespace mov::app

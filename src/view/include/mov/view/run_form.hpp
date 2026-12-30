@@ -213,7 +213,8 @@ struct Cover {
 /// `form` with what `given` has, as answers of the run (with_given). Never the
 /// station file: ADCIRC has a list for each kind of output, and one of the same
 /// length in another order would put the stations in the wrong places unseen.
-[[nodiscard]] RunForm with_answers_of(RunForm form, const RunAnswers& given);
+[[nodiscard]] RunForm with_answers_of(const RunForm& form,
+                                      const RunAnswers& given);
 
 /// What is known of a file before it is looked into, from where it was listed:
 /// a session of MetOceanViewer 4, for one.

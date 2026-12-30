@@ -31,7 +31,7 @@ class RunSharing {
   [[nodiscard]] RunAnswers proposed() const;
   /// `form`, of a file of the run that comes, with what was entered; as it is
   /// while sharing is off.
-  [[nodiscard]] RunForm shared_with(RunForm form) const;
+  [[nodiscard]] RunForm shared_with(const RunForm& form) const;
 
  private:
   bool on_ = true;

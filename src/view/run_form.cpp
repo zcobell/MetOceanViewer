@@ -149,10 +149,10 @@ constexpr std::array answer_errors{
 /// Whether the coordinate system is known to be of longitudes and latitudes.
 [[nodiscard]] bool is_in_degrees(const RunForm& form) {
   const auto crs = crs_of(form);
-  const bool looked_at =
-      form.places and form.places->crs and form.places->asked.crs == crs;
+  const auto& places = form.places;
   return crs == core::Epsg::wgs84() or
-         (looked_at and form.places->crs->kind == io::CrsKind::geographic);
+         (places and places->crs and places->asked.crs == crs and
+          places->crs->kind == io::CrsKind::geographic);
 }
 
 /// Who answered `question`, which is asked of `form`; nobody, while it is not
@@ -442,7 +442,7 @@ RunAnswers given_in(const RunForm& form) {
   return given;
 }
 
-RunForm with_answers_of(RunForm form, const RunAnswers& given) {
+RunForm with_answers_of(const RunForm& form, const RunAnswers& given) {
   RunForm next = form;
   next.run = with_given(std::move(next.run), given, AnsweredBy::run);
   return without_mended(std::move(next), form);

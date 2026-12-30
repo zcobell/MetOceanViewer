@@ -110,8 +110,8 @@ class RunOptions : public QObject {
   [[nodiscard]] view::RunAnswers proposed() const {
     return sharing_.proposed();
   }
-  [[nodiscard]] view::RunForm shared_with(view::RunForm form) const {
-    return sharing_.shared_with(std::move(form));
+  [[nodiscard]] view::RunForm shared_with(const view::RunForm& form) const {
+    return sharing_.shared_with(form);
   }
   /// `file` is read with what its form has.
   void added(const AddFile& file);

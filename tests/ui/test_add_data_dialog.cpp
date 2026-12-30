@@ -328,7 +328,7 @@ TEST_CASE("The stations of a run that are in doubt are told, and turned",
   write_bytes(rig.dir / "east.txt", latitude_first);
   rig.run().chooseStationFile(url_of(rig.dir / "east.txt"));
   rig.look("crsNote");
-  QQuickItem& box = rig.item("exchangeBox");
+  const QQuickItem& box = rig.item("exchangeBox");
   REQUIRE(box.isVisible());
   // A doubt, and no error: the field says it, unmarked.
   CHECK_FALSE(rig.item("crsField").property("invalid").toBool());

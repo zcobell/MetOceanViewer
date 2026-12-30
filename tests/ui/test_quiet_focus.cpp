@@ -52,7 +52,7 @@ struct Given {
 
 TEST_CASE("the reason of a focus that is given says whether a ring shows",
           "[ui][controls][quiet_focus]") {
-  Given given;
+  const Given given;
   for (const char* const name : {"first", "plain"}) {
     INFO(name);
     QQuickItem& target = given.item(name);
@@ -70,7 +70,7 @@ TEST_CASE("the reason of a focus that is given says whether a ring shows",
 
 TEST_CASE("a focus that is there already takes the reason it is given",
           "[ui][controls][quiet_focus]") {
-  Given given;
+  const Given given;
   QQuickItem& first = given.item("first");
   QQuickItem& second = given.item("second");
   // Qt passes it on when the item that has it is disabled, for a reason of its
@@ -90,7 +90,7 @@ TEST_CASE("a focus that is there already takes the reason it is given",
 
 TEST_CASE("an item that takes no focus is not remembered",
           "[ui][controls][quiet_focus]") {
-  Given given;
+  const Given given;
   QQuickItem& plain = given.item("plain");
   plain.setEnabled(false);
   given.give(&plain, Qt::OtherFocusReason);

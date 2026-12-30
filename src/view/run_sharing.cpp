@@ -34,8 +34,8 @@ RunAnswers RunSharing::proposed() const {
   return answers;
 }
 
-RunForm RunSharing::shared_with(RunForm form) const {
-  return on_ ? with_answers_of(std::move(form), entered_) : form;
+RunForm RunSharing::shared_with(const RunForm& form) const {
+  return on_ ? with_answers_of(form, entered_) : form;
 }
 
 }  // namespace mov::view

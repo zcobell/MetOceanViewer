@@ -43,7 +43,8 @@ void watch(QObject& owner, const QFuture<T>& future, OnStart on_start,
                      on_end(watcher->future());
                    });
   watcher->setFuture(future);
-}
+  // The analyzer does not see that a QObject is its parent's.
+}  // NOLINT(clang-analyzer-cplusplus.NewDeleteLeaks)
 
 /// `work` (io::ReadContext -> expected<V, io::Error>) on the global pool: its
 /// error or throw as a ReadError. `stop` stops it, at its next poll.

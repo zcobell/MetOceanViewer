@@ -883,8 +883,7 @@ void AddData::on_inspected(std::uint64_t key, QueuedRead<view::RunForm> found) {
   }
   const auto plan = view::plan_of(view::AddForm{*found});
   if (not plan or view::asks(*found)) {
-    ask(key,
-        file.seed ? *std::move(found) : run_.shared_with(*std::move(found)));
+    ask(key, file.seed ? *std::move(found) : run_.shared_with(*found));
     return;
   }
   files_.find(key)->form = *std::move(found);

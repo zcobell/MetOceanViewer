@@ -256,7 +256,8 @@ TEST_CASE("an answer that nobody saw in a file keeps it from going unseen",
   RunForm level = answered_ascii();
   level.run.units = by_user(AdcircUnits::metric);
   CHECK(mov::view::may_go_unseen(level));
-  level.run.datum->by = remembered;
+  level.run.datum =
+      Answer{.value = must(level.run.datum).value, .by = remembered};
   CHECK_FALSE(mov::view::may_go_unseen(level));
 }
 
