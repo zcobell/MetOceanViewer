@@ -51,7 +51,7 @@ QtObject {
         // shows its ring.
         if (target instanceof T.Control && target.activeFocus)
             (target as T.Control).focusReason = reason;
-        // A hidden or disabled item takes no focus, and so never loses it.
+        // A disabled item takes no focus, and so never loses it.
         if (!target.activeFocus && quiet.item === target)
             quiet.item = null;
     }

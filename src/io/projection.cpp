@@ -6,6 +6,7 @@
 #include <proj.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <cstdlib>
@@ -143,6 +144,50 @@ std::string epsg_name(core::Epsg crs) {
   return std::format("EPSG:{}", crs.code());
 }
 
+CrsKind kind_of(const PJ* crs) {
+  return is_geographic_crs(crs) ? CrsKind::geographic : CrsKind::projected;
+}
+
+// A CRS of positions on the ground, as PROJ's database has it, and the context
+// it lives in.
+struct SourceCrs {
+  Context context;
+  Object crs;  // destroyed before the context
+};
+
+std::expected<SourceCrs, ProjectionError> open_crs(core::Epsg crs) {
+  const auto fail = [crs](ProjectionErrc code) {
+    return std::unexpected{ProjectionError{.code = code, .crs = crs}};
+  };
+  const std::optional<DataSource> data = configured_source();
+  Context context = make_context(data);
+  if (not context) {
+    return fail(ProjectionErrc::transform_failed);
+  }
+  if (not has_database(context.get(), data)) {
+    return fail(ProjectionErrc::database_unavailable);
+  }
+  Object source{proj_create(context.get(), epsg_name(crs).c_str())};
+  if (not source or not is_horizontal_crs(source.get())) {
+    return fail(ProjectionErrc::unknown_crs);
+  }
+  return SourceCrs{.context = std::move(context), .crs = std::move(source)};
+}
+
+std::optional<AreaOfUse> area_of(const SourceCrs& source) {
+  AreaOfUse area{.west = 0.0, .south = 0.0, .east = 0.0, .north = 0.0};
+  // PROJ's mark of a bound it does not know.
+  constexpr double unknown = -1000.0;
+  const bool found =
+      proj_get_area_of_use(source.context.get(), source.crs.get(), &area.west,
+                           &area.south, &area.east, &area.north, nullptr) != 0;
+  const bool known =
+      found and
+      not std::ranges::contains(
+          std::array{area.west, area.south, area.east, area.north}, unknown);
+  return known ? std::optional{area} : std::nullopt;
+}
+
 // The accuracy, in meters, above which a transformation is called approximate.
 constexpr double approximate_above_m = 1.0;
 
@@ -193,38 +238,41 @@ std::expected<Projector, ProjectionError> Projector::make(core::Epsg crs) {
   if (crs == core::Epsg::wgs84()) {
     return Projector{crs, CrsKind::geographic, nullptr};
   }
-  const auto fail = [crs](ProjectionErrc code) {
-    return std::unexpected{ProjectionError{.code = code, .crs = crs}};
-  };
-  const std::optional<DataSource> data = configured_source();
-  Context context = make_context(data);
-  if (not context) {
-    return fail(ProjectionErrc::transform_failed);
+  auto source = open_crs(crs);
+  if (not source) {
+    return std::unexpected{source.error()};
   }
-  if (not has_database(context.get(), data)) {
-    return fail(ProjectionErrc::database_unavailable);
-  }
-  const std::string source = epsg_name(crs);
-  const Object source_crs{proj_create(context.get(), source.c_str())};
-  if (not source_crs or not is_horizontal_crs(source_crs.get())) {
-    return fail(ProjectionErrc::unknown_crs);
-  }
-  const Object raw{proj_create_crs_to_crs(context.get(), source.c_str(),
+  const auto failed = std::unexpected{
+      ProjectionError{.code = ProjectionErrc::transform_failed, .crs = crs}};
+  PJ_CONTEXT* const context = source->context.get();
+  const Object raw{proj_create_crs_to_crs(context, epsg_name(crs).c_str(),
                                           "EPSG:4326", nullptr)};
   if (not raw) {
-    return fail(ProjectionErrc::transform_failed);
+    return failed;
   }
   // Longitude/latitude order in and out, whatever the EPSG axis order says.
-  Object normalized{proj_normalize_for_visualization(context.get(), raw.get())};
+  Object normalized{proj_normalize_for_visualization(context, raw.get())};
   if (not normalized) {
-    return fail(ProjectionErrc::transform_failed);
+    return failed;
   }
+  const CrsKind kind = kind_of(source->crs.get());
+  source->crs.reset();
   return Projector{
-      crs,
-      is_geographic_crs(source_crs.get()) ? CrsKind::geographic
-                                          : CrsKind::projected,
-      std::make_unique<Impl>(Impl{.context = std::move(context),
+      crs, kind,
+      std::make_unique<Impl>(Impl{.context = std::move(source->context),
                                   .transformation = std::move(normalized)})};
+}
+
+std::expected<CrsInfo, ProjectionError> crs_info(core::Epsg crs) {
+  if (crs == core::Epsg::wgs84()) {
+    return CrsInfo{.name = "WGS 84", .kind = CrsKind::geographic};
+  }
+  return open_crs(crs).transform([crs](const SourceCrs& source) {
+    const char* const name = proj_get_name(source.crs.get());
+    return CrsInfo{.name = name != nullptr ? name : epsg_name(crs),
+                   .kind = kind_of(source.crs.get()),
+                   .area = area_of(source)};
+  });
 }
 
 std::expected<CrsKind, ProjectionError> crs_kind(core::Epsg crs) {

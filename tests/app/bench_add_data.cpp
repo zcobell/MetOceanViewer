@@ -12,12 +12,16 @@
 #include <QFuture>
 #include <QFutureWatcher>
 #include <QList>
+#include <QMetaObject>
+#include <QMetaProperty>
 #include <QObject>
 #include <QString>
 #include <QThreadPool>
 #include <QTimeZone>
 #include <QUrl>
 #include <QtConcurrent/QtConcurrentRun>
+#include <algorithm>
+#include <array>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <cstddef>
@@ -27,13 +31,18 @@
 #include <optional>
 
 #include "mov/app/add_data.hpp"
+#include "mov/app/display_setting.hpp"
 #include "mov/app/displayed.hpp"
 #include "mov/app/netcdf_queue.hpp"
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/project_layer_list_model.hpp"
+#include "mov/app/run_options.hpp"
+#include "mov/app/selected_file.hpp"
 #include "mov/app/settings_store.hpp"
 #include "mov/app/timer.hpp"
 #include "mov/core/unit_system.hpp"
+#include "mov/test/fake_zones.hpp"
+#include "mov/test/fixture.hpp"
 #include "mov/test/manual_time.hpp"
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/scratch_dir.hpp"
@@ -124,8 +133,15 @@ TEST_CASE("Add data: a 50-file drop beside a Details display",
   mov::app::ProjectLayerListModel projects;
   mov::app::NotificationListModel toasts{time};
   mov::app::QtTimerSource timers;
-  const mov::app::SettingsStore settings{mov::view::UserSettings{}};
-  mov::app::AddData add{queue, projects, toasts, timers, settings};
+  const mov::test::FakeZones zones{{"UTC"}};
+  mov::app::SettingsStore settings{mov::view::UserSettings{}};
+  const mov::app::DisplaySetting display{settings, zones, time};
+  mov::app::AddData add{{.queue = queue,
+                         .projects = projects,
+                         .toasts = toasts,
+                         .timers = timers,
+                         .display = display,
+                         .settings = settings}};
 
   // The layer the selection is of.
   add.addFiles({urls.front()});
@@ -153,4 +169,62 @@ TEST_CASE("Add data: a 50-file drop beside a Details display",
       QThreadPool::globalInstance()->maxThreadCount(),
       mov::app::AddData::text_read_limit(), files - 1, stations, hours,
       ms(drop), ms(idle), ms(busy)));
+}
+
+TEST_CASE("Add data: a key typed in one of 100 files of a run",
+          "[.][benchmark][add_data]") {
+  constexpr int run_files = 100;
+  const mov::test::ScratchDir dir;
+  QList<QUrl> urls;
+  for (int f = 0; f < run_files; ++f) {
+    const auto path = dir / std::format("run_{:03}_fort.62", f);
+    std::filesystem::copy_file(mov::test::fixture("io/adcirc/legacy/fort.62"),
+                               path);
+    urls.push_back(
+        QUrl::fromLocalFile(QString::fromStdU16String(path.u16string())));
+  }
+  mov::test::ManualTime time{mov::core::Time{}};
+  mov::app::NetcdfQueue queue;
+  mov::app::ProjectLayerListModel projects;
+  mov::app::NotificationListModel toasts{time};
+  const mov::test::FakeZones zones{{"UTC"}};
+  mov::app::SettingsStore settings{mov::view::UserSettings{}};
+  const mov::app::DisplaySetting display{settings, zones, time};
+  mov::app::AddData add{{.queue = queue,
+                         .projects = projects,
+                         .toasts = toasts,
+                         .timers = time,
+                         .display = display,
+                         .settings = settings}};
+  mov::app::RunOptions& run = *add.run();
+  add.addFiles(urls);
+  REQUIRE(
+      mov::test::drive_until([&] { return add.pendingCount() == 0; }, 120s));
+  REQUIRE(add.askingCount() == run_files);
+
+  // As the pane's bindings do: every property is read when one has changed.
+  int changes = 0;
+  QObject::connect(&run, &mov::app::RunOptions::changed, &run, [&] {
+    ++changes;
+    const QMetaObject& meta = *run.metaObject();
+    for (int p = meta.propertyOffset(); p < meta.propertyCount(); ++p) {
+      static_cast<void>(meta.property(p).read(&run));
+    }
+  });
+  const auto typed = [&](const char* text) {
+    const auto start = Clock::now();
+    run.setStartDate(QString::fromLatin1(text));
+    return Clock::now() - start;
+  };
+  constexpr std::array keys{"S",          "Se",         "Sep",      "Sep ",
+                            "Sep 5",      "Sep 5,",     "Sep 5, 2", "Sep 5, 20",
+                            "Sep 5, 200", "Sep 5, 2004"};
+  std::array<double, keys.size()> spent{};
+  std::ranges::transform(keys, spent.begin(),
+                         [&](const char* text) { return ms(typed(text)); });
+  std::ranges::sort(spent);
+  WARN(std::format(
+      "a key with {} files of a run: median {:.2f} ms, longest {:.2f} ms, {} "
+      "changes for {} keys",
+      run_files, spent[spent.size() / 2], spent.back(), changes, keys.size()));
 }

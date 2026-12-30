@@ -36,13 +36,6 @@ QString text(const QQuickItem& field) {
   return field.property("text").toString();
 }
 
-void type(QuickHarness& harness, const QString& characters) {
-  for (const QChar character : characters) {
-    harness.press_key(static_cast<Qt::Key>(character.toUpper().unicode()),
-                      Qt::NoModifier, QString{character});
-  }
-}
-
 }  // namespace
 
 TEST_CASE("TextField is a field named by its placeholder", "[ui][controls]") {
@@ -83,7 +76,7 @@ TEST_CASE("A TextField takes typed text, its placeholder hidden",
       text_item(*first, QStringLiteral("Station name"));
   CHECK(placeholder->isVisible());
   tab(harness);
-  type(harness, QStringLiteral("abc"));
+  type_text(harness, QStringLiteral("abc"));
   CHECK(text(*first) == QStringLiteral("abc"));
   CHECK_FALSE(placeholder->isVisible());
 }
@@ -203,7 +196,7 @@ TEST_CASE("Escape clears a SearchField, then passes on", "[ui][controls]") {
 )");
   QQuickItem* const search = item_named(harness, "second");
   harness.click(*search);
-  type(harness, QStringLiteral("key"));
+  type_text(harness, QStringLiteral("key"));
   REQUIRE(text(*search) == QStringLiteral("key"));
   harness.press_key(Qt::Key_Escape);
   CHECK(text(*search).isEmpty());

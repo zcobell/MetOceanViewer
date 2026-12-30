@@ -10,7 +10,6 @@
 #include <QtCore/QtGlobal>
 #include <algorithm>
 #include <chrono>
-#include <cmath>
 #include <cstdint>
 #include <expected>
 #include <memory>
@@ -27,6 +26,7 @@
 #include "mov/app/displayed.hpp"
 #include "mov/app/layer_color.hpp"
 #include "mov/app/message.hpp"
+#include "mov/app/place_words.hpp"
 #include "mov/app/position_text.hpp"
 #include "mov/app/saved_answers.hpp"
 #include "mov/app/station_facts.hpp"
@@ -536,7 +536,7 @@ QString Details::stationName() const { return header().name; }
 QString Details::stationId() const { return header().id; }
 QString Details::position() const {
   const std::optional<core::Location> at = header().at;
-  return at ? position_text(*at) : QString{};
+  return at ? place_words::position(*at) : QString{};
 }
 
 QString Details::seriesTitle() const {

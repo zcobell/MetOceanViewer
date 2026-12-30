@@ -1291,7 +1291,8 @@ recent first, at most 10; favorites are capped at 500.
 
 ### 4.9 Add data
 
-Phase 4 accepts only the formats D74 lists.
+Phase 4 accepts only the formats D74 lists. Phase 6 adds ADCIRC's outputs and files of high-water
+marks, and with them the options pane (`docs/phase6-design.md` §2, and §2.7 as built).
 
 **Entry points:** the Data tab button, the app menu, Ctrl ⇧ O, and a drop anywhere. Since
 Phase 6 also a file named on the command line or opened from the system
@@ -1313,31 +1314,48 @@ task: immediate for a task still queued, at the next stop poll for the running o
 | Detected kind | Phase 4 |
 |---|---|
 | `station_netcdf`, `foreign_cf_netcdf`, `legacy_station_netcdf`, `imeds` | Read: netCDF on the queue, IMEDS on the pool. Added as a project layer with a name, station count, time span, the next palette slot, a visible switch and a menu (§6.6); its stations on the map, in search and in Details. |
-| `adcirc_netcdf`, `adcirc_ascii`, `dflow_netcdf`, `hwm_csv`; `session`, `legacy_session` (since Phase 6) | Listed as "arrives in a later version" with the reason. |
+| `adcirc_netcdf`, `adcirc_ascii`, `hwm_csv` | Since Phase 6 read, with the options that the pane asks for. In Phase 4 listed as the next row's. |
+| `dflow_netcdf`; `session`, `legacy_session` (since Phase 6) | Listed as "arrives in a later version" with the reason. |
 | `unrecognized_text`, `unsupported_netcdf`, `other_format_netcdf`, a read error | Listed as "can't be read", with `describe`'s reason. |
 
 D55 applies: when every file loads with nothing to ask and no warning, the files are added
 silently and a success toast says so. Otherwise the dialog opens, showing the file list with
-statuses; its options pane stays empty until Phase 6.
+statuses.
 
-**As built (G13).**
+**The dialog since Phase 6** (`AddDataDialog.qml`, the approved drawing of D143): the list at the
+left, 52 px a row, and the pane of the selected file at the right.
+- The list (`AddFileList.qml`) is one Tab stop, its selected row; Up, Down, Home and End select
+  another. A row says its kind and status; Cancel is an icon in the row while the file is under way.
+- The pane (`AddDataPane.qml`) has the file's name, then the fields of its form (`MarksFields.qml`,
+  `RunFields.qml`), or how the file went, or, while it is under way, a bar. It scrolls where the window
+  is low; the footer stays.
+- **Add** takes the file in the pane, **Add all** every one whose options are complete, but for those
+  with something in them that the user should see first (`docs/phase6-design.md` §2.7); it shows
+  only where another file waits. After Add the pane goes on to the next file that asks, and the focus
+  stays on Add, or goes to Done when nothing is left. Nothing in the dialog moves by itself.
+- What is wrong with an answer stands under its field with a mark, not only in color; the field has it
+  as its description, and it is announced when it comes.
+- Closing drops the files that still need options, and a toast says how many were not added.
+
+**As built (G13, P8).**
 - `view::file_kind_table` (`mov/view/add_data.hpp`) is the table above: one row per
-  `io::FileType` with its route (`read_netcdf`, `read_text`, `later`, `unreadable`: where it is read;
-  `reader_of` in `src/app/add_data.cpp` says by what), its
-  label and, for the last two, the reason shown. `view::needs_dialog` and
+  `io::FileType` with its route (`view::AddRoute`: read at once, inspected first, asked about, or not
+  read; `reader_of` in `src/app/add_data.cpp` says by what a kind is read that is read at once), its
+  label and, for those not read, the reason shown. `view::needs_dialog` and
   `view::adds_silently` are D55's rule over the files' `AddStatus`.
-- `app::AddData` follows each file through detection (`NetcdfQueue::detect`), its read
-  (`read_station_netcdf` on the queue, `read_imeds` on the pool with an atomic stop) and its
+- `app::AddData` follows each file through detection (`NetcdfQueue::detect`), for an output of
+  ADCIRC the inspection, its read (on the queue, or on the pool with an atomic stop) and its
   build (`build_station_content` on the pool), with a stage counter so a cancelled stage's
-  result is dropped. A `QFutureWatcher` per stage reports its start (waiting → detecting or
-  reading) and its end. `AddFileListModel` holds the rows; a row's bar shows only while its
+  result is dropped. A `QFutureWatcher` per stage (`mov/app/task_watch.hpp`) reports its start
+  (waiting → detecting or reading) and its end. `AddFileListModel` holds the rows; a row's bar shows only while its
   stage runs (`running`), not while it waits.
 - **Order.** Each file reserves its layer's id when it comes. A built layer waits ("Waiting
   for the files before it") until every file before it has ended, so the layers' rows and
   palette slots follow the order the files came, whatever order their reads end in.
-- **IMEDS reads are admitted** at most `AddData::text_read_limit()` at a time: half the
+- **Reads of text are admitted** at most `AddData::text_read_limit()` at a time: half the
   global pool's threads, at least 2. The others wait ("Waiting"), so a large drop leaves
-  threads for Details' display and the map's work; "Reading…" means the read runs.
+  threads for Details' display and the map's work; "Reading…" means the read was given to the pool. A
+  cancelled read keeps its place until its task ends.
   Measured (`tests/app/bench_add_data.cpp`, hidden): Release build, dev container,
   Xeon E5-2696 v4, 20 pool threads, so 10 reads at once. A 49-file drop of 20 stations ×
   8,760 hourly values each was added in 254–292 ms (three runs); a project station's
@@ -1348,7 +1366,8 @@ statuses; its options pane stays empty until Phase 6.
   shows "Not responding"; its Cancel ends the row at once and stops waiting for it, but its
   task runs on until netCDF returns. The files behind it on the queue say they wait for it.
   At quit the queue's join (§3.4) still waits for that task: a file that never returns
-  holds the shutdown.
+  holds the shutdown. The inspection of an ASCII file, on the pool, has the same watchdog, and so
+  has the look for a run's stations, which says it in the pane.
 - **Batches (D55, decision 110).** Files added while the dialog is closed form a batch. It
   ends with a success toast when none needs the dialog (cancelled files need none), or
   opens the dialog as soon as one does. A batch still under way after 1 s
@@ -1376,6 +1395,26 @@ statuses; its options pane stays empty until Phase 6.
 - `app::ShiftForm` and `app::UnitsForm` (`AppState::shiftForm`, `unitsForm`) hold what the menu's
   "Shift…" and "Units and datum…" dialogs enter, until Apply. Both hold an `app::EditedSeries`:
   the layer, by its id and not its row, and which of its series is shown.
+- **From the drop to the layer.** What happens to an output of ADCIRC between the drop and the map, and
+  on which thread:
+  1. GUI: `AddDataDropArea` or the file dialog gives URLs to `AddData.addFiles`, which lists the files
+     and reserves their layers' ids.
+  2. netCDF queue, first in line: `io::detect_file`. `AddData::on_detected` routes the file by its kind.
+  3. The queue, first in line too, for a netCDF file, else the pool: `inspect_netcdf_run` or
+     `inspect_ascii_run` makes the `view::RunForm`. `on_inspected` reads the file if the form asks
+     nothing (go to 6), else the row needs options and the dialog opens.
+  4. GUI, for each key typed: `RunFields.qml` writes a property of `RunOptions`. `RunOptions::edit`
+     changes the selected file's form, and those of the run's other files, in one change of
+     `AddFileListModel` (`dataChanged` once). In this order, `PlaceLooks` drops the looks whose
+     question has changed and sets the timer for new ones, `SelectedFile` tells that it changed, and
+     from it `RunOptions` and the pane read what they show.
+  5. 300 ms later `PlaceLooks` starts the looks (`find_places`), on the queue or the pool. What they
+     find goes into the forms, by a change of the list as in 4.
+  6. Add: `view::plan_of` makes the plan of the form, and the queue or the pool reads the file by it
+     (`AddData::read_file`).
+  7. Pool: `build_station_content`. GUI: `AddData::on_content` puts what the user stated with it
+     (`view::settings_of`), and `commit_in_order` gives the layer its color and adds it to
+     `ProjectLayerListModel` when the files before it have ended.
 - **From the menu to the curve.** What happens between "Shift…" and the moved line, in order:
   1. `ProjectMenu` asks for a dialog (`dialogRequested`), and `ProjectRow` adds the layer's
      `layerKey`; `DataPanel` passes both on. `Shell.editLayer` opens `ShiftDialog`.
@@ -2815,7 +2854,8 @@ As built (G4a; `src/ui/qml/design/`, tests `tests/ui/test_<control>.cpp`):
   that shows or hides something: `textAccent`); unchecked, the outline in the normal icon
   color. `Toggle` and
   `CheckBox` without text need an `Accessible.name`. A `TextField` is named by its
-  placeholder unless it sets `Accessible.name`. `SearchField` adds the search icon, a key
+  placeholder unless it sets `Accessible.name`; `invalid` gives it an outline in the danger
+  color and `errorText` as its description. `SearchField` adds the search icon, a key
   cap from `shortcutHint` shown while unfocused, and Escape: it clears the text, or on an
   empty field passes the key on. A `Chip` is a `CheckBox` to screen readers when
   checkable. `ToolTip` is declared by its control, never the attached `ToolTip.text`,

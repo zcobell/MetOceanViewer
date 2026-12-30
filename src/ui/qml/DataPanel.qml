@@ -120,7 +120,7 @@ ColumnLayout {
             TextLabel {
                 Layout.fillWidth: true
                 horizontalAlignment: Text.AlignHCenter
-                text: qsTr("Station netCDF and IMEDS files. Drop them here or anywhere on the map.")
+                text: qsTr("Observations or model output. Drop files here or anywhere on the map.")
                 color: Tokens.textSecondary
                 font.pixelSize: Tokens.labelSize
                 wrapMode: Text.Wrap

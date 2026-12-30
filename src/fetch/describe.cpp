@@ -167,8 +167,7 @@ constexpr std::array format_codes{
     Row<FormatErrc>{FormatErrc::layer_out_of_range,
                     "the layer is out of range"},
     Row<FormatErrc>{FormatErrc::wrong_column_count,
-                    "wrong number of value columns (IMEDS holds exactly one "
-                    "quantity)"},
+                    "wrong number of value columns for this format"},
     Row<FormatErrc>{FormatErrc::noncanonical_unit,
                     "a unit that does not convert to its quantity's unit"},
     Row<FormatErrc>{FormatErrc::duplicate_quantity, "a quantity appears twice"},
@@ -345,7 +344,7 @@ constexpr std::array warning_codes{
                      "which does not tell: they were read as written, check "
                      "the positions"},
     Row<WarningCode>{WarningCode::wind_unit_ignored,
-                     "the wind speeds are labelled in feet, but ADCIRC writes "
+                     "the wind speeds are labelled in ft, but ADCIRC writes "
                      "them in m s-1: read as m s-1"},
     Row<WarningCode>{WarningCode::extra_station_lines,
                      "lines after the last station of the count were not "

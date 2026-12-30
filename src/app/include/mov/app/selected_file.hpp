@@ -35,6 +35,9 @@ class SelectedFile : public QObject {
   Q_PROPERTY(QString name READ name NOTIFY changed FINAL)
   /// As the list has them: AddFileListModel's roles of the same names.
   Q_PROPERTY(QString kind READ kind NOTIFY changed FINAL)
+  /// What it holds, as far as its form knows: "112 stations · 337 times, 30 min
+  /// apart"; empty when it does not.
+  Q_PROPERTY(QString facts READ facts NOTIFY changed FINAL)
   Q_PROPERTY(QString statusText READ statusText NOTIFY changed FINAL)
   Q_PROPERTY(QString message READ message NOTIFY changed FINAL)
   Q_PROPERTY(bool running READ running NOTIFY changed FINAL)
@@ -63,12 +66,15 @@ class SelectedFile : public QObject {
   [[nodiscard]] int row() const;
   [[nodiscard]] QString name() const;
   [[nodiscard]] QString kind() const;
+  [[nodiscard]] QString facts() const;
   [[nodiscard]] QString statusText() const;
   [[nodiscard]] QString message() const;
   [[nodiscard]] bool running() const;
   [[nodiscard]] bool needsOptions() const { return form() != nullptr; }
   [[nodiscard]] bool complete() const;
 
+  /// Null when the list is empty.
+  [[nodiscard]] const AddFile* file() const;
   /// What is asked of it; null when nothing is, or no longer.
   [[nodiscard]] const view::AddForm* form() const;
   /// Replaces its form, which it must have.
@@ -89,7 +95,6 @@ class SelectedFile : public QObject {
     gone,
   };
 
-  [[nodiscard]] const AddFile* file() const;
   [[nodiscard]] QString text(int role) const;
   /// The list changed: another file takes its place if one should, and
   /// changed() if anything did.

@@ -3,20 +3,22 @@
 
 import QtQuick
 
-// The sunken fill of a field (internal to the design module): TextField's
-// and PickerField's background. Its outline shows while `outlined` (the
-// field is hovered or focused), its FocusRing while `ringShown`; the outline is
-// red while `invalid`.
+// The sunken fill of a field: the background of TextField, PickerField and
+// FieldButton, and of a box of the app's that stands among them. Its outline
+// shows while `outlined` (the field is hovered or focused), and in the color of
+// a danger while what it holds is `invalid`; its FocusRing while `ringShown`.
 Rectangle {
+    id: fill
+
+    property bool invalid: false
     required property bool outlined
     required property bool ringShown
-    // Outlined in the color of a danger, whatever the two above say.
-    property bool invalid: false
 
+    objectName: "fieldBackground"
     implicitHeight: Tokens.controlHeight
     radius: Tokens.radiusMedium
     color: Tokens.surfaceSunken
-    border.color: invalid ? Tokens.danger : outlined ? Tokens.outlineStrong : "transparent"
+    border.color: fill.invalid ? Tokens.danger : fill.outlined ? Tokens.outlineStrong : "transparent"
     border.width: Tokens.outlineWidth
 
     FocusRing {

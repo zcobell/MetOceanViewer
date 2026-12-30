@@ -165,7 +165,9 @@ with ICS 1 (`src/read_input.F:2481`).
 - **The pressure of a run in feet is wrong, and the file does not show it.** ADCIRC divides
   pascals by 1000 G with G in ft/s² (`src/wind.F:353`), so 1013 hPa is written as 3.15
   "meters of water" where a metric run has 10.33. `fort.71.nc` has neither G nor feet in it:
-  the reader trusts the label, and the pressure comes out 3.28 times too small.
+  the reader trusts the label, and the pressure comes out 3.28 times too small. An ASCII file has no
+  label, but its user says the units of the run (`AdcircAsciiRequest::units`): the reader then puts
+  the pressure right.
 - 51.52 writes `m s-2` for the velocities and the wind. From this text the readers take only
   whether the units are metric or English.
 - A text that is none of these gives the warning `unrecognized_unit` and is read as metric.

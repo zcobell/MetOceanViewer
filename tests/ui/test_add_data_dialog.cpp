@@ -7,6 +7,7 @@
 // file, Add and Add all, and where the focus goes. What the forms make of an
 // entry is tests/app/test_add_data.cpp's.
 
+#include <QColor>
 #include <QList>
 #include <QObject>
 #include <QQuickItem>
@@ -16,6 +17,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <chrono>
+#include <filesystem>
 #include <initializer_list>
 #include <string>
 #include <string_view>
@@ -27,6 +29,7 @@
 #include "mov/app/appearance.hpp"
 #include "mov/app/marks_options.hpp"
 #include "mov/app/project_layer_list_model.hpp"
+#include "mov/app/run_options.hpp"
 #include "mov/app/selected_file.hpp"
 #include "mov/test/fixture.hpp"
 #include "mov/test/global_pool.hpp"
@@ -41,6 +44,13 @@ using namespace std::chrono_literals;
 
 namespace {
 
+QUrl url_of(const std::filesystem::path& path) {
+  return QUrl::fromLocalFile(QString::fromStdU16String(path.u16string()));
+}
+QUrl fixture_url(std::string_view relative) {
+  return url_of(fixture(relative));
+}
+
 /// The Shell with the dialog open on `files` of tests/fixtures, each as far as
 /// it gets without the user.
 struct DialogRig {
@@ -49,8 +59,7 @@ struct DialogRig {
       : shell{dir.path(), size} {
     QList<QUrl> urls;
     for (const std::string_view file : files) {
-      urls.push_back(QUrl::fromLocalFile(
-          QString::fromStdU16String(fixture(file).u16string())));
+      urls.push_back(fixture_url(file));
     }
     add().addFiles(urls);
     settle();
@@ -73,6 +82,20 @@ struct DialogRig {
   [[nodiscard]] QString text(const char* name) {
     return item(name).property("text").toString();
   }
+  [[nodiscard]] mov::app::RunOptions& run() { return *add().run(); }
+  /// The line under a field of a run.
+  [[nodiscard]] QString note(const char* name) {
+    return item_in(item(name), "note")->property("text").toString();
+  }
+  /// Waits until the stations have been looked at, with what `note` says.
+  void look(const char* name) {
+    REQUIRE(drive_until(
+        [&] {
+          return not note(name).isEmpty() and
+                 note("crsNote") != QStringLiteral("Looking at the stations…");
+        },
+        30s));
+  }
   void settle() {
     REQUIRE(drive_until([&] { return add().pendingCount() == 0; }, 30s));
   }
@@ -85,6 +108,11 @@ constexpr std::string_view marks = "io/hwm/hwm_header.csv";
 constexpr std::string_view more_marks = "io/hwm/hwm_dry_marks.csv";
 constexpr std::string_view broken = "io/imeds/bad_date.imeds";
 constexpr std::string_view gauges = "io/imeds/msl_small.imeds";
+constexpr std::string_view levels = "io/adcirc/legacy/fort.61";
+constexpr std::string_view currents = "io/adcirc/legacy/fort.62";
+constexpr std::string_view stations = "io/adcirc/legacy/stations.csv";
+/// A list of as many, on the coast of Carolina, whose format it does not keep.
+constexpr std::string_view latitude_first = "3\n 36 -76\n 37 -75\n 38 -74\n";
 
 }  // namespace
 
@@ -216,6 +244,161 @@ TEST_CASE("A file under way is cancelled in its row", "[ui][add_data]") {
   CHECK(rig.item("marksFields").isVisible());
   CHECK_FALSE(cancel.isVisible());
   pool.release();
+}
+
+TEST_CASE("An output of ADCIRC is added by keys", "[ui][add_data][run]") {
+  const auto size = GENERATE(ShellWindow::usual, ShellWindow::narrowest);
+  DialogRig rig{{levels}, size};
+  QuickHarness& harness = rig.harness();
+  CHECK(rig.text("paneKind") ==
+        QStringLiteral("ADCIRC ASCII · 3 stations · 144 times, 10 min apart"));
+  CHECK_FALSE(rig.item("addButton").isEnabled());
+  CHECK_FALSE(rig.item("shareBox").isVisible());
+  CHECK_FALSE(rig.item("exchangeBox").isVisible());
+
+  tab_to(harness, *container_item(rig.item("kindChoice"), 0));
+  tab(harness);
+  CHECK(focused_name(harness) == QStringLiteral("Choose the station file"));
+  // It asks for the chooser, and the answer is the user's file.
+  const int asked = rig.shell.counter("stationFileRequests");
+  harness.press_key(Qt::Key_Return);
+  CHECK(rig.shell.counter("stationFileRequests") == asked + 1);
+  rig.run().chooseStationFile(fixture_url(stations));
+  CHECK(rig.text("stationFileName") == QStringLiteral("stations.csv"));
+  rig.look("stationFileNote");
+  CHECK(accessible_description(rig.item("chooseStationFile"))
+            .startsWith(QStringLiteral("stations.csv\n3 stations")));
+
+  tab(harness);
+  CHECK(rig.item("crsField").hasActiveFocus());
+  tab(harness);
+  // In degrees a run is in metric units.
+  CHECK(rig.item("unitsField").hasActiveFocus());
+  CHECK(accessible_description(rig.item("unitsField")) ==
+        QStringLiteral("Metric"));
+  tab(harness);
+  CHECK(rig.item("datumField").hasActiveFocus());
+  CHECK(accessible_description(rig.item("datumField")) ==
+        QStringLiteral("Choose"));
+  harness.press_key(Qt::Key_Down);
+  CHECK(rig.run().datumIndex() == 0);
+  harness.press_key(Qt::Key_Down);
+  CHECK(rig.run().datumIndex() == 1);
+  tab(harness);
+  CHECK(rig.item("startDate").hasActiveFocus());
+  type_text(harness, QStringLiteral("Sep 5, 2004"));
+  tab(harness);
+  CHECK(rig.item("startTime").hasActiveFocus());
+  // It has the usual one.
+  CHECK(rig.item("startTime").property("text").toString() ==
+        QStringLiteral("00:00"));
+  harness.press_key(Qt::Key_A, Qt::ControlModifier);
+  type_text(harness, QStringLiteral("06:00"));
+  CHECK(rig.note("startNote").startsWith(QStringLiteral("The data then")));
+  // What is typed can be reached and read in the smallest window too.
+  const QQuickItem& time = rig.item("startTime");
+  CHECK(harness.window().contentItem()->contains(
+      time.mapToScene({time.width(), time.height()})));
+  REQUIRE(rig.item("addButton").isEnabled());
+  tab_to(harness, rig.item("addButton"));
+  harness.press_key(Qt::Key_Return);
+  rig.settle();
+  CHECK(rig.shell.state().projectLayers()->count() == 1);
+}
+
+TEST_CASE("A wrong answer of a run is marked, in the pane and in the list",
+          "[ui][add_data][run]") {
+  DialogRig rig{{levels}, ShellWindow::narrowest};
+  QuickHarness& harness = rig.harness();
+  rig.run().chooseStationFile(fixture_url(stations));
+  rig.look("crsNote");
+  QQuickItem& field = rig.item("crsField");
+  CHECK_FALSE(field.property("invalid").toBool());
+  tab_to(harness, field);
+  harness.press_key(Qt::Key_A, Qt::ControlModifier);
+  type_text(harness, QStringLiteral("26916"));
+  // Nothing is said of what is typed until it was looked at.
+  REQUIRE(drive_until([&] { return field.property("invalid").toBool(); }, 30s));
+  CHECK(border_of(*item_in(field, "fieldBackground"))
+            ->property("color")
+            .value<QColor>() == token_color(harness, "danger"));
+  CHECK(accessible_description(field) == rig.note("crsNote"));
+  CHECK(field.hasActiveFocus());
+  CHECK(field.property("text").toString() == QStringLiteral("26916"));
+  CHECK(accessible_description(rig.row(0)) ==
+        QStringLiteral("ADCIRC ASCII · Check the options"));
+  CHECK_FALSE(rig.item("addButton").isEnabled());
+}
+
+TEST_CASE("The files of a run share their answers", "[ui][add_data][run]") {
+  DialogRig rig{{levels, currents}};
+  QuickHarness& harness = rig.harness();
+  // The pane is with the one that was looked into first, whichever that was.
+  harness.click(rig.row(0));
+  const QQuickItem& share = rig.item("shareBox");
+  REQUIRE(share.isVisible());
+  CHECK(share.property("checked").toBool());
+  rig.run().setStartDate(QStringLiteral("Sep 5, 2004"));
+  CHECK(rig.text("shareValues").contains(QStringLiteral("Sep 5, 2004")));
+  harness.click(rig.row(1));
+  CHECK(rig.item("startDate").property("text").toString() ==
+        QStringLiteral("Sep 5, 2004"));
+  // An output of currents has no datum.
+  CHECK_FALSE(rig.item("datumField").isVisible());
+  tab_to(harness, share);
+  harness.press_key(Qt::Key_Space);
+  CHECK_FALSE(rig.run().share());
+}
+
+TEST_CASE("The stations of a run that are in doubt are told, and turned",
+          "[ui][add_data][run]") {
+  DialogRig rig{{levels}, ShellWindow::narrowest};
+  QuickHarness& harness = rig.harness();
+  write_bytes(rig.dir / "east.txt", latitude_first);
+  rig.run().chooseStationFile(url_of(rig.dir / "east.txt"));
+  rig.look("crsNote");
+  const QQuickItem& box = rig.item("exchangeBox");
+  REQUIRE(box.isVisible());
+  // A doubt, and no error: the field says it, unmarked.
+  CHECK_FALSE(rig.item("crsField").property("invalid").toBool());
+  CHECK(accessible_description(rig.item("crsField")) == rig.note("crsNote"));
+  CHECK(rig.note("crsNote").contains(QStringLiteral("may be exchanged")));
+  tab_to(harness, box);
+  harness.press_key(Qt::Key_Space);
+  CHECK(rig.run().exchanged());
+  CHECK(box.hasActiveFocus());
+  rig.look("crsNote");
+  CHECK(rig.note("crsNote").contains(QStringLiteral("36.000° N, 76.000° W")));
+  CHECK_FALSE(rig.note("crsNote").contains(QStringLiteral("exchanged")));
+}
+
+TEST_CASE("Pictures of the Add data dialog on a run",
+          "[.][screenshot][add_data]") {
+  const auto size = GENERATE(ShellWindow::usual, ShellWindow::narrowest);
+  // As it should be; a wrong grid, whose run may be in feet; a doubt.
+  const std::string state = GENERATE("", "wrong-", "doubt-");
+  DialogRig rig{{levels, currents, gauges}, size};
+  rig.harness().click(rig.row(0));
+  write_bytes(rig.dir / "east.txt", latitude_first);
+  rig.run().chooseStationFile(state == "doubt-" ? url_of(rig.dir / "east.txt")
+                                                : fixture_url(stations));
+  rig.run().chooseDatum(1);
+  rig.run().setStartDate(QStringLiteral("Sep 5, 2004"));
+  rig.run().setStartTime(QStringLiteral("00:00"));
+  if (state == "wrong-") {
+    rig.run().setCrs(QStringLiteral("26916"));
+  }
+  rig.look("crsNote");
+  using Theme = mov::app::Appearance::Theme;
+  for (const auto& [theme, word] :
+       {std::pair{Theme::Light, "light"}, std::pair{Theme::Dark, "dark"}}) {
+    rig.shell.state().appearance()->setTheme(theme);
+    set_token_input(rig.harness(), "dark", theme == Theme::Dark);
+    const std::string name = "add-data-run-" + state +
+                             (size == ShellWindow::narrowest ? "small-" : "") +
+                             word + ".png";
+    save_frame(rig.harness(), name.c_str());
+  }
 }
 
 TEST_CASE("Pictures of the Add data dialog", "[.][screenshot][add_data]") {

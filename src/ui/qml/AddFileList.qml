@@ -39,6 +39,7 @@ ListView {
         required property string statusText
         required property string message
         required property bool pending
+        required property bool wrong
 
         readonly property alias button: open
         readonly property bool current: row.ListView.isCurrentItem
@@ -112,7 +113,7 @@ ListView {
                         text: row.kind === "" ? row.statusText : qsTr("%1 · %2").arg(row.kind).arg(row.statusText)
                         // The tint leaves the secondary color too little
                         // contrast.
-                        color: row.current ? Tokens.textPrimary : Tokens.textSecondary
+                        color: row.wrong ? Tokens.danger : row.current ? Tokens.textPrimary : Tokens.textSecondary
                         elide: Text.ElideRight
                         font.pixelSize: Tokens.labelSize
                         Accessible.ignored: true

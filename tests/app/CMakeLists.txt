@@ -17,6 +17,7 @@ mov_add_test(
         bench_compare_chart.cpp
         bench_displayed.cpp
         test_add_data.cpp
+        test_run_options.cpp
         test_app_services.cpp
         test_appearance.cpp
         test_catalog_refresher.cpp

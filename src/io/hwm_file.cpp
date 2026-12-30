@@ -287,9 +287,8 @@ std::expected<Read<std::vector<core::HighWaterMark>>, Error> parse_hwm_csv(
 std::expected<Read<std::vector<core::HighWaterMark>>, Error> read_hwm_csv(
     const std::filesystem::path& path, core::LengthUnit unit,
     const ReadContext& ctx) {
-  return read_text_file(path, ctx.limits)
-      .transform_error(lift<Error>)
-      .and_then([unit, &ctx](const std::string& text) {
+  return read_text_file(path, ctx).and_then(
+      [unit, &ctx](const std::string& text) {
         return parse_hwm_csv(text, unit, ctx);
       });
 }

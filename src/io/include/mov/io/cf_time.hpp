@@ -76,6 +76,11 @@ struct CfTimeUnits {
 [[nodiscard]] std::expected<Read<CfTimeUnits>, ParseError> parse_cf_time_units(
     std::string_view text);
 
+/// The unit that such a text begins with: "seconds", "hr", "d" (any ASCII
+/// case); nullopt for any other word.
+[[nodiscard]] std::optional<CfTimeUnit> parse_cf_time_unit(
+    std::string_view word);
+
 /// The calendars a reader accepts. `standard` is CF's mixed Julian/Gregorian
 /// calendar (`gregorian` is its old name); `proleptic_gregorian` is the civil
 /// calendar of std::chrono.

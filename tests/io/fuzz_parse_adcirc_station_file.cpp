@@ -9,6 +9,7 @@
 //  - keeps its positions as the file wrote them (WGS84 Locations);
 //  - and warns only about names it repaired, never more times than stations,
 //    and about lines past the count.
+// Its outline says as many stations, and the first where the list has it.
 // A rejected text reports a ParseError or FormatError within the text.
 
 #include <cstddef>
@@ -67,6 +68,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data,
                                       std::size_t size) {
   const std::string storage(data, data + size);
   const std::string_view text{storage};
+  const auto outline = io::parse_adcirc_station_outline(text);
   const io::ReadContext ctx{};
   const auto parsed =
       io::parse_adcirc_station_file(text, mov::core::Epsg::wgs84(), ctx);
@@ -84,6 +86,20 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data,
   const auto count = expected_count(text);
   if (not count or *count != stations.size()) {
     fail();
+  }
+  if (not outline or outline->stations != stations.size()) {
+    fail();
+  }
+  if (not stations.empty()) {
+    if (not outline->first) {
+      fail();
+    }
+    // As written: a longitude of 290 is the station's -70.
+    const auto first = mov::core::Location::make(
+        {.lat = outline->first->y, .lon = outline->first->x});
+    if (not first or *first != stations[0].location) {
+      fail();
+    }
   }
   for (std::size_t i = 0; i < stations.size(); ++i) {
     if (stations[i].id.view() != std::to_string(i) or
