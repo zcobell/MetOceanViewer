@@ -859,7 +859,8 @@ TEST_CASE("breaks that are no seven rising numbers take the default",
         std::pair{"1,2,3,4,5,6,x", ValueFault::unreadable},
         std::pair{"1,2,3,4,5,6,nan", ValueFault::unreadable},
         std::pair{"1,2,3,4,5,6,6", ValueFault::out_of_range},
-        std::pair{"1,2,3,5,4,6,7", ValueFault::out_of_range}}) {
+        std::pair{"1,2,3,5,4,6,7", ValueFault::out_of_range},
+        std::pair{"1,2,3,4,5,6,10001", ValueFault::out_of_range}}) {
     INFO(value);
     const ParsedSettings bad = parse_user_settings({{key, value}});
     CHECK(bad.settings == UserSettings{});

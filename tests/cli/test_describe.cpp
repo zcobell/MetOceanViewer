@@ -206,8 +206,9 @@ TEST_CASE("describe: narrow core errors", "[cli][describe]") {
       mov::cli::describe(SelectionError::out_of_range),
       mov::cli::describe(SelectionError::selection_mismatch),
       mov::cli::describe(mov::core::ClassBreaksError::not_finite),
+      mov::cli::describe(mov::core::ClassBreaksError::too_large),
       mov::cli::describe(mov::core::ClassBreaksError::not_strictly_increasing)};
-  CHECK(texts.size() == 5);
+  CHECK(texts.size() == 6);
 }
 
 TEST_CASE("describe: the station count an index must be below",

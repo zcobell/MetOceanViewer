@@ -146,13 +146,18 @@ enum class MarkUnit : std::uint8_t { meter, foot };
 
 enum class ClassBreaksError : std::uint8_t {
   not_finite,
+  /// Beyond max_elevation_m either way: no survey's error is, and comparisons
+  /// this far out would not hold.
+  too_large,
   not_strictly_increasing
 };
 
 /// The seven error breaks that split wet marks into eight classes (v4's map
-/// colors). Finite and strictly increasing on the 1 nm grid (breaks closer
-/// than 1 nm, or both beyond +-1e6 m, are rejected), so classify is total.
-/// There is no default ErrorClasses: breaks are stated, not assumed.
+/// colors). A break is one of the seven limits between two neighboring classes;
+/// the user's words for it are "limit". Within +-max_elevation_m and strictly
+/// increasing on the 1 nm grid (breaks closer than 1 nm are rejected), so
+/// classify is total. There is no default ErrorClasses: breaks are stated, not
+/// assumed.
 class ErrorClasses {
  public:
   using Breaks = std::array<Length, 7>;
@@ -168,12 +173,15 @@ class ErrorClasses {
                : std::nullopt;
   }
 
-  /// not_finite is reported before the order, so a NaN is never blamed on a
-  /// neighbor.
+  /// What is wrong with a break itself is reported before the order, so a NaN
+  /// is never blamed on a neighbor.
   [[nodiscard]] static constexpr std::expected<ErrorClasses, ClassBreaksError>
   make(const Breaks& b) noexcept {
     if (not std::ranges::all_of(b, is_finite_length)) {
       return std::unexpected{ClassBreaksError::not_finite};
+    }
+    if (not std::ranges::all_of(b, is_within_reach)) {
+      return std::unexpected{ClassBreaksError::too_large};
     }
     if (first_not_rising(b)) {
       return std::unexpected{ClassBreaksError::not_strictly_increasing};
@@ -213,6 +221,10 @@ class ErrorClasses {
   [[nodiscard]] static constexpr bool is_finite_length(Length v) noexcept {
     return detail::is_finite(v.as(LengthUnit::meter));
   }
+  [[nodiscard]] static constexpr bool is_within_reach(Length v) noexcept {
+    const double metres = v.as(LengthUnit::meter);
+    return metres >= -max_elevation_m and metres <= max_elevation_m;
+  }
 
   [[nodiscard]] static constexpr Breaks in(
       LengthUnit unit, const std::array<double, 7>& values) noexcept {
@@ -225,8 +237,9 @@ class ErrorClasses {
   Breaks breaks_;
 };
 
-/// Where a mark falls: dry, or one of eight error classes. bin0 is an error
-/// below the first break and bin7 an error at or above the last.
+/// Where a mark falls, its category: dry, or one of the eight error classes
+/// that the breaks part. bin0 is an error below the first break and bin7 an
+/// error at or above the last.
 enum class HwmCategory : std::uint8_t {
   dry,
   bin0,
