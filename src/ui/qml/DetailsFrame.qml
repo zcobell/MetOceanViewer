@@ -282,7 +282,8 @@ Card {
         visible: !frame.comparing && frame.details.refreshing
         x: scroller.room
         width: scroller.width - 2 * scroller.room
-        indeterminate: !frame.details.progressKnown
+        // An empty bar would not show that anything is under way.
+        indeterminate: !frame.details.progressKnown || frame.details.progressFraction === 0
         value: frame.details.progressFraction
         label: frame.details.progressText
     }
