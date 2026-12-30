@@ -79,6 +79,8 @@ QtObject {
     readonly property string info: "\ue88e"
     readonly property string ios_share: "\ue6b8"
     readonly property string keyboard: "\ue312"
+    readonly property string keyboard_double_arrow_left: "\ueac3"
+    readonly property string keyboard_double_arrow_right: "\ueac9"
     readonly property string language: "\uea07"
     readonly property string left_panel_close: "\uf717"
     readonly property string light_mode: "\ue518"

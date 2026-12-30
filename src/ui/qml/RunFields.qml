@@ -256,7 +256,7 @@ ColumnLayout {
             uniformCellSizes: true
             spacing: Tokens.space4
 
-            DateField {
+            CalendarField {
                 id: dateField
 
                 objectName: "startDate"
@@ -268,6 +268,8 @@ ColumnLayout {
                 errorText: startNote.problem
                 helpText: startNote.help
                 onTextEdited: fields.options.startDate = dateField.text
+                onCalendarRequested: dateField.toggleCalendar(fields.options.startDay(), fields.options.today())
+                onPicked: day => fields.options.startDate = fields.options.dayText(day)
 
                 Binding {
                     dateField.text: fields.options.startDate

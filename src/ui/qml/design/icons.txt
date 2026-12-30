@@ -80,6 +80,8 @@ progress_activity
 show_chart
 calendar_today
 schedule
+keyboard_double_arrow_left
+keyboard_double_arrow_right
 check
 check_circle
 info

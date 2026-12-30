@@ -11,8 +11,10 @@
 #include <QString>
 #include <QStringList>
 #include <QUrl>
+#include <QVariant>
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <filesystem>
 #include <functional>
@@ -24,6 +26,7 @@
 #include <vector>
 
 #include "mov/app/add_data.hpp"
+#include "mov/app/clock.hpp"
 #include "mov/app/place_words.hpp"
 #include "mov/app/run_words.hpp"
 #include "mov/app/selected_file.hpp"
@@ -42,6 +45,7 @@
 #include "mov/io/warning.hpp"
 #include "mov/view/add_data.hpp"
 #include "mov/view/add_form.hpp"
+#include "mov/view/civil_time.hpp"
 #include "mov/view/layer_choices.hpp"
 #include "mov/view/run_answers.hpp"
 #include "mov/view/run_form.hpp"
@@ -64,6 +68,11 @@ constexpr std::array units_choices{io::AdcircUnits::metric,
 [[nodiscard]] QString time_text(core::Time time) {
   const view::StartEntry entry = view::start_entry(time);
   return to_qstring(entry.date) + u' ' + to_qstring(entry.time);
+}
+
+/// `day` as the calendar counts them.
+[[nodiscard]] int day_number(std::chrono::sys_days day) {
+  return static_cast<int>(day.time_since_epoch().count());
 }
 
 /// `text` as a sentence of its own.
@@ -235,8 +244,8 @@ template <std::ranges::random_access_range R, class T>
 }  // namespace
 
 RunOptions::RunOptions(AddFileListModel& files, SelectedFile& selected,
-                       QObject* parent)
-    : QObject{parent}, files_{files}, selected_{selected} {
+                       const Clock& clock, QObject* parent)
+    : QObject{parent}, files_{files}, selected_{selected}, clock_{clock} {
   QObject::connect(&selected_, &SelectedFile::changed, this,
                    &RunOptions::changed);
   // The other files are named too. A change that the selected one has a part in
@@ -594,6 +603,18 @@ QString RunOptions::statedStart() const {
 QString RunOptions::startDate() const {
   const RunForm* const now = form();
   return now != nullptr ? to_qstring(now->run.start.value.date) : QString{};
+}
+QVariant RunOptions::startDay() const {
+  const auto typed = view::parse_civil_time(startDate().toStdString());
+  return typed ? QVariant{day_number(std::chrono::sys_days{typed->date})}
+               : QVariant{};
+}
+QString RunOptions::dayText(int day) {
+  const core::Time midnight = std::chrono::sys_days{std::chrono::days{day}};
+  return to_qstring(view::start_entry(midnight).date);
+}
+int RunOptions::today() const {
+  return day_number(std::chrono::floor<std::chrono::days>(clock_.now()));
 }
 QString RunOptions::startTime() const {
   const RunForm* const now = form();

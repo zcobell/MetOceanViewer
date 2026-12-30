@@ -140,6 +140,7 @@ TEST_CASE("Add data: a 50-file drop beside a Details display",
                          .projects = projects,
                          .toasts = toasts,
                          .timers = timers,
+                         .clock = time,
                          .display = display,
                          .settings = settings}};
 
@@ -194,6 +195,7 @@ TEST_CASE("Add data: a key typed in one of 100 files of a run",
                          .projects = projects,
                          .toasts = toasts,
                          .timers = time,
+                         .clock = time,
                          .display = display,
                          .settings = settings}};
   mov::app::RunOptions& run = *add.run();

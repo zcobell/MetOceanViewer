@@ -147,6 +147,7 @@ struct Rig {
                .projects = projects,
                .toasts = toasts,
                .timers = time,
+               .clock = time,
                .display = display.setting,
                .settings = display.settings}};
 
@@ -410,6 +411,7 @@ TEST_CASE("destroying Add data with files under way stops them",
                  .projects = projects,
                  .toasts = toasts,
                  .timers = time,
+                 .clock = time,
                  .display = display.setting,
                  .settings = display.settings}};
     add.addFiles({fixture_url("io/imeds/msl_small.imeds")});
@@ -568,6 +570,7 @@ TEST_CASE("destroying Add data with a read or a build in flight",
                    .projects = projects,
                    .toasts = toasts,
                    .timers = time,
+                   .clock = time,
                    .display = display.setting,
                    .settings = display.settings}};
       add.addFiles({fixture_url("io/imeds/msl_small.imeds")});
@@ -583,6 +586,7 @@ TEST_CASE("destroying Add data with a read or a build in flight",
                    .projects = projects,
                    .toasts = toasts,
                    .timers = time,
+                   .clock = time,
                    .display = display.setting,
                    .settings = display.settings}};
       QObject::connect(&add, &AddData::filesChanged, &add, [&] {

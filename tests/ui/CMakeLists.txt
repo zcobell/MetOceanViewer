@@ -111,6 +111,7 @@ mov_add_test(
         test_about_dialog.cpp
         test_also_here_row.cpp
         test_button.cpp
+        test_calendar_field.cpp
         test_card.cpp
         test_check_box.cpp
         test_chip.cpp

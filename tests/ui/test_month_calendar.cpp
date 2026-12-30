@@ -16,9 +16,11 @@
 #include <chrono>
 
 #include "control_checklist.hpp"
+#include "mov/test/qt_drive.hpp"
 #include "mov/test/quick_harness.hpp"
 
 using namespace mov::test;
+using namespace std::chrono_literals;
 
 namespace {
 
@@ -129,13 +131,20 @@ TEST_CASE("MonthCalendar's days off: after today, before the earliest",
   CHECK(rig.picked() == december(24));
 }
 
-TEST_CASE("MonthCalendar: the month buttons, then the grid, one tab stop",
+TEST_CASE("MonthCalendar: the turning buttons, then the grid, one tab stop",
           "[ui][controls]") {
   Rig rig;
+  QQuickItem* const previous_year =
+      item_in(*rig.calendar(), "calendarPreviousYear");
   QQuickItem* const previous = item_in(*rig.calendar(), "calendarPrevious");
   QQuickItem* const next = item_in(*rig.calendar(), "calendarNext");
+  QQuickItem* const next_year = item_in(*rig.calendar(), "calendarNextYear");
   QQuickItem* const grid = item_in(*rig.calendar(), "calendarGrid");
-  check_tab_order_and_ring(rig.harness, *previous, *next);
+  check_tab_order_and_ring(rig.harness, *previous_year, *previous);
+  tab(rig.harness);
+  CHECK(next->hasActiveFocus());
+  tab(rig.harness);
+  CHECK(next_year->hasActiveFocus());
   tab(rig.harness);
   CHECK(grid->hasActiveFocus());
   tab(rig.harness);
@@ -146,6 +155,81 @@ TEST_CASE("MonthCalendar: the month buttons, then the grid, one tab stop",
   rig.harness.click(*next);
   rig.harness.click(*next);
   CHECK(rig.title() == QStringLiteral("January 2027"));
+  rig.harness.click(*previous_year);
+  CHECK(rig.title() == QStringLiteral("January 2026"));
+  rig.harness.click(*next_year);
+  rig.harness.click(*next_year);
+  CHECK(rig.title() == QStringLiteral("January 2028"));
+  for (const QQuickItem* const button :
+       {previous_year, previous, next, next_year}) {
+    check_target_size(*button);
+  }
+}
+
+TEST_CASE("MonthCalendar's title has room beside its buttons",
+          "[ui][controls]") {
+  Rig rig;
+  const QQuickItem* const next = item_in(*rig.calendar(), "calendarNext");
+  for (int month = 0; month < 12; ++month) {
+    INFO(rig.title().toStdString());
+    CHECK_FALSE(item_in(*rig.calendar(), "calendarTitle")
+                    ->property("truncated")
+                    .toBool());
+    rig.harness.click(*next);
+  }
+}
+
+TEST_CASE("A button of MonthCalendar held down goes on turning",
+          "[ui][controls]") {
+  Rig rig;
+  const QQuickItem* const previous =
+      item_in(*rig.calendar(), "calendarPreviousYear");
+  rig.harness.press(*previous);
+  CHECK(drive_until(
+      [&rig] { return rig.calendar()->property("shownYear").toInt() <= 2023; },
+      10s));
+  rig.harness.release(*previous);
+}
+
+TEST_CASE("The keyboard goes on from the month that the buttons turned to",
+          "[ui][controls]") {
+  Rig rig;
+  QQuickItem* const grid = item_in(*rig.calendar(), "calendarGrid");
+  rig.harness.click(*item_in(*rig.calendar(), "calendarPreviousYear"));
+  rig.harness.click(*item_in(*rig.calendar(), "calendarPrevious"));
+  REQUIRE(rig.title() == QStringLiteral("November 2025"));
+  for (int tabs = 0; tabs < 5 and not grid->hasActiveFocus(); ++tabs) {
+    tab(rig.harness);
+  }
+  REQUIRE(grid->hasActiveFocus());
+  CHECK(rig.title() == QStringLiteral("November 2025"));
+  CHECK(focus_ring_shown(*rig.day(22)));
+  // Shift with Page Up and Page Down: a year.
+  rig.harness.press_key(Qt::Key_PageDown, Qt::ShiftModifier);
+  CHECK(rig.title() == QStringLiteral("November 2026"));
+  rig.harness.press_key(Qt::Key_PageUp, Qt::ShiftModifier);
+  rig.harness.press_key(Qt::Key_PageUp, Qt::ShiftModifier);
+  CHECK(rig.title() == QStringLiteral("November 2024"));
+  CHECK(focus_ring_shown(*rig.day(22)));
+}
+
+TEST_CASE("MonthCalendar's keys show where they are after a click",
+          "[ui][controls]") {
+  Rig rig;
+  QQuickItem* const grid = item_in(*rig.calendar(), "calendarGrid");
+  grid->forceActiveFocus(Qt::PopupFocusReason);
+  CHECK_FALSE(focus_ring_shown(*rig.day(22)));
+  rig.harness.press_key(Qt::Key_Left);
+  CHECK(focus_ring_shown(*rig.day(21)));
+}
+
+TEST_CASE("MonthCalendar without a last day has none off after today",
+          "[ui][controls]") {
+  Rig rig;
+  REQUIRE(rig.calendar()->setProperty("latestDay", QVariant{}));
+  CHECK(accessible_description(*rig.day(31)).isEmpty());
+  rig.harness.click(*rig.day(31));
+  CHECK(rig.picked() == december(31));
 }
 
 TEST_CASE("MonthCalendar's keys move the highlight and pick",

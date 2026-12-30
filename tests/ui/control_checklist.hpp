@@ -21,6 +21,7 @@
 #include <QObject>
 #include <QPointF>
 #include <QQuickItem>
+#include <QQuickWindow>
 #include <QRectF>
 #include <QString>
 #include <QVariant>
@@ -536,6 +537,19 @@ inline QQuickItem* face_of(const QObject& control) {
                          ->findChild<QQuickItem*>(QStringLiteral("face"));
   REQUIRE(face != nullptr);
   return face;
+}
+
+/// All of `popup`, open, is inside the harness's window.
+inline void check_in_window(const QuickHarness& harness, const QObject& popup) {
+  const QQuickItem& face = *face_of(popup);
+  const QRectF box =
+      face.mapRectToScene(QRectF{0, 0, face.width(), face.height()});
+  const QQuickWindow& window = harness.window();
+  INFO(box.left() << ", " << box.top() << " to " << box.right() << ", "
+                  << box.bottom());
+  CHECK(QRectF{0, 0, static_cast<double>(window.width()),
+               static_cast<double>(window.height())}
+            .contains(box));
 }
 
 /// `popup`, open, stands Tokens.space1 from `opener`, above, below or beside

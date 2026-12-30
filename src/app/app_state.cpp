@@ -206,6 +206,7 @@ AppState::AppState(AppStateServices services)
                                 .projects = project_layers_,
                                 .toasts = notifications_,
                                 .timers = services.timer_source,
+                                .clock = services.clock,
                                 .display = display_setting_,
                                 .settings = services.settings_store}} {
   connect_parts(services);
