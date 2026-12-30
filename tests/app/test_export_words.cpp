@@ -113,8 +113,8 @@ TEST_CASE("each reason a format cannot hold a chart is worded",
        .format = csv,
        .phrases = {"Every station is hidden", "everything fetched"}},
       {.problem = nothing(only_computed),
-       .format = csv,
-       .phrases = {"computed", "show one", "all series"}},
+       .format = imeds,
+       .phrases = {"computed", "two series", "CSV"}},
       {.problem = nothing(members_left_out),
        .format = csv,
        .phrases = {"None of the stations"}},
@@ -269,6 +269,7 @@ TEST_CASE("each reason a member is left out has a line",
        .phrase = "no residual"},
       {.why = view::NoSamples{}, .phrase = "no data in the range"},
       {.why = view::OnlyPredictions{}, .phrase = "only predictions"},
+      {.why = view::OnlyComputed{}, .phrase = "only a computed series"},
   };
   for (const Row& row : rows) {
     const QString line = skipped_line(member(row.why));

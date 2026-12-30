@@ -115,7 +115,7 @@ struct SavedAnswerParts {
   /// The station's name and place, for when no catalog has it.
   core::StationText name;
   core::Location location;
-  /// The series as the network sent them (SeriesOrigin::given); of NDBC every
+  /// The series as the network sent them (FromProvider); of NDBC every
   /// column of the file, whichever is shown.
   std::vector<SeriesInput> inputs;
   friend bool operator==(const SavedAnswerParts&,
