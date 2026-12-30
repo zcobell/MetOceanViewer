@@ -320,10 +320,10 @@ void Details::on_lines_changed() {
     install(*std::move(ready));
     return;
   }
-  const DerivedSeries landed{.of = {.source = source_of(ready.arrival),
-                                    .inputs = derivation_inputs(ready.inputs)},
-                             .series = ready.shown->shared()};
-  display(std::move(ready.arrival), landed);
+  const DerivedSeries landed{.of = {.source = source_of(ready->arrival),
+                                    .inputs = derivation_inputs(ready->inputs)},
+                             .series = ready->shown->shared()};
+  display(std::move(ready->arrival), landed);
 }
 
 void Details::on_comparison_changed() {
