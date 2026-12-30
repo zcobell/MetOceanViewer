@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 Zach Cobell
 #
-# Release packages (docs/packaging.md): the macOS DMG, the Windows installer
-# and portable zip, and the Linux AppImage, each tested and smoke-tested with
+# Release packages (docs/packaging.md): the macOS DMG, the Windows installer,
+# and the Linux AppImage, each tested and smoke-tested with
 # the application's --self-test, with build provenance attestations and the
 # split debug symbols as artifacts.
 #
@@ -345,7 +345,7 @@ jobs:
           if-no-files-found: error
 
   windows:
-    name: Installer and zip (Windows x64)
+    name: Installer (Windows x64)
     needs: version
     runs-on: windows-2022
     timeout-minutes: 150
@@ -471,24 +471,24 @@ jobs:
           timestamp-digest: SHA256
 
       - name: Smoke test
-        run: |
-          packaging/smoke-test.sh build/package-windows/packages/*-portable.zip
-          for installer in build/package-windows/packages/*.exe; do
-            packaging/smoke-test.sh "${installer}"
-          done
+        run: packaging/smoke-test.sh build/package-windows/packages/*.exe
 
-      # Every .exe and .dll in the portable zip (the installer installs the
-      # same tree) and the installer itself must carry a valid signature of
-      # our publisher (the executable's signer), Microsoft or The Qt Company.
+      # Every installed .exe and .dll, and the installer itself, must carry a
+      # valid signature of our publisher (the executable's signer), Microsoft
+      # or The Qt Company. Not Inno Setup's uninstaller, which is made while
+      # installing (docs/packaging.md, Known gaps).
       - name: Verify signatures
         if: steps.signing.outputs.enabled == 'true'
         shell: pwsh
         run: |
           $ours = (Get-AuthenticodeSignature build/package-windows/src/ui/metoceanviewer.exe).SignerCertificate.Subject
           $allowed = @($ours, 'O=Microsoft Corporation', 'O=The Qt Company')
-          $tree = Join-Path $env:RUNNER_TEMP 'portable'
-          Expand-Archive -Path (Get-ChildItem build/package-windows/packages/*-portable.zip).FullName -DestinationPath $tree
-          $files = @(Get-ChildItem -Recurse -File -Include *.exe, *.dll -Path $tree)
+          $tree = Join-Path $env:RUNNER_TEMP 'installed'
+          $installer = (Get-ChildItem build/package-windows/packages/*.exe).FullName
+          $silent = '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
+          Start-Process -Wait -FilePath $installer -ArgumentList ($silent + "/DIR=`"$tree`"")
+          $files = @(Get-ChildItem -Recurse -File -Include *.exe, *.dll -Exclude unins000.exe -Path $tree)
+          if ($files.Count -eq 0) { Write-Output "::error::nothing installed in $tree"; exit 1 }
           $files += Get-ChildItem build/package-windows/packages/*.exe
           $bad = 0
           foreach ($file in $files) {
@@ -506,16 +506,12 @@ jobs:
       - name: Attest build provenance
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
-          subject-path: |
-            build/package-windows/packages/*.exe
-            build/package-windows/packages/*.zip
+          subject-path: build/package-windows/packages/*.exe
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package-windows
-          path: |
-            build/package-windows/packages/*.exe
-            build/package-windows/packages/*.zip
+          path: build/package-windows/packages/*.exe
           if-no-files-found: error
       # With several paths, if-no-files-found fires only when none exists.
       - name: Check the symbol files

@@ -2,12 +2,12 @@
 
 **Status (2026-10-07):** the Linux AppImage is built and verified end to end
 (in the dev environment: package build, tests, smoke tests on bare Ubuntu
-22.04, Ubuntu 24.04, Fedora). The macOS DMG and the Windows installer and zip
+22.04, Ubuntu 24.04, Fedora). The macOS DMG and the Windows installer
 are implemented but **have never run**; the first beta is their test
 ([release-plan.md](release-plan.md) §6). Nothing is signed, by decision (plan §6.165).
 
 How MetOceanViewer v5 becomes the release packages of plan §4: a DMG for
-macOS 14+ on Apple Silicon, an installer and a portable zip for Windows 10
+macOS 14+ on Apple Silicon, an installer for Windows 10
 22H2+/11 on x64, and an AppImage for x86-64 Linux with glibc 2.35 or newer
 (plan §6.24). Each package also carries the command-line tool
 `metocean-data` (plan §6.48; [The command-line tool](#the-command-line-tool)).
@@ -15,7 +15,7 @@ macOS 14+ on Apple Silicon, an installer and a portable zip for Windows 10
 | Platform | Package | Made by | Signing |
 |---|---|---|---|
 | macOS (arm64) | `MetOceanViewer-<v>-macos-arm64.dmg` | macdeployqt, CPack DragNDrop | Developer ID, hardened runtime; the DMG notarized and stapled |
-| Windows (x64) | `MetOceanViewer-<v>-windows-x64.exe` (Inno Setup), `...-windows-x64-portable.zip` | windeployqt, CPack INNOSETUP and ZIP | Azure Artifact Signing (executables, DLLs, installer) |
+| Windows (x64) | `MetOceanViewer-<v>-windows-x64.exe` (Inno Setup, for the user alone) | windeployqt, CPack INNOSETUP | Azure Artifact Signing (executables, DLLs, installer) |
 | Linux (x86-64) | `MetOceanViewer-<v>-linux-x86_64.AppImage` | linuxdeploy and its Qt plugin, through CPack External | none |
 
 Every signing step is in place and runs only when its secrets are set; without
@@ -107,12 +107,11 @@ permission to control Finder (System Settings, Privacy & Security,
 Automation). Set the `APPLE_*` variables of [Local signing](#local-signing-macos)
 to sign and notarize; without them the app is ad-hoc signed.
 
-**Windows (installer and zip).** *Unverified.* From a Visual Studio 2022
+**Windows (installer).** *Unverified.* From a Visual Studio 2022
 developer prompt with Inno Setup 6 installed, and Git Bash for the smoke test:
 
 ```sh
 cmake --workflow --preset package-windows
-packaging/smoke-test.sh build/package-windows/packages/MetOceanViewer-5.0.0-windows-x64-portable.zip
 packaging/smoke-test.sh build/package-windows/packages/MetOceanViewer-5.0.0-windows-x64.exe
 ```
 
@@ -189,19 +188,28 @@ that hangs in a graphics driver does not reach its own 30 s:
   libraries](#runtime-libraries));
 - the DMG mounted read-only, after checking its Applications link and the
   bundle's code signature;
-- the zip unpacked, after checking that `opengl32sw.dll` is there;
-- the installer run silently for the current user. It checks the
-  registry entries of `.movs`, and that its open command is the installed
-  executable, uninstalls, waits for the uninstaller, and checks that the
-  files and the entries are gone.
+- the installer run silently as the current user, into its own default place.
+  It checks that the install is the user's alone: the files under
+  `%LOCALAPPDATA%\Programs`, Inno Setup's log saying it was not in
+  administrative mode (though the test passes `/ALLUSERS`), the uninstaller
+  registered under `HKCU`, the Start menu entry in the user's own menu, and
+  nothing new in `HKLM`, the shared Start menu or `PATH`. It checks the
+  registry entries of `.movs`, that its open command is the installed
+  executable, that `opengl32sw.dll` and the MSVC runtime's DLLs are beside
+  it, and that no `vc_redist` installer came along. Then it installs again
+  over a file of an older version, which must go, uninstalls, waits for the
+  uninstaller, and checks that the files, the entries and the Start menu
+  entry are gone. It refuses to start where MetOceanViewer 5 is installed for
+  the user, since it would remove it. A script cannot see a UAC prompt; the
+  administrative mode in the log stands for it.
 
-In each package but the zip, which registers nothing, it checks that `.movs` is
+In each package it checks that `.movs` is
 registered and MetOceanViewer 4's `.mvs` is not. On Windows it first writes the
 `.mvs` entry that earlier test builds left, which the installer must delete.
 
 Then it runs the packaged `metocean-data` offline, through the AppImage's
 two entry points (first argument, and a link named `metocean-data`), from
-the mounted bundle, the unpacked zip and the installed tree: `--version`,
+the mounted bundle and the installed tree: `--version`,
 which must print the version in the package's file name;
 an unknown command, whose exit status 2 must come through; `stations list
 --provider ndbc`, which must list over 100 stations including 41002 from the
@@ -549,25 +557,44 @@ documentation; not yet run.*
   QMapLibre DLLs. It keeps `opengl32sw.dll`, Qt's software OpenGL: MapLibre
   draws with OpenGL on Windows, and machines without an OpenGL 2 driver need
   the fallback. Never pass `--no-opengl-sw`. The install step warns if Qt has
-  no `opengl32sw.dll`, and the zip smoke test requires it. Installing a Debug
+  no `opengl32sw.dll`, and the smoke test requires it. Installing a Debug
   configuration fails: MapLibre is release-only.
-- **Installer** (CPack INNOSETUP; Inno Setup 6 is preinstalled on GitHub's
-  Windows runners). It installs to Program Files by default, or per user from
-  the dialog or `/CURRENTUSER`. A fixed `AppId` makes a new version upgrade
+- **The MSVC runtime** is copied beside the executable as DLLs
+  (`cmake/Packaging.cmake`). windeployqt is told to leave out `vc_redist.exe`,
+  Microsoft's installer of it, which would ask for an administrator.
+- **Installer** (CPack INNOSETUP, set up in `packaging/windows/installer.cmake`;
+  Inno Setup 6 is preinstalled on GitHub's Windows runners). It is the only
+  Windows package, and it installs for the user alone (plan §6.166).
+  `PrivilegesRequired=lowest` never asks for administrator rights, and
+  without `PrivilegesRequiredOverridesAllowed` there is no choice of all
+  users, in the dialog or by `/ALLUSERS`. What it writes is the user's own:
+
+  | What | Where |
+  |---|---|
+  | The program | `%LOCALAPPDATA%\Programs\MetOceanViewer` (`{userpf}`) |
+  | Start menu entry | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\MetOceanViewer` (`{group}`) |
+  | `.movs` and its ProgID `MetOceanViewer.Session` | `HKCU\Software\Classes` (`installer.iss`) |
+  | Uninstaller | `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall` |
+
+  It writes nothing to `HKLM`, Program Files or `PATH`. The ctest
+  `windows_installer_script` has CPack write the Inno Setup script (which it
+  does on Linux and macOS too) and checks it for this.
+  A fixed `AppId` makes a new version replace
   the old one in place, and `[InstallDelete]` (`installer.iss`) clears
   `bin`, `plugins` and `qml` first, so no file of the old version stays behind.
   It requires Windows 10 build 19045 (22H2) and offers to start the
-  application. It adds a Start menu entry and registers `.movs`, whose
-  default is the ProgID `MetOceanViewer.Session`; the file is passed as an
-  argument. It deletes the `.mvs` entry that test builds of v5 before Phase 6
+  application. A session file is passed to the application as an
+  argument. The installer deletes the `.mvs` entry that test builds of v5 before Phase 6
   made.
-- **Portable zip**: the same tree, unpacked anywhere.
+- **MetOceanViewer 4** in Program Files stays as it is: it has another
+  installer, and removing it needs an administrator. The user removes it in
+  Settings, Apps, if they want it gone.
 - **Signing** (CI only, `azure/artifact-signing-action`). Before CPack runs,
   every binary the packages take that has no valid signature yet is signed
   in place: the executables (the application and `metocean-data`), the DLLs
   beside them, the vcpkg DLLs and plugins,
   and any unsigned Qt DLL. After CPack runs, the installer is signed. Then
-  every `.exe` and `.dll` in the zip, and the installer, must carry a valid
+  every installed `.exe` and `.dll`, and the installer, must carry a valid
   signature of our publisher, Microsoft or The Qt Company. Inno's
   uninstaller is not signed; that would need Inno's `SignTool` hook with a
   local signing tool.
@@ -811,6 +838,12 @@ release published by hand before its files came keeps the notes its author wrote
   (above), including `metocean-data` in the bundle (macdeployqt with
   `-executable`, its signature, its `qt.conf` lookup) and in the Windows
   tree (windeployqt with a second binary, the installer and uninstaller).
+  Of the Windows installer, its script was compiled with Inno Setup 6.7.4
+  under Wine around a tree of empty files, and that installer passed the
+  checks of `packaging/smoke-test.sh` there but for the programs' own
+  (2026-12-29). Windows itself has not seen it: that it shows no UAC prompt,
+  and the self-tests from the installed tree, the first beta has to show. Try
+  it once from an account that is not an administrator.
   The MapLibre.Location QML module (G7a) is in that set: the first
   package-macos run must check `codesign --verify --deep --strict` on the
   bundle and `otool -L` and `otool -l` (load commands, `LC_RPATH`) on its

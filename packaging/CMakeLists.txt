@@ -4,8 +4,8 @@
 # CPack: the release packages of the install tree that mov_install_app()
 # (cmake/Packaging.cmake) describes. `cpack` (or the package-* presets) makes
 #   macOS    DragNDrop  MetOceanViewer-<version>-macos-arm64.dmg
-#   Windows  INNOSETUP  MetOceanViewer-<version>-windows-x64.exe (installer)
-#            ZIP        MetOceanViewer-<version>-windows-x64-portable.zip
+#   Windows  INNOSETUP  MetOceanViewer-<version>-windows-x64.exe
+#                       (an installer for the user alone: windows/installer.cmake)
 #   Linux    External   MetOceanViewer-<version>-linux-x86_64.AppImage
 #                       (linuxdeploy: packaging/linux/appimage.cmake)
 # The release workflow writes their checksums. Signing hooks are described in
@@ -21,7 +21,6 @@ set(CPACK_RESOURCE_FILE_LICENSE "${PROJECT_SOURCE_DIR}/LICENSE")
 set(CPACK_STRIP_FILES ON)
 # Values in this file are written to CPackConfig.cmake verbatim.
 set(CPACK_VERBATIM_VARIABLES ON)
-set(CPACK_PROJECT_CONFIG_FILE "${CMAKE_CURRENT_SOURCE_DIR}/cpack-project-config.cmake")
 set(CPACK_MOV_PACKAGING_DIR "${MOV_PACKAGING_DIR}")
 
 # Pins read from tools/versions.env below: a change there reconfigures.
@@ -58,22 +57,8 @@ if(APPLE)
     set(CPACK_PRE_BUILD_SCRIPTS "${CMAKE_CURRENT_SOURCE_DIR}/macos/cpack-sign-app.cmake")
     set(CPACK_POST_BUILD_SCRIPTS "${CMAKE_CURRENT_SOURCE_DIR}/macos/cpack-sign-dmg.cmake")
 elseif(WIN32)
-    set(CPACK_GENERATOR INNOSETUP ZIP)
     set(CPACK_SYSTEM_NAME windows-${arch})
-    set(CPACK_PACKAGE_EXECUTABLES metoceanviewer "${MOV_APP_NAME}")
-    set(CPACK_INNOSETUP_ARCHITECTURE x64)
-    set(CPACK_INNOSETUP_USE_MODERN_WIZARD ON)
-    set(CPACK_INNOSETUP_ICON_FILE "${MOV_PACKAGING_DIR}/icons/metoceanviewer.ico")
-    set(CPACK_INNOSETUP_RUN_EXECUTABLES metoceanviewer)
-    set(CPACK_INNOSETUP_EXTRA_SCRIPTS "${CMAKE_CURRENT_SOURCE_DIR}/windows/installer.iss")
-    # A fixed AppId, so a new version upgrades the old one in place.
-    set(CPACK_INNOSETUP_SETUP_AppId "${MOV_APP_ID}")
-    set(CPACK_INNOSETUP_SETUP_ChangesAssociations ON)
-    # Windows 10 22H2 (build 19045) or later (plan §6.24).
-    set(CPACK_INNOSETUP_SETUP_MinVersion "10.0.19045")
-    # Administrative (Program Files) by default; per-user on request.
-    set(CPACK_INNOSETUP_SETUP_PrivilegesRequiredOverridesAllowed "dialog commandline")
-    set(CPACK_INNOSETUP_SETUP_UninstallDisplayIcon "{app}\\bin\\metoceanviewer.exe")
+    include(windows/installer.cmake)
 else()
     set(CPACK_GENERATOR External)
     set(CPACK_SYSTEM_NAME linux-${arch})

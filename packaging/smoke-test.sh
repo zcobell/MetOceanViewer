@@ -24,11 +24,13 @@
 #       and a link named metocean-data)
 #   packaging/smoke-test.sh MetOceanViewer-<v>-macos-arm64.dmg
 #       mounted read-only; also verifies the bundle's code signature
-#   packaging/smoke-test.sh MetOceanViewer-<v>-windows-x64-portable.zip
 #   packaging/smoke-test.sh MetOceanViewer-<v>-windows-x64.exe
-#       the installer, run silently for the current user into a temporary
-#       directory; checks the registry entries, then uninstalls and checks
-#       that the files and the entries are gone (Git Bash)
+#       the installer (Git Bash), run silently as the current user into its
+#       own default place. Checks that it is the user's alone: installed under
+#       %LOCALAPPDATA%, not in administrative mode though asked for it, with
+#       nothing in HKLM, the shared Start menu or PATH. Installs again over a
+#       file of an older version, which must go, then uninstalls and checks
+#       that nothing is left. Refuses where MetOceanViewer is installed.
 #
 # The macOS and Windows cases are UNVERIFIED until the package workflow runs
 # them (docs/packaging.md).
@@ -266,6 +268,44 @@ is_registered() {
   [[ "$(reg query "$1" 2>/dev/null)" == *"$2"* ]]
 }
 
+# Where the uninstaller registers itself, under HKCU or HKLM: the AppId of
+# packaging/windows/installer.cmake and _is1.
+uninstall_key='Software\Microsoft\Windows\CurrentVersion\Uninstall\io.github.zcobell.metoceanviewer_is1'
+
+# The machine's and the user's PATH, as the registry has them.
+path_variables() {
+  reg query 'HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment' /v Path 2>/dev/null || true
+  reg query 'HKCU\Environment' /v Path 2>/dev/null || true
+}
+
+# Runs the installer silently. /ALLUSERS asks for an install for all users,
+# which it must not know (plan decision 166). Its log says what it did.
+install_for_user() {
+  local log="${work}/install.log"
+  "${package}" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /ALLUSERS "/LOG=$(cygpath -w "${log}")" ||
+    fail "the installer failed (exit status $?)"
+  grep -q 'Administrative install mode: No' "${log}" ||
+    fail "the installer ran in administrative mode: $(grep -i 'install mode' "${log}" || echo 'no such line in its log')"
+  [[ -f "${installed}/bin/metoceanviewer.exe" ]] || fail "not installed in ${installed}"
+}
+
+# The install is the user's alone: its uninstaller and its Start menu entry
+# are the user's, and HKLM, the shared Start menu and PATH know nothing of it.
+# (MetOceanViewer 4 may be in Program Files; it is not looked at.)
+check_only_the_users() {
+  is_registered "HKCU\\${uninstall_key}" "${native_installed}" || fail "no uninstaller registered for the user"
+  [[ -f "$(cygpath -u "${APPDATA}")/${start_menu}/MetOceanViewer.lnk" ]] || fail "no Start menu entry of the user"
+  [[ ! -e "$(cygpath -u "${ALLUSERSPROFILE}")/${start_menu}" ]] || fail "a Start menu entry for all users"
+  local key
+  for key in "${uninstall_key}" 'Software\Classes\.movs' 'Software\Classes\MetOceanViewer.Session'; do
+    if reg query "HKLM\\${key}" >/dev/null 2>&1; then
+      fail "the installer wrote HKLM\\${key}"
+    fi
+  done
+  [[ "$(path_variables)" == "${paths_before}" ]] || fail "the installer changed PATH"
+  echo "installed for the user alone: ${native_installed}"
+}
+
 case "${package}" in
   *.AppImage)
     chmod +x "${package}"
@@ -312,54 +352,71 @@ case "${package}" in
     check_type_files "${app}/Contents/Info.plist"
     cli_tests "${app}/Contents/MacOS/metocean-data"
     ;;
-  *.zip)
-    unzip -q "${package}" -d "${work}/portable"
-    exe="$(find "${work}/portable" -name metoceanviewer.exe -print -quit)"
-    [[ -n "${exe}" ]] || fail "no metoceanviewer.exe in the zip"
-    # MapLibre draws with OpenGL; this is Qt's software fallback, which the
-    # render test uses (runners have no OpenGL driver).
-    [[ -f "$(dirname "${exe}")/opengl32sw.dll" ]] || fail "no opengl32sw.dll beside the executable"
-    QT_OPENGL=software self_tests "${exe}"
-    check_notices "$(dirname "${exe}")/../share/doc/metoceanviewer"
-    cli_tests "$(dirname "${exe}")/metocean-data.exe"
-    ;;
   *.exe)
     # Git Bash would rewrite the /SWITCHES as paths.
     export MSYS_NO_PATHCONV=1
-    installed="${work}/installed"
+    installed="$(cygpath -u "${LOCALAPPDATA}")/Programs/MetOceanViewer"
     native_installed="$(cygpath -w "${installed}")"
+    start_menu='Microsoft/Windows/Start Menu/Programs/MetOceanViewer'
+    # The test ends with an uninstall, which must not be of the tester's own.
+    if [[ -e "${installed}" ]] || is_registered "HKCU\\${uninstall_key}" MetOceanViewer; then
+      fail "MetOceanViewer is installed for this user (${native_installed}); uninstall it first"
+    fi
+    paths_before="$(path_variables)"
     # What a test build of v5 before Phase 6 left: the installer deletes it.
     reg add "${legacy_type_key}" /v MetOceanViewer.Session /f >/dev/null ||
       fail "reg add of ${legacy_type_key} failed"
     cleanup_steps+=("reg delete '${legacy_type_key}' /v MetOceanViewer.Session /f >/dev/null 2>&1")
-    "${package}" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER "/DIR=${native_installed}"
-    cleanup_steps+=("'${installed}/unins000.exe' /VERYSILENT /SUPPRESSMSGBOXES /NORESTART")
+
+    cleanup_steps+=("[[ ! -e '${installed}/unins000.exe' ]] ||
+      '${installed}/unins000.exe' /VERYSILENT /SUPPRESSMSGBOXES /NORESTART")
+    install_for_user
+    check_only_the_users
     while IFS='|' read -r key value; do
       is_registered "${key}" "${value}" || fail "the installer did not register ${key}: ${value}"
     done < <(registered_type "${native_installed}")
     if is_registered "${legacy_type_key}" MetOceanViewer; then
       fail "MetOceanViewer 4's sessions are registered: ${legacy_type_key}"
     fi
+
+    # MapLibre draws with OpenGL; opengl32sw.dll is Qt's software fallback,
+    # which the render test uses (runners have no OpenGL driver). The MSVC
+    # runtime is there as DLLs: its own installer asks for an administrator.
+    for file in opengl32sw.dll msvcp140.dll vcruntime140.dll vcruntime140_1.dll; do
+      [[ -f "${installed}/bin/${file}" ]] || fail "no ${file} beside the executable"
+    done
+    redist="$(find "${installed}" -iname 'vc*redist*' -print -quit)"
+    [[ -z "${redist}" ]] || fail "the package carries the MSVC runtime's installer: ${redist}"
+
     QT_OPENGL=software self_tests "${installed}/bin/metoceanviewer.exe"
     check_notices "${installed}/share/doc/metoceanviewer"
     cli_tests "${installed}/bin/metocean-data.exe"
 
+    # An upgrade: finds the install by its AppId, and leaves no old file.
+    touch "${installed}/bin/of-an-older-version.dll"
+    install_for_user
+    [[ -f "${installed}/bin/metoceanviewer.exe" ]] || fail "the second install went elsewhere"
+    [[ ! -e "${installed}/bin/of-an-older-version.dll" ]] || fail "an upgrade left a file of the old version"
+
     # Uninstall. The uninstaller copies itself to a temporary file and returns
-    # at once, so wait until it has removed its own executable.
+    # at once, so wait until it has removed the directory.
     cleanup_steps=()
     "${installed}/unins000.exe" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
     for _ in $(seq 120); do
-      [[ -e "${installed}/unins000.exe" ]] || break
+      [[ -e "${installed}" ]] || break
       sleep 1
     done
-    [[ ! -e "${installed}/unins000.exe" ]] || fail "the uninstaller did not finish within 120 s"
-    [[ ! -e "${installed}/bin/metoceanviewer.exe" ]] || fail "the uninstaller left bin/metoceanviewer.exe"
-    [[ ! -e "${installed}/bin/metocean-data.exe" ]] || fail "the uninstaller left bin/metocean-data.exe"
+    [[ ! -e "${installed}" ]] ||
+      fail "the uninstaller left, after 120 s: $(find "${installed}" | head -n 20)"
     while IFS='|' read -r key value; do
       if is_registered "${key}" "${value}"; then
         fail "the uninstaller left ${key}: ${value}"
       fi
     done < <(registered_type "${native_installed}")
+    if is_registered "HKCU\\${uninstall_key}" MetOceanViewer; then
+      fail "the uninstaller left its own registry key"
+    fi
+    [[ ! -e "$(cygpath -u "${APPDATA}")/${start_menu}" ]] || fail "the uninstaller left the Start menu entry"
     ;;
   *)
     echo "smoke-test: unknown package type: ${package}" >&2

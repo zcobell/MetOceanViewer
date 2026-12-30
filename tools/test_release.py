@@ -150,7 +150,7 @@ class ReleaseTest(unittest.TestCase):
         )
 
     def test_a_published_release_with_files_is_left_alone(self) -> None:
-        view = json.dumps({"isDraft": False, "assets": [{"name": "other.zip"}]})
+        view = json.dumps({"isDraft": False, "assets": [{"name": "other.dmg"}]})
         self.assertEqual(self.publish(RELEASE, view), (1, []))
 
     def test_an_error_is_not_taken_for_no_release(self) -> None:

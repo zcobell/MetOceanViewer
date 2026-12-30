@@ -322,8 +322,8 @@
         "ci-windows",
         "qt"
       ],
-      "displayName": "Package: Windows installer and zip",
-      "description": "RelWithDebInfo build of the app (symbols split out, shipped stripped), tested (ctest -LE gui), packaged by cpack as an Inno Setup installer and a portable zip (docs/packaging.md). Run from a Visual Studio developer environment.",
+      "displayName": "Package: Windows installer",
+      "description": "RelWithDebInfo build of the app (symbols split out, shipped stripped), tested (ctest -LE gui), packaged by cpack as an Inno Setup installer (docs/packaging.md). Run from a Visual Studio developer environment.",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "RelWithDebInfo",
         "BUILD_TESTING": "ON",
