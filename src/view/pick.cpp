@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cassert>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -34,6 +35,19 @@
 namespace mov::view {
 
 namespace {
+
+/// One category of each size a mark is drawn in: the classes from the middle
+/// up, whose sizes those below it mirror.
+constexpr std::array mark_sizes{
+    core::HwmCategory::bin4, core::HwmCategory::bin5, core::HwmCategory::bin6,
+    core::HwmCategory::bin7};
+// A category of a size that is not among them could not be picked.
+static_assert(std::ranges::all_of(core::every_hwm_category,
+                                  [](core::HwmCategory category) {
+                                    return std::ranges::contains(
+                                        mark_sizes, steps_from_middle(category),
+                                        steps_from_middle);
+                                  }));
 
 /// A layer's nearest drawn station within reach of the pointer.
 struct Candidate {
@@ -136,17 +150,13 @@ struct Probe {
     return best_of(found);
   }
 
-  /// The same by the size of a mark: a search for each of the four that the
-  /// categories have.
+  /// The same by the size of a mark: a search for each of them.
   [[nodiscard]] std::optional<Candidate> candidate_of_marks(
       const MarkPickLayer& layer, std::size_t position) const {
-    // One category of each size: a class above the middle, from the middle on.
-    constexpr std::array sizes{core::HwmCategory::bin4, core::HwmCategory::bin5,
-                               core::HwmCategory::bin6,
-                               core::HwmCategory::bin7};
     const std::span<const core::HwmCategory> categories =
         layer.payload.categories();
-    return best_of(core::filter_map(sizes, [&](core::HwmCategory size) {
+    assert(layer.index.size() == categories.size());
+    return best_of(core::filter_map(mark_sizes, [&](core::HwmCategory size) {
       return nearest(
           layer.index, mark_radius(size, zoom), mark_layer_rank, position,
           [categories, steps = steps_from_middle(size)](std::uint32_t i) {

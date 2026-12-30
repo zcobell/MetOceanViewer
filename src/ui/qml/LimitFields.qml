@@ -7,11 +7,11 @@ import QtQuick
 import QtQuick.Layouts
 import MetOceanViewer.Design
 
-// The limits of the classes of error of high-water marks, to edit
-// (docs/phase6-design.md §4.1): each between the two classes that meet there,
-// lowest first, in the unit of the marks' file. MarkBreaks holds what is
-// entered and says which limit cannot be right and why, which stands beside its
-// field and is told as it comes up.
+// The limits of the classes of error of high-water marks, to edit: each between
+// the two classes that meet there, lowest first, in the unit of the marks' file.
+// MarkBreaks holds what is entered and says which limit cannot be right and why,
+// which stands beside its field and is told, with the limit's name, as it comes
+// up.
 ColumnLayout {
     id: fields
 
@@ -20,6 +20,21 @@ ColumnLayout {
     // Enter in a field.
     signal accepted
 
+    // The problem that was last told.
+    property string told: ""
+
+    function nameOf(index: int): string {
+        return qsTr("Limit %1 of %2, %3").arg(index + 1).arg(limitRows.count).arg(fields.limits.unit);
+    }
+    // Tells the problem, if it is another: other words, or another field's.
+    function tell() {
+        const now = fields.limits.problem === "" ? "" : qsTr("%1. %2").arg(fields.nameOf(fields.limits.problemAt)).arg(fields.limits.problem);
+        if (now === fields.told)
+            return;
+        fields.told = now;
+        if (now !== "")
+            fields.Accessible.announce(now, Accessible.AnnouncementPoliteness.Polite);
+    }
     function focusFirst() {
         const first = limitRows.itemAt(0) as LimitRow;
         first?.field.forceActiveFocus(Qt.PopupFocusReason);
@@ -49,7 +64,7 @@ ColumnLayout {
             maximumLength: 40
             inputMethodHints: Qt.ImhFormattedNumbersOnly
             invalid: limit.wrong
-            Accessible.name: qsTr("Limit %1 of %2, %3").arg(limit.index + 1).arg(limitRows.count).arg(fields.limits.unit)
+            Accessible.name: fields.nameOf(limit.index)
             Accessible.description: limit.wrong ? fields.limits.problem : ""
             onTextEdited: fields.limits.type(limit.index, input.text)
             onAccepted: fields.accepted()
@@ -90,15 +105,15 @@ ColumnLayout {
         target: fields.limits
         enabled: fields.visible
 
-        property string told: ""
-
         function onChanged() {
-            if (fields.limits.problem === told)
-                return;
-            told = fields.limits.problem;
-            if (told !== "")
-                fields.Accessible.announce(told, Accessible.AnnouncementPoliteness.Polite);
+            fields.tell();
         }
+    }
+    // What was wrong when they were last shown is said again.
+    onVisibleChanged: {
+        fields.told = "";
+        if (fields.visible)
+            fields.tell();
     }
 
     Repeater {

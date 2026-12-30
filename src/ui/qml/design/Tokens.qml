@@ -178,11 +178,15 @@ QtObject {
     readonly property list<string> projectColorNames: tokens._shownMap.projectColorNames
 
     // ---- high-water marks: one per class of core::ErrorClasses,
-    // lowest first, blue through gray to red (decision 54) -------------------
+    // lowest first, blue through gray to red ----------------------------------
 
     readonly property list<color> hwmClasses: tokens._shownMap.hwmClasses
     readonly property color hwmDry: tokens._shownMap.hwmDry
     readonly property color hwmEdge: tokens._shownMap.hwmEdge
+    // The color a class of marks (markClass) is told by.
+    function hwmColor(markClass: var): color {
+        return markClass.dry ? tokens.hwmDry : tokens.hwmClasses[markClass.ramp];
+    }
 
     // ---- map (MapPalette) --------------------------------------------------
 

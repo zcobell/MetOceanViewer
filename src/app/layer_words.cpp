@@ -3,6 +3,7 @@
 
 #include "mov/app/layer_words.hpp"
 
+#include <QChar>
 #include <QDateTime>
 #include <QLatin1Char>
 #include <QLocale>
@@ -203,11 +204,12 @@ QString amount(const QLocale& locale, double value) {
   return locale.toString(value, 'f', fewest != decimals.end() ? *fewest : most);
 }
 
+QString below_zero(const QString& amount) { return QChar{0x2212} + amount; }
+
 QString signed_amount(const QLocale& locale, double value,
                       const std::optional<core::Unit>& unit) {
-  const QString sign =
-      value < 0.0 ? locale.negativeSign() : locale.positiveSign();
-  QString text = sign + amount(locale, std::abs(value));
+  const QString size = amount(locale, std::abs(value));
+  QString text = value < 0.0 ? below_zero(size) : locale.positiveSign() + size;
   if (unit) {
     text += QStringLiteral(" ") + to_qstring(core::symbol(*unit));
   }

@@ -6,17 +6,17 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "mov/core/hwm.hpp"
-#include "mov/core/units.hpp"
 #include "mov/view/layer_id.hpp"
 
 /// What the map, the legend and the card take from a layer of high-water
-/// marks once its classes are known (docs/phase6-design.md section 4.2).
+/// marks once its classes are known.
 namespace mov::view {
 
 namespace mark_feature {
@@ -36,8 +36,8 @@ namespace mark_feature {
 /// each has, once, here: nothing else compares an error with a break. Other
 /// classes are another payload; the marks and their index stay.
 ///
-/// Invariant: feature i of features(), categories()[i] and mark i of the
-/// content are the same mark, and counts() are those of categories(). Only
+/// Invariant: categories()[i] is mark i of the content; features() has a
+/// feature for each, the last mark's first; count() counts categories(). Only
 /// hwm_payload makes one.
 class MarkPayload {
  public:
@@ -57,7 +57,9 @@ class MarkPayload {
     return counts_[static_cast<std::size_t>(category)];
   }
   /// The marks as a GeoJSON feature list, each with its layer's
-  /// project_property and its mark_feature::category.
+  /// project_property and its mark_feature::category. The last mark comes
+  /// first: the map draws a later feature over an earlier one, so of marks at
+  /// one place the first is on top, which is the one pick finds.
   [[nodiscard]] const std::string& features() const& noexcept {
     return features_;
   }
@@ -84,16 +86,17 @@ class MarkPayload {
     LayerId layer, std::span<const core::HighWaterMark> marks,
     const core::ErrorClasses& classes);
 
-/// The map's one source of marks: every feature of `layers`, in their order,
-/// as one FeatureCollection. None may be null.
+/// The map's one source of marks: every feature of `layers` as one
+/// FeatureCollection, the last layer's first, so that the first layer is drawn
+/// on top, as pick has it. None may be null.
 [[nodiscard]] std::string mark_source(
     std::span<const MarkPayload* const> layers);
 
-/// The fewest decimals, at least one, with which every break written in `unit`
-/// is right to half a hundredth and no two read the same: 1 for the half
-/// metres, 2 for the same in feet (-4.92, -3.28, ...). Never more than nine,
-/// which keep apart what ErrorClasses does in metres.
-[[nodiscard]] int break_decimals(const core::ErrorClasses& classes,
-                                 core::LengthUnit unit);
+/// The first mark of `category` that comes after mark `after`, and past the
+/// last mark from the first again, so `after` itself where it is the only one;
+/// without `after` the first of them. nullopt where no mark has the category.
+[[nodiscard]] std::optional<std::uint32_t> next_mark(
+    std::span<const core::HwmCategory> categories, core::HwmCategory category,
+    std::optional<std::uint32_t> after);
 
 }  // namespace mov::view

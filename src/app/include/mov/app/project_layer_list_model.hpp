@@ -16,17 +16,22 @@
 #include <cstdint>
 #include <expected>
 #include <memory>
+#include <optional>
 #include <span>
 #include <vector>
 
 #include "mov/app/geo_point.hpp"
 #include "mov/app/layer_key.hpp"
+#include "mov/app/once_per_turn.hpp"
 #include "mov/app/project_layer.hpp"
+#include "mov/core/hwm.hpp"
 #include "mov/core/series_settings.hpp"
+#include "mov/core/shared.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/unit_system.hpp"
 #include "mov/view/layer_color.hpp"
 #include "mov/view/layer_id.hpp"
+#include "mov/view/mark_payload.hpp"
 #include "mov/view/mark_ref.hpp"
 #include "mov/view/palette.hpp"
 #include "mov/view/ring_step.hpp"
@@ -102,7 +107,8 @@ class ProjectLayerListModel : public QAbstractListModel {
     /// Its shift, for the menu: "+0.12 m"; empty without one.
     ShiftRole,
     /// Its legend, a list of MarkLegendRow, in the display units; empty for a
-    /// layer of stations.
+    /// layer of stations. A role, not a model of its own, so that it changes in
+    /// the same turn as the map's source.
     LegendRole,
   };
   Q_ENUM(Role)
@@ -161,11 +167,18 @@ class ProjectLayerListModel : public QAbstractListModel {
   /// to do, and no error, without such a layer of stations.
   [[nodiscard]] std::expected<void, core::SettingsError> set_series(
       view::LayerId layer, core::SeriesSettings::Fields series);
-  /// Gives the layer that `marks` are of the classes they are in, on the map
-  /// and in the legend at once: marksGeoJsonChanged(), then layersChanged().
-  /// Nothing when the layer is gone. `marks` come from its
-  /// MarkLayer::classified.
-  void set_marks(MarkLayer marks);
+  /// Gives `layer` other classes (MarkLayer::classes). No signal: what is shown
+  /// follows with set_payload. Nothing without such a layer of marks, here and
+  /// below.
+  void set_classes(view::LayerId layer, const core::ErrorClasses& classes);
+  /// Shows a layer's marks as `sorted` by sort_marks, on the map and in the
+  /// legend at once: marksGeoJsonChanged(), then layersChanged(). Nothing when
+  /// the layer has been given other classes since.
+  void set_payload(core::Shared<view::MarkPayload> sorted);
+  /// `classes` could not be had: `layer` keeps the ones it is shown in. Whether
+  /// it was still to have them.
+  [[nodiscard]] bool give_up_classes(view::LayerId layer,
+                                     const core::ErrorClasses& classes);
   /// The units the rows' texts are in: unitsChanged().
   void set_units(core::UnitSystem units);
   [[nodiscard]] core::UnitSystem units() const noexcept { return units_; }
@@ -188,9 +201,11 @@ class ProjectLayerListModel : public QAbstractListModel {
   /// position is always within its layer: the layer never changes).
   [[nodiscard]] const core::FileStation* station(
       const view::ProjectStationRef& ref) const noexcept;
-  /// The layer of the mark `ref` names; null when it is gone, or has no such
-  /// mark.
-  [[nodiscard]] const MarkLayer* marks(const view::MarkRef& ref) const noexcept;
+  /// The mark `ref` names; nullopt when its layer is gone, or has no such mark.
+  [[nodiscard]] std::optional<MarkAt> mark(
+      const view::MarkRef& ref) const noexcept;
+  /// The layer of marks that `key` names; null when it is gone, or has none.
+  [[nodiscard]] const MarkLayer* marks(const LayerKey& key) const noexcept;
   /// The rings of `layer`'s stations as they are drawn; empty while each
   /// stands alone, and for a layer that is hidden or not there.
   [[nodiscard]] std::span<const view::RingPlace> rings(
@@ -200,9 +215,9 @@ class ProjectLayerListModel : public QAbstractListModel {
   void countChanged();
   void geoJsonChanged();
   void marksGeoJsonChanged();
-  /// A layer came, went, was shown or hidden, or has another name, color or
-  /// other classes:
-  /// QML's style, and C++'s pick, search, marks and Details.
+  /// A layer came, went, was shown or hidden, has another name or color, or
+  /// shows other classes: QML's style, and C++'s pick, search, marks and
+  /// Details.
   void layersChanged();
   /// units() are others.
   void unitsChanged();
@@ -221,6 +236,8 @@ class ProjectLayerListModel : public QAbstractListModel {
   /// The same, to change; and its stations, if it has any.
   [[nodiscard]] ProjectLayer* at(int row) noexcept;
   [[nodiscard]] StationLayer* stations_at(int row) noexcept;
+  /// The marks of the layer `id`, to change; null without them.
+  [[nodiscard]] MarkLayer* marks_in(view::LayerId id) noexcept;
   /// The row of the layer `key` names; -1 without it.
   [[nodiscard]] int row_of(const LayerKey& key) const noexcept;
   void append(ProjectLayer layer);
@@ -231,13 +248,9 @@ class ProjectLayerListModel : public QAbstractListModel {
   void tell_rings(bool changed);
   /// Works the nested rings out again; whether one is another now.
   bool nest();
-  /// Joins the stations' source, or the marks', again on the next turn, once
-  /// for every change made in this one.
-  void rejoin_source();
-  void rejoin_marks();
   void join_source();
   void join_marks();
-  /// The one that `layer` is in.
+  /// Joins the source that `layer` is in again, on the next turn.
   void rejoin_source_of(const ProjectLayer& layer);
 
   std::vector<ProjectLayer> layers_;
@@ -246,10 +259,9 @@ class ProjectLayerListModel : public QAbstractListModel {
   core::UnitSystem units_ = core::UnitSystem::metric;
   std::uint32_t next_id_{1};
   QString geojson_;
-  /// A join is due on the next turn.
-  bool join_due_ = false;
+  OncePerTurn source_{*this, [this] { join_source(); }};
   QString marks_geojson_;
-  bool marks_join_due_ = false;
+  OncePerTurn marks_source_{*this, [this] { join_marks(); }};
 };
 
 }  // namespace mov::app

@@ -25,8 +25,8 @@ int MarkClass::ramp() const noexcept {
       .value_or(-1);
 }
 
-int MarkClass::steps() const noexcept {
-  return static_cast<int>(view::steps_from_middle(category_));
+double MarkClass::share() const noexcept {
+  return view::mark_size_share(category_);
 }
 
 QList<MarkLegendRow> legend_of(const QLocale& locale,

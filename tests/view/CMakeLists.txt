@@ -19,6 +19,7 @@ mov_add_test(
         test_civil_time.cpp
         test_chart_facts.cpp
         test_chart_span.cpp
+        test_class_limits.cpp
         test_column_grid.cpp
         test_compare.cpp
         test_compare_mark.cpp

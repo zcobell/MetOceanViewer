@@ -5,9 +5,9 @@ import QtQuick
 import QtQuick.Layouts
 import MetOceanViewer.Design
 
-// The Details card's content for a high-water mark (docs/phase6-design.md §4.1):
-// how far the model is from it and the class of that, the two heights, and how
-// the ground lies there. Where the model is dry there is no error to tell.
+// The Details card's content for a high-water mark: how far the model is from it
+// and the class of that, the two heights, and how the ground lies there. Where
+// the model is dry there is no error to tell.
 ColumnLayout {
     id: panel
 
@@ -19,12 +19,13 @@ ColumnLayout {
         id: height
 
         required property string label
+        // None for a line of words.
         required property string value
 
         Layout.fillWidth: true
         spacing: Tokens.space1
         Accessible.role: Accessible.StaticText
-        Accessible.name: qsTr("%1: %2").arg(height.label).arg(height.value)
+        Accessible.name: height.value === "" ? height.label : qsTr("%1: %2").arg(height.label).arg(height.value)
 
         RowLayout {
             Layout.fillWidth: true
@@ -62,8 +63,8 @@ ColumnLayout {
             Layout.fillHeight: true
             title: qsTr("Error")
             number: panel.dry ? qsTr("None") : panel.mark.error
-            time: panel.mark.range
-            swatchColor: panel.dry ? "transparent" : Tokens.hwmClasses[panel.mark.markClass.ramp]
+            note: panel.mark.range
+            swatchColor: panel.dry ? "transparent" : Tokens.hwmColor(panel.mark.markClass)
         }
         StatTile {
             objectName: "observedTile"
@@ -71,7 +72,7 @@ ColumnLayout {
             Layout.fillHeight: true
             title: qsTr("Observed")
             number: panel.mark.observed
-            time: qsTr("from the file")
+            note: qsTr("from the file")
         }
         StatTile {
             objectName: "modeledTile"
@@ -79,7 +80,7 @@ ColumnLayout {
             Layout.fillHeight: true
             title: qsTr("Modeled")
             number: panel.dry ? qsTr("Dry") : panel.mark.modeled
-            time: qsTr("from the file")
+            note: qsTr("from the file")
         }
     }
 
@@ -94,7 +95,7 @@ ColumnLayout {
         }
         Height {
             objectName: "depth"
-            label: qsTr("Water over the ground, observed")
+            label: panel.mark.depth === "" ? qsTr("Ground is above the observed water") : qsTr("Water over the ground, observed")
             value: panel.mark.depth
         }
     }

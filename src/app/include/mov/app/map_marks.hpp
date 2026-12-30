@@ -140,13 +140,16 @@ class MapMarks : public QObject {
   void update_compared();
   /// P's layer was installed: a reveal waiting for P flies, or ends.
   void on_installed(core::DataSource source);
-  /// The mark of `ref` (facts_of): not shown for no station, and for one that
-  /// neither an installed catalog nor a project layer holds.
-  [[nodiscard]] StationMark mark_of(const std::optional<view::StationRef>& ref,
+  /// The ring and label about `what`, a station's feature with `properties`:
+  /// not shown for nothing, and for what neither an installed catalog nor a
+  /// project layer holds.
+  [[nodiscard]] StationMark mark_of(const std::optional<view::Selected>& what,
                                     const QJsonObject& properties = {}) const;
-  /// The same of a high-water mark, with its class (view::mark_feature), by
-  /// which the ring has the size of its disc.
-  [[nodiscard]] StationMark mark_of(const view::MarkRef& ref) const;
+  [[nodiscard]] StationMark about_station(const view::StationRef& ref,
+                                          const QJsonObject& properties) const;
+  /// With the class of the high-water mark (view::mark_feature), by which the
+  /// ring has the size of its disc.
+  [[nodiscard]] StationMark about_mark(const view::MarkRef& ref) const;
 
   const Selection& selection_;
   const MapPointer& pointer_;

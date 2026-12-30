@@ -21,7 +21,9 @@
 #include "mov/app/to_message.hpp"
 #include "mov/app/toast.hpp"
 #include "mov/core/hwm.hpp"
+#include "mov/core/shared.hpp"
 #include "mov/providers/take_finished.hpp"
+#include "mov/view/class_limits.hpp"
 #include "mov/view/layer_id.hpp"
 #include "mov/view/settings.hpp"
 
@@ -42,11 +44,19 @@ namespace {
 
 MarkClassesForm::MarkClassesForm(ProjectLayerListModel& layers,
                                  SettingsStore& settings,
-                                 NotificationListModel& toasts, QObject* parent)
-    : QObject{parent}, layers_{layers}, settings_{settings}, toasts_{toasts} {
+                                 NotificationListModel& toasts, Sort sort,
+                                 QObject* parent)
+    : QObject{parent},
+      layers_{layers},
+      settings_{settings},
+      toasts_{toasts},
+      sort_{sort} {
+  QObject::connect(this, &MarkClassesForm::changed, this,
+                   &MarkClassesForm::canApplyChanged);
+  QObject::connect(&limits_, &MarkBreaks::changed, this,
+                   &MarkClassesForm::canApplyChanged);
   QObject::connect(&layers_, &ProjectLayerListModel::removed, this,
                    [this](view::LayerId id) {
-                     wanted_.erase(id);
                      if (edited_ == id) {
                        close();
                      }
@@ -56,24 +66,19 @@ MarkClassesForm::MarkClassesForm(ProjectLayerListModel& layers,
 MarkClassesForm::~MarkClassesForm() = default;
 
 void MarkClassesForm::open(const LayerKey& layer) {
-  const ProjectLayer* const found =
-      layer.id() ? layers_.find(*layer.id()) : nullptr;
-  const MarkLayer* const marks = found != nullptr ? marks_of(*found) : nullptr;
+  const MarkLayer* const marks = layers_.marks(layer);
   if (marks == nullptr) {
     return;
   }
-  edited_ = found->id;
+  edited_ = marks->id();
   for_new_layers_ = false;
-  const auto wanted = wanted_.find(found->id);
-  limits_.fill(
-      wanted != wanted_.end() ? wanted->second : marks->payload().classes(),
-      marks->data()->content.unit);
+  limits_.show(view::limits_of(marks->classes(), marks->data()->content.unit));
   Q_EMIT changed();
 }
 
 void MarkClassesForm::close() {
   edited_.reset();
-  limits_.clear();
+  limits_.show(std::nullopt);
   for_new_layers_ = false;
   Q_EMIT changed();
 }
@@ -85,14 +90,13 @@ void MarkClassesForm::setForNewLayers(bool wanted) {
   }
 }
 
+bool MarkClassesForm::canApply() const { return edited_ and limits_.classes(); }
+
 bool MarkClassesForm::apply() {
-  if (not edited_) {
-    return false;
-  }
+  const MarkLayer* const marks =
+      edited_ ? layers_.marks(LayerKey{*edited_}) : nullptr;
   const std::optional<core::ErrorClasses> classes = limits_.classes();
-  const ProjectLayer* const layer = layers_.find(*edited_);
-  const MarkLayer* const marks = layer != nullptr ? marks_of(*layer) : nullptr;
-  if (not classes or marks == nullptr) {
+  if (marks == nullptr or not classes) {
     return false;
   }
   if (for_new_layers_) {
@@ -107,33 +111,28 @@ bool MarkClassesForm::apply() {
 
 void MarkClassesForm::classify(const MarkLayer& layer,
                                const core::ErrorClasses& classes) {
-  const view::LayerId id = layer.id();
-  if (not wanted_.contains(id) and layer.payload().classes() == classes) {
+  if (layer.classes() == classes) {
     return;
   }
-  wanted_.insert_or_assign(id, classes);
+  const core::Shared<MarkData> marks = layer.data();
+  layers_.set_classes(marks->id, classes);
+  if (layer.payload().classes() == classes) {
+    return;  // back to what is shown, before the ones between were sorted
+  }
   // Nothing may follow the then(): the pool may be done already, and it then
-  // runs here.
-  QtConcurrent::run(QThreadPool::globalInstance(), [layer, classes]() noexcept {
-    return layer.classified(classes);
-  }).then(this, [this, id, classes](QFuture<MarkLayer::Build> made) {
-    on_classified(id, classes, providers::take_finished(made));
+  // runs here. An answer that is late, for a layer that is gone or has been
+  // given others since, changes nothing.
+  QtConcurrent::run(QThreadPool::globalInstance(), [sort = sort_, marks,
+                                                    classes]() noexcept {
+    return sort(*marks, classes);
+  }).then(this, [this, id = marks->id, classes](QFuture<MarksSorted> done) {
+    MarksSorted sorted = providers::take_finished(done);
+    if (sorted) {
+      layers_.set_payload(*std::move(sorted));
+    } else if (layers_.give_up_classes(id, classes)) {
+      toasts_.post(not_classified_toast(sorted.error()));
+    }
   });
-}
-
-void MarkClassesForm::on_classified(view::LayerId layer,
-                                    core::ErrorClasses classes,
-                                    MarkLayer::Build made) {
-  const auto wanted = wanted_.find(layer);
-  if (wanted == wanted_.end() or wanted->second != classes) {
-    return;  // the layer is gone, or has been given others since
-  }
-  wanted_.erase(wanted);
-  if (made) {
-    layers_.set_marks(*std::move(made));
-  } else {
-    toasts_.post(not_classified_toast(made.error()));
-  }
 }
 
 QString MarkClassesForm::layerName() const {

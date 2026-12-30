@@ -45,7 +45,7 @@ ColumnLayout {
     // One of ProjectMenu.Dialog is wanted for the layer.
     signal dialogRequested(int dialog, layerKey layer)
     // The next high-water mark of a class of the layer is wanted.
-    signal markRequested(layerKey layer, markClass of)
+    signal markRequested(layerKey layer, markClass wanted)
 
     // Escape on a button: closes the button's own tooltip (IconButton) and this
     // one, which came with the same focus.
@@ -230,7 +230,7 @@ ColumnLayout {
             classes: row.legend
             layerName: row.name
             onClassesRequested: row.dialogRequested(ProjectMenu.Classes, row.layerKey)
-            onMarkRequested: of => row.markRequested(row.layerKey, of)
+            onMarkRequested: wanted => row.markRequested(row.layerKey, wanted)
         }
     }
 

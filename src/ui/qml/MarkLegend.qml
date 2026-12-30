@@ -7,10 +7,9 @@ import QtQuick
 import QtQuick.Layouts
 import MetOceanViewer.Design
 
-// The legend of a layer of high-water marks, under its row (docs/phase6-design.md
-// §4.1): each class of error with its marks' look, its limits and how many marks
-// it has, then the marks where the model is dry; and the way to change the
-// classes. A click on a row, or Enter, shows the next mark of its class.
+// The legend of a layer of high-water marks, under its row: each class of error
+// with its marks' look, its limits and how many marks it has, then the marks
+// where the model is dry; and the way to change the classes. A click on a row, or Enter, shows the next mark of its class.
 //
 // The rows are one Tab stop, a list to screen readers, which hear a row whole.
 // Keys: ↑ ↓ move, Home and End; Enter and Space show the next mark.
@@ -24,7 +23,7 @@ ColumnLayout {
     // The dialog that edits the classes is wanted.
     signal classesRequested
     // The next mark of a class is wanted.
-    signal markRequested(markClass of)
+    signal markRequested(markClass wanted)
 
     objectName: "markLegend"
     spacing: 0

@@ -73,6 +73,12 @@ constexpr double ms_per_hour = 3'600'000.0;
                     shift);
 }
 
+/// The number in one of the form's fields: 0 for a blank one, which shifts by
+/// nothing. nullopt for what is no number.
+[[nodiscard]] std::optional<double> number_or_none(const QString& text) {
+  return text.trimmed().isEmpty() ? 0.0 : typed_number(text);
+}
+
 /// A field's text of an amount: "+0.12", "0".
 [[nodiscard]] QString amount_text(double amount) {
   return amount == 0.0
@@ -338,7 +344,7 @@ std::expected<std::optional<core::ColumnShift>, QString> ShiftForm::shift_of(
       has and typed.amount == draft_of(stations, column).amount;
   const std::optional<double> amount =
       untouched ? std::optional{amount_of(*has, unit)}
-                : typed_number(typed.amount);
+                : number_or_none(typed.amount);
   if (not amount) {
     return std::unexpected{
         QStringLiteral("Enter a number, such as 0.12 or -0.12.")};
@@ -363,7 +369,7 @@ std::expected<std::chrono::milliseconds, QString> ShiftForm::later_of(
   if (hours_ == hours_of(stations)) {
     return stations.set().series.later();
   }
-  const std::optional<double> hours = typed_number(hours_);
+  const std::optional<double> hours = number_or_none(hours_);
   if (not hours) {
     return std::unexpected{
         QStringLiteral("Enter the hours as a number, such as 1 or -0.5.")};

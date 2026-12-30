@@ -22,6 +22,7 @@
 #include "mov/core/hwm.hpp"
 #include "mov/core/units.hpp"
 #include "mov/view/add_form.hpp"
+#include "mov/view/class_limits.hpp"
 #include "mov/view/settings.hpp"
 
 namespace mov::app {
@@ -59,7 +60,7 @@ void MarksOptions::show_limits() {
   const std::optional<std::uint64_t> file = selected_.key();
   if (now == nullptr or not file) {
     shown_.reset();
-    limits_.clear();
+    limits_.show(std::nullopt);
     return;
   }
   const Shown wanted{.file = *file, .unit = now->unit};
@@ -68,7 +69,8 @@ void MarksOptions::show_limits() {
   }
   shown_ = wanted;
   const bool lacks_classes = not now->classes;
-  limits_.fill(now->classes.value_or(of_new_layers(now->unit)), now->unit);
+  limits_.show(view::limits_of(now->classes.value_or(of_new_layers(now->unit)),
+                               now->unit));
   if (lacks_classes) {
     keep_classes();
   }

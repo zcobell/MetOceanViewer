@@ -54,6 +54,7 @@
 #include "mov/app/mark_card.hpp"
 #include "mov/app/mark_classes_form.hpp"
 #include "mov/app/mark_legend.hpp"
+#include "mov/app/mark_walk.hpp"
 #include "mov/app/marks_options.hpp"
 #include "mov/app/menu_list_model.hpp"
 #include "mov/app/network_tree_list_model.hpp"
@@ -248,12 +249,19 @@ struct RangeFieldForeign {
   QML_UNCREATABLE("Created by the composition")
 };
 
-/// The selected high-water mark's card, and the legend's way to the marks
-/// (AppState::markCard).
+/// The selected high-water mark's card (AppState::markCard).
 struct MarkCardForeign {
   Q_GADGET
   QML_FOREIGN(mov::app::MarkCard)
   QML_NAMED_ELEMENT(MarkCard)
+  QML_UNCREATABLE("Created by the composition")
+};
+
+/// The legend's way to the marks (AppState::markWalk).
+struct MarkWalkForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::MarkWalk)
+  QML_NAMED_ELEMENT(MarkWalk)
   QML_UNCREATABLE("Created by the composition")
 };
 

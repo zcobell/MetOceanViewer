@@ -129,7 +129,7 @@ static_assert(std::ranges::all_of(every_marker_kind, [](MarkerKind k) {
 /// How far a mark's class is from the middle of the eight: 0 for the two next
 /// to it, 3 for the outer ones; 0 for a dry mark. A high-water mark is drawn
 /// larger the farther it is, so that the size of an error does not rest on
-/// color alone (docs/phase6-design.md section 4.1).
+/// color alone.
 [[nodiscard]] constexpr std::size_t steps_from_middle(
     core::HwmCategory category) noexcept {
   constexpr std::size_t half = 4;
@@ -140,17 +140,29 @@ static_assert(std::ranges::all_of(every_marker_kind, [](MarkerKind k) {
   return *index < half ? half - 1 - *index : *index - half;
 }
 
+/// How much wider a mark of `category` is than one in the middle: a fifth for
+/// each step, so that two neighboring classes are told apart next to each
+/// other.
+[[nodiscard]] constexpr double mark_growth(
+    core::HwmCategory category) noexcept {
+  return 1.0 + (0.2 * static_cast<double>(steps_from_middle(category)));
+}
+
+/// A mark's radius as a share of the largest one's, at every zoom: a key's
+/// discs keep the map's proportions by it.
+[[nodiscard]] constexpr double mark_size_share(
+    core::HwmCategory category) noexcept {
+  return mark_growth(category) / mark_growth(core::HwmCategory::bin7);
+}
+
 /// The radius table of a high-water mark, outline included. The base is a
-/// project station's or less, and each step adds a fifth of it, so that two
-/// neighboring classes are told apart next to each other.
+/// project station's or less.
 [[nodiscard]] constexpr std::array<RadiusStop, 5> mark_radius_stops(
     core::HwmCategory category) noexcept {
   constexpr std::array base{detail::stop(0, 2.5), detail::stop(4, 3),
                             detail::stop(8, 5), detail::stop(12, 6),
                             detail::stop(16, 7.5)};
-  constexpr double step = 0.2;
-  const double grown =
-      1.0 + (step * static_cast<double>(steps_from_middle(category)));
+  const double grown = mark_growth(category);
   std::array<RadiusStop, 5> stops = base;
   std::ranges::transform(base, stops.begin(), [grown](const RadiusStop& s) {
     return RadiusStop{.zoom = s.zoom,

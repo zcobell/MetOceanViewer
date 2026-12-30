@@ -402,7 +402,7 @@ Item {
                     projectLayers: shell.appState.projectLayers
                     // Once the menu has closed and given the focus back.
                     onDialogRequested: (dialog, layer) => Qt.callLater(shell.editLayer, dialog, layer)
-                    onMarkRequested: (layer, of) => shell.appState.markCard.showNext(layer, of)
+                    onMarkRequested: (layer, markClass) => shell.appState.markWalk.showNext(layer, markClass)
                 }
 
                 // And one footer per tab, in the same order.

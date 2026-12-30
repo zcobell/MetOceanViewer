@@ -530,6 +530,23 @@ TEST_CASE("marks lie over the networks and under the project's stations",
   CHECK(picked({later.layer(), marks.layer()}) == "mark 8/0");
 }
 
+TEST_CASE("of marks at one place the first is picked, whatever their sizes",
+          "[view][pick][marks]") {
+  const auto scale = scale_at(zoom);
+  const Screen screen{mov::test::view::mercator(0.25, 0.4), scale};
+  const auto here = screen.location(0, 0);
+  const auto picked = [&](double first, double second, double x) {
+    const Marks marks{7, {mark_at(here, first), mark_at(here, second)}};
+    const std::array layers{marks.layer()};
+    return name_of(view::pick(layers, screen.point(x, 0), scale, px(0)));
+  };
+  CHECK(picked(0.1, 4, 0) == "mark 7/0");
+  CHECK(picked(4, 0.1, 0) == "mark 7/0");
+  // The larger second one is seen about the first, and picked there.
+  CHECK(picked(0.1, 4, 6.5) == "mark 7/1");
+  CHECK(picked(4, 0.1, 6.5) == "mark 7/0");
+}
+
 TEST_CASE("the stations here leave the marks out", "[view][pick][marks]") {
   const auto scale = scale_at(zoom);
   const Screen screen{mov::test::view::mercator(0.25, 0.4), scale};

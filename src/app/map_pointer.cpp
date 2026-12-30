@@ -8,6 +8,7 @@
 #include <optional>
 #include <ranges>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "mov/app/compare_set.hpp"
@@ -21,6 +22,7 @@
 #include "mov/app/station_layers.hpp"
 #include "mov/app/stations_here.hpp"
 #include "mov/core/mercator.hpp"
+#include "mov/core/overloaded.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/to_vector.hpp"
 #include "mov/view/camera_view.hpp"
@@ -70,6 +72,11 @@ void MapPointer::tapAt(QPointF point, int modifiers, Press press,
                                 tap_station(station, picked->by_letter, shift,
                                             press, tapCount);
                               },
+                              // A mark has no series to compare. Nor is it in
+                              // the list of what lies here: a station under a
+                              // mark is reached by search or by hiding the
+                              // marks, a mark in a station's ring from the
+                              // legend.
                               [&](const view::MarkRef& mark) {
                                 if (not shift) {
                                   selection_.select(mark);

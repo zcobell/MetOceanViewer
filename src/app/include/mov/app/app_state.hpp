@@ -29,6 +29,7 @@
 #include "mov/app/mapbox_token_check.hpp"
 #include "mov/app/mark_card.hpp"
 #include "mov/app/mark_classes_form.hpp"
+#include "mov/app/mark_walk.hpp"
 #include "mov/app/netcdf_queue.hpp"
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/overlap_trial.hpp"
@@ -173,6 +174,8 @@ class AppState : public QObject {
                  CONSTANT FINAL)
   /// The selected high-water mark.
   Q_PROPERTY(mov::app::MarkCard* markCard READ markCard CONSTANT FINAL)
+  /// From a legend's row to its marks.
+  Q_PROPERTY(mov::app::MarkWalk* markWalk READ markWalk CONSTANT FINAL)
   Q_PROPERTY(mov::app::AddData* addData READ addData CONSTANT FINAL)
 
  public:
@@ -241,6 +244,7 @@ class AppState : public QObject {
     return &mark_classes_form_;
   }
   [[nodiscard]] MarkCard* markCard() noexcept { return &mark_card_; }
+  [[nodiscard]] MarkWalk* markWalk() noexcept { return &mark_walk_; }
   [[nodiscard]] AddData* addData() noexcept { return &add_data_; }
   /// The selected station's fetch (§4.3); Details shows it.
   [[nodiscard]] SelectionFetch& selection_fetch() noexcept {
@@ -306,6 +310,7 @@ class AppState : public QObject {
   UnitsForm units_form_;
   MarkClassesForm mark_classes_form_;
   MarkCard mark_card_;
+  MarkWalk mark_walk_;
   AddData add_data_;
 };
 

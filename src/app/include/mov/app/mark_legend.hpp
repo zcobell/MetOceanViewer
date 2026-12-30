@@ -22,9 +22,8 @@ class MarkClass {
   Q_PROPERTY(bool dry READ dry CONSTANT FINAL)
   /// Its place in Tokens.hwmClasses, 0 the lowest; -1 when dry.
   Q_PROPERTY(int ramp READ ramp CONSTANT FINAL)
-  /// How many steps of size its disc has over the middle's
-  /// (view::steps_from_middle).
-  Q_PROPERTY(int steps READ steps CONSTANT FINAL)
+  /// Its disc's size as a share of the largest one's (view::mark_size_share).
+  Q_PROPERTY(double share READ share CONSTANT FINAL)
 
  public:
   /// Dry.
@@ -39,7 +38,7 @@ class MarkClass {
     return category_ == core::HwmCategory::dry;
   }
   [[nodiscard]] int ramp() const noexcept;
-  [[nodiscard]] int steps() const noexcept;
+  [[nodiscard]] double share() const noexcept;
 
   friend bool operator==(const MarkClass&, const MarkClass&) = default;
 

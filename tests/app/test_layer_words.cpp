@@ -77,7 +77,8 @@ TEST_CASE("amounts have the decimals they need", "[app][layer_words]") {
   CHECK(words::amount(QLocale{QLocale::German}, 0.5) == "0,5");
   CHECK(words::signed_amount(english, 0.12, core::LengthUnit::meter) ==
         "+0.12 m");
-  CHECK(words::signed_amount(english, -1.0, std::nullopt) == "-1");
+  CHECK(words::signed_amount(english, -1.0, std::nullopt) ==
+        QStringLiteral("−1"));
 }
 
 TEST_CASE("times say how long they are", "[app][layer_words]") {

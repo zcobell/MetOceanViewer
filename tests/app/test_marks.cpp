@@ -1,22 +1,26 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
-// High-water marks in the app (docs/phase6-design.md §4): their layer's row and
-// legend, the map's source of them, picking and the ring about one, the card,
-// and the form that edits their classes.
+// High-water marks in the app: their layer's row and legend, the map's source
+// of them, picking and the ring about one, the card, and the form that edits
+// their classes.
 
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLocale>
+#include <QMetaObject>
 #include <QObject>
 #include <QPointF>
 #include <QString>
 #include <QStringList>
+#include <QThreadPool>
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
+#include <expected>
 #include <iterator>
 #include <optional>
 #include <utility>
@@ -32,6 +36,7 @@
 #include "mov/app/mark_card.hpp"
 #include "mov/app/mark_classes_form.hpp"
 #include "mov/app/mark_legend.hpp"
+#include "mov/app/mark_walk.hpp"
 #include "mov/app/mark_words.hpp"
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/project_layer.hpp"
@@ -43,8 +48,11 @@
 #include "mov/core/hwm.hpp"
 #include "mov/core/unit_system.hpp"
 #include "mov/core/units.hpp"
+#include "mov/fetch/thrown.hpp"
 #include "mov/io/geojson.hpp"
+#include "mov/test/must.hpp"
 #include "mov/test/qt_drive.hpp"
+#include "mov/view/class_limits.hpp"
 #include "mov/view/layer_id.hpp"
 #include "mov/view/mark_payload.hpp"
 #include "mov/view/mark_ref.hpp"
@@ -97,6 +105,19 @@ const QString file = QStringLiteral("Ivan high-water marks");
       }));
 }
 
+/// Until what the pool was given is done and its answers have come.
+void let_the_pool_answer() {
+  REQUIRE(mov::test::drive_until(
+      [] { return QThreadPool::globalInstance()->activeThreadCount() == 0; },
+      10s));
+  // The answers are posted already, so this comes after them.
+  QObject here;
+  bool come = false;
+  QMetaObject::invokeMethod(
+      &here, [&come] { come = true; }, Qt::QueuedConnection);
+  REQUIRE(mov::test::drive_until([&come] { return come; }, 10s));
+}
+
 /// One layer of marks with the card and the form.
 struct Rig {
   explicit Rig(core::MarkUnit unit = core::MarkUnit::meter)
@@ -105,10 +126,11 @@ struct Rig {
   [[nodiscard]] view::MarkRef mark(std::uint32_t i) const {
     return {.layer = id, .mark = i};
   }
+  /// The classes the layer is shown in.
   [[nodiscard]] const core::ErrorClasses& classes() const {
     return marks_of(*layers.find(id))->payload().classes();
   }
-  /// Waits until the layer has other classes than `before`.
+  /// Waits until the layer is shown in other classes than `before`.
   [[nodiscard]] bool reclassified(const core::ErrorClasses& before) const {
     return mov::test::drive_until([&] { return classes() != before; }, 10s);
   }
@@ -119,6 +141,7 @@ struct Rig {
   mov::test::ManualTime time{core::Time{}};
   mov::app::NotificationListModel toasts{time};
   mov::app::MarkCard card{layers, selection};
+  mov::app::MarkWalk walk{layers, selection};
   mov::app::MarkClassesForm form{layers, settings, toasts};
   view::LayerId id;
 };
@@ -135,7 +158,7 @@ TEST_CASE("a layer of marks has a legend whose counts add up", "[app][marks]") {
             QStringLiteral("below −1.5 m"), QStringLiteral("−1.5 to −1.0 m"),
             QStringLiteral("−1.0 to −0.5 m"), QStringLiteral("−0.5 to 0.0 m"),
             QStringLiteral("0.0 to 0.5 m"), QStringLiteral("0.5 to 1.0 m"),
-            QStringLiteral("1.0 to 1.5 m"), QStringLiteral("above 1.5 m"),
+            QStringLiteral("1.0 to 1.5 m"), QStringLiteral("1.5 m or more"),
             QStringLiteral("dry in the model")});
   CHECK(counts_of(rows) ==
         QStringList{"0", "0", "1", "0", "0", "2", "0", "1", "1"});
@@ -145,8 +168,8 @@ TEST_CASE("a layer of marks has a legend whose counts add up", "[app][marks]") {
   CHECK_FALSE(rows[0].any);
   // The look: the color's place, and larger the farther from the middle.
   CHECK(rows[0].mark_class.ramp() == 0);
-  CHECK(rows[0].mark_class.steps() == 3);
-  CHECK(rows[4].mark_class.steps() == 0);
+  CHECK(rows[0].mark_class.share() == 1.0);
+  CHECK(rows[4].mark_class.share() < rows[5].mark_class.share());
   CHECK(rows[8].mark_class.dry());
   CHECK(rows[8].mark_class.ramp() == -1);
   CHECK(rig.layers.data(rig.layers.index(0), R::DetailRole) ==
@@ -230,12 +253,42 @@ TEST_CASE("a tap selects the mark under it", "[app][marks][pointer]") {
   rig.projects.set_units(core::UnitSystem::english);
   CHECK(rig.marks.selected().name == QStringLiteral("Mark 1 · +1.80 ft"));
 
-  // Hidden, it cannot be picked, and its ring goes; removed, it is let go.
+  // Hidden, it cannot be picked. It stays the selected one, with its ring, as a
+  // project station does: the card still tells it. Removed, it is let go.
   rig.projects.setShown(0, false);
   rig.pointer.hoverAt(at);
   CHECK_FALSE(rig.pointer.hovered());
+  CHECK(rig.marks.selected().shown);
   rig.projects.remove(0);
   CHECK_FALSE(rig.marks.selected().shown);
+}
+
+TEST_CASE("a click finds the mark that is drawn on top",
+          "[app][marks][pointer]") {
+  PointerRig rig;
+  const core::LatLon place{.lat = 30.475, .lon = -87.17};
+  const auto of = [&place](double modeled) {
+    return mov::test::app::mark_at(place, modeled);
+  };
+  // Two at one place in one file, and the same again in a second one: the
+  // source has the one on top last.
+  const view::LayerId first =
+      add_marks(rig.projects, file, {of(4.57), of(2.07)});
+  add_marks(rig.projects, QStringLiteral("Again"), {of(3.32)});
+  rig.show();
+  REQUIRE(mov::test::drive_until(
+      [&] { return features_with(rig.projects, QStringLiteral("hwm_5")) == 1; },
+      10s));
+  const QJsonArray drawn =
+      QJsonDocument::fromJson(rig.projects.marksGeoJson().toUtf8())["features"]
+          .toArray();
+  REQUIRE(drawn.size() == 3);
+  CHECK(
+      drawn.last()["properties"].toObject().contains(QStringLiteral("hwm_7")));
+  const QPointF at =
+      PointerRig::pixel_of(mov::test::app::mark_at(place, 0).location);
+  rig.pointer.tapAt(at);
+  CHECK(rig.selection.mark() == view::MarkRef{.layer = first, .mark = 0});
 }
 
 TEST_CASE("a dry mark's label says so", "[app][marks][pointer]") {
@@ -267,6 +320,18 @@ TEST_CASE("the card tells the selected mark", "[app][marks][card]") {
   CHECK(rig.card.markClass().ramp() == 5);
   CHECK(changes == 1);
 
+  SECTION("where the ground is above the water") {
+    auto marks = five_marks();
+    marks[0].ground = metres(3);
+    marks[1].ground = metres(2.774);
+    const view::LayerId high = add_marks(rig.layers, file, std::move(marks));
+    rig.selection.select(view::MarkRef{.layer = high, .mark = 0});
+    CHECK(rig.card.ground() == QStringLiteral("3.00 m"));
+    CHECK(rig.card.depth().isEmpty());
+    // As high as it, as both are written.
+    rig.selection.select(view::MarkRef{.layer = high, .mark = 1});
+    CHECK(rig.card.depth() == QStringLiteral("0.00 m"));
+  }
   SECTION("in other units") {
     rig.layers.set_units(core::UnitSystem::english);
     CHECK(rig.card.observed() == QStringLiteral("9.09 ft"));
@@ -292,6 +357,46 @@ TEST_CASE("the card tells the selected mark", "[app][marks][card]") {
   }
 }
 
+TEST_CASE("an error on a limit is told as the class above it has it",
+          "[app][marks][card]") {
+  ProjectLayerListModel layers;
+  Selection selection;
+  const mov::app::MarkCard card{layers, selection};
+  const view::LayerId id =
+      add_marks(layers, file,
+                {mov::test::app::mark_at({.lat = 30, .lon = -87}, 2.77 + 1.5)});
+  selection.select(view::MarkRef{.layer = id, .mark = 0});
+  CHECK(card.error() == QStringLiteral("+1.50 m"));
+  CHECK(card.range() == QStringLiteral("1.5 m or more"));
+}
+
+TEST_CASE("layers of one mark, and of one class", "[app][marks]") {
+  ProjectLayerListModel layers;
+  Selection selection;
+  mov::app::MarkWalk walk{layers, selection};
+  const auto low = mov::test::app::mark_at({.lat = 30, .lon = -87}, 2.8);
+  SECTION("one mark") {
+    const view::LayerId id = add_marks(layers, file, {low});
+    CHECK(counts_of(legend(layers)) ==
+          QStringList{"0", "0", "0", "0", "1", "0", "0", "0", "0"});
+    CHECK(layers.data(layers.index(0), R::DetailRole) ==
+          QStringLiteral("1 mark"));
+    CHECK(layers.data(layers.index(0), R::CanZoomRole).toBool());
+    walk.showNext(LayerKey{id}, legend(layers)[4].mark_class);
+    walk.showNext(LayerKey{id}, legend(layers)[4].mark_class);
+    CHECK(selection.mark() == view::MarkRef{.layer = id, .mark = 0});
+  }
+  SECTION("every mark in one class") {
+    const view::LayerId id = add_marks(layers, file, {low, low, low});
+    const QList<MarkLegendRow> rows = legend(layers);
+    CHECK(counts_of(rows) ==
+          QStringList{"0", "0", "0", "0", "3", "0", "0", "0", "0"});
+    CHECK(std::ranges::count_if(rows, &MarkLegendRow::any) == 1);
+    walk.showNext(LayerKey{id}, rows[8].mark_class);
+    CHECK_FALSE(selection.active());
+  }
+}
+
 TEST_CASE("the legend's classes lead to their marks, one after another",
           "[app][marks][card]") {
   Rig rig;
@@ -300,26 +405,26 @@ TEST_CASE("the legend's classes lead to their marks, one after another",
   QObject::connect(&rig.selection, &Selection::revealRequested, &rig.selection,
                    [&flights] { ++flights; });
   const LayerKey key{rig.id};
-  rig.card.showNext(key, rows[5].mark_class);
+  rig.walk.showNext(key, rows[5].mark_class);
   CHECK(rig.selection.mark() == rig.mark(0));
   CHECK(flights == 1);
-  rig.card.showNext(key, rows[5].mark_class);
+  rig.walk.showNext(key, rows[5].mark_class);
   CHECK(rig.selection.mark() == rig.mark(3));
   // After the last the first again.
-  rig.card.showNext(key, rows[5].mark_class);
+  rig.walk.showNext(key, rows[5].mark_class);
   CHECK(rig.selection.mark() == rig.mark(0));
   // From the selected one on.
-  rig.card.showNext(key, rows[8].mark_class);
+  rig.walk.showNext(key, rows[8].mark_class);
   CHECK(rig.selection.mark() == rig.mark(1));
   // The only one of its class, and the last of all: itself.
-  rig.card.showNext(key, rows[7].mark_class);
+  rig.walk.showNext(key, rows[7].mark_class);
   CHECK(rig.selection.mark() == rig.mark(4));
-  rig.card.showNext(key, rows[7].mark_class);
+  rig.walk.showNext(key, rows[7].mark_class);
   CHECK(rig.selection.mark() == rig.mark(4));
   // A class without marks, and a layer that is not there.
-  rig.card.showNext(key, rows[0].mark_class);
+  rig.walk.showNext(key, rows[0].mark_class);
   CHECK(rig.selection.mark() == rig.mark(4));
-  rig.card.showNext(LayerKey{}, rows[5].mark_class);
+  rig.walk.showNext(LayerKey{}, rows[5].mark_class);
   CHECK(rig.selection.mark() == rig.mark(4));
 }
 
@@ -330,6 +435,7 @@ TEST_CASE("the classes are edited in the unit of the file",
   Rig rig{core::MarkUnit::foot};
   CHECK_FALSE(rig.form.active());
   CHECK(rig.form.limits()->problem().isEmpty());
+  CHECK_FALSE(rig.form.canApply());
   rig.form.open(LayerKey{});
   CHECK_FALSE(rig.form.active());
   rig.form.open(LayerKey{rig.id});
@@ -346,6 +452,7 @@ TEST_CASE("the classes are edited in the unit of the file",
   CHECK(rig.form.limits()->classAt(8).dry());
   CHECK(rig.form.limits()->classAt(-1).dry());
   // Applied as they are, nothing changes: not the breaks by a rounding.
+  CHECK(rig.form.canApply());
   CHECK(rig.form.apply());
   CHECK(rig.classes() == defaults);
 }
@@ -390,6 +497,7 @@ TEST_CASE("a list of breaks that does not rise is refused at its field",
   CHECK(rig.form.limits()->problemAt() == 2);
   CHECK(rig.form.limits()->problem() ==
         QStringLiteral("This limit must be above the one before it, −1."));
+  CHECK_FALSE(rig.form.canApply());
   CHECK_FALSE(rig.form.apply());
   rig.form.limits()->type(2, QStringLiteral("-0.6"));
   CHECK(rig.form.limits()->problemAt() == -1);
@@ -412,6 +520,46 @@ TEST_CASE("a list of breaks that does not rise is refused at its field",
   rig.form.limits()->reset();
   CHECK(rig.form.limits()->problemAt() == -1);
   CHECK(rig.form.limits()->texts().front() == QStringLiteral("−1.5"));
+}
+
+TEST_CASE("a limit above a thousand is there again when the form is reopened",
+          "[app][marks][classes]") {
+  // In this program's locale it is written "1,500", which no typed number may
+  // be.
+  REQUIRE(QLocale{}.toString(1500) == QStringLiteral("1,500"));
+  Rig rig;
+  const core::ErrorClasses before = rig.classes();
+  rig.form.open(LayerKey{rig.id});
+  rig.form.limits()->type(6, QStringLiteral("1500"));
+  REQUIRE(rig.form.apply());
+  REQUIRE(rig.reclassified(before));
+  rig.form.open(LayerKey{rig.id});
+  CHECK(rig.form.limits()->problem().isEmpty());
+  CHECK(rig.form.canApply());
+  CHECK(rig.form.limits()->texts().back() == QStringLiteral("1500"));
+  CHECK(rig.form.limits()->classes() == rig.classes());
+  // Nor is one that a digit is added to.
+  rig.form.limits()->type(6, QStringLiteral("1500.5"));
+  CHECK(rig.form.canApply());
+}
+
+TEST_CASE("a limit nobody typed keeps every digit", "[app][marks][classes]") {
+  Rig rig;
+  const core::ErrorClasses thirds =
+      core::ErrorClasses::make({metres(-1.5), metres(-1), metres(-1.0 / 3),
+                                metres(0), metres(1.0 / 3), metres(1),
+                                metres(1.5)})
+          .value();
+  mov::app::MarkBreaks* const limits = rig.form.limits();
+  limits->show(view::limits_of(thirds, core::MarkUnit::meter));
+  CHECK(limits->texts()[2] == QStringLiteral("−0.333"));
+  // The text of a field, typed as it stands, is no edit.
+  limits->type(2, QStringLiteral("−0.333"));
+  CHECK(limits->classes() == thirds);
+  limits->type(6, QStringLiteral("2"));
+  const core::ErrorClasses with_two = mov::test::must(limits->classes());
+  CHECK(with_two.breaks()[2] == metres(-1.0 / 3));
+  CHECK(with_two.breaks()[6] == metres(2));
 }
 
 TEST_CASE("classes are kept for new layers when asked, for their unit",
@@ -446,11 +594,34 @@ TEST_CASE("the last classes asked for are the ones a layer gets",
     rig.form.limits()->type(6, QString::fromLatin1(top));
     REQUIRE(rig.form.apply());
   }
+  // The layer has them at once, for who keeps it, and is not yet shown in them.
+  const mov::app::MarkLayer& layer = *marks_of(*rig.layers.find(rig.id));
+  CHECK(layer.classes().breaks().back() == metres(4));
+  CHECK(rig.classes() == before);
   // Opened meanwhile, the form has what was asked for.
   rig.form.open(LayerKey{rig.id});
   CHECK(rig.form.limits()->texts().back() == QStringLiteral("4"));
   REQUIRE(rig.reclassified(before));
   CHECK(rig.classes().breaks().back() == metres(4));
+}
+
+TEST_CASE("an edit taken back before it is shown leaves what is shown",
+          "[app][marks][classes]") {
+  Rig rig;
+  const mov::app::MarkLayer before = *marks_of(*rig.layers.find(rig.id));
+  for (const char* const top : {"2", "1.5"}) {
+    rig.form.open(LayerKey{rig.id});
+    rig.form.limits()->type(6, QString::fromLatin1(top));
+    REQUIRE(rig.form.apply());
+  }
+  int shown = 0;
+  QObject::connect(&rig.layers, &ProjectLayerListModel::layersChanged,
+                   &rig.layers, [&shown] { ++shown; });
+  let_the_pool_answer();
+  CHECK(shown == 0);
+  CHECK(rig.classes() == before.classes());
+  // As a session asks whether anything changed.
+  CHECK(*marks_of(*rig.layers.find(rig.id)) == before);
 }
 
 TEST_CASE("a layer that goes takes its edit along", "[app][marks][classes]") {
@@ -462,6 +633,55 @@ TEST_CASE("a layer that goes takes its edit along", "[app][marks][classes]") {
   CHECK_FALSE(rig.form.active());
   CHECK_FALSE(rig.form.apply());
   CHECK(rig.form.limits()->texts().isEmpty());
+  // The pool's answer comes to nobody.
+  int told = 0;
+  QObject::connect(&rig.layers, &ProjectLayerListModel::layersChanged,
+                   &rig.layers, [&told] { ++told; });
+  let_the_pool_answer();
+  CHECK(told == 0);
+  CHECK(rig.toasts.rowCount({}) == 0);
+}
+
+TEST_CASE("an edit of one layer while others come and go",
+          "[app][marks][classes]") {
+  Rig rig;
+  add_marks(rig.layers, QStringLiteral("Going"), five_marks());
+  const core::ErrorClasses before = rig.classes();
+  rig.form.open(LayerKey{rig.id});
+  rig.form.limits()->type(6, QStringLiteral("2"));
+  REQUIRE(rig.form.apply());
+  // Its row is another once the pool answers, and a join is due already.
+  rig.layers.remove(1);
+  const view::LayerId later = add_marks(rig.layers, file, five_marks());
+  REQUIRE(rig.reclassified(before));
+  CHECK(rig.classes().breaks().back() == metres(2));
+  CHECK(marks_of(*rig.layers.find(later))->payload().classes() == before);
+  // The source has both layers, each once, in its own classes: a fifth mark at
+  // +1.80 m is below 2 m.
+  CHECK(features_with(rig.layers, QStringLiteral("hwm_6")) == 1);
+  CHECK(features_with(rig.layers, QStringLiteral("hwm_7")) == 1);
+  CHECK(features_with(rig.layers, QStringLiteral("hwm_5")) == 4);
+}
+
+TEST_CASE("classes that could not be had are taken back, with a toast",
+          "[app][marks][classes]") {
+  Rig rig;
+  mov::app::MarkClassesForm form{
+      rig.layers, rig.settings, rig.toasts,
+      [](const mov::app::MarkData&,
+         const core::ErrorClasses&) noexcept -> mov::app::MarksSorted {
+        return std::unexpected{mov::fetch::Thrown::out_of_memory};
+      }};
+  const core::ErrorClasses before = rig.classes();
+  form.open(LayerKey{rig.id});
+  form.limits()->type(6, QStringLiteral("2"));
+  REQUIRE(form.apply());
+  REQUIRE(mov::test::drive_until([&] { return rig.toasts.rowCount({}) == 1; },
+                                 10s));
+  CHECK(rig.classes() == before);
+  CHECK(marks_of(*rig.layers.find(rig.id))->classes() == before);
+  form.open(LayerKey{rig.id});
+  CHECK(form.limits()->texts().back() == QStringLiteral("1.5"));
 }
 
 // ---- The words ----

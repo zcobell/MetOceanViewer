@@ -12,7 +12,9 @@
 #include <vector>
 
 #include "mov/core/hwm.hpp"
+#include "mov/core/point_index.hpp"
 #include "mov/core/series_settings.hpp"
+#include "mov/core/shared.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/fetch/thrown.hpp"
 #include "mov/io/file_type.hpp"
@@ -93,42 +95,101 @@ struct MarkData {
   view::MarkSummary summary;
   /// Point i is mark i.
   core::PointIndex index;
+
+  /// The rest follows from the content.
+  friend bool operator==(const MarkData& a, const MarkData& b) {
+    return a.id == b.id and a.content == b.content;
+  }
 };
 
-/// A layer of high-water marks (docs/phase6-design.md §4). It has neither a
-/// role nor a shift, and its colors are those of its classes. A value: other
-/// classes are another MarkLayer of the same marks.
+/// The marks of a layer sorted into classes, or what that threw (out of
+/// memory).
+using MarksSorted =
+    std::expected<core::Shared<view::MarkPayload>, fetch::Thrown>;
+/// Sorts `marks` into `classes`. Linear in the marks, and it writes their
+/// features: run it on the pool, since it would stop the window.
+[[nodiscard]] MarksSorted sort_marks(
+    const MarkData& marks, const core::ErrorClasses& classes) noexcept;
+
+/// A layer of high-water marks. It has neither a role nor a shift, and its
+/// colors are those of its classes.
+///
+/// From the file to the map, and what follows:
+/// 1. A file becomes discs: AddData reads it with the unit and the classes its
+///    form gives, make() builds the layer on the pool, and
+///    ProjectLayerListModel joins the features of every such layer into the one
+///    source that StationMapStyle draws (view::mark_source).
+/// 2. A click becomes a card: MapPointer asks view::pick, which answers with a
+///    view::MarkRef, and Selection holds it. MapMarks draws the ring and the
+///    label about it and MarkCard tells it, each from the Selection. MarkWalk
+///    selects from the legend instead.
+/// 3. Other classes become other colors: MarkClassesForm asks the layer for
+/// them
+///    (set_classes), sort_marks works on the pool, and the model takes the
+///    result (set_payload); the map's source and the legend change in one turn.
+///
+/// The heights are Lengths, so the display's units change words only. The
+/// breaks of the classes are edited in the unit of the file.
 class MarkLayer {
  public:
   /// A layer, or what the build threw (out of memory).
   using Build = std::expected<MarkLayer, fetch::Thrown>;
 
-  /// The layer `id` of a file read as `content`. CPU work in the marks, as is
-  /// classified: run both on the pool, never on the GUI thread (§3.4 rule 1).
+  /// The layer `id` of a file read as `content`: for the pool, as sort_marks
+  /// is.
   [[nodiscard]] static Build make(view::LayerId id, view::MarkContent content,
-                                  core::ErrorClasses classes) noexcept;
-  /// The same marks in other classes.
-  [[nodiscard]] Build classified(core::ErrorClasses classes) const noexcept;
+                                  const core::ErrorClasses& classes) noexcept;
 
   [[nodiscard]] view::LayerId id() const noexcept { return data_->id; }
-  /// Never null.
-  [[nodiscard]] const std::shared_ptr<const MarkData>& data() const& noexcept {
+  [[nodiscard]] const core::Shared<MarkData>& data() const& noexcept {
     return data_;
   }
-  [[nodiscard]] const std::shared_ptr<const MarkData>& data() const&& = delete;
-  /// The marks' classes, their counts and their features on the map.
+  [[nodiscard]] const core::Shared<MarkData>& data() const&& = delete;
+  /// The classes the user gave the layer: its setting. The payload is still in
+  /// the ones before while the pool sorts the marks.
+  [[nodiscard]] const core::ErrorClasses& classes() const& noexcept {
+    return classes_;
+  }
+  [[nodiscard]] const core::ErrorClasses& classes() const&& = delete;
+  /// What the map, the legend, the card and pick show: the marks as they were
+  /// last sorted, by payload().classes().
   [[nodiscard]] const view::MarkPayload& payload() const& noexcept {
     return *payload_;
   }
   [[nodiscard]] const view::MarkPayload& payload() const&& = delete;
 
- private:
-  MarkLayer(std::shared_ptr<const MarkData> data,
-            std::shared_ptr<const view::MarkPayload> payload) noexcept
-      : data_{std::move(data)}, payload_{std::move(payload)} {}
+  void set_classes(const core::ErrorClasses& classes) noexcept {
+    classes_ = classes;
+  }
+  /// Shows `sorted`, of this layer's marks; whether it did: not when the layer
+  /// was given other classes since they were sorted.
+  [[nodiscard]] bool set_payload(core::Shared<view::MarkPayload> sorted);
+  /// The classes are again those of the payload.
+  void keep_payload_classes() noexcept { classes_ = payload_->classes(); }
 
-  std::shared_ptr<const MarkData> data_;
-  std::shared_ptr<const view::MarkPayload> payload_;
+  /// Of the same marks in the same classes. The payload follows from both.
+  friend bool operator==(const MarkLayer& a, const MarkLayer& b) {
+    return a.data_ == b.data_ and a.classes_ == b.classes_;
+  }
+
+ private:
+  MarkLayer(core::Shared<MarkData> data,
+            core::Shared<view::MarkPayload> payload) noexcept
+      : data_{std::move(data)},
+        classes_{payload->classes()},
+        payload_{std::move(payload)} {}
+
+  core::Shared<MarkData> data_;
+  core::ErrorClasses classes_;
+  core::Shared<view::MarkPayload> payload_;
+};
+
+/// A mark, with its category and the layer it is of. The pointers are valid
+/// until the project's layers change.
+struct MarkAt {
+  const core::HighWaterMark* mark;
+  core::HwmCategory category;
+  const MarkLayer* layer;
 };
 
 /// One project layer in ProjectLayerListModel: what every layer has, and what

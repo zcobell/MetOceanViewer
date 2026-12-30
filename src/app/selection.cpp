@@ -7,6 +7,8 @@
 #include <utility>
 #include <variant>
 
+#include "mov/core/overloaded.hpp"
+#include "mov/io/station_catalog.hpp"
 #include "mov/view/layer_id.hpp"
 #include "mov/view/mark_ref.hpp"
 #include "mov/view/station_ref.hpp"
@@ -34,12 +36,20 @@ void Selection::clear() {
 }
 
 void Selection::forget_layer(view::LayerId layer) {
-  const std::optional<view::StationRef> selected = station();
-  const auto* const project =
-      selected ? std::get_if<view::ProjectStationRef>(&*selected) : nullptr;
-  const std::optional<view::MarkRef> of_marks = mark();
-  if ((project != nullptr and project->layer == layer) or
-      (of_marks and of_marks->layer == layer)) {
+  // Visits, so that another kind to select says whether a layer has it.
+  constexpr core::Overloaded layer_of_station{
+      []<io::CatalogProvider P>(const view::CatalogRef<P>&) {
+        return std::optional<view::LayerId>{};
+      },
+      [](const view::ProjectStationRef& ref) {
+        return std::optional{ref.layer};
+      }};
+  constexpr core::Overloaded layer_of{
+      [layer_of_station](const view::StationRef& station) {
+        return std::visit(layer_of_station, station);
+      },
+      [](const view::MarkRef& mark) { return std::optional{mark.layer}; }};
+  if (current_ and std::visit(layer_of, *current_) == layer) {
     clear();
   }
 }

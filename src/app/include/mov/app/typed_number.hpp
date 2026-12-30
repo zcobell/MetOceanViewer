@@ -8,8 +8,9 @@
 
 namespace mov::app {
 
-/// The number the user typed, in their locale or with a decimal point; 0 for
-/// nothing. nullopt for what is no number.
+/// The number the user typed, in their locale or with a decimal point. nullopt
+/// for what is no number, and for nothing: what a blank field means is its
+/// form's to say.
 [[nodiscard]] std::optional<double> typed_number(QString text);
 
 }  // namespace mov::app

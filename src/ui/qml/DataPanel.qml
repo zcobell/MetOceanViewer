@@ -24,7 +24,7 @@ ColumnLayout {
     // One of ProjectMenu.Dialog is wanted for a project layer.
     signal dialogRequested(int dialog, layerKey layer)
     // The next high-water mark of a class of a project layer is wanted.
-    signal markRequested(layerKey layer, markClass of)
+    signal markRequested(layerKey layer, markClass wanted)
 
     readonly property bool hasProjects: panel.projectLayers.count > 0
 
@@ -59,7 +59,7 @@ ColumnLayout {
                 Layout.topMargin: Tokens.space1
                 layers: panel.projectLayers
                 onDialogRequested: (dialog, layer) => panel.dialogRequested(dialog, layer)
-                onMarkRequested: (layer, of) => panel.markRequested(layer, of)
+                onMarkRequested: (layer, wanted) => panel.markRequested(layer, wanted)
             }
         }
     }

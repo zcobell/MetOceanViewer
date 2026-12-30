@@ -3050,9 +3050,8 @@ TEST_CASE("Stations at one place stand in nested rings",
   }
 }
 
-// docs/phase6-design.md §4.1, §4.4: a mark is a disc in its class's color,
-// larger the farther the class is from none; where the model is dry it is an
-// empty ring.
+// A mark is a disc in its class's color, larger the farther the class is from
+// none; where the model is dry it is an empty ring.
 TEST_CASE("High-water marks are drawn by their class", "[map-layers][marks]") {
   mov::test::require_maplibre_provider();
   const bool dark = GENERATE(false, true);
@@ -3106,13 +3105,10 @@ TEST_CASE("High-water marks are drawn by their class", "[map-layers][marks]") {
       "marks-failed.png"));
 
   SECTION("an edit of the classes recolors the map") {
-    const auto& layer = *marks_of(projects.layers()[0]);
-    mov::core::ErrorClasses::Breaks breaks{};
-    std::ranges::copy(layer.payload().classes().breaks(), breaks.begin());
-    breaks.back() = mov::test::app::metres(3.0);
-    auto made = layer.classified(mov::core::ErrorClasses::make(breaks).value());
-    REQUIRE(made);
-    projects.set_marks(*std::move(made));
+    auto& form = *rig.state().markClassesForm();
+    form.open(mov::app::LayerKey{id});
+    form.limits()->type(6, QStringLiteral("3"));
+    REQUIRE(form.apply());
     CHECK(rig.wait_for_frame(
         [&](const QImage& frame) {
           return near_colour(frame.pixelColor(rig.pixel_of(at[0])), ramp[6],
@@ -3144,6 +3140,94 @@ TEST_CASE("High-water marks are drawn by their class", "[map-layers][marks]") {
         },
         "marks-selected-failed.png"));
   }
+}
+
+// Of marks at one place the first is on top, whichever is the larger, and the
+// first layer's over a later one's: what a click selects is what is seen.
+TEST_CASE("Of marks at one place the first is drawn on top",
+          "[map-layers][marks]") {
+  mov::test::require_maplibre_provider();
+  MapRig rig;
+  mov::app::ProjectLayerListModel& projects = *rig.state().projectLayers();
+  using mov::test::app::mark_at;
+  constexpr double lat = 27.9;
+  const QGeoCoordinate small_first{lat, -86.52};
+  const QGeoCoordinate large_first{lat, -86.5};
+  const auto of = [](const QGeoCoordinate& at, double modeled) {
+    return mark_at({.lat = at.latitude(), .lon = at.longitude()}, modeled);
+  };
+  constexpr double middle = 2.8;
+  constexpr double highest = 5.0;
+  constexpr double lowest = 0.5;
+  const auto id = mov::test::app::add_marks(
+      projects, QStringLiteral("First"),
+      {of(small_first, middle), of(small_first, highest),
+       of(large_first, highest), of(large_first, middle)});
+  mov::test::app::add_marks(projects, QStringLiteral("Second"),
+                            {of(small_first, lowest), of(large_first, lowest)});
+  rig.look_at(large_first, 13);
+  const auto ramp = rig.colors("hwmClasses");
+  REQUIRE(ramp.size() == 8);
+  CHECK(rig.wait_for_frame(
+      [&](const QImage& frame) {
+        return near_colour(frame.pixelColor(rig.pixel_of(small_first)), ramp[4],
+                           12) and
+               near_colour(frame.pixelColor(rig.pixel_of(large_first)), ramp[7],
+                           12);
+      },
+      "marks-coincident-failed.png"));
+  rig.click_at(rig.scene_of(small_first));
+  CHECK(rig.state().selection()->mark() ==
+        mov::view::MarkRef{.layer = id, .mark = 0});
+  rig.click_at(rig.scene_of(large_first));
+  CHECK(rig.state().selection()->mark() ==
+        mov::view::MarkRef{.layer = id, .mark = 2});
+}
+
+// Over imagery the rings of the project's stations are filled; the fill lies
+// under the marks, so a mark in a ring is seen, and so is the ring.
+TEST_CASE("A mark in a station's ring is seen over satellite imagery",
+          "[map-layers][marks][mapbox-styles]") {
+  mov::test::require_maplibre_provider();
+  MapRig rig{{.stored_mapbox_token = startup::stored_token,
+              .stored_basemap = mov::view::Basemap::mapbox_satellite}};
+  REQUIRE(rig.state().mapSettings()->imagery());
+  rig.layers().set_shown({});
+  mov::app::ProjectLayerListModel& projects = *rig.state().projectLayers();
+  const mov::core::LatLon place{.lat = 29, .lon = -90};
+  static_cast<void>(mov::test::app::add_table(
+      projects, mov::test::app::table_of_values_above_msl(),
+      QStringLiteral("Run")));
+  mov::test::app::add_marks(projects, QStringLiteral("Ivan"),
+                            {mov::test::app::mark_at(place, 2.8)});
+  const QGeoCoordinate at{place.lat, place.lon};
+  rig.look_at(at, 13);
+  const auto ramp = rig.colors("hwmClasses");
+  const auto palette = rig.colors("projectPalette");
+  REQUIRE(ramp.size() == 8);
+  REQUIRE_FALSE(palette.isEmpty());
+  // Imagery has the light theme's colors, which the rig starts in.
+  CHECK(rig.wait_for_frame(
+      [&](const QImage& frame) {
+        const QPoint centre = rig.pixel_of(at);
+        const double ratio = rig.window().devicePixelRatio();
+        const auto ring = std::views::iota(static_cast<int>(6 * ratio),
+                                           static_cast<int>(12 * ratio));
+        return near_colour(frame.pixelColor(centre), ramp[4], 12) and
+               std::ranges::any_of(ring, [&](int x) {
+                 return near_colour(frame.pixelColor(centre + QPoint{x, 0}),
+                                    palette[0], 12);
+               });
+      },
+      "marks-in-ring-satellite-failed.png"));
+
+  // Without the mark the ring is filled: the ground may have any color.
+  projects.setShown(1, false);
+  CHECK(rig.wait_for_frame(
+      [&](const QImage& frame) {
+        return near_colour(frame.pixelColor(rig.pixel_of(at)), Qt::white, 12);
+      },
+      "ring-filled-satellite-failed.png"));
 }
 
 namespace {

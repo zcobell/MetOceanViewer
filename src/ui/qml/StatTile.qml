@@ -7,21 +7,22 @@ import MetOceanViewer.Design
 
 // A headline statistic of the Details panel (docs/gui-design.md §4.7): its
 // label after the swatch of the series it is of (none if transparent), the value large with
-// tabular digits, and when it was measured. One name to screen readers:
+// tabular digits, and a note on it, such as when it was measured. One name to
+// screen readers:
 // "Peak observed, 0.30 m, Oct 1, 03:06".
 Rectangle {
     id: tile
 
     property string title
     property string number
-    property string time
+    property string note
     property color swatchColor: "transparent"
 
     implicitHeight: Math.max(Tokens.statTileHeight, column.implicitHeight + 2 * Tokens.space3)
     radius: Tokens.radiusMedium
     color: Tokens.surfaceSunken
     Accessible.role: Accessible.StaticText
-    Accessible.name: [tile.title, tile.number, tile.time].filter(part => part !== "").join(", ")
+    Accessible.name: [tile.title, tile.number, tile.note].filter(part => part !== "").join(", ")
 
     ColumnLayout {
         id: column
@@ -65,7 +66,7 @@ Rectangle {
         NumberLabel {
             objectName: "statTime"
             Layout.fillWidth: true
-            text: tile.time
+            text: tile.note
             color: Tokens.textTertiary
             font.pixelSize: Tokens.captionSize
             wrapMode: Text.WordWrap

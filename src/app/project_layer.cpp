@@ -3,10 +3,12 @@
 
 #include "mov/app/project_layer.hpp"
 
+#include <cassert>
 #include <cstdint>
 #include <expected>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -14,11 +16,17 @@
 #include "mov/app/search_fold.hpp"
 #include "mov/app/to_qstring.hpp"
 #include "mov/core/geo.hpp"
+#include "mov/core/hwm.hpp"
 #include "mov/core/overloaded.hpp"
+#include "mov/core/point_index.hpp"
 #include "mov/core/series_settings.hpp"
+#include "mov/core/shared.hpp"
 #include "mov/core/station_table.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/fetch/thrown.hpp"
+#include "mov/view/layer_id.hpp"
 #include "mov/view/mark_content.hpp"
+#include "mov/view/mark_payload.hpp"
 #include "mov/view/project_payload.hpp"
 #include "mov/view/project_summary.hpp"
 #include "mov/view/search.hpp"
@@ -55,20 +63,32 @@ const MarkLayer* marks_of(const ProjectLayer& layer) {
   return std::get_if<MarkLayer>(&layer.content);
 }
 
+MarksSorted sort_marks(const MarkData& marks,
+                       const core::ErrorClasses& classes) noexcept {
+  auto task = [&]() -> MarksSorted {
+    return core::Shared{
+        view::hwm_payload(marks.id, marks.content.marks, classes)};
+  };
+  auto on_throw = [](fetch::Thrown thrown) noexcept -> MarksSorted {
+    return std::unexpected{thrown};
+  };
+  return fetch::guarded(task, on_throw);
+}
+
 MarkLayer::Build MarkLayer::make(view::LayerId id, view::MarkContent content,
-                                 core::ErrorClasses classes) noexcept {
+                                 const core::ErrorClasses& classes) noexcept {
   auto task = [&]() -> Build {
     core::PointIndex index = core::PointIndex::build(core::to_vector(
         content.marks | std::views::transform(&core::HighWaterMark::location)));
     const view::MarkSummary summary = view::summarize(content);
-    auto payload = std::make_shared<const view::MarkPayload>(
-        view::hwm_payload(id, content.marks, classes));
-    return MarkLayer{
-        std::make_shared<const MarkData>(MarkData{.id = id,
-                                                  .content = std::move(content),
-                                                  .summary = summary,
-                                                  .index = std::move(index)}),
-        std::move(payload)};
+    const core::Shared data{MarkData{.id = id,
+                                     .content = std::move(content),
+                                     .summary = summary,
+                                     .index = std::move(index)}};
+    return sort_marks(*data, classes)
+        .transform([&data](core::Shared<view::MarkPayload> sorted) {
+          return MarkLayer{data, std::move(sorted)};
+        });
   };
   auto on_throw = [](fetch::Thrown thrown) noexcept -> Build {
     return std::unexpected{thrown};
@@ -76,17 +96,13 @@ MarkLayer::Build MarkLayer::make(view::LayerId id, view::MarkContent content,
   return fetch::guarded(task, on_throw);
 }
 
-MarkLayer::Build MarkLayer::classified(
-    core::ErrorClasses classes) const noexcept {
-  auto task = [&]() -> Build {
-    return MarkLayer{
-        data_, std::make_shared<const view::MarkPayload>(view::hwm_payload(
-                   data_->id, data_->content.marks, classes))};
-  };
-  auto on_throw = [](fetch::Thrown thrown) noexcept -> Build {
-    return std::unexpected{thrown};
-  };
-  return fetch::guarded(task, on_throw);
+bool MarkLayer::set_payload(core::Shared<view::MarkPayload> sorted) {
+  assert(sorted->layer() == id());
+  if (sorted->classes() != classes_) {
+    return false;
+  }
+  payload_ = std::move(sorted);
+  return true;
 }
 
 std::optional<view::GeoBounds> bounds_of(const ProjectLayer& layer) {

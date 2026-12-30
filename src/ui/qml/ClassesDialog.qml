@@ -5,9 +5,9 @@ import QtQuick
 import QtQuick.Layouts
 import MetOceanViewer.Design
 
-// The classes of error of a layer of high-water marks (docs/phase6-design.md
-// §4.1): the seven limits between them (LimitFields). Nothing changes until
-// Apply; Reset enters the app's own.
+// The classes of error of a layer of high-water marks: the seven limits between
+// them (LimitFields). Nothing changes until Apply; Reset enters the app's own. It
+// closes when its layer goes.
 DialogFrame {
     id: dialog
 
@@ -32,6 +32,15 @@ DialogFrame {
     onOpened: limitFields.focusFirst()
     onClosed: dialog.form.close()
 
+    readonly property Connections edited: Connections {
+        target: dialog.form
+
+        function onChanged() {
+            if (!dialog.form.active)
+                dialog.close();
+        }
+    }
+
     leadingButtons: Button {
         objectName: "resetButton"
         variant: Button.Quiet
@@ -49,7 +58,7 @@ DialogFrame {
             objectName: "applyButton"
             variant: Button.Primary
             text: qsTr("Apply")
-            enabled: dialog.form.limits.problem === ""
+            enabled: dialog.form.canApply
             onClicked: dialog.apply()
         }
     ]

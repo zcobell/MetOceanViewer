@@ -3,7 +3,6 @@
 
 #include "mov/app/mark_breaks.hpp"
 
-#include <QChar>
 #include <QLocale>
 #include <QObject>
 #include <QString>
@@ -11,9 +10,10 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
-#include <expected>
 #include <optional>
 #include <ranges>
+#include <utility>
+#include <variant>
 
 #include "mov/app/layer_words.hpp"
 #include "mov/app/mark_legend.hpp"
@@ -21,18 +21,30 @@
 #include "mov/app/to_qstring.hpp"
 #include "mov/app/typed_number.hpp"
 #include "mov/core/hwm.hpp"
-#include "mov/core/to_vector.hpp"
+#include "mov/core/overloaded.hpp"
 #include "mov/core/units.hpp"
+#include "mov/view/class_limits.hpp"
 
 namespace mov::app {
 
 namespace {
 
-/// "−0.5", with the minus sign.
-[[nodiscard]] QString break_text(core::Length at, core::MarkUnit unit) {
-  const double value = at.as(core::length_unit(unit));
-  const QString amount = layer_words::amount(QLocale{}, std::abs(value));
-  return value < 0.0 ? QChar{0x2212} + amount : amount;
+/// What a field has of `limit`: "−0.5"; or what was typed. Without group
+/// separators, which typed_number does not read: one digit typed into "1,500"
+/// would make it no number.
+[[nodiscard]] QString text_of(const view::ClassLimit& limit,
+                              core::MarkUnit unit) {
+  return std::visit(
+      core::Overloaded{
+          [unit](core::Length exact) {
+            QLocale locale;
+            locale.setNumberOptions(QLocale::OmitGroupSeparator);
+            const double value = exact.as(core::length_unit(unit));
+            const QString size = layer_words::amount(locale, std::abs(value));
+            return value < 0.0 ? layer_words::below_zero(size) : size;
+          },
+          [](const view::TypedLimit& typed) { return to_qstring(typed.text); }},
+      limit);
 }
 
 }  // namespace
@@ -41,37 +53,31 @@ MarkBreaks::MarkBreaks(QObject* parent) : QObject{parent} {}
 
 MarkBreaks::~MarkBreaks() = default;
 
-void MarkBreaks::fill(const core::ErrorClasses& classes, core::MarkUnit unit) {
-  unit_ = unit;
-  fields_ = core::to_vector(
-      classes.breaks() | std::views::transform([unit](core::Length at) {
-        return Field{.text = break_text(at, unit), .exact = at};
-      }));
-  Q_EMIT changed();
-}
-
-void MarkBreaks::clear() {
-  if (not fields_.empty()) {
-    fields_.clear();
+void MarkBreaks::show(std::optional<view::ClassLimits> limits) {
+  if (limits_ != limits) {
+    limits_ = std::move(limits);
     Q_EMIT changed();
   }
 }
 
 void MarkBreaks::type(int index, const QString& text) {
-  if (index < 0 or static_cast<std::size_t>(index) >= fields_.size()) {
+  if (not limits_ or index < 0 or
+      std::cmp_greater_equal(index, limits_->limits.size())) {
     return;
   }
-  Field& field = fields_[static_cast<std::size_t>(index)];
-  if (field.text != text) {
-    field = Field{.text = text, .exact = std::nullopt};
+  view::ClassLimit& limit = limits_->limits[static_cast<std::size_t>(index)];
+  if (text_of(limit, limits_->unit) != text) {
+    limit = view::TypedLimit{.text = text.toStdString(),
+                             .number = typed_number(text)};
     Q_EMIT changed();
     Q_EMIT edited();
   }
 }
 
 void MarkBreaks::reset() {
-  if (not fields_.empty()) {
-    fill(core::ErrorClasses::defaults(unit_), unit_);
+  if (limits_) {
+    show(view::limits_of(core::ErrorClasses::defaults(limits_->unit),
+                         limits_->unit));
     Q_EMIT edited();
   }
 }
@@ -87,71 +93,57 @@ MarkClass MarkBreaks::classAt(int index) const {
              : MarkClass{};
 }
 
-std::optional<MarkBreaks::Entered> MarkBreaks::entered() const {
-  core::ErrorClasses::Breaks breaks{};
-  if (fields_.size() != breaks.size()) {
-    return std::nullopt;
-  }
-  const core::LengthUnit unit = core::length_unit(unit_);
-  // A loop: it ends at the first field that is no height.
-  for (std::size_t i = 0; i < breaks.size(); ++i) {
-    const Field& field = fields_[i];
-    const std::optional<double> typed = field.text.trimmed().isEmpty()
-                                            ? std::nullopt
-                                            : typed_number(field.text);
-    // A break beyond any height splits nothing.
-    const auto height = typed
-                            ? core::checked_elevation(*typed, unit)
-                            : std::unexpected{core::ElevationError::not_finite};
-    if (not height) {
-      const bool too_large =
-          height.error() == core::ElevationError::out_of_range;
-      return std::unexpected{
-          Problem{.at = i,
-                  .why = too_large ? QStringLiteral("This is too large.")
-                                   : QStringLiteral("Enter a number.")}};
-    }
-    breaks[i] = field.exact.value_or(*height);
-  }
-  if (const auto at = core::ErrorClasses::first_not_rising(breaks)) {
-    return std::unexpected{Problem{
-        .at = *at,
-        .why = QStringLiteral("This limit must be above the one before it, %1.")
-                   .arg(fields_[*at - 1].text.trimmed())}};
-  }
-  // They are finite and rise.
-  return core::ErrorClasses::make(breaks).value();
-}
-
 std::optional<core::ErrorClasses> MarkBreaks::classes() const {
-  const std::optional<Entered> now = entered();
-  return now and *now ? std::optional{**now} : std::nullopt;
+  const auto entered = limits_.transform(&view::classes_of);
+  return entered and *entered ? std::optional{**entered} : std::nullopt;
 }
 
-std::optional<MarkBreaks::Problem> MarkBreaks::fault() const {
-  const std::optional<Entered> now = entered();
-  return now and not *now ? std::optional{now->error()} : std::nullopt;
+std::optional<view::LimitProblem> MarkBreaks::fault() const {
+  const auto entered = limits_.transform(&view::classes_of);
+  return entered and not *entered ? std::optional{entered->error()}
+                                  : std::nullopt;
 }
 
 QStringList MarkBreaks::texts() const {
-  return to_list(fields_ | std::views::transform(&Field::text));
+  if (not limits_) {
+    return {};
+  }
+  return to_list(limits_->limits |
+                 std::views::transform([this](const view::ClassLimit& limit) {
+                   return text_of(limit, limits_->unit);
+                 }));
 }
 
 QString MarkBreaks::unit() const {
-  return fields_.empty() ? QString{}
-                         : to_qstring(core::symbol(core::length_unit(unit_)));
+  return limits_
+      .transform([](const view::ClassLimits& limits) {
+        return to_qstring(core::symbol(core::length_unit(limits.unit)));
+      })
+      .value_or(QString{});
 }
 
 int MarkBreaks::problemAt() const {
   return fault()
-      .transform([](const Problem& p) { return static_cast<int>(p.at); })
+      .transform(
+          [](const view::LimitProblem& p) { return static_cast<int>(p.at); })
       .value_or(-1);
 }
 
 QString MarkBreaks::problem() const {
-  return fault()
-      .transform([](const Problem& p) { return p.why; })
-      .value_or(QString{});
+  const std::optional<view::LimitProblem> wrong = fault();
+  if (not wrong) {
+    return {};
+  }
+  switch (wrong->why) {
+    case view::LimitProblem::Why::no_number:
+      return QStringLiteral("Enter a number.");
+    case view::LimitProblem::Why::too_large:
+      return QStringLiteral("This is too large.");
+    case view::LimitProblem::Why::not_rising:
+      return QStringLiteral("This limit must be above the one before it, %1.")
+          .arg(texts()[static_cast<qsizetype>(wrong->at) - 1].trimmed());
+  }
+  std::unreachable();  // the switch is total
 }
 
 }  // namespace mov::app

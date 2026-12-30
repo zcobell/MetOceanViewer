@@ -4,10 +4,10 @@
 import QtQuick
 import MetOceanViewer.Design
 
-// A class of high-water marks as its marks are on the map (docs/phase6-design.md
-// §4.1): a disc in the class's color, larger the farther the class is from none,
-// so that color is not the only sign; or, of the marks where the model is dry, an
-// empty ring. As large as the largest, so that swatches line up.
+// A class of high-water marks as its marks are on the map: a disc in the class's
+// color, larger the farther the class is from none, so that color is not the only
+// sign; or, of the marks where the model is dry, an empty ring. As large as the
+// largest, so that swatches line up.
 Item {
     id: swatch
 
@@ -19,12 +19,11 @@ Item {
     Rectangle {
         objectName: "disc"
         anchors.centerIn: parent
-        // The steps of view::mark_radius_stops: a fifth each, three at most.
-        width: Tokens.markSwatchSize * (1 + 0.2 * swatch.markClass.steps) / 1.6
+        width: Tokens.markSwatchSize * swatch.markClass.share
         height: width
         radius: width / 2
-        color: swatch.markClass.dry ? "transparent" : Tokens.hwmClasses[swatch.markClass.ramp]
+        color: swatch.markClass.dry ? "transparent" : Tokens.hwmColor(swatch.markClass)
         border.width: swatch.markClass.dry ? 1.5 : Tokens.outlineWidth
-        border.color: swatch.markClass.dry ? Tokens.hwmDry : Tokens.hwmEdge
+        border.color: swatch.markClass.dry ? Tokens.hwmColor(swatch.markClass) : Tokens.hwmEdge
     }
 }

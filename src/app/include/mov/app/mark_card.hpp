@@ -6,22 +6,16 @@
 #include <QObject>
 #include <QString>
 
-#include "mov/app/layer_key.hpp"
 #include "mov/app/mark_legend.hpp"
-#include "mov/core/hwm.hpp"
 
 namespace mov::app {
 
 class ProjectLayerListModel;
 class Selection;
 
-/// The selected high-water mark, as its card tells it (docs/phase6-design.md
-/// §4.1): what was observed and what the model has there, in the display units,
-/// and the class of its error. It follows the selection, the layer's classes
-/// and the units.
-///
-/// It also takes the legend's rows to their marks, one after another: the way
-/// to a mark without the pointer.
+/// The selected high-water mark, as its card tells it: what was observed and
+/// what the model has there, in the display units, and the class of its error.
+/// It follows the selection, the layer's classes and the units.
 ///
 /// Registered for QML by ui as the uncreatable type `MarkCard`. GUI thread.
 /// Not final: QML's registration derives from it.
@@ -42,24 +36,19 @@ class MarkCard : public QObject {
   /// Empty where the model is dry.
   Q_PROPERTY(QString modeled READ modeled NOTIFY changed FINAL)
   Q_PROPERTY(QString ground READ ground NOTIFY changed FINAL)
-  /// How high the observed water stood over the ground.
+  /// How high the observed water stood over the ground; empty where the ground
+  /// is above it.
   Q_PROPERTY(QString depth READ depth NOTIFY changed FINAL)
 
  public:
   /// Both must outlive the card.
-  MarkCard(const ProjectLayerListModel& layers, Selection& selection,
+  MarkCard(const ProjectLayerListModel& layers, const Selection& selection,
            QObject* parent = nullptr);
   MarkCard(const MarkCard&) = delete;
   MarkCard& operator=(const MarkCard&) = delete;
   MarkCard(MarkCard&&) = delete;
   MarkCard& operator=(MarkCard&&) = delete;
   ~MarkCard() override;
-
-  /// Selects the next mark of `layer` in the class `of`, after the selected
-  /// one if that is of the layer, else the first; the map flies to it. After
-  /// the last comes the first. Nothing where the class has none.
-  Q_INVOKABLE void showNext(const mov::app::LayerKey& layer,
-                            const mov::app::MarkClass& of);
 
   [[nodiscard]] bool active() const noexcept { return texts_.active; }
   [[nodiscard]] QString title() const { return texts_.title; }
@@ -97,7 +86,7 @@ class MarkCard : public QObject {
   void update();
 
   const ProjectLayerListModel& layers_;
-  Selection& selection_;
+  const Selection& selection_;
   Texts texts_;
 };
 

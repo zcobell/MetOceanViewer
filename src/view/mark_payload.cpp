@@ -5,20 +5,18 @@
 
 #include <algorithm>
 #include <array>
-#include <cmath>
 #include <cstddef>
-#include <functional>
+#include <cstdint>
 #include <iterator>
+#include <optional>
 #include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
-#include <tuple>
 #include <vector>
 
 #include "mov/core/hwm.hpp"
 #include "mov/core/to_vector.hpp"
-#include "mov/core/units.hpp"
 #include "mov/io/geojson.hpp"
 #include "mov/view/layer_id.hpp"
 #include "mov/view/project_payload.hpp"
@@ -45,7 +43,8 @@ namespace {
   std::vector<io::PointFeature> features;
   features.reserve(marks.size());
   std::ranges::transform(
-      marks, categories, std::back_inserter(features),
+      marks | std::views::reverse, categories | std::views::reverse,
+      std::back_inserter(features),
       [](const core::HighWaterMark& mark, core::HwmCategory category) {
         io::PropertyValues values{};
         values.front() = true;
@@ -83,30 +82,28 @@ MarkPayload hwm_payload(LayerId layer,
 }
 
 std::string mark_source(std::span<const MarkPayload* const> layers) {
-  return io::join_feature_lists(core::to_vector(
-      layers | std::views::transform([](const MarkPayload* layer) {
-        return std::string_view{layer->features()};
-      })));
+  return io::join_feature_lists(
+      core::to_vector(layers | std::views::reverse |
+                      std::views::transform([](const MarkPayload* layer) {
+                        return std::string_view{layer->features()};
+                      })));
 }
 
-int break_decimals(const core::ErrorClasses& classes, core::LengthUnit unit) {
-  constexpr int most = 9;
-  const auto is_enough = [&](int decimals) {
-    const double steps = std::pow(10.0, decimals);
-    std::array<double, std::tuple_size_v<core::ErrorClasses::Breaks>> rounded{};
-    std::ranges::transform(
-        classes.breaks(), rounded.begin(),
-        [&](core::Length b) { return std::round(b.as(unit) * steps) / steps; });
-    return std::ranges::adjacent_find(rounded, std::ranges::greater_equal{}) ==
-               rounded.end() and
-           std::ranges::equal(classes.breaks(), rounded,
-                              [unit](core::Length b, double shown) {
-                                return std::abs(b.as(unit) - shown) < 0.005;
-                              });
-  };
-  const auto decimals = std::views::iota(1, most);
-  const auto enough = std::ranges::find_if(decimals, is_enough);
-  return enough != decimals.end() ? *enough : most;
+std::optional<std::uint32_t> next_mark(
+    std::span<const core::HwmCategory> categories, core::HwmCategory category,
+    std::optional<std::uint32_t> after) {
+  const std::size_t start =
+      after ? std::min(std::size_t{*after} + 1, categories.size()) : 0;
+  const auto from = categories.begin() + static_cast<std::ptrdiff_t>(start);
+  const auto later = std::ranges::find(from, categories.end(), category);
+  const auto found =
+      later != categories.end()
+          ? later
+          : std::ranges::find(categories.begin(), from, category);
+  const bool any = later != categories.end() or found != from;
+  return any ? std::optional{static_cast<std::uint32_t>(found -
+                                                        categories.begin())}
+             : std::nullopt;
 }
 
 }  // namespace mov::view

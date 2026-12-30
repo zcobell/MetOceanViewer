@@ -2,13 +2,14 @@
 // Copyright (c) 2026 Zach Cobell
 
 // hwm_payload: a feature per mark with its layer and its class, which is
-// core::classify's; the counts; the source of several layers; the decimals
-// that the breaks are written with.
+// core::classify's; the counts; the source of several layers; and the next
+// mark of a class.
 
 #include <algorithm>
 #include <array>
 #include <catch2/catch_test_macros.hpp>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <optional>
 #include <ranges>
@@ -77,7 +78,8 @@ void check_like_classify(const std::vector<core::HighWaterMark>& marks,
 
 }  // namespace
 
-TEST_CASE("a mark's feature says its layer and its class", "[view][marks]") {
+TEST_CASE("a mark's feature says its layer and its class, the first mark last",
+          "[view][marks]") {
   const std::vector marks{mark(-88, 0.6), mark(-87, std::nullopt),
                           mark(-86, -3)};
   const view::MarkPayload payload =
@@ -85,16 +87,19 @@ TEST_CASE("a mark's feature says its layer and its class", "[view][marks]") {
   CHECK(payload.layer() == layer);
   CHECK(
       payload.features() ==
-      R"({"type":"Feature","geometry":{"type":"Point","coordinates":[-88,30]},"properties":{"layer_7":true,"hwm_5":true}},)"
+      R"({"type":"Feature","geometry":{"type":"Point","coordinates":[-86,30]},"properties":{"layer_7":true,"hwm_0":true}},)"
       R"({"type":"Feature","geometry":{"type":"Point","coordinates":[-87,30]},"properties":{"layer_7":true,"hwm_dry":true}},)"
-      R"({"type":"Feature","geometry":{"type":"Point","coordinates":[-86,30]},"properties":{"layer_7":true,"hwm_0":true}})");
+      R"({"type":"Feature","geometry":{"type":"Point","coordinates":[-88,30]},"properties":{"layer_7":true,"hwm_5":true}})");
 }
 
 TEST_CASE("the payload's classes are classify's, after an edit too",
           "[view][marks]") {
-  for (const char* const file :
-       {"core/hwm/hwm_basic.csv", "core/hwm/hwm_ties.csv",
-        "core/hwm/hwm_allDry.csv"}) {
+  // Counted by hand, dry first: what classify says of itself is no proof.
+  using Counts = std::array<std::size_t, core::every_hwm_category.size()>;
+  for (const auto& [file, expected] :
+       {std::pair{"core/hwm/hwm_basic.csv", Counts{2, 0, 0, 1, 1, 1, 2, 0, 1}},
+        std::pair{"core/hwm/hwm_ties.csv", Counts{0, 0, 1, 1, 1, 1, 1, 1, 1}},
+        std::pair{"core/hwm/hwm_allDry.csv", Counts{3}}}) {
     INFO(file);
     const auto read =
         io::read_hwm_csv(mov::test::fixture(file), core::LengthUnit::meter, {});
@@ -102,6 +107,11 @@ TEST_CASE("the payload's classes are classify's, after an edit too",
     REQUIRE_FALSE(read->value.empty());
     check_like_classify(read->value, core::ErrorClasses::meters_default());
     check_like_classify(read->value, edited());
+    const view::MarkPayload payload = view::hwm_payload(
+        layer, read->value, core::ErrorClasses::meters_default());
+    CHECK(std::ranges::equal(
+        core::every_hwm_category, expected, {},
+        [&payload](HwmCategory c) { return payload.count(c); }));
   }
 }
 
@@ -113,7 +123,7 @@ TEST_CASE("a layer without a mark has no feature", "[view][marks]") {
   CHECK(payload.count(HwmCategory::dry) == 0);
 }
 
-TEST_CASE("the source of marks joins the layers in their order",
+TEST_CASE("the source of marks ends with the first layer, to be on top",
           "[view][marks]") {
   const std::vector one{mark(-88, 0.6)};
   const std::vector other{mark(-87, std::nullopt)};
@@ -122,34 +132,43 @@ TEST_CASE("the source of marks joins the layers in their order",
   const auto none = view::hwm_payload(view::LayerId{2}, {}, classes);
   const auto b = view::hwm_payload(view::LayerId{3}, other, classes);
   CHECK(view::mark_source(std::array{&a, &none, &b}) ==
-        R"({"type":"FeatureCollection","features":[)" + a.features() + "," +
-            b.features() + "]}");
+        R"({"type":"FeatureCollection","features":[)" + b.features() + "," +
+            a.features() + "]}");
   CHECK(view::mark_source({}) ==
         R"({"type":"FeatureCollection","features":[]})");
 }
 
-TEST_CASE("the breaks have as few decimals as keep them right",
-          "[view][marks]") {
-  using core::ErrorClasses;
-  using core::LengthUnit;
-  const auto decimals = [](const ErrorClasses& classes, LengthUnit unit) {
-    return view::break_decimals(classes, unit);
+TEST_CASE("the next mark of a class goes round", "[view][marks]") {
+  using enum HwmCategory;
+  using Next = std::optional<std::uint32_t>;
+  constexpr std::array marks{bin4, dry, bin4, bin7, bin4, bin5};
+  struct Row {
+    HwmCategory category;
+    Next after;
+    Next next;
   };
-  CHECK(decimals(ErrorClasses::meters_default(), LengthUnit::meter) == 1);
-  CHECK(decimals(ErrorClasses::feet_default(), LengthUnit::foot) == 1);
-  CHECK(decimals(ErrorClasses::meters_default(), LengthUnit::foot) == 2);
-  CHECK(decimals(ErrorClasses::feet_default(), LengthUnit::meter) == 2);
-  // -0.2, -0.1, 0.05: two.
-  CHECK(decimals(edited(), LengthUnit::meter) == 2);
-  // Apart by a millimetre, right at two decimals and yet the same there.
-  const auto close =
-      ErrorClasses::make({metres(-1), metres(0), metres(0.001), metres(0.002),
-                          metres(0.003), metres(1), metres(2)})
-          .value();
-  CHECK(decimals(close, LengthUnit::meter) == 3);
-  const auto closest =
-      ErrorClasses::make({metres(0), metres(1e-9), metres(2e-9), metres(3e-9),
-                          metres(4e-9), metres(5e-9), metres(6e-9)})
-          .value();
-  CHECK(decimals(closest, LengthUnit::meter) == 9);
+  for (const auto& [category, after, next] : {
+           Row{.category = bin4, .after = std::nullopt, .next = 0},
+           Row{.category = bin4, .after = 0, .next = 2},
+           Row{.category = bin4, .after = 2, .next = 4},
+           Row{.category = bin4, .after = 4, .next = 0},
+           // From a mark of another class.
+           Row{.category = bin4, .after = 1, .next = 2},
+           Row{.category = bin4, .after = 5, .next = 0},
+           // The only one leads to itself.
+           Row{.category = dry, .after = 1, .next = 1},
+           Row{.category = bin5, .after = 5, .next = 5},
+           Row{.category = bin7, .after = 4, .next = 3},
+           Row{.category = bin0, .after = std::nullopt, .next = std::nullopt},
+           Row{.category = bin0, .after = 3, .next = std::nullopt},
+           // No mark's place.
+           Row{.category = bin5, .after = 6, .next = 5},
+           Row{.category = bin5, .after = UINT32_MAX, .next = 5},
+       }) {
+    INFO("class " << static_cast<int>(category) << " after "
+                  << (after ? std::to_string(*after) : "none"));
+    CHECK(view::next_mark(marks, category, after) == next);
+  }
+  CHECK(view::next_mark({}, bin4, std::nullopt) == std::nullopt);
+  CHECK(view::next_mark({}, bin4, 0) == std::nullopt);
 }

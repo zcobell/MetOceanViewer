@@ -8,7 +8,6 @@
 #include <QHash>
 #include <QList>
 #include <QLocale>
-#include <QMetaObject>
 #include <QModelIndex>
 #include <QObject>
 #include <QString>
@@ -35,8 +34,10 @@
 #include "mov/app/to_list.hpp"
 #include "mov/app/to_qstring.hpp"
 #include "mov/core/filter_map.hpp"
+#include "mov/core/hwm.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/series_settings.hpp"
+#include "mov/core/shared.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/core/unit_system.hpp"
@@ -233,7 +234,7 @@ void ProjectLayerListModel::setShown(int row, bool shown) {
   }
   layer->shown = shown;
   if (nest()) {
-    rejoin_source();
+    source_.ask();
     tell_rings(true);
   }
   tell_row(row, {ShownRole});
@@ -310,16 +311,34 @@ std::expected<void, core::SettingsError> ProjectLayerListModel::set_series(
   return done;
 }
 
-void ProjectLayerListModel::set_marks(MarkLayer marks) {
-  const int row = row_of(marks.id());
-  ProjectLayer* const layer = at(row);
-  if (layer == nullptr) {
+void ProjectLayerListModel::set_classes(view::LayerId layer,
+                                        const core::ErrorClasses& classes) {
+  if (MarkLayer* const marks = marks_in(layer)) {
+    marks->set_classes(classes);
+  }
+}
+
+void ProjectLayerListModel::set_payload(
+    core::Shared<view::MarkPayload> sorted) {
+  const view::LayerId id = sorted->layer();
+  MarkLayer* const marks = marks_in(id);
+  if (marks == nullptr or not marks->set_payload(std::move(sorted))) {
     return;
   }
-  layer->content = std::move(marks);
-  join_marks();
-  tell_row(row, {LegendRole});
+  // Now, not on the next turn: the legend changes in this one.
+  marks_source_.run();
+  tell_row(row_of(id), {LegendRole});
   Q_EMIT layersChanged();
+}
+
+bool ProjectLayerListModel::give_up_classes(view::LayerId layer,
+                                            const core::ErrorClasses& classes) {
+  MarkLayer* const marks = marks_in(layer);
+  if (marks == nullptr or marks->classes() != classes) {
+    return false;
+  }
+  marks->keep_payload_classes();
+  return true;
 }
 
 void ProjectLayerListModel::set_units(core::UnitSystem units) {
@@ -418,13 +437,21 @@ QStringList ProjectLayerListModel::shownMarks() const {
       }));
 }
 
-const MarkLayer* ProjectLayerListModel::marks(
+std::optional<MarkAt> ProjectLayerListModel::mark(
     const view::MarkRef& ref) const noexcept {
-  const ProjectLayer* const layer = find(ref.layer);
-  const MarkLayer* const marks = layer != nullptr ? marks_of(*layer) : nullptr;
-  return marks != nullptr and ref.mark < marks->data()->content.marks.size()
-             ? marks
-             : nullptr;
+  const MarkLayer* const layer = marks(LayerKey{ref.layer});
+  if (layer == nullptr or ref.mark >= layer->data()->content.marks.size()) {
+    return std::nullopt;
+  }
+  return MarkAt{.mark = &layer->data()->content.marks[ref.mark],
+                .category = layer->payload().categories()[ref.mark],
+                .layer = layer};
+}
+
+const MarkLayer* ProjectLayerListModel::marks(
+    const LayerKey& key) const noexcept {
+  const ProjectLayer* const layer = at(row_of(key));
+  return layer != nullptr ? marks_of(*layer) : nullptr;
 }
 
 const ProjectLayer* ProjectLayerListModel::find(
@@ -473,38 +500,25 @@ StationLayer* ProjectLayerListModel::stations_at(int row) noexcept {
                           : nullptr;
 }
 
+MarkLayer* ProjectLayerListModel::marks_in(view::LayerId id) noexcept {
+  ProjectLayer* const layer = at(row_of(id));
+  return layer != nullptr ? std::get_if<MarkLayer>(&layer->content) : nullptr;
+}
+
 int ProjectLayerListModel::row_of(const LayerKey& key) const noexcept {
   const auto found = std::ranges::find(layers_, key.id(), &ProjectLayer::id);
   return found != layers_.end() ? static_cast<int>(found - layers_.begin())
                                 : -1;
 }
 
-void ProjectLayerListModel::rejoin_source() {
-  if (join_due_) {
-    return;
-  }
-  join_due_ = true;
-  QMetaObject::invokeMethod(this, &ProjectLayerListModel::join_source,
-                            Qt::QueuedConnection);
-}
-
-void ProjectLayerListModel::rejoin_marks() {
-  if (marks_join_due_) {
-    return;
-  }
-  marks_join_due_ = true;
-  QMetaObject::invokeMethod(this, &ProjectLayerListModel::join_marks,
-                            Qt::QueuedConnection);
-}
-
 void ProjectLayerListModel::rejoin_source_of(const ProjectLayer& layer) {
-  std::visit(core::Overloaded{[this](const StationLayer&) { rejoin_source(); },
-                              [this](const MarkLayer&) { rejoin_marks(); }},
-             layer.content);
+  std::visit(
+      core::Overloaded{[this](const StationLayer&) { source_.ask(); },
+                       [this](const MarkLayer&) { marks_source_.ask(); }},
+      layer.content);
 }
 
 void ProjectLayerListModel::join_marks() {
-  marks_join_due_ = false;
   marks_geojson_ = QString::fromStdString(view::mark_source(core::filter_map(
       layers_,
       [](const ProjectLayer& layer) -> std::optional<const view::MarkPayload*> {
@@ -516,7 +530,6 @@ void ProjectLayerListModel::join_marks() {
 }
 
 void ProjectLayerListModel::join_source() {
-  join_due_ = false;
   // A loop: layers and rings side by side, the marks' skipped.
   std::vector<view::SourceLayer> layers;
   for (std::size_t row = 0; row < layers_.size(); ++row) {

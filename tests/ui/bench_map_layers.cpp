@@ -26,8 +26,14 @@
 //    thread, then the phase's line and the first frame after the install;
 //  - filter_<n>: a type switched off and on, with the time from the
 //    switch to the swap of the first frame after it (the visible change);
-//  - marks_<added|reclassified|hidden|shown>, pan_marks: a layer of 20,000
-//    high-water marks, the call on the GUI thread and the first frame after it;
+//  - marks_<added|hidden|shown>, marks_reclassified_<idle|pan>_<n>: a layer of
+//    20,000 high-water marks, the call on the GUI thread and the first frame
+//    after it; with the map idle also ..._colored, when the frame was swapped
+//    in which the mark in the middle has its new color (PixelWatch): MapLibre
+//    draws the old tiles until its workers have cut the new ones;
+//  - pan_marks, pan_marks_no_edges, pan_no_marks (three times each,
+//    alternating): the map panned with them, without the layer of their edges,
+//    and with them hidden;
 //  - theme: light to dark, which reloads the basemap and every layer;
 //  - pan_no_station_style: the station Style's parameters cleared
 //    (Style.clearParameters), the basemap alone;
@@ -44,10 +50,14 @@
 // (one command line; a Release build for the numbers).
 
 #include <QByteArray>
+#include <QColor>
 #include <QElapsedTimer>
 #include <QGeoCoordinate>
 #include <QMetaObject>
 #include <QObject>
+#include <QOpenGLContext>
+#include <QOpenGLFunctions>
+#include <QPoint>
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QSGRendererInterface>
@@ -59,6 +69,7 @@
 #include <QVariantMap>
 #include <QtEnvironmentVariables>
 #include <algorithm>
+#include <array>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <cmath>
@@ -66,6 +77,7 @@
 #include <format>
 #include <iostream>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -82,6 +94,7 @@
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/provider_layer.hpp"
 #include "mov/app/station_layers.hpp"
+#include "mov/app/to_qstring.hpp"
 #include "mov/core/hwm.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
@@ -128,6 +141,77 @@ void report_first_frame(FrameLog& log, const std::string& phase, qint64 at) {
       FrameLog::ms(frame->sync_ended - frame->sync_began),
       FrameLog::ms(frame->rendered - frame->sync_ended),
       FrameLog::ms(frame->swapped - at));
+}
+
+/// The color of one pixel in every frame while it lives. It reads the pixel
+/// back from the GPU, so a frame's times are not to be compared with others'.
+class PixelWatch {
+ public:
+  PixelWatch(QQuickWindow& window, const FrameLog& log, QPoint pixel)
+      : window_{window} {
+    // On the thread that renders, before the swap and after it.
+    read_ = QObject::connect(
+        &window, &QQuickWindow::afterRendering, &window,
+        [this, pixel] {
+          window_.beginExternalCommands();
+          std::array<GLubyte, 4> rgba{};
+          const double ratio = window_.effectiveDevicePixelRatio();
+          QOpenGLContext::currentContext()->functions()->glReadPixels(
+              static_cast<GLint>(pixel.x() * ratio),
+              static_cast<GLint>((window_.height() - 1 - pixel.y()) * ratio), 1,
+              1, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
+          window_.endExternalCommands();
+          const std::scoped_lock lock{mutex_};
+          drawn_ = QColor{rgba[0], rgba[1], rgba[2]};
+        },
+        Qt::DirectConnection);
+    swapped_ = QObject::connect(
+        &window, &QQuickWindow::frameSwapped, &window,
+        [this, &log] {
+          const std::scoped_lock lock{mutex_};
+          seen_.emplace_back(log.now(), drawn_);
+        },
+        Qt::DirectConnection);
+  }
+  PixelWatch(const PixelWatch&) = delete;
+  PixelWatch& operator=(const PixelWatch&) = delete;
+  PixelWatch(PixelWatch&&) = delete;
+  PixelWatch& operator=(PixelWatch&&) = delete;
+  ~PixelWatch() {
+    QObject::disconnect(read_);
+    QObject::disconnect(swapped_);
+  }
+
+  /// As one JSON line named `phase`: the color in the first frame, the color in
+  /// the last, and how long after `at` the first frame with that was swapped.
+  void report(const std::string& phase, qint64 at) const {
+    const std::scoped_lock lock{mutex_};
+    if (seen_.empty()) {
+      std::cout << std::format("{{\"phase\":\"{}\",\"frame\":null}}\n", phase);
+      return;
+    }
+    const QColor last = seen_.back().second;
+    const auto first =
+        std::ranges::find(seen_, last, [](const auto& s) { return s.second; });
+    std::cout << std::format(
+        "{{\"phase\":\"{}\",\"frames\":{},\"from\":\"{}\",\"to\":\"{}\","
+        "\"visible_after_ms\":{:.1f}}}\n",
+        phase, seen_.size(), seen_.front().second.name().toStdString(),
+        last.name().toStdString(), FrameLog::ms(first->first - at));
+  }
+
+ private:
+  QQuickWindow& window_;
+  mutable std::mutex mutex_;
+  QColor drawn_;
+  std::vector<std::pair<qint64, QColor>> seen_;
+  QMetaObject::Connection read_;
+  QMetaObject::Connection swapped_;
+};
+
+/// The middle of `item` in its window.
+[[nodiscard]] QPoint middle_of(const QQuickItem& item) {
+  return item.mapToScene({item.width() / 2, item.height() / 2}).toPoint();
 }
 
 /// Turns the event loop for `duration`, doing nothing else.
@@ -364,7 +448,8 @@ TEST_CASE("the station layers' cost to the GUI thread and MapLibre",
   }
 
   // ---- 20,000 high-water marks, some 8,000 of them in view ---------------
-  // Added, sorted into other classes, hidden and shown, and panned.
+  // Added, sorted into other classes with the map idle and while it pans,
+  // hidden and shown, and panned.
   {
     using Clock = std::chrono::steady_clock;
     const auto metres = mov::test::app::metres;
@@ -379,12 +464,22 @@ TEST_CASE("the station layers' cost to the GUI thread and MapLibre",
     mov::app::ProjectLayerListModel& projects = *state.projectLayers();
     mov::app::MarkLayer layer =
         mov::test::app::mark_layer(projects.reserve_id(), std::move(marks));
+    const auto id = layer.id();
+    const auto data = layer.data();
+    const mov::core::ErrorClasses defaults = layer.classes();
+    // With them the mark in the middle of the map, 1.5 m too low, is in the
+    // lowest class and not in the next.
     mov::core::ErrorClasses::Breaks breaks{};
-    std::ranges::copy(layer.payload().classes().breaks(), breaks.begin());
-    breaks.front() = metres(-1.8);
-    auto edited =
-        layer.classified(mov::core::ErrorClasses::make(breaks).value());
-    REQUIRE(edited);
+    std::ranges::copy(defaults.breaks(), breaks.begin());
+    breaks.front() = metres(-1.4);
+    const mov::core::ErrorClasses edited =
+        mov::core::ErrorClasses::make(breaks).value();
+    const auto reclassify = [&](const mov::core::ErrorClasses& classes) {
+      auto sorted = mov::app::sort_marks(*data, classes);  // the pool's part
+      REQUIRE(sorted);
+      projects.set_classes(id, classes);
+      return *std::move(sorted);
+    };
     const auto timed = [&log](const std::string& phase, const auto& change) {
       const qint64 from = log.mark();
       const auto began = Clock::now();
@@ -396,14 +491,50 @@ TEST_CASE("the station layers' cost to the GUI thread and MapLibre",
                                phase, took);
       log.report(phase, from, log.now());
       report_first_frame(log, phase + "_first_frame", changed);
+      return changed;
     };
+    map->setProperty("center", QVariant::fromValue(start));
+    idle(1s);
     timed("marks_added",
           [&] { projects.add(QStringLiteral("marks"), std::move(layer)); });
-    timed("marks_reclassified",
-          [&] { projects.set_marks(*std::move(edited)); });
+    for (int run = 1; run <= 5; ++run) {
+      auto sorted = reclassify(run % 2 == 1 ? edited : defaults);
+      const PixelWatch watch{window, log, middle_of(*map)};
+      const qint64 changed =
+          timed(std::format("marks_reclassified_idle_{}", run),
+                [&] { projects.set_payload(std::move(sorted)); });
+      watch.report(std::format("marks_reclassified_idle_{}_colored", run),
+                   changed);
+    }
+    for (int run = 1; run <= 5; ++run) {
+      auto sorted = reclassify(run % 2 == 0 ? edited : defaults);
+      step = 0;
+      pan.start();
+      idle(1500ms);
+      timed(std::format("marks_reclassified_pan_{}", run),
+            [&] { projects.set_payload(std::move(sorted)); });
+      pan.stop();
+      idle(300ms);
+    }
     timed("marks_hidden", [&] { projects.setShown(0, false); });
     timed("marks_shown", [&] { projects.setShown(0, true); });
-    pan_phase("pan_marks");
+    // With the marks, without their edges, and without them, in turn: the
+    // order favors none.
+    auto* const edges = window.findChild<QObject*>(
+        mov::app::to_qstring(style_id(mov::ui::MarkStyleLayer::edge)));
+    REQUIRE(edges != nullptr);
+    for (const char* round : {"", "_b", "_c"}) {
+      pan_phase(std::string{"pan_marks"} + round);
+      set_visibility({edges}, QStringLiteral("none"));
+      idle(500ms);
+      pan_phase(std::string{"pan_marks_no_edges"} + round);
+      set_visibility({edges}, QStringLiteral("visible"));
+      projects.setShown(0, false);
+      idle(500ms);
+      pan_phase(std::string{"pan_no_marks"} + round);
+      projects.setShown(0, true);
+      idle(500ms);
+    }
     projects.remove(0);
     idle(1s);
   }

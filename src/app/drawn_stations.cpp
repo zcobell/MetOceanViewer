@@ -3,10 +3,7 @@
 
 #include "mov/app/drawn_stations.hpp"
 
-#include <algorithm>
-#include <iterator>
 #include <optional>
-#include <ranges>
 #include <variant>
 #include <vector>
 
@@ -39,7 +36,6 @@ std::vector<view::PickLayer> drawn_layers(StationSources sources) {
           .payload = *payload, .shown = catalogs.shown(), .layer = row.layer});
     }
   }
-  std::vector<view::PickLayer> marks;
   for (const ProjectLayer& project : projects.layers()) {
     if (not project.shown) {
       continue;
@@ -49,16 +45,13 @@ std::vector<view::PickLayer> drawn_layers(StationSources sources) {
                                       .payload = stations.data()->payload,
                                       .rings = projects.rings(project.id)});
                                 },
-                                [&marks](const MarkLayer& layer) {
-                                  marks.emplace_back(view::MarkPickLayer{
-                                      .index = layer.data()->index,
-                                      .payload = layer.payload()});
+                                [&layers](const MarkLayer& marks) {
+                                  layers.emplace_back(view::MarkPickLayer{
+                                      .index = marks.data()->index,
+                                      .payload = marks.payload()});
                                 }},
                project.content);
   }
-  // Later marks are drawn over earlier ones, and pick takes the first of a
-  // rank.
-  std::ranges::copy(marks | std::views::reverse, std::back_inserter(layers));
   return layers;
 }
 

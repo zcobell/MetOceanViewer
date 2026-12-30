@@ -80,6 +80,7 @@ mov_add_module(
         mark_card.cpp
         mark_classes_form.cpp
         mark_legend.cpp
+        mark_walk.cpp
         mark_words.cpp
         map_pointer.cpp
         map_scale.cpp
@@ -175,6 +176,7 @@ mov_add_module(
         include/mov/app/mark_card.hpp
         include/mov/app/mark_classes_form.hpp
         include/mov/app/mark_legend.hpp
+        include/mov/app/mark_walk.hpp
         include/mov/app/map_pointer.hpp
         include/mov/app/map_scale.hpp
         include/mov/app/map_settings.hpp

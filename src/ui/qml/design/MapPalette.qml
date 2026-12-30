@@ -47,7 +47,7 @@ QtObject {
         return slotColor ?? palette.sourceFallback;
     }
 
-    // High-water marks (decision 54): one per class of core::ErrorClasses,
+    // High-water marks: one per class of core::ErrorClasses,
     // lowest first, blue through gray to red. The two ends are dark or strong
     // enough to be told from the networks' colors by anyone (test_tokens).
     readonly property list<color> hwmClasses: palette.dark ? ["#3c60d3", "#74a9ed", "#8fb6e4", "#8c9db4", "#a99795", "#e3a083", "#ec8968", "#d02246"] : ["#1c3f94", "#578ed7", "#85afe1", "#9aabc2", "#bba8a4", "#e6a283", "#e07b59", "#96001e"]

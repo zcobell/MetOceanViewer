@@ -1,19 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
-// High-water marks in the Shell (docs/phase6-design.md §4.1): the row's legend
-// and menu, the dialog that edits the classes, and the card of a mark
-// (src/ui/qml/MarkLegend.qml, MarksMenu.qml, ClassesDialog.qml, MarkPanel.qml).
-// What the words and the form make of a layer is tests/app/test_marks.cpp's,
-// the drawn marks test_map_layers.cpp's.
+// High-water marks in the Shell: the row's legend and menu, the dialog that
+// edits the classes, and the card of a mark (src/ui/qml/MarkLegend.qml,
+// MarksMenu.qml, ClassesDialog.qml, MarkPanel.qml). What the words and the form
+// make of a layer is tests/app/test_marks.cpp's, the drawn marks
+// test_map_layers.cpp's.
 
 #include <QColor>
+#include <QMetaObject>
 #include <QObject>
 #include <QQuickItem>
 #include <QString>
 #include <QVariant>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <string>
 
@@ -21,6 +23,9 @@
 #include "../app/project_layer_fixtures.hpp"
 #include "control_checklist.hpp"
 #include "mov/app/app_state.hpp"
+#include "mov/app/compare_panel.hpp"
+#include "mov/app/mark_breaks.hpp"
+#include "mov/app/mark_classes_form.hpp"
 #include "mov/app/project_layer.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/selection.hpp"
@@ -31,6 +36,7 @@
 #include "mov/test/scratch_dir.hpp"
 #include "mov/view/layer_id.hpp"
 #include "mov/view/mark_ref.hpp"
+#include "mov/view/station_ref.hpp"
 #include "shell_rig.hpp"
 
 using namespace mov::test;
@@ -119,6 +125,7 @@ TEST_CASE("A layer of marks shows its legend while it is shown",
   CHECK(color_of(disc(7)) == ramp[7]);
   CHECK(disc(0).width() > disc(3).width());
   CHECK(disc(7).width() == disc(0).width());
+  CHECK(disc(7).width() == item_in(rig.legend_row(7), "classSwatch")->width());
   CHECK(color_of(disc(8)).alpha() == 0);
   CHECK(border_of(disc(8))->property("color").value<QColor>() ==
         token_color(rig.harness(), "hwmDry"));
@@ -159,6 +166,22 @@ TEST_CASE("A row of the legend leads to the marks of its class",
     harness.press_key(Qt::Key_Up);
     harness.press_key(Qt::Key_Space, Qt::NoModifier, QStringLiteral(" "));
     CHECK(rig.selection().mark() == rig.mark(4));
+    // To the first and no further; its class has no mark, so the selected one
+    // stays.
+    harness.press_key(Qt::Key_Home);
+    CHECK(rig.legend_row(0).hasActiveFocus());
+    harness.press_key(Qt::Key_Up);
+    CHECK(rig.legend_row(0).hasActiveFocus());
+    harness.press_key(Qt::Key_Return);
+    CHECK(rig.selection().mark() == rig.mark(4));
+    harness.press_key(Qt::Key_Down);
+    harness.press_key(Qt::Key_Down);
+    CHECK(rig.legend_row(2).hasActiveFocus());
+    harness.press_key(Qt::Key_Return);
+    CHECK(rig.selection().mark() == rig.mark(2));
+    harness.press_key(Qt::Key_End);
+    harness.press_key(Qt::Key_Down);
+    CHECK(rig.legend_row(8).hasActiveFocus());
     // Out of it in one step, not through its rows.
     tab(harness);
     CHECK_FALSE(item_in(rig.row(), "classList")->hasActiveFocus());
@@ -257,6 +280,89 @@ TEST_CASE("A limit that does not rise is refused beside its field",
   CHECK(marks_of(rig.projects().layers()[0])->payload().classes() == before);
 }
 
+TEST_CASE("A wrong limit is announced with its name, and again when reopened",
+          "[ui][marks]") {
+  MarkRig rig;
+  const Announcements announcements;
+  const auto last_heard = [&announcements] {
+    return announcements.heard().empty() ? QString{}
+                                         : announcements.heard().back().message;
+  };
+  const QString first = QStringLiteral("Limit 1 of 7, m. Enter a number.");
+  mov::app::MarkBreaks& limits = *rig.shell.state().markClassesForm()->limits();
+  QObject& dialog = rig.open_classes();
+  limits.type(0, QStringLiteral("low"));
+  CHECK(last_heard() == first);
+  // The same words of another limit.
+  limits.type(0, QStringLiteral("-3"));
+  limits.type(1, QStringLiteral("low"));
+  CHECK(last_heard() == QStringLiteral("Limit 2 of 7, m. Enter a number."));
+  limits.type(0, QStringLiteral("low"));
+  CHECK(last_heard() == first);
+  const std::size_t heard = announcements.heard().size();
+  // Still wrong, for the same reason: not said at each key.
+  limits.type(0, QStringLiteral("lower"));
+  CHECK(announcements.heard().size() == heard);
+
+  REQUIRE(QMetaObject::invokeMethod(&dialog, "close"));
+  REQUIRE(wait_until_closed(dialog));
+  CHECK(announcements.heard().size() == heard);
+  static_cast<void>(rig.open_classes());
+  CHECK(announcements.heard().size() == heard);
+  limits.type(0, QStringLiteral("low"));
+  CHECK(announcements.heard().size() == heard + 1);
+  CHECK(last_heard() == first);
+}
+
+TEST_CASE("The classes dialog closes when its layer goes", "[ui][marks]") {
+  MarkRig rig;
+  const QObject& dialog = rig.open_classes();
+  rig.projects().remove(0);
+  CHECK(wait_until_closed(dialog));
+}
+
+TEST_CASE("A mark that is clicked while stations are compared", "[ui][marks]") {
+  MarkRig rig;
+  QuickHarness& harness = rig.harness();
+  const auto run =
+      app::add_table(rig.projects(), app::run_table(), QStringLiteral("Run"));
+  rig.shell.state().compare().set().add(
+      mov::view::ProjectStationRef{.layer = run, .station = 0});
+  rig.shell.state().comparePanel()->setComparing(true);
+  QQuickItem& frame = *item_named(harness, "detailsFrame");
+  REQUIRE(drive_until([&] { return frame.isVisible(); }, 5s));
+  QQuickItem& button = *item_in(frame, "compareButton");
+  CHECK(text_of(button) == QStringLiteral("Leave compare"));
+
+  // The comparison stays; its button leads to the mark, by its name.
+  rig.selection().select(rig.mark(0));
+  CHECK(item_in(frame, "compareContent")->isVisible());
+  CHECK_FALSE(item_in(frame, "markPanel")->isVisible());
+  CHECK(button.isVisible());
+  CHECK(text_of(button) == QStringLiteral("Back to Mark 1 of ivan_marks.csv"));
+  harness.click(button);
+  CHECK(drive_until([&] { return item_in(frame, "markPanel")->isVisible(); },
+                    5s));
+  CHECK_FALSE(item_in(frame, "compareContent")->isVisible());
+  CHECK_FALSE(button.isVisible());
+}
+
+TEST_CASE("The card closes when the layer of its mark goes", "[ui][marks]") {
+  MarkRig rig;
+  QuickHarness& harness = rig.harness();
+  rig.selection().select(rig.mark(0));
+  QQuickItem& frame = *item_named(harness, "detailsFrame");
+  REQUIRE(drive_until([&] { return frame.isVisible(); }, 5s));
+  item_in(frame, "detailsCloseButton")->forceActiveFocus(Qt::TabFocusReason);
+  REQUIRE(item_in(frame, "detailsCloseButton")->hasActiveFocus());
+  rig.projects().remove(0);
+  CHECK_FALSE(rig.selection().active());
+  CHECK(drive_until([&] { return not frame.isVisible(); }, 5s));
+  // On to the map, which stands in for it here.
+  CHECK(drive_until(
+      [&] { return item_named(harness, "fallback")->hasActiveFocus(); }, 5s));
+}
+
 TEST_CASE("The card of a mark tells it, and only closes", "[ui][marks]") {
   MarkRig rig{ShellWindow::narrowest};
   QuickHarness& harness = rig.harness();
@@ -285,6 +391,15 @@ TEST_CASE("The card of a mark tells it, and only closes", "[ui][marks]") {
           QStringLiteral("Mark 2 of ivan_marks.csv"));
     CHECK(harness.accessibility_tree().contains(
         QStringLiteral("StaticText \"Error, None, dry in the model\"")));
+  }
+  SECTION("one whose ground is above the water") {
+    auto marks = app::five_marks();
+    marks[0].ground = app::metres(3);
+    const auto high =
+        app::add_marks(rig.projects(), QStringLiteral("High"), marks);
+    rig.selection().select(mov::view::MarkRef{.layer = high, .mark = 0});
+    CHECK(harness.accessibility_tree().contains(
+        QStringLiteral("StaticText \"Ground is above the observed water\"")));
   }
   SECTION("closed") {
     harness.click(*item_in(frame, "detailsCloseButton"));

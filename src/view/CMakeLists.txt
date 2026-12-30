@@ -17,6 +17,7 @@ mov_add_module(
         add_form.cpp
         axis_key.cpp
         chart_facts.cpp
+        class_limits.cpp
         compare.cpp
         compare_mark.cpp
         coops_choice.cpp

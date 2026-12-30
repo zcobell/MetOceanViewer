@@ -6,30 +6,26 @@
 #include <QObject>
 #include <QString>
 #include <QStringList>
-#include <cstddef>
-#include <expected>
 #include <optional>
-#include <vector>
 
 #include "mov/app/mark_legend.hpp"
 #include "mov/core/hwm.hpp"
-#include "mov/core/units.hpp"
+#include "mov/view/class_limits.hpp"
 
 namespace mov::app {
 
-/// The seven breaks of error classes as the user types them, in the unit of a
-/// file of high-water marks (docs/phase6-design.md §4.1), and why one of them
-/// cannot be right. The "Classes…" dialog has one (MarkClassesForm), and so has
-/// Add data's pane (MarksOptions).
+/// The seven limits between the classes of error as the user types them
+/// (view::ClassLimits), for QML, and why one of them cannot be right. The
+/// "Classes…" dialog has one (MarkClassesForm), and so has Add data's pane
+/// (MarksOptions).
 ///
-/// A field that was not edited keeps the break it was filled with, of which it
-/// shows three decimals.
+/// A field that was not edited shows its break with three decimals.
 ///
 /// Registered for QML by ui as the uncreatable type `MarkBreaks`. GUI thread.
 /// Not final: QML's registration derives from it.
 class MarkBreaks : public QObject {
   Q_OBJECT
-  /// The breaks as typed, lowest first; empty before fill().
+  /// The limits as typed, lowest first; empty while it has none.
   Q_PROPERTY(QStringList texts READ texts NOTIFY changed FINAL)
   /// The unit they are in: "m", "ft".
   Q_PROPERTY(QString unit READ unit NOTIFY changed FINAL)
@@ -45,16 +41,18 @@ class MarkBreaks : public QObject {
   MarkBreaks& operator=(MarkBreaks&&) = delete;
   ~MarkBreaks() override;
 
-  /// Shows the breaks of `classes`, of a file whose heights are in `unit`.
-  void fill(const core::ErrorClasses& classes, core::MarkUnit unit);
-  /// Shows none.
-  void clear();
-  /// The classes entered; none before fill(), or while there is a problem.
+  /// Has `limits` to edit, or none.
+  void show(std::optional<view::ClassLimits> limits);
+  [[nodiscard]] const std::optional<view::ClassLimits>& limits()
+      const noexcept {
+    return limits_;
+  }
+  /// The classes entered; nullopt without limits, and while one is wrong.
   [[nodiscard]] std::optional<core::ErrorClasses> classes() const;
 
   /// Types `text` into field `index`.
   Q_INVOKABLE void type(int index, const QString& text);
-  /// Enters core::ErrorClasses' own for the unit (decision 54).
+  /// Enters core::ErrorClasses' own for the unit.
   Q_INVOKABLE void reset();
   /// The class below break `index`, or, at the count of breaks, the highest;
   /// dry for another index.
@@ -68,30 +66,13 @@ class MarkBreaks : public QObject {
  Q_SIGNALS:
   /// Any of the above.
   void changed();
-  /// The user changed them: after type() and reset(), not after fill().
+  /// The user changed them: after type() and reset(), not after show().
   void edited();
 
  private:
-  struct Field {
-    QString text;
-    /// The break that `text` shows, until it is typed over.
-    std::optional<core::Length> exact;
-  };
-  /// Why a field cannot be right.
-  struct Problem {
-    std::size_t at;
-    QString why;
-  };
-  using Entered = std::expected<core::ErrorClasses, Problem>;
+  [[nodiscard]] std::optional<view::LimitProblem> fault() const;
 
-  /// None before fill().
-  [[nodiscard]] std::optional<Entered> entered() const;
-  [[nodiscard]] std::optional<Problem> fault() const;
-
-  /// Before fill(), of no meaning: there are no fields.
-  core::MarkUnit unit_ = core::MarkUnit::meter;
-  /// None, or one for each break.
-  std::vector<Field> fields_;
+  std::optional<view::ClassLimits> limits_;
 };
 
 }  // namespace mov::app

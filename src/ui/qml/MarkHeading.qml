@@ -5,15 +5,14 @@ import QtQuick
 import QtQuick.Layouts
 import MetOceanViewer.Design
 
-// The selected high-water mark in the Details card's header
-// (docs/phase6-design.md §4.1): a badge in the color of its class, which mark of
-// which file it is, and its position.
+// The selected high-water mark in the Details card's header: a badge in the
+// color of its class, which mark of which file it is, and its position.
 CardHeading {
     id: heading
 
     required property MarkCard mark
 
-    badgeColor: heading.mark.markClass.dry ? Tokens.hwmDry : Tokens.hwmClasses[heading.mark.markClass.ramp]
+    badgeColor: Tokens.hwmColor(heading.mark.markClass)
     badgeGlyph: Icons.water_drop
     overline: qsTr("High-water mark")
     title: heading.mark.title

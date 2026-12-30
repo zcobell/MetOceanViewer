@@ -10,8 +10,8 @@
 #include "mov/core/hwm.hpp"
 #include "mov/core/units.hpp"
 
-/// The words for high-water marks (docs/phase6-design.md §4.1), in the legend,
-/// the mark's card and its label on the map. Heights are in the display units,
+/// The words for a high-water mark and for a class of them, in the legend, the
+/// mark's card and its label on the map. Heights are in the display units,
 /// whatever unit the file is in. A mark is told by its place in the file,
 /// counted from 1.
 namespace mov::app::mark_words {
@@ -23,9 +23,16 @@ namespace mov::app::mark_words {
 [[nodiscard]] QString error(const QLocale& locale, core::Length error,
                             core::LengthUnit unit);
 
+/// How high the water stood over the ground, "2.27 m"; empty where the ground
+/// is above it, which no depth can say.
+[[nodiscard]] QString depth(const QLocale& locale,
+                            const core::HighWaterMark& mark,
+                            core::LengthUnit unit);
+
 /// What a category of `classes` holds: "below −1.5 m", "−1.5 to −1.0 m",
-/// "above 1.5 m", with as many decimals as keep the breaks right
-/// (view::break_decimals); "dry in the model".
+/// "1.5 m or more", with as many decimals as keep the breaks right
+/// (view::break_decimals); "dry in the model". An error on a break is in the
+/// class above it.
 [[nodiscard]] QString range(const QLocale& locale,
                             const core::ErrorClasses& classes,
                             core::HwmCategory category, core::LengthUnit unit);
@@ -33,8 +40,8 @@ namespace mov::app::mark_words {
 /// "Mark 74".
 [[nodiscard]] QString name(const QLocale& locale, std::uint32_t mark);
 /// "Mark 74 · +0.55 m", "Mark 74 · dry": beside it on the map.
-[[nodiscard]] QString label(const QLocale& locale, std::uint32_t mark,
-                            const core::HighWaterMark& of,
+[[nodiscard]] QString label(const QLocale& locale, std::uint32_t place,
+                            const core::HighWaterMark& mark,
                             core::LengthUnit unit);
 
 }  // namespace mov::app::mark_words

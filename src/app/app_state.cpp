@@ -197,6 +197,7 @@ AppState::AppState(AppStateServices services)
       mark_classes_form_{project_layers_, services.settings_store,
                          notifications_},
       mark_card_{project_layers_, selection_},
+      mark_walk_{project_layers_, selection_},
       add_data_{services.netcdf, project_layers_, notifications_,
                 services.timer_source, services.settings_store} {
   connect_parts(services);

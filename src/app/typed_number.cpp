@@ -15,9 +15,6 @@ namespace mov::app {
 std::optional<double> typed_number(QString text) {
   text = text.trimmed();
   text.replace(QChar{0x2212}, QLatin1Char{'-'});  // the minus sign
-  if (text.isEmpty()) {
-    return 0.0;
-  }
   // A loop over two locales. Without group separators: "1.234" is not 1234
   // where the decimal sign is a comma.
   for (QLocale locale : {QLocale{}, QLocale::c()}) {

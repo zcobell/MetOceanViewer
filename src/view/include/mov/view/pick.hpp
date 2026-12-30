@@ -54,7 +54,8 @@ struct ProjectPickLayer {
 /// A visible layer of high-water marks: every mark is drawn, at
 /// mark_layer_rank, as large as its category says (mark_radius).
 struct MarkPickLayer {
-  /// Of the payload's marks, in their order.
+  /// Of the payload's marks, in the file's order as its categories() are, so
+  /// of their number.
   const core::PointIndex& index;
   const MarkPayload& payload;
 };
@@ -70,15 +71,16 @@ inline constexpr Pixels pick_tolerance = *Pixels::make(8.0);
 
 /// What is under `pointer`, in a view of `scale`, over `layers` in any order:
 /// pick ranks them by rank_of (project layers at project_layer_rank and layers
-/// of marks at mark_layer_rank, in the order given). A mark is a station in
-/// what follows. Distances are on the Mercator plane, the shorter
+/// of marks at mark_layer_rank, in the order given). What is said of stations
+/// here holds for marks too. Distances are on the Mercator plane, the shorter
 /// way round across the antimeridian, as the map draws markers.
 /// 1. A hit is a station whose drawn disc (marker_radius of its layer's
 ///    marker at scale.zoom(), project_radius of its ring, or mark_radius) holds
 ///    the pointer, edge included. The first layer by (rank, position in
 ///    `layers`) with a hit wins, and in it the hit by (distance, position in
 ///    the payload). Of nested rings the innermost that holds the pointer
-///    wins, since its layer is the first of theirs.
+///    wins, since its layer is the first of theirs. Of marks at one place the
+///    first wins, which the map draws over the others (mark_source).
 /// 2. With no hit, the station by (distance, rank, position in `layers`,
 ///    position in the payload) within `tolerance` of its center wins.
 /// nullopt when neither finds one.
