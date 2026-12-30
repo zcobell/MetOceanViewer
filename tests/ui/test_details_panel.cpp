@@ -15,14 +15,17 @@
 #include <QObject>
 #include <QQmlEngine>
 #include <QQuickItem>
+#include <QRectF>
 #include <QString>
 #include <QVariant>
 #include <QVariantMap>
+#include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <chrono>
 #include <cstdint>
 #include <memory>
+#include <ranges>
 #include <utility>
 #include <variant>
 
@@ -339,6 +342,52 @@ TEST_CASE("Details says why no gauge is beside a run", "[ui][details]") {
   CHECK_FALSE(shown(harness, "detailsComparisonNote"));
   CHECK(text_of(harness, "detailsFetchAge") ==
         QStringLiteral("From Fine mesh · gauge updated just now"));
+}
+
+TEST_CASE("A run beside its gauge keeps the card's width", "[ui][details]") {
+  const QString name =
+      GENERATE(QStringLiteral("Fine mesh"),
+               QStringLiteral(
+                   "A fine mesh of the northern Gulf with a name that is much "
+                   "longer than the card is wide"));
+  CAPTURE(name.toStdString());
+  Rig rig{mov::test::providers::answer};
+  const mov::view::LayerId run = mov::test::app::add_table(
+      rig.projects, mov::test::app::run_of_five_days(), name);
+  rig.projects.setModel(0, true);
+  rig.layers.set_unavailable<mov::core::provider::Usgs>();
+  rig.layers.set_unavailable<mov::core::provider::Ndbc>();
+  QuickHarness harness;
+  load(harness, rig);
+  rig.selection.select(
+      mov::view::ProjectStationRef{.layer = run, .station = 0});
+  rig.time.advance(0ms);
+  REQUIRE(mov::test::drive_until(
+      [&] {
+        return rig.details.kind() == Details::Kind::Ready and
+               not rig.details.refreshing() and
+               rig.details.chart()->content().series().size() > 1;
+      },
+      30s));
+  const auto count =
+      static_cast<int>(rig.details.chart()->content().series().size());
+  const QQuickItem& panel = *mov::test::item_named(harness, "detailsPanel");
+  const auto fits = [&panel](const QQuickItem& item) {
+    const QRectF place = item.mapRectToItem(&panel, QRectF{{}, item.size()});
+    return place.width() > 0.0 and place.left() >= 0.0 and
+           place.right() <= panel.width() + 0.5;
+  };
+  CHECK(mov::test::drive_until(
+      [&] {
+        return std::ranges::all_of(std::views::iota(0, count),
+                                   [&](int index) {
+                                     return fits(series_chip(harness, index));
+                                   }) and
+               fits(*mov::test::item_named(harness, "detailsFetchAge")) and
+               fits(*mov::test::item_named(harness, "detailsStats")) and
+               fits(*mov::test::item_named(harness, "detailsChart"));
+      },
+      5s));
 }
 
 TEST_CASE("A tile shows the whole of a long time", "[ui][details]") {

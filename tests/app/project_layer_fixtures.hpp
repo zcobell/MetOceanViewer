@@ -134,11 +134,18 @@ table_of_values_above_msl() {
   return std::make_shared<const core::StationTable>(*std::move(table));
 }
 
-/// A run's water level at Pensacola, above NAVD88: five days of September 2020,
+/// Where a run has its station.
+struct RunPlace {
+  const char* name = "Pensacola";
+  double lat = 30.4044;
+  double lon = -87.2112;
+};
+
+/// A run's water level at `place`, above NAVD88: five days of September 2020,
 /// hourly, of a surge on a tide, `later` than the first run's by so many hours
 /// and `higher` than it, in metres.
 [[nodiscard]] inline std::shared_ptr<const core::StationTable> run_of_five_days(
-    double later = 0.0, double higher = 0.0) {
+    double later = 0.0, double higher = 0.0, const RunPlace& place = {}) {
   using namespace std::chrono_literals;
   constexpr std::int64_t samples = 121;
   constexpr double pi = std::numbers::pi;
@@ -164,11 +171,11 @@ table_of_values_above_msl() {
                        std::views::transform([start](std::int64_t hour) {
                          return start + (hour * 1h);
                        }))},
-      {{.station = {.id = core::StationKey::make("Pensacola").value(),
-                    .name = core::StationText::make("Pensacola").value(),
-                    .location =
-                        core::Location::make({.lat = 30.4044, .lon = -87.2112})
-                            .value(),
+      {{.station = {.id = core::StationKey::make(place.name).value(),
+                    .name = core::StationText::make(place.name).value(),
+                    .location = core::Location::make(
+                                    {.lat = place.lat, .lon = place.lon})
+                                    .value(),
                     .native = std::nullopt,
                     .source = std::nullopt},
         .axis = 0}});

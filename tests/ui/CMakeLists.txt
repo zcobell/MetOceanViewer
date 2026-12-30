@@ -215,7 +215,7 @@ endif()
 mov_add_test(
     mov_ui_tests
     GUI
-    PARTS chart_motion chart_window screenshot map-still map-layers map-keys
+    PARTS chart_motion run_window chart_window screenshot map-still map-layers map-keys
     SOURCES
         main.cpp
         test_main_window.cpp
@@ -246,12 +246,12 @@ mov_add_test(
         Qt6::GuiPrivate
 )
 mov_stage_maplibre_runtime(mov_ui_tests)
-# For the slowest part, the pictures: 86 s with the others beside it on six
-# cores. The coverage and the ASan builds are about twice as slow.
+# For the slowest part, the chart's pictures: 250 s with the others beside it on
+# eight cores. The coverage and the ASan builds are about twice as slow.
 get_target_property(ui_tests mov_ui_tests MOV_CTEST_NAMES)
-set(ui_tests_timeout 300)
+set(ui_tests_timeout 450)
 if(MOV_ENABLE_COVERAGE OR MOV_ENABLE_SANITIZER_ADDRESS)
-    set(ui_tests_timeout 600)
+    set(ui_tests_timeout 900)
 endif()
 set_tests_properties(${ui_tests} PROPERTIES TIMEOUT ${ui_tests_timeout})
 # The chart's pixels ("[chart_pixels]") at a device pixel ratio of 2 (a Retina

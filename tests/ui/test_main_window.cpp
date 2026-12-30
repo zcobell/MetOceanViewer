@@ -1347,8 +1347,7 @@ enum class GaugeDoes : std::uint8_t { answers, hangs, refuses };
 // - run-alone-{light,dark}.png: no gauge is near;
 // - run-failed-{light,dark}.png: the gauge's request failed;
 // - gauge-runs-{light,dark}.png: the gauge selected, with two runs beside it.
-TEST_CASE("Screenshots of a run beside its gauge",
-          "[screenshot][chart_window]") {
+TEST_CASE("Screenshots of a run beside its gauge", "[screenshot][run_window]") {
   auto does = std::make_shared<GaugeDoes>(GaugeDoes::hangs);
   PictureRig rig{
       [does](const mov::test::providers::HttpRequest& r) {
@@ -1409,9 +1408,11 @@ TEST_CASE("Screenshots of a run beside its gauge",
   both("run-gauge");
 
   const mov::view::LayerId far =
-      add_run(mov::test::app::run_table(), "Coarse mesh");
-  rig.select(mov::view::ProjectStationRef{.layer = far, .station = 1});
-  REQUIRE(lines(3));
+      add_run(mov::test::app::run_of_five_days(
+                  0.0, 0.0, {.name = "Mid Gulf", .lat = 26.0, .lon = -93.5}),
+              "Gulf mesh");
+  rig.select(mov::view::ProjectStationRef{.layer = far, .station = 0});
+  REQUIRE(lines(1));
   both("run-alone");
 
   static_cast<void>(
@@ -1423,7 +1424,7 @@ TEST_CASE("Screenshots of a run beside its gauge",
           .time_since_epoch()
           .count();
   rig.fetch_range(first, first + 5 * qint64{86'400'000});
-  REQUIRE(lines(6));  // the coarse run's four hours are within these days
+  REQUIRE(lines(5));
   both("gauge-runs");
 }
 
