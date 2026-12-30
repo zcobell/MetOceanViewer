@@ -100,8 +100,18 @@ namespace {
       *settings.shift);
 }
 
-/// Each column with a shift, and what `words` says of it: a series that is no
-/// height by its name, since the layer's heights are what is meant without one.
+/// `settings`' factor and what `shift` says of its shift: "× 1.05, +0.12 m".
+[[nodiscard]] QString with_factor(const QLocale& locale,
+                                  const core::ColumnSettings& settings,
+                                  const QString& shift) {
+  QStringList parts{factor(locale, settings), shift};
+  parts.removeAll(QString{});
+  return parts.join(QStringLiteral(", "));
+}
+
+/// Each column with a factor or a shift, and what `words` says of it: a series
+/// that is no height by its name, since the layer's heights are what is meant
+/// without one.
 template <class Words>
 [[nodiscard]] QStringList shifts_of(const StationLayer& layer, Words words) {
   const std::span<const core::SeriesMeta> schema =
@@ -111,7 +121,7 @@ template <class Words>
   for (std::size_t k = 0; k < schema.size(); ++k) {
     const core::ColumnSettings& settings =
         layer.set().series.column(core::ColumnIndex{k});
-    if (not settings.shift) {
+    if (not settings.shift and not settings.scale) {
       continue;
     }
     const core::SeriesMeta stated =
@@ -223,18 +233,31 @@ QString length_of_time(const QLocale& locale, std::chrono::milliseconds time) {
                                      to_qstring(view::info(told.unit).symbol));
 }
 
+QString factor(const QLocale& locale, const core::ColumnSettings& settings) {
+  if (not settings.scale) {
+    return {};
+  }
+  constexpr int digits = 6;
+  const QString size = locale.toString(std::abs(*settings.scale), 'g', digits);
+  return QStringLiteral("× %1").arg(*settings.scale < 0.0 ? below_zero(size)
+                                                          : size);
+}
+
 QString shift(const QLocale& locale, const core::SeriesMeta& meta,
               const core::ColumnSettings& settings, core::UnitSystem units) {
   const auto* const raise =
       settings.shift ? std::get_if<core::Raise>(&*settings.shift) : nullptr;
   if (raise == nullptr) {
-    return signed_shift(locale, meta, settings, units);
+    return with_factor(locale, settings,
+                       signed_shift(locale, meta, settings, units));
   }
   const core::LengthUnit unit = core::units_of(units).length;
   const double by = raise->by.as(unit);
-  return QStringLiteral("%1 %2 %3")
-      .arg(by < 0.0 ? QStringLiteral("lowered") : QStringLiteral("raised"),
-           amount(locale, std::abs(by)), to_qstring(core::symbol(unit)));
+  return with_factor(
+      locale, settings,
+      QStringLiteral("%1 %2 %3")
+          .arg(by < 0.0 ? QStringLiteral("lowered") : QStringLiteral("raised"),
+               amount(locale, std::abs(by)), to_qstring(core::symbol(unit))));
 }
 
 QString later(const QLocale& locale, std::chrono::milliseconds later) {
@@ -313,7 +336,8 @@ QString menu_shift(const QLocale& locale, const ProjectLayer& layer,
   QStringList parts = shifts_of(
       *stations,
       [&](const core::SeriesMeta& meta, const core::ColumnSettings& settings) {
-        return signed_shift(locale, meta, settings, units);
+        return with_factor(locale, settings,
+                           signed_shift(locale, meta, settings, units));
       });
   parts << later(locale, stations->set().series.later());
   parts.removeAll(QString{});
@@ -369,6 +393,12 @@ QString fault(core::SettingsFault fault) {
     case core::SettingsFault::datum_without_length:
       return QStringLiteral(
           "Only a height is above a datum, and this unit is not a length.");
+    case core::SettingsFault::scale_is_zero:
+      return QStringLiteral("A factor of 0 leaves nothing of the values.");
+    case core::SettingsFault::scale_of_direction:
+      return QStringLiteral(
+          "This series is multiplied by a factor, and a direction cannot be. "
+          "Remove the factor first, under \"Shift…\".");
     default:
       break;
   }

@@ -46,6 +46,10 @@ class ShiftForm : public QObject {
   Q_PROPERTY(int column READ column WRITE setColumn NOTIFY changed FINAL)
   /// The edited one as the file has it: "Water level, m above NAVD88".
   Q_PROPERTY(QString columnLine READ columnLine NOTIFY changed FINAL)
+  /// The factor that its values are multiplied by before the shift, "× 1.05";
+  /// empty without one. It comes from a session of MetOceanViewer 4: none is
+  /// entered here.
+  Q_PROPERTY(QString factor READ factor NOTIFY changed FINAL)
   /// It is a height: it can be raised, or put on another datum.
   Q_PROPERTY(bool isHeight READ isHeight NOTIFY changed FINAL)
   /// What is added to every value of it, as typed, and in which unit.
@@ -95,7 +99,9 @@ class ShiftForm : public QObject {
   Q_INVOKABLE void close();
   /// Gives the layer what is entered; whether it could (problem is empty).
   Q_INVOKABLE bool apply();
-  /// Takes every shift off the layer, that of its times too.
+  /// Takes the factor of the edited series out of the entries.
+  Q_INVOKABLE void removeFactor();
+  /// Takes every shift off the layer, that of its times too. The factors stay.
   Q_INVOKABLE void removeShift();
 
   [[nodiscard]] bool active() const { return stations() != nullptr; }
@@ -106,6 +112,7 @@ class ShiftForm : public QObject {
   }
   void setColumn(int column);
   [[nodiscard]] QString columnLine() const;
+  [[nodiscard]] QString factor() const;
   [[nodiscard]] bool isHeight() const;
   [[nodiscard]] QString amount() const;
   void setAmount(const QString& text);
@@ -133,6 +140,7 @@ class ShiftForm : public QObject {
  private:
   /// What is entered for a column.
   struct Draft {
+    std::optional<double> scale;
     QString amount;
     bool another;
     std::optional<core::VerticalDatum> onto;

@@ -138,6 +138,28 @@ TEST_CASE("a shifted layer tells its shift", "[app][layer_words]") {
   }
 }
 
+TEST_CASE("a layer tells the factor of its values", "[app][layer_words]") {
+  SECTION("of its heights, before the shift") {
+    const Layer layer{[](auto& fields) {
+      fields.columns[0].scale = 1.05;
+      fields.columns[0].shift = raised(0.12);
+      fields.later = 1h;
+    }};
+    CHECK(layer.row() ==
+          QStringLiteral("Observations · × 1.05, raised 0.12 m, 1 h later"));
+    CHECK(layer.menu() == QStringLiteral("× 1.05, +0.12 m, 1 h later"));
+    CHECK(layer.note(0).moved == "× 1.05, raised 0.12 m, 1 h later");
+    CHECK(layer.note(1).moved == "1 h later");
+  }
+  SECTION("alone, with the digits that it has") {
+    const Layer layer{[](auto& fields) { fields.columns[1].scale = -0.44704; }};
+    CHECK(layer.row() ==
+          QStringLiteral("Observations · Wind speed × −0.44704"));
+    CHECK(layer.menu() == QStringLiteral("Wind speed × −0.44704"));
+    CHECK(layer.note(1).moved == "× −0.44704");
+  }
+}
+
 TEST_CASE("a shift does not hide that the datum is missing",
           "[app][layer_words]") {
   // The other series are no heights: a wind in m/s, and values without a unit.
@@ -181,18 +203,32 @@ TEST_CASE("the facts are the stations and the days", "[app][layer_words]") {
 TEST_CASE("every fault says what is wrong", "[app][layer_words]") {
   using enum core::SettingsFault;
   std::set<QString> sentences;
-  for (const auto fault :
-       {column_count, quantity_known, unit_known, datum_known, quantity_taken,
-        unit_of_another_kind, no_datum_for_quantity, datum_of_one_station,
-        datum_without_length, not_a_height, is_a_height, no_datum_to_leave,
-        leaves_another_datum, leaves_station_datum, same_datum,
-        offset_in_another_unit, not_finite, time_out_of_range}) {
+  for (const auto fault : {column_count,
+                           quantity_known,
+                           unit_known,
+                           datum_known,
+                           quantity_taken,
+                           unit_of_another_kind,
+                           no_datum_for_quantity,
+                           datum_of_one_station,
+                           datum_without_length,
+                           not_a_height,
+                           is_a_height,
+                           no_datum_to_leave,
+                           leaves_another_datum,
+                           leaves_station_datum,
+                           same_datum,
+                           offset_in_another_unit,
+                           not_finite,
+                           scale_is_zero,
+                           scale_of_direction,
+                           time_out_of_range}) {
     CAPTURE(static_cast<int>(fault));
     CHECK(words::fault(fault).endsWith(QLatin1Char{'.'}));
     sentences.insert(words::fault(fault));
   }
   // Only what the file knows itself is one sentence for three.
-  CHECK(sentences.size() == 16);
+  CHECK(sentences.size() == 18);
   // Those that a user meets in the dialogs.
   CHECK(words::fault(quantity_taken) ==
         "Another series in this file already has this quantity.");
