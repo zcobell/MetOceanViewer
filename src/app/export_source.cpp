@@ -151,7 +151,7 @@ struct WhyNoData {
   return std::visit(
       core::Overloaded{[&](const Ready& /*ready*/) -> Out {
                          return station_snapshot(chart, stations)
-                             .transform([](view::StationSnapshot s) {
+                             .transform([](view::DetailsSnapshot s) {
                                return view::ExportSnapshot{std::move(s)};
                              });
                        },
@@ -197,7 +197,7 @@ void follow_chart(const Chart& chart, QObject* receiver,
 
 }  // namespace
 
-std::expected<view::StationSnapshot, NoSnapshot> station_snapshot(
+std::expected<view::DetailsSnapshot, NoSnapshot> station_snapshot(
     const Chart& chart, StationSources stations) {
   // Of the content, not of the selection, which may be ahead of it.
   const std::span<const ChartSeries> series = chart.content().series();
@@ -208,7 +208,7 @@ std::expected<view::StationSnapshot, NoSnapshot> station_snapshot(
   if (not export_station(stations, series.front().owner)) {
     return std::unexpected{NoSnapshot{NothingSelected{}}};
   }
-  return view::StationSnapshot{
+  return view::DetailsSnapshot{
       .series = core::filter_map(
           std::views::zip(series, chart.visibility()),
           [stations](const auto& charted) {

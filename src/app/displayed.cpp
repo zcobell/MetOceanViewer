@@ -317,22 +317,51 @@ std::vector<SeriesInput> all_inputs(const RawSeries& raw) {
       }));
 }
 
-bool has_series(const AnswerSource& answer, const core::QuantityId& quantity) {
+namespace {
+
+/// Whether `raw` has a series for which `is_it` holds. An answer can be large:
+/// its series are looked at where they are.
+[[nodiscard]] bool any_series(const RawSeries& raw, const auto& is_it) {
+  const auto in_coops = core::Overloaded{
+      [&](const core::TimeSeries& one) { return is_it(one); },
+      [&](const core::ObsVsPred& pair) {
+        return is_it(pair.observed) or is_it(pair.predicted);
+      },
+      [&](const fetch::coops::PartialPair& half) {
+        return is_it(half.present);
+      },
+      [&](const fetch::coops::WindSeries& wind) {
+        return is_it(wind.speed) or is_it(wind.direction) or is_it(wind.gust);
+      }};
+  return std::visit(
+      core::Overloaded{[&](const fetch::Fetched<providers::CoopsValue>& coops) {
+                         return std::visit(in_coops, coops.value.data);
+                       },
+                       [&](const fetch::Fetched<providers::UsgsValue>& usgs) {
+                         const auto* const series =
+                             std::get_if<core::TimeSeries>(&usgs.value.data);
+                         return series != nullptr and is_it(*series);
+                       },
+                       [&](const fetch::Fetched<providers::NdbcValue>& buoy) {
+                         return std::ranges::any_of(
+                             buoy.value.data.columns() | std::views::values,
+                             is_it);
+                       }},
+      raw);
+}
+
+}  // namespace
+
+bool has_value_of(const AnswerSource& answer,
+                  const core::QuantityId& quantity) {
   const auto is_it = [&quantity](const core::TimeSeries& series) {
-    return series.meta().quantity() == quantity and not series.empty();
+    return series.meta().quantity() == quantity and
+           std::ranges::any_of(series.samples(), &core::Sample::is_value);
   };
   return std::visit(
       core::Overloaded{
           [&](const std::shared_ptr<const RawSeries>& raw) {
-            // A buoy's columns are many and long: looked at, not copied.
-            const auto* const buoy =
-                std::get_if<fetch::Fetched<providers::NdbcValue>>(raw.get());
-            return buoy != nullptr
-                       ? std::ranges::any_of(
-                             buoy->value.data.columns() | std::views::values,
-                             is_it)
-                       : std::ranges::any_of(inputs_of(*raw, std::nullopt),
-                                             is_it, &SeriesInput::series);
+            return any_series(*raw, is_it);
           },
           [&](const std::shared_ptr<const view::SavedAnswer>& saved) {
             return std::ranges::any_of(saved->parts().inputs, is_it,
@@ -372,7 +401,8 @@ Displayed worded(std::shared_ptr<const view::DisplayedSeries> series,
                         .when = tile.at ? time_text(locale, *tile.at,
                                                     context.zone, context.now)
                                         : QString{},
-                        .color = tile.swatch};
+                        .series = tile.series,
+                        .color = series->series[tile.series].color()};
       }));
   if (not series->series.empty()) {
     const core::SeriesMeta& meta = series->series.front().series().meta();

@@ -831,6 +831,36 @@ TEST_CASE("a gauge beside a run starts on the run's datum", "[app][query]") {
   }
 }
 
+TEST_CASE("a gauge waits for the run beside it while that has no pair yet",
+          "[app][query]") {
+  Rig rig;
+  Query& q = rig.query;
+  static_cast<void>(mov::test::app::add_run(
+      rig.projects, mov::test::app::run_of_five_days(), QStringLiteral("Run")));
+  // Another network's station can be nearer to the run.
+  rig.layers.install<Coops>(layer_of<Coops>(coops_stations()));
+  rig.selection.select(ref<Coops>("8729840"));
+  CHECK(q.datumMenu()->chosenLabel() == "MSL");
+  int edits = 0;
+  QObject::connect(&q, &Query::requestEdited, &q, [&edits] { ++edits; });
+
+  SECTION("and takes its datum then, once") {
+    mov::test::app::without_other_networks(rig.layers);
+    CHECK(q.datumMenu()->chosenLabel() == "NAVD88");
+    CHECK(edits == 1);
+    rig.projects.remove(0);
+    CHECK(q.datumMenu()->chosenLabel() == "NAVD88");
+    CHECK(edits == 1);
+  }
+  SECTION("but keeps the one that the user picked meanwhile") {
+    q.chooseDatum(row_of(*q.datumMenu(), "MLLW"));
+    edits = 0;
+    mov::test::app::without_other_networks(rig.layers);
+    CHECK(q.datumMenu()->chosenLabel() == "MLLW");
+    CHECK(edits == 0);
+  }
+}
+
 TEST_CASE("the NDBC column emits displayChanged", "[app][query]") {
   Rig rig;
   Query& q = rig.query;

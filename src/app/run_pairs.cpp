@@ -45,9 +45,24 @@ void RunPairs::follow_networks() {
   set(std::move(next));
 }
 
-void RunPairs::compare_with_tide(view::LayerId run, bool tide) {
+PairChoices RunPairs::choices() const {
+  return {.tolerance = inputs_.tolerance,
+          .manual = inputs_.manual,
+          .against_tide = inputs_.against_tide};
+}
+
+void RunPairs::replace_choices(PairChoices choices) {
   view::PairingInputs next = inputs_;
-  if (tide) {
+  next.tolerance = choices.tolerance;
+  next.manual = std::move(choices.manual);
+  next.against_tide = std::move(choices.against_tide);
+  next.without.clear();
+  set(std::move(next));
+}
+
+void RunPairs::compare_with(view::LayerId run, Against against) {
+  view::PairingInputs next = inputs_;
+  if (against == Against::predicted_tide) {
     next.against_tide.insert(run);
   } else {
     next.against_tide.erase(run);
@@ -55,12 +70,11 @@ void RunPairs::compare_with_tide(view::LayerId run, bool tide) {
   set(std::move(next));
 }
 
-void RunPairs::found_without(const view::SeriesOfGauge& series,
-                             const core::TimeRange& then) {
+void RunPairs::note_without(const HasNone& answered) {
   view::PairingInputs next = inputs_;
-  std::vector<core::TimeRange>& times = next.without[series];
-  if (not std::ranges::contains(times, then)) {
-    times.push_back(then);
+  std::vector<core::TimeRange>& times = next.without[answered.series];
+  if (not std::ranges::contains(times, answered.range)) {
+    times.push_back(answered.range);
   }
   set(std::move(next));
 }

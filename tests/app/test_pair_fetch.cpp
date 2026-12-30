@@ -4,6 +4,7 @@
 #include <QObject>
 #include <QString>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <chrono>
 #include <memory>
 #include <optional>
@@ -20,6 +21,7 @@
 #include "mov/app/station_fetch.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/core/provider/coops.hpp"
+#include "mov/core/provider/usgs.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/time.hpp"
 #include "mov/providers/network.hpp"
@@ -46,6 +48,7 @@ using mov::app::NotAsked;
 using mov::app::PairFetch;
 using mov::app::PairHere;
 using mov::app::PairQuestion;
+using mov::app::StandsIn;
 using mov::test::must;
 using mov::test::app::asks_for;
 using mov::test::app::Coops;
@@ -80,16 +83,26 @@ struct Rig {
                 pairs.inputs(), mov::test::app::pensacola(),
                 core::QuantityId{core::Quantity::water_level}, range,
                 std::nullopt)),
-            .wanted = core::Quantity::water_level,
+            .series = {.gauge = mov::test::app::pensacola_gauge(),
+                       .series = core::Quantity::water_level},
             .range = range};
   }
+  /// Runs the loop until nothing is under way.
   [[nodiscard]] bool ended() {
-    return mov::test::drive_until([this] { return not fetch->progress(); },
-                                  30s);
+    return mov::test::drive_until(
+        [this] {
+          time.advance(0ms);
+          return not fetch->progress();
+        },
+        30s);
   }
   [[nodiscard]] bool hanging() {
     return mov::test::drive_until(
-        [this] { return fake.transport->hanging() > 0; }, 30s);
+        [this] {
+          time.advance(0ms);
+          return fake.transport->hanging() > 0;
+        },
+        30s);
   }
   [[nodiscard]] const PairHere& here() const {
     const auto* const shown = std::get_if<PairHere>(&fetch->state());
@@ -113,6 +126,12 @@ struct Rig {
   std::unique_ptr<PairFetch> fetch =
       std::make_unique<PairFetch>(providers.refs(), saved, time, time);
 };
+
+[[nodiscard]] const mov::app::FetchedArrival& must_have(
+    const mov::app::FetchedArrival* arrival) {
+  REQUIRE(arrival != nullptr);
+  return *arrival;
+}
 
 /// Those days a week later.
 [[nodiscard]] core::TimeRange a_week_later() {
@@ -176,7 +195,10 @@ TEST_CASE("a gauge without six-minute values is asked for hourly ones",
     }};
     rig.fetch->ask(rig.question());
     REQUIRE(rig.ended());
-    CHECK(rig.is<HasNone>());
+    const auto* const none = std::get_if<HasNone>(&rig.fetch->state());
+    REQUIRE(none != nullptr);
+    CHECK((*none ==
+           HasNone{.series = rig.question().series, .range = five_days()}));
     CHECK(sent_with(rig.fake, hourly) > 0);
   }
 }
@@ -203,7 +225,8 @@ TEST_CASE("a request that failed says nothing of what a gauge has",
   CHECK(rig.fetch->progress().has_value());
   CHECK(rig.is<PairHere>());  // they stay meanwhile
   REQUIRE(rig.ended());
-  const auto* const why = std::get_if<mov::app::Unanswered>(&rig.here().newer);
+  const auto* const why =
+      std::get_if<mov::app::WhyNotRefreshed>(&rig.here().newer);
   REQUIRE(why != nullptr);
   CHECK(std::holds_alternative<mov::app::Failed>(*why));
 }
@@ -257,10 +280,64 @@ TEST_CASE("a run that is moved keeps its gauge's series until newer ones come",
   rig.fetch->ask(rig.question());
   REQUIRE(rig.ended());
   rig.fetch->ask(rig.question(a_week_later()));
+  REQUIRE(rig.is<StandsIn>());
   CHECK(rig.fetch->progress().has_value());
-  CHECK((rig.here().arrival.requested == five_days()));
+  CHECK((must_have(rig.fetch->arrival()).requested == five_days()));
+
+  SECTION("which take their place") {
+    REQUIRE(rig.ended());
+    CHECK((rig.here().arrival.requested == a_week_later()));
+  }
+  SECTION("and has them again when it is moved back, without a request") {
+    const auto sent = rig.fake.log->urls().size();
+    rig.fetch->ask(rig.question());
+    CHECK((rig.here().arrival.requested == five_days()));
+    CHECK_FALSE(rig.fetch->progress().has_value());
+    rig.time.advance(0ms);
+    CHECK(rig.fake.log->urls().size() == sent);
+  }
+}
+
+TEST_CASE("the network is asked in the next turn, for the last question",
+          "[app][pair_fetch]") {
+  Rig rig{answer};
+  rig.fetch->ask(rig.question());
+  CHECK(rig.is<mov::app::Loading>());
+  CHECK(rig.fake.log->urls().empty());
+
+  SECTION("of several in one") {
+    rig.fetch->ask(rig.question(a_week_later()));
+    REQUIRE(rig.ended());
+    CHECK((rig.here().arrival.requested == a_week_later()));
+    CHECK(sent_with(rig.fake, QStringLiteral("begin_date=20200914")) == 0);
+  }
+  SECTION("unless it is cancelled before") {
+    rig.fetch->cancel();
+    CHECK(rig.is<mov::app::Cancelled>());
+    CHECK_FALSE(rig.fetch->progress().has_value());
+    rig.time.advance(0ms);
+    CHECK(rig.fake.log->urls().empty());
+    rig.fetch->refresh();
+    REQUIRE(rig.ended());
+    CHECK(rig.is<PairHere>());
+  }
+}
+
+TEST_CASE("only its progress is told of apart", "[app][pair_fetch]") {
+  Rig rig{answer};
+  rig.fetch->ask(rig.question());
   REQUIRE(rig.ended());
-  CHECK((rig.here().arrival.requested == a_week_later()));
+  int changed = 0;
+  int progressed = 0;
+  QObject::connect(rig.fetch.get(), &PairFetch::changed, rig.fetch.get(),
+                   [&] { ++changed; });
+  QObject::connect(rig.fetch.get(), &PairFetch::progressed, rig.fetch.get(),
+                   [&] { ++progressed; });
+  rig.fetch->refresh();
+  CHECK(changed == 0);
+  CHECK(progressed > 0);
+  REQUIRE(rig.ended());
+  CHECK(changed == 1);  // the newer series
 }
 
 TEST_CASE("series of another time do not stand in for ones that failed",
@@ -301,4 +378,68 @@ TEST_CASE("a gauge's answer that the session has is not asked for",
     rig.fetch->ask(rig.question());
     CHECK(rig.fetch->progress().has_value());
   }
+}
+
+TEST_CASE("blank values are no values of a gauge", "[app][pair_fetch]") {
+  // CO-OPS sends the times of a gauge that was out of order, without values.
+  Rig rig{[](const HttpRequest& r) {
+    if (not asks_for(r, "water_level")) {
+      return answer(r);
+    }
+    return mov::test::providers::json(
+        R"({"metadata":{"id":"8729840"},"data":[
+{"t":"2020-09-14 00:00","v":"","s":"","f":"1,1,1,1","q":"p"},
+{"t":"2020-09-14 00:06","v":"","s":"","f":"1,1,1,1","q":"p"}]})");
+  }};
+  rig.fetch->ask(rig.question());
+  REQUIRE(rig.ended());
+  CHECK(sent_with(rig.fake, hourly) > 0);
+  CHECK(rig.is<PairHere>());
+}
+
+TEST_CASE("a USGS site without the series that was asked for has none",
+          "[app][pair_fetch]") {
+  // Another one, or none at all.
+  const bool continuous = GENERATE(true, false);
+  CAPTURE(continuous);
+  Rig rig{[continuous](const HttpRequest& r) {
+    if (not continuous or
+        not r.url.toString().contains(QStringLiteral("data_type="))) {
+      return mov::test::providers::usgs_answer(r, continuous);
+    }
+    // Its gage height alone, which is above its own zero.
+    return mov::test::providers::json(
+        R"({"type":"FeatureCollection","features":[
+{"type":"Feature","id":"8a83eb3a3cbc4087b0c201cf07c0c76d","geometry":null,
+ "properties":{"id":"8a83eb3a3cbc4087b0c201cf07c0c76d","parameter_code":"00065",
+  "parameter_name":"Gage height","statistic_id":"00011","primary":"Primary",
+  "unit_of_measure":"ft","begin":"2007-10-01T05:00:00+00:00",
+  "end":"2026-10-15T09:50:00+00:00","sublocation_identifier":null,
+  "web_description":null}}],"numberReturned":1,"links":[]})");
+  }};
+  const PairQuestion above_navd88{
+      .choice =
+          {.first =
+               view::UsgsChoice{
+                   .station =
+                       mov::test::providers::station<mov::test::app::Usgs>(
+                           "USGS-01646500"),
+                   .series =
+                       view::UsgsPending{
+                           .wish =
+                               core::usgs::ByParameter{
+                                   .parameter =
+                                       core::usgs::ParameterCode::make("62620")
+                                           .value()}},
+                   .datum_by = view::DatumBy::follows_run}},
+      .series = {.gauge =
+                     view::CatalogRef<mov::test::app::Usgs>{
+                         .id = mov::test::providers::station<
+                             mov::test::app::Usgs>("USGS-01646500")},
+                 .series = core::Quantity::water_level},
+      .range = mov::test::providers::span(mov::test::app::test_now() - 24h,
+                                          mov::test::app::test_now())};
+  rig.fetch->ask(above_navd88);
+  REQUIRE(rig.ended());
+  CHECK(rig.is<HasNone>());
 }

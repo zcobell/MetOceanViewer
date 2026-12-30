@@ -5,15 +5,19 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <iterator>
 #include <optional>
 #include <ranges>
 #include <span>
+#include <utility>
 #include <variant>
 #include <vector>
 
 #include "mov/app/chart.hpp"
 #include "mov/app/chart_content.hpp"
 #include "mov/app/data_state.hpp"
+#include "mov/app/displayed.hpp"
+#include "mov/app/model_comparison.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/to_vector.hpp"
 #include "mov/view/coops_choice.hpp"
@@ -95,6 +99,58 @@ ContentPolicy content_policy(const std::optional<LastChart>& last,
       .state = {.viewport = same_range ? left.viewport : left.viewport.reset(),
                 .visible = kept_visibility(series, before, left.visible),
                 .keyed = same_range ? left.keyed : std::nullopt}};
+}
+
+std::optional<std::size_t> compared_series(const Arrival& arrival,
+                                           const Displayed& shown) {
+  const auto* const project = std::get_if<ProjectArrival>(&arrival);
+  if (project == nullptr or not is_of_run(*project)) {
+    return std::nullopt;
+  }
+  const std::vector<view::ShownSeries>& series = shown.series().series;
+  return comparison_subject(arrival, shown)
+      .and_then([&series](const ComparisonSubject& subject) {
+        const auto found = std::ranges::find(
+            series, subject.quantity, [](const view::ShownSeries& s) {
+              return s.series().meta().quantity();
+            });
+        return found != series.end() ? std::optional{static_cast<std::size_t>(
+                                           found - series.begin())}
+                                     : std::nullopt;
+      });
+}
+
+ChartContent composed(ChartParts parts) {
+  const std::span<const ChartSeries> own = parts.own.series();
+  std::vector<ChartSeries> series{own.begin(), own.end()};
+  std::optional<ChartColor> free;
+  if (parts.run) {
+    ChartSeries& compared = series[parts.run->series];
+    free = compared.color;
+    compared = in_look(std::move(compared), parts.run->look);
+  }
+  // Those that come with the station's own data are drawn in with them.
+  const bool own_was_there =
+      not parts.before.empty() and parts.before.front().debut == parts.debut;
+  const auto debut_of = [&](const ChartSeries& line) {
+    const auto was = std::ranges::find_if(
+        parts.before,
+        [&line](const ChartSeries& b) { return same_series(b, line); });
+    return was != parts.before.end() ? was->debut : std::optional{parts.late};
+  };
+  std::ranges::transform(
+      parts.lines, std::back_inserter(series), [&](ChartSeries& line) {
+        line.debut = own_was_there ? debut_of(line) : parts.debut;
+        if (free and line.series->role() == view::SeriesRole::other) {
+          line.color = *free;
+        }
+        return std::move(line);
+      });
+  // It covers the span that `own` covers.
+  return ChartContent::make({.series = std::move(series),
+                             .zone = parts.own.zone(),
+                             .span = parts.own.span()})
+      .value();
 }
 
 }  // namespace mov::app

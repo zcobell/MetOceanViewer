@@ -74,6 +74,7 @@ struct DetailsRig {
   [[nodiscard]] bool settle() {
     return mov::test::drive_until(
         [this] {
+          time.advance(0ms);  // what is asked in the next turn
           return details.kind() != mov::app::Details::Kind::Loading and
                  not details.refreshing();
         },

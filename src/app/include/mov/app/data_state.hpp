@@ -7,6 +7,7 @@
 #include <QtCore/QtTypes>
 #include <memory>
 #include <optional>
+#include <type_traits>
 #include <variant>
 
 #include "mov/app/displayed.hpp"
@@ -37,6 +38,25 @@ struct Loading {
 /// What a fetch that got no data ended in.
 using Unanswered =
     std::variant<Unlisted, NotOffered, Failed, Stalled, Cancelled>;
+
+/// What a fetch for newer data than those shown ended in, which are shown
+/// still. Of a Cancel the user knows.
+using WhyNotRefreshed = std::variant<Unlisted, NotOffered, Failed, Stalled>;
+
+/// `ended` as that; nullopt for any other state.
+template <class... States>
+[[nodiscard]] std::optional<WhyNotRefreshed> why_not_refreshed(
+    const std::variant<States...>& ended) {
+  return std::visit(
+      []<class S>(const S& state) -> std::optional<WhyNotRefreshed> {
+        if constexpr (std::is_constructible_v<WhyNotRefreshed, const S&>) {
+          return state;
+        } else {
+          return std::nullopt;
+        }
+      },
+      ended);
+}
 
 /// What a network answered, now or before the session was saved: the series, of
 /// which station, for which request, and when.

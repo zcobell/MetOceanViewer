@@ -43,9 +43,10 @@
 ///
 /// The partner of a run's station for a quantity is the first that exists of
 /// 1. what the user chose: "None", or a station that has the quantity;
-/// 2. the nearest station of a layer of observations that has the quantity;
+/// 2. the nearest station of a layer of observations that has a value of the
+///    quantity at the time that the run's station covers;
 /// 3. the nearest gauge whose catalog entry says that it has it, and has it at
-///    the time that the run's station covers, where the entry gives times;
+///    that time, where the entry gives times;
 /// 4. the nearest gauge that may have it.
 /// A run whose water level the user compares with the predicted tide has gauges
 /// that predict it as partners, whether they measure or not, and no others
@@ -313,7 +314,9 @@ struct Nearby {
   StationRef station;
   core::Length distance;
   /// By which step it can be the partner, never by `user`; or the days that it
-  /// covers, none of which is of the run: then it is none by the rule.
+  /// covers, where it has nothing of the quantity at the run's time: then it is
+  /// none by the rule. Days of the run can be among those of a file's station,
+  /// which measured nothing on them.
   std::variant<PairedBy, NotThen> as;
   /// The run's datum, where a gauge has the quantity on it at that time. Not
   /// told of a station of a file.
@@ -415,11 +418,19 @@ const RunStation& drawn_station(
     const ComparedWith& what, const core::TimeRange& range,
     const std::optional<core::coops::Datum>& picked);
 
-/// The datum of the first run beside `gauge` whose datum the gauge has in
-/// `range`: on it a CO-OPS station that is selected starts, with its own
-/// default product. nullopt beside no such run, and for any other station.
-[[nodiscard]] std::optional<core::coops::Datum> datum_beside(
-    const PairingInputs& inputs, const StationRef& gauge,
-    const core::TimeRange& range);
+/// No run beside a gauge leads it to a datum.
+struct NoDatumBeside {
+  friend constexpr bool operator==(NoDatumBeside, NoDatumBeside) = default;
+};
+/// The datum of the first run beside a gauge whose datum the gauge has.
+/// Undecided where none is known, but a run's station near the gauge has no
+/// pair yet and can turn out to have this one.
+using DatumBeside = std::variant<NoDatumBeside, Undecided, core::coops::Datum>;
+
+/// The datum in `range` on which a CO-OPS station that is selected starts, with
+/// its own default product. NoDatumBeside for any other station.
+[[nodiscard]] DatumBeside datum_beside(const PairingInputs& inputs,
+                                       const StationRef& gauge,
+                                       const core::TimeRange& range);
 
 }  // namespace mov::view

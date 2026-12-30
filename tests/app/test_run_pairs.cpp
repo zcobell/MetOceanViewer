@@ -15,6 +15,7 @@
 #include "mov/app/station_layers.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/time.hpp"
+#include "mov/core/units.hpp"
 #include "mov/view/layer_id.hpp"
 #include "mov/view/pairing.hpp"
 #include "mov/view/station_ref.hpp"
@@ -26,6 +27,8 @@ namespace {
 
 namespace core = mov::core;
 namespace view = mov::view;
+using mov::app::Against;
+using mov::app::PairChoices;
 using mov::app::RunPairs;
 using mov::test::app::add_run;
 using mov::test::app::Coops;
@@ -50,9 +53,7 @@ struct Rig {
 };
 
 [[nodiscard]] view::SeriesOfGauge pensacola_level() {
-  return {.gauge =
-              view::CatalogRef<Coops>{
-                  .id = mov::test::providers::station<Coops>("8729840")},
+  return {.gauge = mov::test::app::pensacola_gauge(),
           .series = core::Quantity::water_level};
 }
 
@@ -107,11 +108,11 @@ TEST_CASE("a run is compared with the tide until it is not",
           "[app][run_pairs]") {
   Rig rig;
   const view::LayerId run{7};
-  rig.pairs.compare_with_tide(run, true);
-  rig.pairs.compare_with_tide(run, true);
+  rig.pairs.compare_with(run, Against::predicted_tide);
+  rig.pairs.compare_with(run, Against::predicted_tide);
   CHECK(rig.changes == 1);
   CHECK(rig.pairs.inputs().against_tide == view::RunsAgainstTide{run});
-  rig.pairs.compare_with_tide(run, false);
+  rig.pairs.compare_with(run, Against::measured);
   CHECK(rig.changes == 2);
   CHECK(rig.pairs.inputs().against_tide.empty());
 }
@@ -119,8 +120,10 @@ TEST_CASE("a run is compared with the tide until it is not",
 TEST_CASE("what a gauge was found without is kept once, until forgotten",
           "[app][run_pairs]") {
   Rig rig;
-  rig.pairs.found_without(pensacola_level(), five_days());
-  rig.pairs.found_without(pensacola_level(), five_days());
+  const mov::app::HasNone none{.series = pensacola_level(),
+                               .range = five_days()};
+  rig.pairs.note_without(none);
+  rig.pairs.note_without(none);
   CHECK(rig.changes == 1);
   // In parentheses: Catch2 cannot print a TimeRange.
   CHECK((rig.pairs.inputs().without ==
@@ -128,4 +131,24 @@ TEST_CASE("what a gauge was found without is kept once, until forgotten",
   rig.pairs.forget_without();
   CHECK(rig.changes == 2);
   CHECK(rig.pairs.inputs().without.empty());
+}
+
+TEST_CASE("a session's choices take the place of all of the user's at once",
+          "[app][run_pairs]") {
+  Rig rig;
+  CHECK(rig.pairs.choices() == PairChoices{});
+  rig.pairs.compare_with(view::LayerId{3}, Against::predicted_tide);
+  rig.pairs.note_without({.series = pensacola_level(), .range = five_days()});
+  const PairChoices saved{
+      .tolerance = core::Length::in(250.0, core::LengthUnit::meter),
+      .manual = {{{.layer = view::LayerId{7}, .station = 0}, std::nullopt}},
+      .against_tide = {view::LayerId{7}}};
+  rig.changes = 0;
+  rig.pairs.replace_choices(saved);
+  CHECK(rig.changes == 1);
+  CHECK(rig.pairs.choices() == saved);
+  // The gauges may have data by now.
+  CHECK(rig.pairs.inputs().without.empty());
+  rig.pairs.replace_choices(saved);
+  CHECK(rig.changes == 1);
 }

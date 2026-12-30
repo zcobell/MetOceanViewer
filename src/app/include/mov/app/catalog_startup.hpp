@@ -3,17 +3,23 @@
 
 #pragma once
 
+#include <QFuture>
 #include <QFutureWatcher>
 #include <QObject>
 #include <array>
 #include <cstddef>
 #include <expected>
+#include <functional>
+#include <memory>
 #include <optional>
+#include <tuple>
 
 #include "mov/app/catalog_refresher.hpp"
 #include "mov/app/clock.hpp"
+#include "mov/app/provider_layer.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/app/usgs_key.hpp"
+#include "mov/core/type_list.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/io/error.hpp"
 #include "mov/io/station_catalog.hpp"
@@ -21,6 +27,17 @@
 #include "mov/view/network_table.hpp"
 
 namespace mov::app {
+
+/// How a network's layer is built: finishes with a value, as
+/// build_layer_on_pool does.
+template <io::CatalogProvider P>
+using LayerBuilder = std::function<QFuture<LayerBuild<P>>(
+    std::shared_ptr<const io::Catalog<P>>)>;
+using LayerBuilders =
+    core::apply_types<core::map_types<io::CatalogProviders, LayerBuilder>,
+                      std::tuple>;
+/// build_layer_on_pool of each network.
+[[nodiscard]] LayerBuilders layers_on_pool();
 
 /// What the startup needs of the services.
 struct CatalogStartupServices {
@@ -31,6 +48,8 @@ struct CatalogStartupServices {
   UsgsKeyStep usgs_key_step;
   /// Where a key the step finds goes, whenever it is found.
   UsgsKeySink on_usgs_key;
+  /// Another in a test of a build that fails.
+  LayerBuilders build_layers = layers_on_pool();
 };
 
 /// What loading a provider's catalog left behind (docs/gui-design.md §4.5),
@@ -119,6 +138,7 @@ class CatalogStartup : public QObject {
   CatalogRefresher* refresher_;
   UsgsKeyStep usgs_key_step_;
   UsgsKeySink on_usgs_key_;
+  LayerBuilders build_layers_;
   QFutureWatcher<void> key_step_;
   view::PerNetwork<std::optional<CatalogLoad>> loads_;
   std::size_t gate_pending_ = 0;

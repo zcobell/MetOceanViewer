@@ -55,6 +55,12 @@ inline void without_other_networks(mov::app::StationLayers& layers) {
   layers.set_unavailable<Ndbc>();
 }
 
+/// Pensacola's gauge, as what is asked of one names it.
+[[nodiscard]] inline view::GaugeRef pensacola_gauge() {
+  return view::CatalogRef<Coops>{
+      .id = mov::test::providers::station<Coops>("8729840")};
+}
+
 /// The first station of `run`.
 [[nodiscard]] inline view::StationRef station_of_run(view::LayerId run) {
   return view::ProjectStationRef{.layer = run, .station = 0};
@@ -114,6 +120,7 @@ struct RunRig : DetailsRig {
   [[nodiscard]] bool shows(std::size_t lines) {
     return mov::test::drive_until(
         [this, lines] {
+          time.advance(0ms);  // a gauge is asked in the next turn
           return details.kind() == mov::app::Details::Kind::Ready and
                  not details.refreshing() and series().size() == lines;
         },
@@ -125,7 +132,11 @@ struct RunRig : DetailsRig {
   /// Runs the loop until `note` is why no gauge is there.
   [[nodiscard]] bool notes(const QString& note) {
     return mov::test::drive_until(
-        [this, &note] { return details.comparisonNote() == note; }, 30s);
+        [this, &note] {
+          time.advance(0ms);
+          return details.comparisonNote() == note;
+        },
+        30s);
   }
 
   view::LayerId run =

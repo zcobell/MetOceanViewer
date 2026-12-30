@@ -4,6 +4,7 @@
 #include "mov/view/series_display.hpp"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -18,6 +19,7 @@
 #include <vector>
 
 #include "mov/core/datum.hpp"
+#include "mov/core/filter_map.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/series_ops.hpp"
 #include "mov/core/time.hpp"
@@ -72,9 +74,11 @@ const ShownSeries* find_role(std::span<const ShownSeries> series,
   return found == series.end() ? nullptr : &*found;
 }
 
-StatTile tile(TileKind kind, const ShownSeries& of, core::Extreme extreme) {
+/// `of` is the series at `place`.
+StatTile tile(TileKind kind, const ShownSeries& of, std::size_t place,
+              core::Extreme extreme) {
   return StatTile{.kind = kind,
-                  .swatch = of.color(),
+                  .series = place,
                   .value = extreme.value,
                   .unit = of.series().meta().unit(),
                   .notation = of.notation(),
@@ -85,7 +89,7 @@ StatTile tile(TileKind kind, const ShownSeries& of, core::Extreme extreme) {
 /// 0.12 m".
 [[nodiscard]] SeriesNote note_of_difference(const SeriesNote& observed,
                                             const SeriesNote& predicted) {
-  const auto both = [&](std::string SeriesNote::* part) {
+  const auto both = [&](std::string SeriesNote::*part) {
     std::string text;
     if (not(observed.*part).empty()) {
       text = "observed " + observed.*part;
@@ -100,27 +104,31 @@ StatTile tile(TileKind kind, const ShownSeries& of, core::Extreme extreme) {
           .stated = both(&SeriesNote::stated)};
 }
 
-/// Peak observed, peak predicted and largest residual, each when its
-/// series has a value.
-std::vector<StatTile> pair_tiles(const ShownSeries& observed,
-                                 const ShownSeries& predicted,
-                                 const ShownSeries* residual) {
-  std::vector<StatTile> tiles;
-  const auto add = [&tiles](TileKind kind, const ShownSeries& of) {
-    if (const auto peak = peak_of(of, std::nullopt)) {
-      tiles.push_back(tile(kind, of, *peak));
-    }
-  };
-  add(TileKind::peak_observed, observed);
-  add(TileKind::peak_predicted, predicted);
-  if (residual != nullptr) {
-    add(TileKind::largest_residual, *residual);
-  }
-  return tiles;
+/// Peak observed, peak predicted and largest residual of a pair's `series`,
+/// each when its series is there and has a value.
+std::vector<StatTile> pair_tiles(std::span<const ShownSeries> series) {
+  constexpr std::array kinds{
+      std::pair{SeriesRole::observed, TileKind::peak_observed},
+      std::pair{SeriesRole::predicted, TileKind::peak_predicted},
+      std::pair{SeriesRole::residual, TileKind::largest_residual}};
+  return core::filter_map(
+      kinds, [series](const auto& of) -> std::optional<StatTile> {
+        const auto found =
+            std::ranges::find(series, of.first, &ShownSeries::role);
+        if (found == series.end()) {
+          return std::nullopt;
+        }
+        const auto place = static_cast<std::size_t>(
+            std::ranges::distance(series.begin(), found));
+        return peak_of(*found, std::nullopt)
+            .transform([&](const core::Extreme& peak) {
+              return tile(of.second, *found, place, peak);
+            });
+      });
 }
 
-/// The series' highest, lowest and mean, when it has a value and is no
-/// direction (core::is_direction).
+/// The highest, lowest and mean of `series`, the first one, when it has a value
+/// and is no direction (core::is_direction).
 std::vector<StatTile> single_tiles(const ShownSeries& series) {
   if (core::is_direction(series.series().meta().quantity())) {
     return {};
@@ -129,10 +137,10 @@ std::vector<StatTile> single_tiles(const ShownSeries& series) {
   if (not stats) {
     return {};
   }
-  return {tile(TileKind::highest, series, stats->max),
-          tile(TileKind::lowest, series, stats->min),
+  return {tile(TileKind::highest, series, 0, stats->max),
+          tile(TileKind::lowest, series, 0, stats->min),
           StatTile{.kind = TileKind::mean,
-                   .swatch = series.color(),
+                   .series = 0,
                    .value = stats->mean,
                    .unit = series.series().meta().unit(),
                    .notation = series.notation(),
@@ -221,9 +229,6 @@ DisplayedSeries display_series(std::vector<SeriesInput> inputs,
   }
   auto residual = core::residual(core::ObsVsPred{
       .observed = observed->series(), .predicted = predicted->series()});
-  // Pointers into out.series: taken again after the push_back.
-  const std::ptrdiff_t observed_at = observed - out.series.data();
-  const std::ptrdiff_t predicted_at = predicted - out.series.data();
   if (residual) {
     out.series.push_back(ShownSeries::make(
         *std::move(residual), SeriesRole::residual, 0,
@@ -232,9 +237,7 @@ DisplayedSeries display_series(std::vector<SeriesInput> inputs,
   } else {
     out.residual_error = residual.error();
   }
-  out.tiles = pair_tiles(out.series[static_cast<std::size_t>(observed_at)],
-                         out.series[static_cast<std::size_t>(predicted_at)],
-                         find_role(out.series, SeriesRole::residual));
+  out.tiles = pair_tiles(out.series);
   return out;
 }
 

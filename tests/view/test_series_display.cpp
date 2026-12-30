@@ -138,8 +138,8 @@ TEST_CASE("a gauge: observed, predicted, the residual and the pair's tiles",
   CHECK(shown.tiles[0].kind == TileKind::peak_observed);
   CHECK(shown.tiles[0].value == 1.25);
   CHECK(shown.tiles[0].at == t0 + 6min);
-  CHECK(shown.tiles[0].swatch == view::SeriesColor{0});
-  CHECK(shown.tiles[2].swatch == view::SeriesColor{2});
+  CHECK(shown.tiles[0].series == 0);
+  CHECK(shown.tiles[2].series == 2);
   CHECK(shown.tiles[1].kind == TileKind::peak_predicted);
   CHECK(shown.tiles[1].value == 1.5);
   // Residuals 0, 0.25, Missing, -0.75: the largest is the negative one.
@@ -405,8 +405,12 @@ TEST_CASE("each series has its color; the others differ",
   CHECK(wind.series[0].color() == view::SeriesColor{3});
   CHECK(wind.series[1].color() == view::SeriesColor{4});
   CHECK(wind.series[2].color() == view::SeriesColor{5});
-  CHECK(wind.tiles.front().swatch == view::SeriesColor{3});
+  CHECK(wind.tiles.front().series == 0);
 
+  STATIC_REQUIRE(view::is_measured(SeriesRole::observed));
+  STATIC_REQUIRE(view::is_measured(SeriesRole::other));
+  STATIC_REQUIRE_FALSE(view::is_measured(SeriesRole::predicted));
+  STATIC_REQUIRE_FALSE(view::is_measured(SeriesRole::model));
   STATIC_REQUIRE(view::series_color(SeriesRole::observed, 5) ==
                  view::SeriesColor{0});
   STATIC_REQUIRE(view::series_color(SeriesRole::predicted, 0) ==

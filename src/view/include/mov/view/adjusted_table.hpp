@@ -94,6 +94,11 @@ class AdjustedTable {
   /// value.
   [[nodiscard]] bool has_value(core::StationIndex station,
                                const AdjustedSeries& series) const;
+  /// Whether it has one in `within`. The times are looked at first: of a
+  /// station of another time no value is read.
+  [[nodiscard]] bool has_value(core::StationIndex station,
+                               const AdjustedSeries& series,
+                               const core::TimeRange& within) const;
   /// From the station's first time to its last, which is in the range; nullopt
   /// without a time.
   [[nodiscard]] std::optional<core::TimeRange> times(
@@ -116,6 +121,10 @@ class AdjustedTable {
   [[nodiscard]] static Made make(
       std::shared_ptr<const core::StationTable> table,
       const core::SeriesSettings& settings);
+
+  [[nodiscard]] bool has_value(core::StationIndex station,
+                               const AdjustedSeries& series,
+                               const core::SampleSpan& samples) const;
 
   core::Shared<Made> made_;
 };

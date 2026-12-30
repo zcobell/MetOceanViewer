@@ -46,7 +46,9 @@ struct StatText {
   QString value;
   /// When it was measured, in the display zone (time_text); empty for the mean.
   QString when;
-  /// The color of the series it is of.
+  /// The series it is of, by its place in DisplayedSeries::series, and that
+  /// one's color.
+  std::size_t series = 0;
   ChartColor color;
   friend bool operator==(const StatText&, const StatText&) = default;
 };
@@ -145,9 +147,10 @@ using SeriesSource =
 /// column, whichever is shown.
 [[nodiscard]] std::vector<view::SeriesInput> all_inputs(const RawSeries& raw);
 
-/// Whether `answer` has a sample of `quantity`, a Missing one too.
-[[nodiscard]] bool has_series(const AnswerSource& answer,
-                              const core::QuantityId& quantity);
+/// Whether `answer` has a value of `quantity`: a gauge that was out of order
+/// sends its times without one.
+[[nodiscard]] bool has_value_of(const AnswerSource& answer,
+                                const core::QuantityId& quantity);
 
 /// What a fetch's display depends on besides its series: the unit system
 /// and zone, and the NDBC column chosen, which the query holds with the

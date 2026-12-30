@@ -21,6 +21,7 @@
 #include <ranges>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "mov/app/displayed.hpp"
 #include "mov/app/project_layer.hpp"
@@ -170,6 +171,43 @@ struct RunPlace {
       {core::to_vector(hours |
                        std::views::transform([start](std::int64_t hour) {
                          return start + (hour * 1h);
+                       }))},
+      {{.station = {.id = core::StationKey::make(place.name).value(),
+                    .name = core::StationText::make(place.name).value(),
+                    .location = core::Location::make(
+                                    {.lat = place.lat, .lon = place.lon})
+                                    .value(),
+                    .native = std::nullopt,
+                    .source = std::nullopt},
+        .axis = 0}});
+  REQUIRE(table);
+  return std::make_shared<const core::StationTable>(*std::move(table));
+}
+
+/// A run of `series` at `place`, hourly over `range`. Each series is one
+/// higher than the one before it.
+[[nodiscard]] inline std::shared_ptr<const core::StationTable> run_of(
+    const std::vector<core::SeriesMeta>& series, const RunPlace& place,
+    const core::TimeRange& range) {
+  using namespace std::chrono_literals;
+  const auto hours = std::views::iota(std::int64_t{0},
+                                      ((range.end() - range.begin()) / 1h) + 1);
+  std::vector<core::Variable> columns;
+  std::ranges::transform(
+      series, std::back_inserter(columns), [&](const core::SeriesMeta& meta) {
+        const auto place_of = static_cast<double>(columns.size());
+        return core::Variable{
+            .meta = meta,
+            .per_station = {core::to_vector(
+                hours | std::views::transform([place_of](std::int64_t hour) {
+                  return core::finite_or_missing(
+                      1.0 + place_of + (0.1 * static_cast<double>(hour % 6)));
+                }))}};
+      });
+  auto table = core::StationTable::make(
+      std::move(columns),
+      {core::to_vector(hours | std::views::transform([&](std::int64_t hour) {
+                         return range.begin() + (hour * 1h);
                        }))},
       {{.station = {.id = core::StationKey::make(place.name).value(),
                     .name = core::StationText::make(place.name).value(),

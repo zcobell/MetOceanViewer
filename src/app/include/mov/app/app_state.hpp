@@ -267,8 +267,7 @@ class AppState : public QObject {
             .answers = &saved_answers_};
   }
 
-  /// What a run is compared by.
-  [[nodiscard]] ModelComparison::Sources compared() noexcept {
+  [[nodiscard]] ModelComparison::Sources comparison_sources() noexcept {
     return {.pairs = run_pairs_,
             .layers = project_layers_,
             .query = query_,
@@ -278,7 +277,9 @@ class AppState : public QObject {
   /// The connections between the parts, once all stand.
   void connect_parts(const AppStateServices& services);
 
-  // Declared before what refers to them: destroyed after.
+  // Declared before what refers to them: destroyed after. And run_pairs_ before
+  // whoever reads its inputs() when a layer or a catalog changes: the slots of
+  // one signal run in the order they were connected.
   Appearance appearance_;
   NotificationListModel notifications_;
   StationLayers station_layers_;

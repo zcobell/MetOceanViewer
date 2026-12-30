@@ -142,10 +142,9 @@ QVariant StatListModel::data(const QModelIndex& index, int role) const {
     case WhenRole:
       return tile.when;
     case ColorRole:
-      return QVariant::fromValue(recolored_ and tile.color ==
-                                                    ChartColor{recolored_->from}
-                                     ? recolored_->to
-                                     : tile.color);
+      return QVariant::fromValue(
+          recolored_ and recolored_->series == tile.series ? recolored_->to
+                                                           : tile.color);
     default:
       return {};
   }

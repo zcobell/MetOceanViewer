@@ -102,7 +102,7 @@ core::StationKey apart_from(std::span<const ExportStation> taken,
 
 }  // namespace
 
-std::vector<ExportStation> stations_of(const StationSnapshot& chart) {
+std::vector<ExportStation> stations_of(const DetailsSnapshot& chart) {
   std::vector<ExportStation> stations;
   // A loop: distinct in the chart's order, which no algorithm keeps.
   for (const ChartedSeries& s : chart.series) {
@@ -163,7 +163,7 @@ struct Wanted {
 using Window = std::optional<core::TimeRange>;
 
 /// All that `chart` spans.
-Extent whole(const StationSnapshot& /*chart*/) { return EverySample{}; }
+Extent whole(const DetailsSnapshot& /*chart*/) { return EverySample{}; }
 Extent whole(const CompareSnapshot& chart) {
   return chart.span ? Extent{*chart.span} : EverySample{};
 }
@@ -178,7 +178,7 @@ Samples samples_of(const DataExport& request, const Snapshot& chart) {
 }
 
 /// The samples that give a series its place in an image of `chart`.
-std::optional<Samples> drawn_samples(const StationSnapshot& /*chart*/) {
+std::optional<Samples> drawn_samples(const DetailsSnapshot& /*chart*/) {
   return std::nullopt;
 }
 std::optional<Samples> drawn_samples(const CompareSnapshot& chart) {
@@ -261,7 +261,7 @@ std::vector<SharedSeries> with_samples(std::vector<SharedSeries> series,
   return series;
 }
 
-Selection select(const StationSnapshot& chart, const Wanted& wanted) {
+Selection select(const DetailsSnapshot& chart, const Wanted& wanted) {
   const auto is_asked = [&wanted](const ChartedSeries& s) {
     return s.shown or wanted.series == SeriesChoice::all;
   };
@@ -381,7 +381,7 @@ Selection select(const CompareSnapshot& chart, const Wanted& wanted) {
 }
 
 /// What a chart calls it when all of it is hidden.
-constexpr NothingReason hidden_in(const StationSnapshot& /*chart*/) {
+constexpr NothingReason hidden_in(const DetailsSnapshot& /*chart*/) {
   return NothingReason::all_hidden;
 }
 constexpr NothingReason hidden_in(const CompareSnapshot& /*chart*/) {
@@ -779,6 +779,9 @@ std::string name_alone(const ShownSeries& shown) {
 /// The series of `contributors` that the user shifted, or stated something of.
 std::vector<AlteredSeries> altered_of(
     std::span<const Contributor> contributors) {
+  const AlteredOf in_details = contributors.size() > 1
+                                   ? AlteredOf{OneOfSeveral{}}
+                                   : AlteredOf{OnlyStation{}};
   std::vector<AlteredSeries> altered;
   // A loop: a station's series each, some of them left out.
   for (const Contributor& c : contributors) {
@@ -787,12 +790,10 @@ std::vector<AlteredSeries> altered_of(
           return not s->note().empty();
         }),
         std::back_inserter(altered), [&](const SharedSeries& s) {
-          return AlteredSeries{
-              .slot = c.slot,
-              .station = c.station.named(),
-              .one_of_several = not c.slot and contributors.size() > 1,
-              .series = name_alone(*s),
-              .note = s->note()};
+          return AlteredSeries{.of = c.slot ? AlteredOf{*c.slot} : in_details,
+                               .station = c.station.named(),
+                               .series = name_alone(*s),
+                               .note = s->note()};
         });
   }
   return altered;

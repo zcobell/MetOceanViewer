@@ -180,7 +180,7 @@ class Meeting {
 };
 
 /// station_snapshot of a chart that has one.
-[[nodiscard]] view::StationSnapshot snapshot_of(
+[[nodiscard]] view::DetailsSnapshot snapshot_of(
     const Chart& chart, const app::StationSources& stations) {
   auto snapshot = station_snapshot(chart, stations);
   REQUIRE(snapshot.has_value());

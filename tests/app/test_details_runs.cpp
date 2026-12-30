@@ -5,6 +5,7 @@
 // runs.
 
 #include <QObject>
+#include <QRegularExpression>
 #include <QString>
 #include <QStringList>
 #include <algorithm>
@@ -29,10 +30,16 @@
 #include "mov/app/layer_key.hpp"
 #include "mov/app/model_comparison.hpp"
 #include "mov/app/query.hpp"
+#include "mov/app/run_pairs.hpp"
 #include "mov/app/series_list_model.hpp"
+#include "mov/core/datum.hpp"
+#include "mov/core/meta.hpp"
+#include "mov/core/quantity.hpp"
 #include "mov/core/unit_system.hpp"
 #include "mov/core/units.hpp"
 #include "mov/providers/network.hpp"
+#include "mov/test/catalogs.hpp"
+#include "mov/test/global_pool.hpp"
 #include "mov/test/must.hpp"
 #include "mov/test/providers/fake_transport.hpp"
 #include "mov/test/providers/station_answers.hpp"
@@ -42,6 +49,7 @@
 #include "mov/view/layer_color.hpp"
 #include "mov/view/layer_id.hpp"
 #include "mov/view/line_style.hpp"
+#include "mov/view/pairing.hpp"
 #include "mov/view/query_state.hpp"
 #include "mov/view/series_display.hpp"
 #include "mov/view/settings.hpp"
@@ -107,7 +115,118 @@ void show_gauge(RunRig& rig, std::size_t runs) {
   REQUIRE(rig.shows(3 + runs));
 }
 
+[[nodiscard]] core::SeriesMeta water_level_above_navd88() {
+  return core::SeriesMeta::make({.quantity = core::Quantity::water_level,
+                                 .unit = core::LengthUnit::meter})
+      .assume_datum(core::VerticalDatum::navd88)
+      .value();
+}
+
+/// Adds the user's own gauge at the runs' station, which measured on the last
+/// day alone; its id.
+view::LayerId add_file_of_another_time(mov::test::app::DetailsRig& rig) {
+  return mov::test::app::add_table(
+      rig.projects,
+      mov::test::app::run_of(
+          {water_level_above_navd88()}, {.name = "Own gauge"},
+          mov::test::providers::span(mov::test::app::test_now() - 24h,
+                                     mov::test::app::test_now())),
+      QStringLiteral("Observed"));
+}
+
+/// NDBC's recorded buoy as 42001, which has no wave sensor, and as 42002.
+[[nodiscard]] FakeResponse two_buoys(const HttpRequest& r) {
+  FakeResponse response = mov::test::providers::any_buoy(r);
+  auto* const file =
+      std::get_if<mov::test::providers::FakeAnswer>(&response.what);
+  if (file == nullptr or file->status != 200 or
+      not r.url.toString().contains(QStringLiteral("42001"))) {
+    return response;
+  }
+  // The fourth column after the five of the time.
+  static const QRegularExpression waves{
+      QStringLiteral("^((?:[^ #\\n]+ +){8})[0-9.]+"),
+      QRegularExpression::MultilineOption};
+  file->body = QString::fromLatin1(file->body)
+                   .replace(waves, QStringLiteral("\\1MM"))
+                   .toLatin1();
+  return response;
+}
+
 }  // namespace
+
+TEST_CASE("a buoy that measured no waves is passed over for the next one",
+          "[app][details][runs]") {
+  mov::test::app::DetailsRig rig{two_buoys, false};
+  rig.layers.set_unavailable<mov::test::app::Coops>();
+  rig.layers.set_unavailable<mov::test::app::Usgs>();
+  rig.layers.install<mov::test::app::Ndbc>(
+      mov::test::app::layer_of<mov::test::app::Ndbc>(
+          mov::test::app::catalog_of<mov::test::app::Ndbc>(
+              mov::test::catalog_text("ndbc", R"(
+{"id":"42001","name":"Near","lon":-90,"lat":26,"ndbc":{"platform_type":"buoy"}},
+{"id":"42002","name":"Next","lon":-90,"lat":26.0003,"ndbc":{"platform_type":"buoy"}})"))));
+  const view::LayerId waves = add_run(
+      rig.projects,
+      mov::test::app::run_of(
+          {core::SeriesMeta::make({.quantity = core::Quantity::wave_height,
+                                   .unit = core::LengthUnit::meter})},
+          {.name = "Mooring", .lat = 26.0, .lon = -90.0},
+          mov::test::providers::span(mov::test::app::test_now() - 24h,
+                                     mov::test::app::test_now())),
+      QStringLiteral("Waves"));
+  rig.select(station_of_run(waves));
+  REQUIRE(mov::test::drive_until(
+      [&rig] {
+        rig.time.advance(0ms);
+        return rig.details.kind() == Details::Kind::Ready and
+               not rig.details.refreshing() and
+               rig.details.chart()->content().series().size() == 2;
+      },
+      30s));
+  CHECK(rig.details.chart()->content().series()[1].owner ==
+        mov::test::app::ref<mov::test::app::Ndbc>("42002"));
+  CHECK(rig.details.comparisonNote().isEmpty());
+}
+
+TEST_CASE("of a run with many series the compared one stands for it",
+          "[app][details][runs]") {
+  RunRig rig;
+  const auto speed = [](core::Quantity quantity) {
+    return core::SeriesMeta::make(
+        {.quantity = quantity, .unit = core::SpeedUnit::meter_per_second});
+  };
+  // More than there are colors: the fifth has the first one's.
+  const view::LayerId run = add_run(
+      rig.projects,
+      mov::test::app::run_of(
+          {speed(core::Quantity::current_u), speed(core::Quantity::current_v),
+           speed(core::Quantity::wind_u), speed(core::Quantity::wind_v),
+           water_level_above_navd88()},
+          {}, mov::test::app::five_days()),
+      QStringLiteral("Many series"));
+  rig.projects.remove(0);  // the first run, "Fine mesh"
+  rig.select(station_of_run(run));
+  REQUIRE(mov::test::drive_until(
+      [&rig] {
+        rig.time.advance(0ms);
+        return rig.details.kind() == Details::Kind::Ready and
+               not rig.details.refreshing() and
+               std::ranges::contains(labels(rig), QStringLiteral("Observed"));
+      },
+      30s));
+  const ChartColor of_layer{stations_of(*rig.projects.find(run))->set().color};
+  const auto series = rig.series();
+  CHECK(series[4].label == QStringLiteral("Many series"));
+  CHECK(series[4].color == of_layer);
+  CHECK(series[0].label != QStringLiteral("Many series"));
+  CHECK(series[0].color != of_layer);
+  // The tiles are the first series'.
+  const mov::app::StatListModel& tiles = *rig.details.stats();
+  REQUIRE(tiles.rowCount({}) > 0);
+  CHECK(tiles.data(tiles.index(0), mov::app::StatListModel::ColorRole)
+            .value<ChartColor>() == series[0].color);
+}
 
 TEST_CASE("a run's station is shown beside its gauge", "[app][details][runs]") {
   RunRig rig;
@@ -134,10 +253,12 @@ TEST_CASE("a run's station is shown beside its gauge", "[app][details][runs]") {
   CHECK(rig.details.series()->rowCount({}) == 4);
   CHECK(rig.details.comparisonNote().isEmpty());
   CHECK(rig.details.fetchAge() ==
-        QStringLiteral("From Fine mesh · gauge updated just now"));
+        QStringLiteral(
+            "From Fine mesh · Pensacola (NOAA CO-OPS) updated just now"));
   rig.time.advance(3min);
   CHECK(rig.details.fetchAge() ==
-        QStringLiteral("From Fine mesh · gauge updated 3 min ago"));
+        QStringLiteral(
+            "From Fine mesh · Pensacola (NOAA CO-OPS) updated 3 min ago"));
 
   // Its tiles have its color, too.
   const mov::app::StatListModel& tiles = *rig.details.stats();
@@ -215,6 +336,23 @@ TEST_CASE("the run is there before its gauge", "[app][details][runs]") {
   }
 }
 
+TEST_CASE("an own file without the run's time leaves the pair to the gauge",
+          "[app][details][runs]") {
+  RunRig rig;
+  const view::LayerId own = add_file_of_another_time(rig);
+  rig.select(station_of_run(rig.run));
+  REQUIRE(rig.shows(4));
+  CHECK(rig.series()[1].owner == pensacola());
+  CHECK(rig.details.comparisonNote().isEmpty());
+
+  // Moved to the run's time it is the partner again.
+  mov::test::app::shift(
+      rig.projects, own, 0.0,
+      mov::test::app::five_days().begin() - (mov::test::app::test_now() - 24h));
+  REQUIRE(rig.shows(2));
+  CHECK(rig.series()[1].owner == station_of_run(own));
+}
+
 TEST_CASE("why no gauge is beside a run", "[app][details][runs]") {
   SECTION("a catalog that is still to come may have it") {
     mov::test::app::DetailsRig rig{answer, false};
@@ -259,6 +397,57 @@ TEST_CASE("why no gauge is beside a run", "[app][details][runs]") {
     REQUIRE(rig.shows(4));
     CHECK(rig.details.comparisonNote().isEmpty());
   }
+  SECTION("it only predicts then: a refresh asks it again") {
+    RunRig rig{[](const HttpRequest& r) {
+      return mov::test::app::asks_for(r, "predictions") ? answer(r) : no_data();
+    }};
+    rig.select(station_of_run(rig.run));
+    const QString none =
+        QStringLiteral("Pensacola has no data for the run's time.");
+    REQUIRE(rig.notes(none));
+    const std::size_t sent = rig.sent();
+    CHECK(rig.details.refreshNote().isEmpty());
+    rig.details.refresh();
+    CHECK(rig.details.refreshing());
+    REQUIRE(rig.settle());
+    REQUIRE(rig.notes(none));
+    CHECK(rig.sent() >= sent + 2);  // the six-minute values, then the hourly
+  }
+  SECTION("it had no data, and another session is opened") {
+    bool none = true;
+    RunRig rig{
+        [&none](const HttpRequest& r) { return none ? no_data() : answer(r); }};
+    rig.select(station_of_run(rig.run));
+    REQUIRE(
+        rig.notes(QStringLiteral("Pensacola has no data for the run's time.")));
+    none = false;
+    rig.saved.replace({});
+    REQUIRE(rig.shows(4));
+  }
+  SECTION("the station that the user chose has data of another time") {
+    RunRig rig;
+    const view::LayerId own = add_file_of_another_time(rig);
+    rig.pairs.replace_choices(
+        {.manual = {{{.layer = rig.run, .station = 0}, station_of_run(own)}}});
+    rig.select(station_of_run(rig.run));
+    REQUIRE(rig.notes(
+        QStringLiteral("The data of Own gauge are of another time.")));
+    CHECK(rig.series().size() == 1);
+    CHECK(rig.sent() == 0);
+  }
+  SECTION("the user's own file has data of another time, and nobody is left") {
+    mov::test::app::DetailsRig rig{answer, false};
+    rig.layers.set_unavailable<mov::test::app::Coops>();
+    mov::test::app::without_other_networks(rig.layers);
+    const view::LayerId run =
+        add_run(rig.projects, run_of_five_days(), QStringLiteral("Run"));
+    static_cast<void>(add_file_of_another_time(rig));
+    rig.select(station_of_run(run));
+    REQUIRE(rig.settle());
+    CHECK(rig.details.comparisonNote() ==
+          QStringLiteral("The data of Own gauge are of another time."));
+    CHECK(rig.sent() == 0);
+  }
   SECTION("its request failed, until a refresh") {
     bool refuse = true;
     RunRig rig{[&refuse](const HttpRequest& r) {
@@ -267,6 +456,7 @@ TEST_CASE("why no gauge is beside a run", "[app][details][runs]") {
     rig.select(station_of_run(rig.run));
     REQUIRE(mov::test::drive_until(
         [&rig] {
+          rig.time.advance(0ms);
           return rig.details.comparisonNote().startsWith(
               QStringLiteral("Pensacola: "));
         },
@@ -301,7 +491,8 @@ TEST_CASE("a refresh of a run's station fetches its gauge again",
     REQUIRE(rig.settle());
     CHECK(rig.sent() > sent);
     CHECK(rig.details.fetchAge() ==
-          QStringLiteral("From Fine mesh · gauge updated just now"));
+          QStringLiteral(
+              "From Fine mesh · Pensacola (NOAA CO-OPS) updated just now"));
     CHECK(rig.details.notRefreshed().isEmpty());
   }
   SECTION("and says why it is not") {
@@ -310,7 +501,8 @@ TEST_CASE("a refresh of a run's station fetches its gauge again",
     REQUIRE(rig.settle());
     CHECK_FALSE(rig.details.notRefreshed().isEmpty());
     CHECK(rig.details.fetchAge() ==
-          QStringLiteral("From Fine mesh · gauge updated 5 min ago"));
+          QStringLiteral(
+              "From Fine mesh · Pensacola (NOAA CO-OPS) updated 5 min ago"));
     CHECK(rig.series().size() == 4);
   }
 }
@@ -376,6 +568,20 @@ TEST_CASE("a chart has the runs of six layers at most",
     rig.select(station_of_run(rig.run));
     REQUIRE(rig.shows(3 + ModelComparison::max_runs));
     CHECK(labels(rig).front() == QStringLiteral("Fine mesh"));
+    // A table of them has room for all: the gauge, then the seven others.
+    const std::vector<mov::app::Beside>& beside = rig.comparison.beside();
+    REQUIRE(beside.size() == 8);
+    CHECK(std::holds_alternative<mov::app::NetworkGauge>(beside.front().who));
+    const auto* const last = std::get_if<mov::app::RunLine>(&beside.back().who);
+    REQUIRE(last != nullptr);
+    CHECK(last->against ==
+          view::ComparedWith{core::QuantityId{core::Quantity::water_level}});
+    CHECK(last->distance < core::Length::in(1.0, core::LengthUnit::meter));
+    CHECK(mov::test::drive_until(
+        [&beside] {
+          return std::ranges::all_of(beside, &mov::app::Beside::landed);
+        },
+        30s));
   }
 }
 
@@ -426,6 +632,147 @@ TEST_CASE("new units come to every line in one turn", "[app][details][runs]") {
   }
 }
 
+TEST_CASE("whatever is made first, a chart has one unit",
+          "[app][details][runs]") {
+  mov::test::GlobalPool pool{1};
+  RunRig rig;
+  const view::LayerId coarse = add_run(rig.projects, run_of_five_days(2.0, 0.2),
+                                       QStringLiteral("Coarse mesh"));
+  rig.select(station_of_run(rig.run));
+  REQUIRE(rig.shows(5));
+  // From here on the pool makes one thing after the other, once it is let go.
+  pool.hold(1);
+  REQUIRE(mov::test::drive_until([&] { return pool.holding() == 1; }, 30s));
+  int contents = 0;
+  int mixed = 0;
+  QObject::connect(rig.details.chart(), &mov::app::Chart::contentChanged,
+                   rig.details.chart(), [&] {
+                     const auto now = units(rig);
+                     ++contents;
+                     mixed += std::ranges::adjacent_find(
+                                  now, std::ranges::not_equal_to{}) != now.end()
+                                  ? 1
+                                  : 0;
+                   });
+  const auto set = [&rig](core::UnitSystem system) {
+    rig.settings.update([system](view::UserSettings& s) {
+      s.preferences.display.units = system;
+    });
+  };
+  const auto shown_in = [&rig](core::LengthUnit unit) {
+    return mov::test::drive_until(
+        [&rig, unit] { return units(rig).front() == core::Unit{unit}; }, 30s);
+  };
+
+  SECTION("the lines beside it") {
+    set(core::UnitSystem::english);
+    pool.release();
+    REQUIRE(shown_in(core::LengthUnit::foot));
+    CHECK(contents == 1);
+  }
+  SECTION("the station's own, which waits for the lines") {
+    set(core::UnitSystem::english);
+    // Another line's series now come after them.
+    mov::test::app::shift(rig.projects, coarse, 0.1);
+    pool.release();
+    REQUIRE(shown_in(core::LengthUnit::foot));
+    CHECK(contents == 1);
+  }
+  SECTION("series of units that nobody wants any more") {
+    set(core::UnitSystem::english);
+    set(core::UnitSystem::metric);
+    set(core::UnitSystem::english);
+    pool.release();
+    REQUIRE(shown_in(core::LengthUnit::foot));
+  }
+  REQUIRE(rig.shows(5));
+  CHECK(mixed == 0);
+}
+
+TEST_CASE("a line that is made after another station was selected is dropped",
+          "[app][details][runs]") {
+  mov::test::GlobalPool pool{1};
+  RunRig rig;
+  static_cast<void>(add_run(rig.projects, run_of_five_days(2.0, 0.2),
+                            QStringLiteral("Coarse mesh")));
+  const view::LayerId other = add_run(
+      rig.projects, mov::test::app::prediction_table(), QStringLiteral("Tide"));
+  rig.select(station_of_run(rig.run));
+  REQUIRE(rig.shows(5));
+  pool.hold(1);
+  REQUIRE(mov::test::drive_until([&] { return pool.holding() == 1; }, 30s));
+  rig.settings.update([](view::UserSettings& s) {
+    s.preferences.display.units = core::UnitSystem::english;
+  });
+  rig.select(station_of_run(other));
+  pool.release();
+  REQUIRE(rig.shows(1));
+  // Nor does one come later.
+  CHECK_FALSE(mov::test::drive_until(
+      [&rig] { return rig.series().size() != 1; }, 200ms));
+  CHECK(rig.series().front().owner == station_of_run(other));
+}
+
+TEST_CASE(
+    "the gauge of two runs is on the first one's datum, whichever is selected",
+    "[app][details][runs]") {
+  RunRig rig;
+  const view::LayerId on_mllw = add_run(
+      rig.projects,
+      mov::test::app::run_of(
+          {core::SeriesMeta::make({.quantity = core::Quantity::water_level,
+                                   .unit = core::LengthUnit::meter})
+               .assume_datum(core::VerticalDatum::mllw)
+               .value()},
+          {}, mov::test::app::five_days()),
+      QStringLiteral("On MLLW"));
+  const auto datum_of = [&rig](std::size_t line) {
+    return rig.series()[line].series->series().meta().datum();
+  };
+  rig.select(station_of_run(on_mllw));
+  REQUIRE(rig.shows(5));
+  CHECK(labels(rig).back() == QStringLiteral("Fine mesh"));
+  CHECK(sent_with(rig.fake, QStringLiteral("datum=NAVD")) > 0);
+  CHECK(sent_with(rig.fake, QStringLiteral("datum=MLLW")) == 0);
+  // Nothing is moved from one datum to another in silence.
+  CHECK(datum_of(0) == core::VerticalDatum::mllw);
+  CHECK(datum_of(1) == core::VerticalDatum::navd88);
+  CHECK(datum_of(4) == core::VerticalDatum::navd88);
+
+  SECTION("the other run asks for nothing more") {
+    const auto sent = rig.sent();
+    rig.select(station_of_run(rig.run));
+    REQUIRE(rig.shows(5));
+    CHECK(labels(rig).back() == QStringLiteral("On MLLW"));
+    CHECK(datum_of(1) == core::VerticalDatum::navd88);
+    CHECK(rig.sent() == sent);
+  }
+  SECTION("without the first it is on the second's") {
+    rig.projects.remove(0);
+    REQUIRE(rig.shows(4));
+    CHECK(sent_with(rig.fake, QStringLiteral("datum=MLLW")) > 0);
+    CHECK(datum_of(1) == core::VerticalDatum::mllw);
+  }
+}
+
+TEST_CASE("a run is compared with the predicted tide alone",
+          "[app][details][runs]") {
+  RunRig rig;
+  rig.pairs.compare_with(rig.run, mov::app::Against::predicted_tide);
+  rig.select(station_of_run(rig.run));
+  REQUIRE(rig.shows(2));
+  CHECK(labels(rig) ==
+        std::vector{QStringLiteral("Fine mesh"), QStringLiteral("Predicted")});
+  CHECK(sent_with(rig.fake, QStringLiteral("product=predictions")) > 0);
+  CHECK(sent_with(rig.fake, QStringLiteral("product=water_level")) == 0);
+  CHECK(rig.details.comparisonNote().isEmpty());
+
+  SECTION("until it is not") {
+    rig.pairs.compare_with(rig.run, mov::app::Against::measured);
+    REQUIRE(rig.shows(4));
+  }
+}
+
 TEST_CASE("a run that the user moves takes its gauge along",
           "[app][details][runs]") {
   RunRig rig;
@@ -433,6 +780,7 @@ TEST_CASE("a run that the user moves takes its gauge along",
   mov::test::app::shift(rig.projects, rig.run, 0.5, 24h * 7);
   REQUIRE(mov::test::drive_until(
       [&rig] {
+        rig.time.advance(0ms);
         return sent_with(rig.fake, QStringLiteral("begin_date=20200921")) > 0;
       },
       30s));

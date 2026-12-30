@@ -654,35 +654,49 @@ the measure is Observed again.
 
 **As built (P10).** In `app`; the chart of a run's station and its gauge, and of a gauge and its runs:
 - `RunPairs` makes the `PairingInputs` of the layers and the networks' gauges, and says `changed` only
-  when they differ. It holds what the user or a gauge's answer adds: `compare_with_tide` (for P11) and
-  `found_without`. The pairs that the user makes (`PairingInputs::manual`) come to it with P11.
+  when they differ. It holds what the user or a gauge's answer adds: `compare_with` (for P11) and
+  `note_without`. The pairs that the user makes (`PairingInputs::manual`) come to it with P11.
 - `StationLayers::set_unavailable` is called where a network's catalog could not be read, so a pair
   does not wait for it.
-- `PairFetch` has the one fetch of the gauge. It asks the session's answers, then `first`, then
-  `if_none`; `HasNone` is only after "no data" to each. While newer data are asked for, the series
-  shown stay, unless they are of another time than a request that failed.
+- `PairFetch` has the one fetch of the gauge. It asks the session's answers at once, and the network
+  from the next turn on: `first`, then `if_none`. `HasNone` is only after "no data" to each, where a
+  series without a value counts as none, and so does a USGS site that lacks the series asked for. While
+  newer data are asked for, the series shown stay. Those of a run's time before it was moved stand in
+  (`StandsIn`) until the new ones come.
 - `ModelComparison` works out what stands beside the station that Details shows: the gauge and the other
-  runs at it, or the runs beside a gauge, six runs at most. It has the series made on the pool and
-  gives them as lines. `settling` says that a line is still in the units or the time before.
-- `Details` composes the chart: its own series, then those lines, with the window, what is hidden, and
-  the drawing-in of each kept. New units come to all lines in one turn. A line without a value in the
-  chart's span is left out. A name, a color or a line style is drawn again and nothing is fetched.
+  runs at it, or the runs beside a gauge. `beside()` has all of them; `lines()` draws six runs at most,
+  and has none while a line is still in the units or the time before. `gauge()` says in one closed value
+  why there is no gauge's line, or that there is one (`GaugeStatus`).
+- `Details` composes the chart (`composed`): its own series, then those lines, with the window, what is
+  hidden, and the drawing-in of each kept. New units come to all lines in one turn. A line without a
+  value in the chart's span is left out. A name, a color or a line style is drawn again and nothing is
+  fetched.
 - A run's line has its layer's color, name and style, whichever station is selected (`ChartColor` has a
   `view::LayerColor` for it), and its tiles that color. The gauge's lines keep the series colors.
 - The title, the tiles, the count in the footer and what Compare takes over are the selected
-  station's. For a run's station the footer has the age of the gauge's data ("From Fine mesh · gauge
-  updated 3 min ago"), and Refresh and Cancel are the gauge's. `Details.comparisonNote`, under the
-  chart, says why there is no gauge, or that it is on its way.
+  station's. For a run's station the footer names the gauge and the age of its data ("From Fine mesh ·
+  Pensacola (NOAA CO-OPS) updated 3 min ago"), and Refresh and Cancel are the gauge's. Refresh asks
+  also a gauge that had no data. `Details.comparisonNote`, under the chart, words `GaugeStatus`.
+- A station of the user's own files is a partner by the rule only with a value of the quantity at the
+  run's time (D169). Its times are looked at first, then its values, which are in memory. One that has
+  data of other times alone is `NotThen` in `within_reach`, after all that can be partners.
 - A gauge that is selected beside runs starts on their datum (`Query`, `DatumBy::follows_run`) unless
-  the user picked one. A run that comes later does not change the datum of the gauge that is shown.
+  the user picked one. Where the pair waits for a station list, the datum follows when that has come. A
+  run that comes later does not change the datum of the gauge that is shown.
 - **For P11.** The quantity compared is the run's first (`compared_quantities`), a water level where it
   has one; for a gauge it is the one shown. `ModelComparison::pairing` has the pair for the row, and
-  `comparisonNote` gives way to that row.
+  `comparisonNote` gives way to that row. The rows of the table are `beside()`, with the distance and
+  what each run is compared with; the selected station's own row needs the series that Details shows
+  passed in. The name in the heading is the pair's.
   A gauge beside a run that has wind and no water level still opens on its water level. It should
   open on the quantity that the run has, where it measures that and the user picked none
   (`quantities_beside` and `observed_choice` give it; `Query::beside_run` is the place). The choice is
   a product and not only a datum, and a USGS site's series come after the selection.
-- **For P14.** Neither `against_tide` nor `FoundWithout` is in a session.
+  Refresh asks for hourly values again where those had come for want of six-minute ones, though the
+  gauge may have the others by now: decide whether it should start over.
+- **For P14.** `RunPairs::choices` and `replace_choices` are the user's choices as one value, for a
+  session to keep and to put back; the format has no place for them yet (`against_tide`, `manual`, the
+  tolerance). Which gauges had no data (`without`) is not kept: opening a session clears it.
 
 ### 3.6 All stations of a run (D136)
 

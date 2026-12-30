@@ -212,7 +212,7 @@ using CoopsRef = view::CatalogRef<core::provider::Coops>;
 
 /// The Details chart of `display`: the residual hidden, the window all of
 /// October 1 to 3.
-[[nodiscard]] inline view::StationSnapshot station_chart(
+[[nodiscard]] inline view::DetailsSnapshot station_chart(
     const view::ExportStation& station,
     const std::shared_ptr<const view::DisplayedSeries>& display) {
   return {

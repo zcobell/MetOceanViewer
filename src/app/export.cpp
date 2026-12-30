@@ -117,7 +117,7 @@ namespace {
   };
   return std::visit(
       core::Overloaded{
-          [](const view::StationSnapshot& s) {
+          [](const view::DetailsSnapshot& s) {
             return core::to_vector(
                 view::stations_of(s) |
                 std::views::transform(

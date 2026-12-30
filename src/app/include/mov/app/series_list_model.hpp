@@ -72,10 +72,10 @@ class SeriesListModel : public QAbstractListModel {
   bool resetting_ = false;
 };
 
-/// A series' color on the chart in place of its own: a run's, which has its
-/// layer's.
+/// Another color on the chart than its own for the series at the place `series`
+/// of DisplayedSeries::series: a run's, which has its layer's.
 struct Recolored {
-  view::SeriesColor from;
+  std::size_t series;
   ChartColor to;
   friend bool operator==(const Recolored&, const Recolored&) = default;
 };

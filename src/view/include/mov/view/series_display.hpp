@@ -43,6 +43,21 @@ enum class SeriesRole : std::uint8_t {
   other,
 };
 
+/// Whether a series of `role` comes of a measurement: it has no sample after
+/// now, where a prediction and a run go on.
+[[nodiscard]] constexpr bool is_measured(SeriesRole role) noexcept {
+  switch (role) {
+    case SeriesRole::observed:
+    case SeriesRole::residual:
+    case SeriesRole::other:
+      return true;
+    case SeriesRole::predicted:
+    case SeriesRole::model:
+      return false;
+  }
+  std::unreachable();  // the switch is total
+}
+
 /// The pattern of a series of `role` whose layer is drawn in `style`: a
 /// prediction has its own in any layer.
 [[nodiscard]] constexpr LinePattern pattern_of(SeriesRole role,
@@ -272,8 +287,8 @@ enum class TileKind : std::uint8_t {
 /// One stat tile: a value of a shown series, in its unit.
 struct StatTile {
   TileKind kind;
-  /// The color of the series it is of, for its swatch.
-  SeriesColor swatch;
+  /// The series it is of, by its place in DisplayedSeries::series.
+  std::size_t series;
   double value;
   std::optional<core::Unit> unit;
   /// How the series' values are written (ShownSeries::notation).

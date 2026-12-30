@@ -49,6 +49,10 @@ namespace mov::app {
 /// "Pensacola: Couldn't reach NOAA CO-OPS.", of `why` as a message says it.
 [[nodiscard]] QString gauge_failed_words(const QString& gauge,
                                          const QString& why);
+/// "The data of Pensacola are of another time.": the run's chart has none.
+[[nodiscard]] QString gauge_of_another_time_words(const QString& gauge);
+/// "The data of Pensacola could not be shown.": the memory ran out.
+[[nodiscard]] QString gauge_not_drawn_words(const QString& gauge);
 /// Why the station that the user chose is not there.
 [[nodiscard]] QString pair_gone_words(view::WhyGone why);
 

@@ -165,7 +165,7 @@ struct ChartedSeries {
 /// while the export dialog is open, and at the press of Export. First come the
 /// series of the station that is selected, then those of the runs and the gauge
 /// it is compared with.
-struct StationSnapshot {
+struct DetailsSnapshot {
   /// In the chart's order.
   std::vector<ChartedSeries> series;
   /// The visible window; nullopt for a chart that spans no time.
@@ -178,7 +178,7 @@ struct StationSnapshot {
 /// gauges. So they have one id, too: a later one has its layer behind it,
 /// "8761305_Fine mesh", and no two are alike.
 [[nodiscard]] std::vector<ExportStation> stations_of(
-    const StationSnapshot& chart);
+    const DetailsSnapshot& chart);
 
 /// What keeps a compare member from having series.
 enum class NotReady : std::uint8_t {
@@ -224,7 +224,7 @@ struct CompareMember {
   bool shown;
 };
 
-/// The compare chart, as StationSnapshot is the Details chart.
+/// The compare chart, as DetailsSnapshot is the Details chart.
 struct CompareSnapshot {
   Measure measure;
   /// By CompareSlot::index.
@@ -240,7 +240,7 @@ struct CompareSnapshot {
 /// What an export is of. The scope is the alternative, so a request cannot
 /// ask for one scope over the other's snapshot. Values and shared series: a
 /// change of the selection or the set does not reach it.
-using ExportSnapshot = std::variant<StationSnapshot, CompareSnapshot>;
+using ExportSnapshot = std::variant<DetailsSnapshot, CompareSnapshot>;
 
 // ---- Members left out ----
 
@@ -267,14 +267,21 @@ struct NamedMember {
   friend bool operator==(const NamedMember&, const NamedMember&) = default;
 };
 
+/// Whose a changed series is: the file's one station's, whose name says
+/// nothing; one's of several on the Details chart; or a compared station's.
+struct OnlyStation {
+  friend constexpr bool operator==(OnlyStation, OnlyStation) = default;
+};
+struct OneOfSeveral {
+  friend constexpr bool operator==(OneOfSeveral, OneOfSeveral) = default;
+};
+using AlteredOf = std::variant<OnlyStation, OneOfSeveral, CompareSlot>;
+
 /// A series that the file has otherwise than it was fetched or read, and what
 /// the user did to it.
 struct AlteredSeries {
-  /// nullopt for a station of the Details chart.
-  std::optional<CompareSlot> slot;
+  AlteredOf of;
   NamedStation station;
-  /// The file has other stations: without its name nobody knows whose it is.
-  bool one_of_several = false;
   /// What it is of ("Water level"), also where the chart says "Observed".
   std::string series;
   /// Not empty.

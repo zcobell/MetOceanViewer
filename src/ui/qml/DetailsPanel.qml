@@ -449,6 +449,8 @@ ColumnLayout {
         NumberLabel {
             objectName: "detailsSummary"
             Layout.fillWidth: true
+            // The age beside it wraps before this is cut short.
+            Layout.minimumWidth: Math.min(implicitWidth, footer.width / 2)
             text: panel.details.refreshing ? panel.details.refreshingText : panel.details.summary
             color: Tokens.textSecondary
             font.pixelSize: Tokens.captionSize
@@ -456,13 +458,15 @@ ColumnLayout {
 
         TextLabel {
             objectName: "detailsFetchAge"
-            // Cut short where the row has no room, and never wider than its text.
+            // In lines where the row has no room, and never wider than its text.
             Layout.fillWidth: true
             Layout.maximumWidth: implicitWidth
             visible: !panel.details.refreshing
             text: panel.details.fetchAge
-            // Its end says how old the data are.
-            elide: Text.ElideMiddle
+            // Its end says how old the data are: none of it is cut off.
+            wrapMode: Text.Wrap
+            elide: Text.ElideNone
+            horizontalAlignment: Text.AlignRight
             color: Tokens.textTertiary
             font.pixelSize: Tokens.captionSize
         }

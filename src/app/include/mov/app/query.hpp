@@ -185,9 +185,12 @@ class Query : public RangeField {
       const view::StationChoice& choice) const;
   /// What station `selected` starts at, but for start_with.
   [[nodiscard]] view::Relisted<view::StationChoice> start_of(
-      const std::optional<view::StationRef>& selected) const;
-  /// `start`, a station's own defaults, on the datum of the run beside it.
-  [[nodiscard]] view::StationChoice beside_run(view::StationChoice start) const;
+      const std::optional<view::StationRef>& selected);
+  /// `start`, a station's own defaults, on the datum of the run beside it; says
+  /// in awaits_run_ whether that is not known yet.
+  [[nodiscard]] view::StationChoice beside_run(view::StationChoice start);
+  /// A station that awaits a run starts anew once that is known.
+  void on_pairs_changed();
   /// The user chose, unless `effect` says that there was no such row: the note
   /// of what is gone goes.
   void forget_gone(view::EditEffect effect);
@@ -209,6 +212,8 @@ class Query : public RangeField {
   const SavedAnswers* saved_;
   view::RequestState request_;
   std::optional<core::coops::Datum> picked_datum_;
+  /// The station started on its own datum while a run near it had no pair yet.
+  bool awaits_run_ = false;
   /// picked_datum_ was picked since the session was opened.
   bool picked_since_opening_ = false;
   std::optional<view::NoLongerOffered> gone_;

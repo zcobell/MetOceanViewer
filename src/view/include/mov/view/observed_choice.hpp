@@ -56,7 +56,7 @@ struct NotOffered {
 /// It has the series, and nothing of it at the time asked for.
 struct NotThen {
   /// Of its series, the days of the one that comes nearest to that time;
-  /// without a last day where it still reports.
+  /// without a last day where it still reports. Of a file's station, its days.
   core::ValidRange days;
   friend constexpr bool operator==(const NotThen&, const NotThen&) = default;
 };
@@ -285,19 +285,19 @@ struct ObservedOf<core::provider::Ndbc> {
 
 /// A network that has its row.
 template <class P>
-concept Observed =
-    requires(const io::CatalogEntry<P>& gauge, const GaugeSeries& series,
-             const TimeAsked& time, const WantedDatum& wanted, RunDatum datum) {
-      { ObservedOf<P>::catalog_knows } -> std::same_as<const bool&>;
-      { ObservedOf<P>::has(series) } -> std::same_as<bool>;
-      { ObservedOf<P>::offer(gauge.caps, series, time) } -> std::same_as<Offer>;
-      {
-        ObservedOf<P>::has_datum(gauge.caps, series, time, datum)
-      } -> std::same_as<bool>;
-      {
-        ObservedOf<P>::choice(gauge, series, time, wanted)
-      } -> std::same_as<std::optional<ObservedChoice>>;
-    };
+concept Observed = requires(const io::CatalogEntry<P>& gauge,
+                            const GaugeSeries& series, const TimeAsked& time,
+                            const WantedDatum& wanted, RunDatum datum) {
+  { ObservedOf<P>::catalog_knows } -> std::same_as<const bool&>;
+  { ObservedOf<P>::has(series) } -> std::same_as<bool>;
+  { ObservedOf<P>::offer(gauge.caps, series, time) } -> std::same_as<Offer>;
+  {
+    ObservedOf<P>::has_datum(gauge.caps, series, time, datum)
+    } -> std::same_as<bool>;
+  {
+    ObservedOf<P>::choice(gauge, series, time, wanted)
+    } -> std::same_as<std::optional<ObservedChoice>>;
+};
 static_assert(core::all_of_types(io::CatalogProviders{},
                                  []<class P>() { return Observed<P>; }),
               "every network has an ObservedOf: docs/adding-a-network.md");

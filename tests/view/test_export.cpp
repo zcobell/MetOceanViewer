@@ -160,7 +160,7 @@ namespace {
 
 /// A gauge between two runs, whose stations have the names of the gauge or
 /// none, as `runs` have them.
-view::StationSnapshot beside_runs(
+view::DetailsSnapshot beside_runs(
     const std::vector<view::ExportStation>& runs) {
   const auto level = [](double value) {
     return display_of({hourly(
@@ -176,7 +176,7 @@ view::StationSnapshot beside_runs(
 }
 
 using IdAndName = std::pair<std::string, std::string>;
-std::vector<IdAndName> named_in(const view::StationSnapshot& chart) {
+std::vector<IdAndName> named_in(const view::DetailsSnapshot& chart) {
   return core::to_vector(
       view::stations_of(chart) |
       std::views::transform([](const view::ExportStation& s) {
@@ -1213,8 +1213,9 @@ TEST_CASE("a compare set on one datum reads back from one table",
     std::ranges::transform(
         table.times(core::StationIndex{i}),
         table.column(core::StationIndex{i}, core::ColumnIndex{0}),
-        std::back_inserter(all),
-        [](core::Time t, core::Sample s) { return std::pair{t, s}; });
+        std::back_inserter(all), [](core::Time t, core::Sample s) {
+          return std::pair{t, s};
+        });
     return all;
   };
   using Rows = std::vector<std::pair<core::Time, core::Sample>>;

@@ -96,6 +96,7 @@ Query::Query(const Selection& selection, Sources sources, const Clock& clock,
                    &Query::on_selection_changed);
   QObject::connect(layers_, &StationLayers::installed, this,
                    &Query::on_catalog_installed);
+  QObject::connect(pairs_, &RunPairs::changed, this, &Query::on_pairs_changed);
   QObject::connect(saved_, &SavedAnswers::replaced, this,
                    [this] { picked_since_opening_ = false; });
   QObject::connect(this, &Query::menusChanged, this, &Query::rangeNotesChanged);
@@ -121,6 +122,7 @@ void Query::set_station(view::Relisted<view::StationChoice> station) {
 void Query::on_selection_changed() {
   const std::optional<view::StationRef> selected = selection_->station();
   const auto given = std::exchange(next_, std::nullopt);
+  awaits_run_ = false;
   set_station(given and view::station_of(*given) == selected
                   ? listed(view::station_choice(*given))
                   : start_of(selected));
@@ -128,7 +130,7 @@ void Query::on_selection_changed() {
 }
 
 view::Relisted<view::StationChoice> Query::start_of(
-    const std::optional<view::StationRef>& selected) const {
+    const std::optional<view::StationRef>& selected) {
   const auto saved = selected.and_then([this](const view::StationRef& station) {
     return saved_choice_of(station);
   });
@@ -140,20 +142,20 @@ view::Relisted<view::StationChoice> Query::start_of(
           .gone = std::nullopt};
 }
 
-view::StationChoice Query::beside_run(view::StationChoice start) const {
+view::StationChoice Query::beside_run(view::StationChoice start) {
+  awaits_run_ = false;
   const auto* const coops = std::get_if<view::CoopsChoice>(&start);
-  if (coops == nullptr or coops->datum_by() != view::DatumBy::by_default) {
+  const auto range = core::range_at(request_.range, clock().now());
+  if (coops == nullptr or coops->datum_by() != view::DatumBy::by_default or
+      not range) {
     return start;
   }
-  const auto range = core::range_at(request_.range, clock().now());
-  const auto datum =
-      range
-          ? view::datum_beside(
-                pairs_->inputs(),
-                view::CatalogRef<core::provider::Coops>{.id = coops->station()},
-                *range)
-          : std::nullopt;
-  if (not datum) {
+  const view::DatumBeside beside = view::datum_beside(
+      pairs_->inputs(),
+      view::CatalogRef<core::provider::Coops>{.id = coops->station()}, *range);
+  awaits_run_ = std::holds_alternative<view::Undecided>(beside);
+  const auto* const datum = std::get_if<core::coops::Datum>(&beside);
+  if (datum == nullptr) {
     return start;
   }
   const auto on_it =
@@ -162,6 +164,17 @@ view::StationChoice Query::beside_run(view::StationChoice start) const {
                                  .datum = *datum,
                                  .datum_by = view::DatumBy::follows_run});
   return on_it ? view::StationChoice{*on_it} : start;
+}
+
+void Query::on_pairs_changed() {
+  if (not awaits_run_) {
+    return;
+  }
+  view::StationChoice choice = beside_run(request_.station);
+  if (choice != request_.station) {
+    set_station({.choice = std::move(choice), .gone = gone_});
+    Q_EMIT requestEdited();
+  }
 }
 
 std::optional<view::Relisted<view::MemberChoice>> Query::saved_choice_of(
@@ -188,6 +201,7 @@ void Query::start_with(view::MemberChoice made) {
     }
     return;
   }
+  awaits_run_ = false;
   // All that is chosen of a buoy is the column shown.
   const bool only_shown =
       std::holds_alternative<view::NdbcChoice>(given.choice);

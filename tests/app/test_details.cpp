@@ -38,6 +38,7 @@
 #include "mov/app/details.hpp"
 #include "mov/app/display_setting.hpp"
 #include "mov/app/displayed.hpp"
+#include "mov/app/model_comparison.hpp"
 #include "mov/app/project_layer.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/query.hpp"
@@ -900,8 +901,18 @@ TEST_CASE("Cancel ends a refresh whose data wait for their display",
                        pool.hold(1);
                      }
                    });
+  mov::app::ModelComparison comparison{{.pairs = rig.pairs,
+                                        .layers = rig.projects,
+                                        .query = rig.query,
+                                        .saved = rig.saved},
+                                       rig.providers.refs(),
+                                       rig.time,
+                                       rig.time};
   Details details{
-      {.selection = rig.selection, .query = rig.query, .display = rig.display},
+      {.selection = rig.selection,
+       .query = rig.query,
+       .display = rig.display,
+       .comparison = comparison},
       rig.fetch,
       {.catalogs = rig.layers, .projects = rig.projects, .answers = &rig.saved},
       rig.time,

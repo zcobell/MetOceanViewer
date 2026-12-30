@@ -11,6 +11,7 @@
 #include <expected>
 #include <memory>
 #include <optional>
+#include <tuple>
 #include <utility>
 
 #include "mov/app/catalog_refresher.hpp"
@@ -19,6 +20,7 @@
 #include "mov/app/to_message.hpp"
 #include "mov/app/usgs_key.hpp"
 #include "mov/core/time.hpp"
+#include "mov/core/type_list.hpp"
 #include "mov/fetch/describe.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/fetch/thrown.hpp"
@@ -58,6 +60,12 @@ void log_load(const CatalogLoad& load) {
 
 }  // namespace
 
+LayerBuilders layers_on_pool() {
+  return []<class... P>(core::TypeList<P...> /*networks*/) {
+    return LayerBuilders{LayerBuilder<P>{&build_layer_on_pool<P>}...};
+  }(io::CatalogProviders{});
+}
+
 CatalogStartup::CatalogStartup(CatalogStartupServices services,
                                StationLayers& layers,
                                CatalogRefresher& refresher, QObject* parent)
@@ -67,7 +75,8 @@ CatalogStartup::CatalogStartup(CatalogStartupServices services,
       layers_{&layers},
       refresher_{&refresher},
       usgs_key_step_{std::move(services.usgs_key_step)},
-      on_usgs_key_{std::move(services.on_usgs_key)} {
+      on_usgs_key_{std::move(services.on_usgs_key)},
+      build_layers_{std::move(services.build_layers)} {
   // finished() comes for a value, a cancel and an exception alike: each
   // ends the step (a failed read is "no key").
   QObject::connect(&key_step_, &QFutureWatcherBase::finished, this,
@@ -102,8 +111,9 @@ void CatalogStartup::load_layer() {
         CatalogLoadReport report{.origin = load->chosen.origin,
                                  .warnings = load->warnings.size(),
                                  .cache_error = std::move(load->cache_error)};
-        build_layer_on_pool<P>(std::make_shared<const io::Catalog<P>>(
-                                   std::move(load->chosen.catalog)))
+        std::get<LayerBuilder<P>>(build_layers_)(
+            std::make_shared<const io::Catalog<P>>(
+                std::move(load->chosen.catalog)))
             .then(this, [this, report = std::move(report)](
                             QFuture<LayerBuild<P>> built) mutable {
               LayerBuild<P> layer = providers::take_finished(built);

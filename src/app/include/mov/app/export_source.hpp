@@ -60,7 +60,7 @@ using NoSnapshot = std::variant<NothingSelected, view::NotReady,
 /// (view::ExportStation). A line whose layer is gone is left out.
 /// NothingSelected for a chart without series, and for one of a station whose
 /// own layer is gone.
-[[nodiscard]] std::expected<view::StationSnapshot, NoSnapshot> station_snapshot(
+[[nodiscard]] std::expected<view::DetailsSnapshot, NoSnapshot> station_snapshot(
     const Chart& chart, StationSources stations);
 
 /// One thing an export can be of, asked again whenever it is needed: what it

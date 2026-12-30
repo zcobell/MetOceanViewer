@@ -210,6 +210,14 @@ QString gauge_failed_words(const QString& gauge, const QString& why) {
   return QStringLiteral("%1: %2").arg(gauge, why);
 }
 
+QString gauge_of_another_time_words(const QString& gauge) {
+  return QStringLiteral("The data of %1 are of another time.").arg(gauge);
+}
+
+QString gauge_not_drawn_words(const QString& gauge) {
+  return QStringLiteral("The data of %1 could not be shown.").arg(gauge);
+}
+
 QString pair_gone_words(view::WhyGone why) {
   switch (why) {
     case view::WhyGone::layer_removed:
