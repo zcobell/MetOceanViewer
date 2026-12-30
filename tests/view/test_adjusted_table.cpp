@@ -19,6 +19,7 @@
 #include "mov/core/units.hpp"
 #include "mov/test/must.hpp"
 #include "mov/view/adjusted_table.hpp"
+#include "mov/view/series_origin.hpp"
 #include "pairing_support.hpp"
 
 namespace core = mov::core;
@@ -64,6 +65,8 @@ TEST_CASE("a series is found by the quantity that the user states",
   const view::AdjustedSeries* const level = stated.find(t::water_level);
   REQUIRE(level != nullptr);
   CHECK(level->column() == core::ColumnIndex{0});
+  CHECK(level->origin() ==
+        view::SeriesOrigin{view::FromColumn{core::ColumnIndex{0}}});
   CHECK(level->meta().datum() == core::VerticalDatum::navd88);
   CHECK(stated.find(unknown) == nullptr);
 
@@ -88,6 +91,9 @@ TEST_CASE("a computed series is one of the layer's", "[view][adjusted]") {
   const view::AdjustedSeries* const computed = wind.find(wind_speed);
   REQUIRE(computed != nullptr);
   CHECK(computed->column() == std::nullopt);
+  CHECK(computed->origin() ==
+        view::SeriesOrigin{view::FromComponents{
+            {core::ColumnIndex{0}, core::ColumnIndex{1}}}});
 
   const core::TimeSeries values = wind.values(pensacola, *computed);
   CHECK(values.meta().quantity() == wind_speed);

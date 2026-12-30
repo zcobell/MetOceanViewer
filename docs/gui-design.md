@@ -1092,7 +1092,8 @@ frame's `pinned` slot), `RangePopover`, `UnitsButton`; design `FieldButton`, `Me
   its tooltip and description.
   - Parameter: busy while a USGS site's series load (`seriesPending`). Without a menu it is
     disabled, with `parameterNote` as the reason (a CO-OPS station not in the list, a project
-    station: "Every series of the file"). It is filterable past eight rows. An NDBC buoy with no
+    station: "Every series of the file"), and reads as the title of the chart, or "None" before
+    there is one. It is filterable past eight rows. An NDBC buoy with no
     column chosen reads "Automatic".
   - Datum: shown when the station has datums. While the product takes none it is disabled, with
     `datumNote` as the reason ("Wind takes no datum").
@@ -1139,9 +1140,10 @@ frame's `pinned` slot), `RangePopover`, `UnitsButton`; design `FieldButton`, `Me
   differ, both days have theirs. `rangeDescription` has a Custom range's times, years and zone. It
   has no bounds for a preset, since those move with the clock.
 - **Units quick menu.** The units line is a `UnitsButton` ("m above MLLW · UTC"; the unit
-  and datum never elide, the zone shows as `zoneAbbreviation` and elides first; screen
-  readers hear the zone's full name) opening a `Menu`: Metric, English, the quick zones, and
-  "All time zones…", which asks the Shell to open Settings at `units`.
+  and datum never elide; the zone elides first, and reads as on the chart's time axis: "MDT" for
+  data of a summer in winter too; screen readers hear the zone's full name) opening a `Menu`:
+  Metric, English, the quick zones, and "All time zones…", which asks the Shell to open Settings
+  at `units`.
 
 **`Details`** shows:
 - **Also here** (decision 161): under the header, the other
@@ -1202,7 +1204,8 @@ Project stations select the same way. Their Details come from memory, with no fe
 - **Display.** `view::display_series` (Qt-free) converts each series to the unit system
   (one that does not convert stays in its own unit), adds the residual of an observed and
   predicted pair (hidden at first), and makes the tiles: peak observed, peak predicted and
-  largest residual for a pair, else the first series' highest, lowest and mean, but none for a
+  largest residual for a pair, else the first series' highest, lowest and mean (of a run's wind or
+  current the computed speed's, which comes before its components), but none for a
   direction (`core::is_direction`: the mean of 350° and 10° is not south); plus the
   count and the median step. `app::derive_display` picks the series from the `RawSeries`
   (CO-OPS shapes, the USGS instantaneous series, the NDBC shown column) and words the tiles in

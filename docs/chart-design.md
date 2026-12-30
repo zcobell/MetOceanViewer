@@ -1890,8 +1890,10 @@ and words why not. Export plans again at the press. `ExportPlan` has a private c
 - `notes()`, a `MemberNotes`: what the user should know of the compare members and the series, and the
   file does not show by itself.
   - `skipped`: members that the request asks for but that give nothing, each with its slot and a
-    `SkipReason`: `NotReady`, `SitsOut` (under Shown), `NoSamples` in the range, or
-    `OnlyPredictions` (IMEDS, below). Under Shown a hidden member is not asked for;
+    `SkipReason`: `NotReady`, `SitsOut` (under Shown), `NoSamples` in the range,
+    or for IMEDS `OnlyPredictions` (below) or `OnlyComputed` (a run's speed: its two components are
+    more than the one series that the file holds of a station). Under Shown a hidden member is not
+    asked for;
   - `stand_ins`: members whose prediction stands in for observations (`view::is_stand_in`, §6.3);
   - `out_of_view`: members that an image names in its legend, though they have no value in its
     window;
@@ -1900,7 +1902,8 @@ and words why not. Export plans again at the press. `ExportPlan` has a private c
     line for each in its `comment` attribute (`StationNetcdfTable::comment`); a CSV has only its
     column names and IMEDS only its three header lines, so there the dialog and the toast say it;
   - `computed`: the names of the series asked for that a data file leaves out because the application
-    computed them (the speed and direction of a run's components); a station's file has this note too;
+    computed them (the speed and direction of a run's components); a station's file has this note too.
+    The file has the two components instead, also when they are hidden (`FromComponents`);
 - `file_name()`, below.
 
 A `DataPlan` holds its tables by format, `variant<CsvPlan, ImedsPlan, StationNetcdfPlan>`: several

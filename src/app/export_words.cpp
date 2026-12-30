@@ -131,8 +131,8 @@ namespace {
                        "everything fetched.");
     case only_computed:
       return QStringLiteral(
-          "The series shown are computed from the file's own. A file gets "
-          "those: show one, or export all series.");
+          "What is shown is computed from two series, and an IMEDS file holds "
+          "one of each station. Export CSV.");
     case members_left_out:
       return QStringLiteral("None of the stations has data ready to export.");
     case only_predictions:
@@ -338,6 +338,9 @@ template <class Member, class Line>
                        },
                        [](view::OnlyPredictions) {
                          return QStringLiteral("only predictions");
+                       },
+                       [](view::OnlyComputed) {
+                         return QStringLiteral("only a computed series");
                        }},
       why);
 }
