@@ -220,7 +220,7 @@ class Details : public QObject {
 
   [[nodiscard]] const DetailsState& state() const noexcept { return state_; }
 
-  /// Fetches the selected station again (SelectionFetch::retry).
+  /// Fetches the selected station again (SelectionFetch::ask_network).
   Q_INVOKABLE void retry();
   /// The same for the data shown, while refreshNote() is empty: so however
   /// often it is pressed, one fetch is under way.

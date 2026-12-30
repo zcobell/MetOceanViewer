@@ -194,9 +194,9 @@ struct CompareDataSources {
 ///   retry() and refresh(), not by a new range or a new catalog.
 /// - **Seed.** Details may already show the answer to the request that a member
 ///   would send over the set's range. The member then takes Details' series and
-///   sends nothing. The first member then brings Details' range too, a Latest
-///   one while it is younger than seed_age. A request that Details is still
-///   waiting for is sent a second time.
+///   sends nothing, unless the user asks for newer data. The first member then
+///   brings Details' range too, a Latest one while it is younger than seed_age.
+///   A request that Details is still waiting for is sent a second time.
 /// - **Saved answers** (SavedAnswers, docs/phase6-design.md §5). A member whose
 ///   question the open session has the answer to, over the set's instants,
 ///   takes that and sends nothing. What it asks is then compared by question,
@@ -206,7 +206,8 @@ struct CompareDataSources {
 ///   the instants that they were saved with, and the same range asked for again
 ///   has them again. Once a member, whichever it is, has data of other instants
 ///   of that range, the session's do not come back.
-/// - **refresh() and retry() ask the network**, whatever the session has. A
+/// - **refresh() and retry() send a request always**, whatever the session,
+///   Details or the providers' cache has. A
 ///   member without data that gets nothing takes its saved answer over the
 ///   set's instants, if it has one.
 /// - **A changed choice** (CompareSet::choiceChanged) fetches again only when

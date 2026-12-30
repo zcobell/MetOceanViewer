@@ -270,6 +270,15 @@ const fetch::Fetched<V>* fetched_value(const Record& record) {
       10s);
 }
 
+/// Has the query ask for days that ended 3 h ago: the providers keep what they
+/// fetched of them.
+void choose_days_long_over(Rig& rig) {
+  const auto ms = [](core::Time t) { return t.time_since_epoch().count(); };
+  REQUIRE(rig.query.setCustomRange(ms(test_now() - 27h), ms(test_now() - 3h)) ==
+          mov::app::Query::RangeOutcome::Accepted);
+  rig.turn();
+}
+
 /// Checks that no job, exchange or stale result is left. A cancelled job
 /// ends from the event loop (its watcher's canceled(), then the pool task it
 /// may still wait for), and is deleted later.
@@ -542,7 +551,7 @@ TEST_CASE("Cancel stops the fetch; Retry fetches again",
   CHECK(rig.record.outcomes.size() == 1);
   hang = false;
   SECTION("Retry") {
-    rig.fetch->retry();
+    rig.fetch->ask_network();
     CHECK(rig.record.started == 2);
     REQUIRE(rig.settle());
     CHECK(rig.record.last<Fetched>() != nullptr);
@@ -575,7 +584,7 @@ TEST_CASE("a failed fetch ends Failed; Retry fetches again",
   CHECK(std::holds_alternative<mov::io::wire::ServiceError>(
       failed->failure.error));
   refuse = false;
-  rig.fetch->retry();
+  rig.fetch->ask_network();
   REQUIRE(rig.settle());
   CHECK(rig.record.last<Fetched>() != nullptr);
   CHECK(rig.record.started == 2);
@@ -620,7 +629,7 @@ TEST_CASE("USGS: a fetch cancelled in either stage", "[app][selection_fetch]") {
   REQUIRE(all_aborted(rig));
   CHECK(rig.aborted() == 1);
   CHECK(rig.query.seriesPending());
-  rig.fetch->retry();
+  rig.fetch->ask_network();
   REQUIRE(mov::test::drive_until(
       [&] { return rig.fake.transport->hanging() > 0; }, 10s));
   REQUIRE(rig.fake.transport->complete(
@@ -658,7 +667,7 @@ TEST_CASE("Cancel in the turn of a selection cancels the restart due",
   rig.turn();
   CHECK(rig.record.started == 0);
   CHECK(rig.sent() == 0);
-  rig.fetch->retry();
+  rig.fetch->ask_network();
   REQUIRE(rig.settle());
   CHECK(rig.record.last<Fetched>() != nullptr);
   check_clean(rig);
@@ -694,13 +703,16 @@ TEST_CASE("an outcome slot that restarts keeps the new fetch cancellable",
           "[app][selection_fetch]") {
   // A cache hit's stage (run when its copy, made on the pool, finishes:
   // usually from the event loop, inside keep() when the copy is first) whose
-  // outcome slot edits the range and retries: the 24-hour request is a job,
+  // outcome slot edits the range and asks again: the 24-hour request is a job,
   // and pending_ must hold its chain for the reselection to stop it.
   bool hang = false;
   Rig rig{[&hang](const HttpRequest& r) {
     return hang ? FakeResponse{.when = Hang{}} : answer(r);
   }};
   rig.select(pensacola());
+  choose_days_long_over(rig);
+  REQUIRE(rig.settle());
+  rig.select(buoy());
   REQUIRE(rig.settle());
   hang = true;
   bool once = false;
@@ -708,13 +720,14 @@ TEST_CASE("an outcome slot that restarts keeps the new fetch cancellable",
     if (not once) {
       once = true;
       rig.query.chooseRange(0);
-      rig.fetch->retry();
+      rig.fetch->ask_network();
     }
   });
   const std::size_t warm = rig.sent();
-  rig.fetch->retry();  // a cache hit
+  rig.select(pensacola());  // a cache hit
   REQUIRE(mov::test::drive_until(
       [&] { return rig.fake.transport->hanging() > 0; }, 10s));
+  CHECK(once);
   CHECK(rig.fetch->loading());
   const std::size_t hung = rig.sent() - warm;
   rig.selection.select(buoy());
@@ -723,6 +736,25 @@ TEST_CASE("an outcome slot that restarts keeps the new fetch cancellable",
   rig.turn();
   REQUIRE(rig.settle());
   CHECK(rig.record.last<Fetched>() != nullptr);
+  check_clean(rig);
+}
+
+TEST_CASE("asking the network sends a request, whatever the providers keep",
+          "[app][selection_fetch]") {
+  const auto station = GENERATE(view::StationRef{pensacola()}, river());
+  Rig rig{answer};
+  rig.select(station);
+  REQUIRE(rig.settle());
+  choose_days_long_over(rig);
+  REQUIRE(rig.settle());
+  const std::size_t sent = rig.sent();
+  rig.time.advance(1h);
+  rig.fetch->ask_network();
+  REQUIRE(rig.settle());
+  CHECK(rig.sent() > sent);
+  const auto* const newer = rig.record.last<Fetched>();
+  REQUIRE(newer != nullptr);
+  CHECK(newer->arrived() == rig.time.now());
   check_clean(rig);
 }
 
@@ -796,7 +828,7 @@ void stress(Rig& rig, int count, unsigned delay_seed = 0,
         rig.fetch->cancel();
         break;
       case 1:
-        rig.fetch->retry();
+        rig.fetch->ask_network();
         break;
       case 2:
         rig.query.chooseRange(static_cast<int>(which(rng) % 3));
@@ -806,7 +838,7 @@ void stress(Rig& rig, int count, unsigned delay_seed = 0,
                                           : answers);
         break;
       case 4:
-        rig.fetch->retry();
+        rig.fetch->ask_network();
         rig.fetch->cancel();
         break;
       default:
@@ -824,7 +856,7 @@ void stress(Rig& rig, int count, unsigned delay_seed = 0,
   REQUIRE(mov::test::drive_until([&] { return remaining == 0; }, 60s));
   // Whatever the last action left, a retry ends in the selected station's
   // data (Record checks the station).
-  rig.fetch->retry();
+  rig.fetch->ask_network();
   REQUIRE(rig.settle());
   CHECK(rig.record.last<Fetched>() != nullptr);
   CHECK(rig.record.last_generation == rig.fetch->generation());
@@ -937,7 +969,7 @@ TEST_CASE("a saved answer ends a fetch at every point of it",
   SECTION("a retry, then cancelled") {
     rig.saved.replace({level});
     rig.select(pensacola());
-    rig.fetch->retry();
+    rig.fetch->ask_network();
     CHECK(rig.fetch->loading());
     CHECK(rig.fetch->asks_again());
     rig.fetch->cancel();
@@ -977,7 +1009,7 @@ TEST_CASE("a slot of Restored goes on at once",
   rig.saved.replace({level, waves, gage});
   if (from_cancel) {
     rig.select(station);
-    rig.fetch->retry();
+    rig.fetch->ask_network();
     REQUIRE(rig.fetch->loading());
   }
   const std::size_t before = rig.record.outcomes.size();
@@ -1001,7 +1033,7 @@ TEST_CASE("a slot of Restored goes on at once",
     return r != nullptr ? r->answer : nullptr;
   };
   SECTION("Retry") {
-    act = [&] { rig.fetch->retry(); };
+    act = [&] { rig.fetch->ask_network(); };
     give();
     CHECK(rig.record.outcomes.size() == before + 1);
     CHECK(rig.fetch->loading());
@@ -1046,7 +1078,7 @@ TEST_CASE("which fetch asks for what is shown again",
   rig.select(pensacola());
   CHECK_FALSE(rig.fetch->asks_again());
   REQUIRE(rig.settle());
-  rig.fetch->retry();
+  rig.fetch->ask_network();
   CHECK(rig.fetch->asks_again());
   REQUIRE(rig.settle());
   SECTION("not another datum, nor the first one after it") {
@@ -1067,7 +1099,7 @@ TEST_CASE("which fetch asks for what is shown again",
     refused = true;
     rig.saved.replace({level});
     rig.selection.select(pensacola());
-    rig.fetch->retry();  // in the same turn: the answer was not given yet
+    rig.fetch->ask_network();  // in the same turn: the answer was not given yet
     REQUIRE(rig.settle());
     const auto* const r = rig.record.last<Restored>();
     REQUIRE(r != nullptr);
@@ -1083,7 +1115,7 @@ TEST_CASE("a catalog that lands during a retry",
   rig.saved.replace({level});
   rig.select(pensacola());
   REQUIRE(rig.record.last<Restored>() != nullptr);
-  rig.fetch->retry();
+  rig.fetch->ask_network();
   // Without a list nobody can be asked: it is said, and the answer that is
   // shown stays.
   CHECK(rig.record.last<Unlisted>() != nullptr);

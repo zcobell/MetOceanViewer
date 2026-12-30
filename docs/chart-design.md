@@ -1637,7 +1637,8 @@ Cancel, and reads `state(id)` and `range()`.
   the one Details asked for. Data of a Latest range, or of a range that was not over when they were
   fetched, can be taken for ten minutes (`seed_age`, PROVISIONAL); after that everything loads anew.
   (A project station asks nothing, so its display is shared by the series alone, above.) A request
-  that Details is still waiting for is sent a second time (§12).
+  that Details is still waiting for is sent a second time (§12). A refresh and a Retry take no
+  seed: the user asked for newer data, and gets what the network has.
 - **A changed choice** (`choiceChanged`) is compared on the next turn with the request answered or
   under way, at that request's instant, and fetched again only when it differs. Data that land
   before that turn are labeled with the request that brought them.

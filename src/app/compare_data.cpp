@@ -389,13 +389,8 @@ void CompareData::refresh() {
         not can_retry(member.state)) {
       return std::nullopt;
     }
-    const auto* const old = fetched_in(member.state);
     return start_again(id, member,
-                       {.newer_than = old != nullptr and not moves
-                                          ? std::optional{old->fetched}
-                                          : std::nullopt,
-                        .first = AskFirst::network,
-                        .newer_range = moves},
+                       {.first = AskFirst::network, .newer_range = moves},
                        Meanwhile::what_it_has);
   }));
 }
@@ -413,9 +408,6 @@ void CompareData::retry(MemberId id) {
     if (now != nullptr and now->at and old->requested == *now->at) {
       set_newer_range();
       due.newer_range = newer_range_.has_value();
-    }
-    if (not due.newer_range) {
-      due.newer_than = old->fetched;
     }
   }
   turn_timer_->start(0ms);
@@ -771,13 +763,13 @@ void CompareData::start(MemberId id, const SettledRange& of_set) {
     take_saved(id, saved);
     return;
   }
-  if (range.at) {
+  if (range.at and due.first == AskFirst::session) {
     if (const Ready* const seed = seed_for(choice, *range.at, due.newer_than)) {
       take_seed(id, *seed);
       return;
     }
   }
-  member.fetch->start(std::move(sent.request), now);
+  member.fetch->start(std::move(sent.request), now, cache_use(due.first));
 }
 
 view::EditedRequest CompareData::adopt(

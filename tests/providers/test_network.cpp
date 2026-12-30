@@ -340,6 +340,50 @@ TEST_CASE("a cached result says when it came from the network",
   CHECK(cached_at() == hit);  // a hit makes it no younger
 }
 
+TEST_CASE("a fetch that renews a cached result sends, and replaces it",
+          "[providers][network][cache]") {
+  bool broken = false;
+  const core::Time start = at(2026y / 11 / 1);
+  auto fake = fake_network(
+      [&broken](const HttpRequest& r) {
+        return broken ? FakeResponse{.what = FakeAnswer{.status = 404}}
+                      : ok(coops_body(r));
+      },
+      NetworkOptions{.clock_start = start});
+  CoopsProvider provider{*fake.network};
+  const auto request =
+      one_minute(span(at(2026y / 10 / 1), at(2026y / 10 / 1, 10min)));
+  const auto fetch = [&](CacheUse use) {
+    auto r = finish(provider.fetch(request, {.cache = use}));
+    REQUIRE(r);
+    return *std::move(r);
+  };
+  REQUIRE(fetch(CacheUse::read));
+  const auto before = fetch(CacheUse::read);
+  REQUIRE(before);
+  REQUIRE(before->cached_at);
+  REQUIRE(fake.log->requests.size() == 1);
+
+  SECTION("in vain: the older one stays") {
+    broken = true;
+    CHECK_FALSE(fetch(CacheUse::renew));
+    const std::size_t sent = fake.log->requests.size();
+    CHECK(sent > 1);
+    CHECK(fetch(CacheUse::read) == before);
+    CHECK(fake.log->requests.size() == sent);
+  }
+  SECTION("the newer one is kept") {
+    const auto renewed = fetch(CacheUse::renew);
+    REQUIRE(renewed);
+    CHECK(renewed->cached_at == std::nullopt);
+    CHECK(fake.log->requests.size() == 2);
+    const auto after = fetch(CacheUse::read);
+    REQUIRE(after);
+    CHECK(after->cached_at > before->cached_at);
+    CHECK(fake.log->requests.size() == 2);
+  }
+}
+
 TEST_CASE("a lenient result that lost a unit is not cached",
           "[providers][network][cache]") {
   auto fake = fake_network([](const HttpRequest& r) {

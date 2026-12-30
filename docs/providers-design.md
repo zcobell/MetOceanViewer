@@ -1537,6 +1537,7 @@ struct FetchOptions {
   fetch::Strictness strictness = fetch::Strictness::strict;
   std::optional<std::chrono::milliseconds> timeout;  // from the fetch's start
   std::optional<fetch::RetryPolicy> retry;           // the Network's when absent
+  CacheUse cache = CacheUse::read;                   // or renew (§6.5)
 };
 
 struct NetworkOptions {
@@ -2003,6 +2004,8 @@ and the update check do not.
   and finishes it, so the parked copy is skipped too.
 - **A hit's trail** says what the data says (io warnings, `PartlyAbsent`, `FellBack`),
   not what the first fetch cost: no stats, `Retried` or `CooledDown`.
+- **`CacheUse::renew`** passes the cache over for reading: the fetch always sends. Its result
+  replaces the one kept; when it fails, that one stays. The app's Refresh and Retry use it.
 - **A hit is as old as its data.** `Fetched::cached_at` is when the value came from the
   network, by the `Network`'s clock; it is empty for one that has just come. The app's
   "Updated 2 h ago" is of that time.

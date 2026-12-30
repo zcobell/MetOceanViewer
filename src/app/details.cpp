@@ -117,11 +117,11 @@ Details::Details(DetailsSubject subject, SelectionFetch& fetch,
 
 Details::~Details() = default;
 
-void Details::retry() { fetch_->retry(); }
+void Details::retry() { fetch_->ask_network(); }
 
 void Details::refresh() {
   if (refreshNote().isEmpty()) {
-    fetch_->retry();
+    fetch_->ask_network();
   }
 }
 

@@ -85,9 +85,11 @@ StationFetch::~StationFetch() {
   pending_.cancel();
 }
 
-void StationFetch::start(view::EditedRequest request, core::Time now) {
+void StationFetch::start(view::EditedRequest request, core::Time now,
+                         providers::CacheUse cache) {
   Q_ASSERT(thread() == QThread::currentThread());
   stop();
+  cache_ = cache;
   dispatch(std::move(request), now, FetchStep{.number = 1, .count = 1});
 }
 
@@ -298,7 +300,7 @@ void StationFetch::tell(const FetchProgress& progress) {
 }
 
 providers::FetchOptions StationFetch::options() const {
-  return providers::FetchOptions{.priority = priority_};
+  return providers::FetchOptions{.priority = priority_, .cache = cache_};
 }
 
 void StationFetch::on_stall() {

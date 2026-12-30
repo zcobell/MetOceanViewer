@@ -206,7 +206,7 @@ using AdoptSeries = std::function<view::EditedRequest(
 /// start(). It knows no Selection and no Query: SelectionFetch drives one
 /// for the selected station, and the compare set one per member.
 ///
-/// - start(request, now) stops the fetch in flight and makes `request`:
+/// - start(request, now, cache) stops the fetch in flight and makes `request`:
 ///   NothingToFetch ends Idle at once, an InMemory InMemory, a
 ///   CoopsUnlisted Unlisted, a QueryProblem NotOffered; a ProviderRequest
 ///   starts loading (started, progressed, then one outcome). A SeriesFirst
@@ -273,8 +273,10 @@ class StationFetch : public QObject {
   ~StationFetch() override;
 
   /// Stops the fetch in flight and makes `request`, made at `now`, which
-  /// becomes sent().
-  void start(view::EditedRequest request, core::Time now);
+  /// becomes sent(). `cache` is how each of its steps uses the providers'
+  /// cache.
+  void start(view::EditedRequest request, core::Time now,
+             providers::CacheUse cache = providers::CacheUse::read);
   /// Stops the fetch in flight, if one is, without an outcome, and moves
   /// to a new generation.
   void stop();
@@ -373,6 +375,8 @@ class StationFetch : public QObject {
   fetch::Priority priority_;
   AdoptSeries adopt_;
   const Clock* clock_;
+  /// Of the fetch in flight.
+  providers::CacheUse cache_ = providers::CacheUse::read;
   /// The fetch in flight, whichever stage (§3.4 rule 2).
   providers::KeptChain pending_;
   FetchGeneration generation_;

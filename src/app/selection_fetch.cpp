@@ -75,7 +75,7 @@ void SelectionFetch::cancel() {
   Q_EMIT outcome(generation, Cancelled{});
 }
 
-void SelectionFetch::retry() {
+void SelectionFetch::ask_network() {
   first_ = AskFirst::network;
   restart();
 }
@@ -174,7 +174,8 @@ void SelectionFetch::restart() {
     shown_.reset();
   }
   const core::Time now = clock_->now();
-  station_.start(view::edited_request(query_->request(), now), now);
+  station_.start(view::edited_request(query_->request(), now), now,
+                 cache_use(first_));
 }
 
 void SelectionFetch::adopt_saved_series() {

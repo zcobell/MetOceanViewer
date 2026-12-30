@@ -49,8 +49,16 @@ struct SelectionFetchSources {
 /// Who is asked first.
 enum class AskFirst : std::uint8_t {
   session,  ///< the open session's answers, and without one the network
-  network,  ///< a Refresh or a Retry: newer data than the session's are wanted
+  /// a Refresh or a Retry: newer data are wanted than the session has, or the
+  /// providers' cache
+  network,
 };
+
+/// How a fetch that asks `first` uses the providers' cache.
+[[nodiscard]] constexpr providers::CacheUse cache_use(AskFirst first) {
+  return first == AskFirst::network ? providers::CacheUse::renew
+                                    : providers::CacheUse::read;
+}
 
 /// The fetch of the selected station's data (docs/gui-design.md §4.3).
 ///
@@ -78,9 +86,10 @@ enum class AskFirst : std::uint8_t {
 ///   question, are known. While an answer is shown, an edit is compared with
 ///   its question and not with a request: a catalog that lands changes nothing
 ///   then, nor does the time.
-/// - **retry()** asks the network, whatever the session has, and goes on doing
-///   so while the question stays the same: also when the site's series come
-///   first, or a catalog lands before the request can be made. Newer data are
+/// - **ask_network()** asks the network, whatever the session or the providers'
+///   cache has, and goes on doing so while the question stays the same: also
+///   when the site's series come first, or a catalog lands before the request
+///   can be made. Newer data are
 ///   told of (SavedAnswers::newer_came). Another question, a selection and
 ///   cancel() end that.
 /// - **Asked again.** A fetch that asks the question which the data that came
@@ -97,7 +106,7 @@ enum class AskFirst : std::uint8_t {
 /// StationFetch's, which enforces the rule (the qFatal names StationFetch).
 ///
 /// GUI thread, the Network's: keep() checks it. Not registered for QML:
-/// Details shows the outcome and calls cancel() and retry().
+/// Details shows the outcome and calls cancel() and ask_network().
 class SelectionFetch : public QObject {
   Q_OBJECT
 
@@ -122,9 +131,9 @@ class SelectionFetch : public QObject {
   /// Cancelled, or Restored; nothing when neither is there.
   void cancel();
   /// Fetches the current selection and query again, now, from the network,
-  /// whatever is shown, also in place of a saved answer. The request goes
-  /// through the providers' gates and cache as any other does.
-  void retry();
+  /// whatever is shown, also in place of a saved answer: a Retry and a Refresh.
+  /// A request is sent always, through the providers' gates as any other.
+  void ask_network();
 
   /// Whether the fetch under way, or in an outcome the one that ended, asks the
   /// question that the data which came last for this selection answer.

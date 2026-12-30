@@ -627,7 +627,7 @@ TEST_CASE("a refresh moves a Latest range on, and leaves a fixed one",
   rig.turn();
   CHECK(rig.shows<Drawn>(id));
   REQUIRE(rig.land());
-  CHECK(rig.sent() == before);  // days long over: the cache has them
+  CHECK(rig.sent() > before);  // of days long over as well
   CHECK(rig.fetched(id).fetched == rig.time.now());
   CHECK(rig.range() == fixed);
 }
@@ -706,7 +706,7 @@ TEST_CASE("the lines stay until a refresh brings the newer ones",
       return not rig.on_its_way(gauge) and not rig.on_its_way(site);
     }));
     CHECK(shown_by(rig, site) != of_site);
-    // One fetch for each; the site's list of series is in the cache.
+    // One fetch for each; the site's list of series is known.
     CHECK(rig.sent() == 2 * sent - 1);
   }
   SECTION("one that joins meanwhile is of the newer ones too") {
@@ -846,7 +846,11 @@ TEST_CASE("a refresh asks again for what is missing or went on",
     REQUIRE(rig.land());
     REQUIRE(rig.shows<Failed>(gauge));
     const int site_changes = rig.changes[site];
+    const auto to_coops = [&rig] {
+      return std::ranges::count_if(rig.fake.log->requests, is_coops);
+    };
     const std::size_t before = rig.sent();
+    const auto coops_before = to_coops();
     broken = false;
     again();
     CHECK(rig.on_its_way(gauge));
@@ -855,8 +859,8 @@ TEST_CASE("a refresh asks again for what is missing or went on",
     CHECK(rig.fetched(gauge).requested == settled_range().range);
     // What is there is asked for again by the user's word alone.
     CHECK((rig.changes[site] == site_changes) == not by_refresh);
-    // Observed and predicted; the site's are in the cache.
-    CHECK(rig.sent() == before + 2);
+    CHECK(to_coops() == coops_before + 2);  // observed and predicted
+    CHECK((rig.sent() > before + 2) == by_refresh);
   }
   SECTION("a range that went on after they were fetched") {
     broken = false;
@@ -1067,6 +1071,35 @@ TEST_CASE("Details' series are no seed once they are out of date",
     CHECK(rig.sent() > before);
     CHECK(rig.fetched(id).fetched == rig.time.now());
   }
+}
+
+TEST_CASE("a refresh and a Retry take nothing from Details",
+          "[app][compare_data][refresh]") {
+  Rig rig{answer};
+  rig.select(pensacola());
+  REQUIRE(rig.settle());
+  const auto of_details = [&rig] {
+    return source_of(std::get<Ready>(rig.details.state()).arrival);
+  };
+  const bool by_refresh = GENERATE(true, false);
+  CAPTURE(by_refresh);
+  if (by_refresh) {
+    rig.landed(pensacola());
+    rig.time.advance(1min);
+    rig.details.refresh();  // newer than the member's, and of the same days
+    REQUIRE(rig.settle());
+    rig.compare->refresh();
+  } else {
+    const MemberId id = rig.add(pensacola());
+    rig.compare->cancel(id);
+    rig.compare->retry(id);
+  }
+  const std::size_t sent = rig.sent();
+  rig.turn();
+  REQUIRE(rig.land());
+  CHECK(rig.sent() > sent);
+  const MemberId id = must(rig.set.members()[0]).id;
+  CHECK(source_of(rig.ready(id).arrival) != of_details());
 }
 
 TEST_CASE("a seeded member is fetched for another range",

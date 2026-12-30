@@ -664,14 +664,15 @@ Two objects share the work:
 - **`cancel()`** (the panel's button) stops the fetch in flight, or the restart due this turn, with
   the outcome `Cancelled`. It does nothing when neither is there. What `Details` shows then is in
   §4.7.
-- **`retry()`** restarts now, with the current selection and query, from the network.
+- **`ask_network()`** (a Retry, a Refresh) restarts now, with the current selection and query, and
+  always sends: neither the session nor the providers' cache answers.
 - **The open session's answers** (`app::SavedAnswers`, `docs/phase6-design.md` §5). A restart asks
   the table for the query's `view::Question` first. With an answer it sends nothing and ends
   `Restored{answer}`, which has no `started`; a USGS site's saved series go to `Query::adopt` on the
   way.
   - While an answer is shown, an edit restarts only if it makes another question. So neither a
     catalog that lands nor the time sends a request.
-  - `retry()` asks the network, and so does "Fetch" for a range that was not over when the answer was
+  - `ask_network()` does so, and so does "Fetch" for a range that was not over when the answer was
     fetched; that holds until the question is another. `cancel()` gives the answer, and so does a
     fetch in vain of what was not shown yet. A `Fetched` outcome ends it, so older data never take
     the place of newer ones.
@@ -679,7 +680,7 @@ Two objects share the work:
   `Details` keeps those on the screen meanwhile (§4.7).
 
 **`StationFetch`:**
-- **Requests.** `start(EditedRequest, now)` stops the fetch in flight and makes the request.
+- **Requests.** `start(EditedRequest, now, CacheUse)` stops the fetch in flight and makes the request.
   `sent()` is the request last made and its `now`. `stop()` ends the fetch without an outcome.
 - **Providers.** `FetchProviders` is `providers::DataProviderRefs`, a reference per
   `DataProviders` entry. A request goes to the provider whose `Request` is its alternative
@@ -1153,8 +1154,10 @@ frame's `pinned` slot), `RangePopover`, `UnitsButton`; design `FieldButton`, `Me
   (the chart over the window, §7.2 there; enabled with a chart) and a close button.
 - **Refresh** (D158): one icon button in the header, in both modes, between Compare and Export: with
   the buttons that act on what is shown. It fetches the same station, choice and datum over the same
-  range; a preset such as "Last 3 days" ends at the new now, a fixed range stays. It is a request
-  like any other, through the providers' gates and cache.
+  range; a preset such as "Last 3 days" ends at the new now, a fixed range stays. It always sends a
+  request, through the providers' gates as any other: what the providers' cache holds is not read,
+  only replaced (`providers::CacheUse::renew`), and stays when the fetch fails. The same goes for
+  Retry.
   - *Off with a reason*, as a field of the bar is: drawn disabled, with its tab stop and the focus
     that pressed it, and the reason in its tooltip and description. "Data are on their way", "The
     data come from a file", "No data are shown". So a second click does nothing.
