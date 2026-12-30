@@ -63,9 +63,9 @@ ShellAnswers newer_release() {
   };
 }
 
-/// Clicks `item` once its layout has settled: a page's layouts place their
-/// items at the frame after the dialog opens.
-void click_laid_out(QuickHarness& harness, QQuickItem& item) {
+/// Waits until `item`'s layout has settled: a page's layouts place their items
+/// at the frame after the dialog opens.
+void wait_laid_out(const QQuickItem& item) {
   QPointF last{-1, -1};
   int unchanged = 0;
   static_cast<void>(drive_until(
@@ -77,7 +77,21 @@ void click_laid_out(QuickHarness& harness, QQuickItem& item) {
         return unchanged >= 3;
       },
       2s));
+}
+
+void click_laid_out(QuickHarness& harness, QQuickItem& item) {
+  wait_laid_out(item);
   harness.click(item);
+}
+
+/// Scrolls `page` until `item`, on it, shows whole.
+void scroll_to(QQuickItem& page, const QQuickItem& item) {
+  wait_laid_out(item);
+  const double below =
+      item.mapToItem(&page, QPointF{0, item.height()}).y() - page.height();
+  if (below > 0) {
+    page.setProperty("contentY", page.property("contentY").toDouble() + below);
+  }
 }
 
 void open_at(QObject& dialog, const char* section) {
@@ -145,6 +159,7 @@ TEST_CASE("Settings' controls write the settings", "[ui][settings]") {
     const mov::app::SettingsPage& page = *rig.state().settingsPage();
     open_at(*dialog, "map");
     QQuickItem* const clear = item_named(rig.harness, "clearTileCacheButton");
+    scroll_to(*item_named(rig.harness, "mapPage"), *clear);
     click_laid_out(rig.harness, *clear);
     CHECK(page.tileCacheClear() == Clear::Clearing);
     CHECK_FALSE(clear->isEnabled());
