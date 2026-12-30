@@ -68,7 +68,9 @@ mach_o_files() {
 check_bundle() {
   local app="$1" minimum="$2" file minos rpath failed=0
   while IFS= read -r -d '' file; do
-    minos="$(otool -l "${file}" | awk '/LC_BUILD_VERSION/ {b = 1} b && $1 == "minos" {print $2; exit}')"
+    # The first one of a universal file. awk reads on to the end: if it left
+    # early, otool's broken pipe would end this script (pipefail).
+    minos="$(otool -l "${file}" | awk '/LC_BUILD_VERSION/ {b = 1} b && !done && $1 == "minos" {print $2; done = 1}')"
     if [[ -n "${minos}" ]] &&
       [[ "$(printf '%s\n%s\n' "${minos}" "${minimum}" | sort -V | tail -n 1)" != "${minimum}" ]]; then
       notice "${file#"${app}"/} needs macOS ${minos}, above ${minimum}"

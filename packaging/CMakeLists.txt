@@ -58,6 +58,10 @@ if(APPLE)
     set(CPACK_POST_BUILD_SCRIPTS "${CMAKE_CURRENT_SOURCE_DIR}/macos/cpack-sign-dmg.cmake")
 elseif(WIN32)
     set(CPACK_SYSTEM_NAME windows-${arch})
+    # The directory CPack stages in, by default the system's name. Short: the
+    # longest file of Qt's Controls came to 259 characters in GitHub's checkout,
+    # the most a Windows path may have.
+    set(CPACK_TOPLEVEL_TAG w)
     include(windows/installer.cmake)
 else()
     set(CPACK_GENERATOR External)

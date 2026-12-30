@@ -129,7 +129,9 @@ check_keychain_libraries() {
   (cd "${work}" && "${package}" --appimage-extract 'usr/bin/metoceanviewer' >/dev/null) ||
     fail "--appimage-extract of usr/bin/metoceanviewer failed"
   if command -v readelf >/dev/null; then
-    if readelf -d "${work}/squashfs-root/usr/bin/metoceanviewer" | grep -q 'NEEDED.*libsecret'; then
+    # Not grep -q: it stops at the first match, and readelf's broken pipe would
+    # then make the pipeline fail, as if nothing had matched.
+    if readelf -d "${work}/squashfs-root/usr/bin/metoceanviewer" | grep 'NEEDED.*libsecret' >/dev/null; then
       fail "metoceanviewer has libsecret as NEEDED: it must be dlopen()ed only"
     fi
     echo "libsecret: not NEEDED by metoceanviewer"

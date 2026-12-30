@@ -47,18 +47,20 @@ runs:
         KEY_FILES: ${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json', 'cmake/vcpkg-ports/**') }}
         COLD: ${{ inputs.cold }}
       run: |
+        # The first line of an output with sed, which reads to its end: under
+        # pipefail, head would fail the step when it closes the pipe early.
         commit="$(jq -r '."default-registry".baseline' vcpkg-configuration.json)"
         root="${RUNNER_TEMP}/vcpkg"
         git clone --filter=blob:none https://github.com/microsoft/vcpkg.git "${root}"
         git -C "${root}" checkout --quiet "${commit}"
         if [[ "${RUNNER_OS}" == "Windows" ]]; then
           cmd //c "$(cygpath -w "${root}/bootstrap-vcpkg.bat")" -disableMetrics
-          toolchain="$(cl 2>&1 | head -1)"
+          toolchain="$(cl 2>&1 | sed -n 1p)"
         else
           "${root}/bootstrap-vcpkg.sh" -disableMetrics
-          toolchain="$(c++ --version | head -1)"
+          toolchain="$(c++ --version | sed -n 1p)"
         fi
-        "${root}/vcpkg" version | head -1
+        "${root}/vcpkg" version | sed -n 1p
         echo "Toolchain for the cache key: ${toolchain}"
         cache="${RUNNER_TEMP}/vcpkg-cache"
         mkdir -p "${cache}"

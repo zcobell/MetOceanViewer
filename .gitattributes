@@ -15,3 +15,7 @@ cmake/vcpkg-ports/**/*.diff text eol=lf
 *.gz binary
 # Fonts compiled into the application (src/ui/qml/design/fonts/).
 *.ttf binary
+# Read by bash, on Windows too, where a runner's checkout has CRLF otherwise: a
+# script would fail, or a version end in a carriage return.
+*.sh text eol=lf
+tools/versions.env text eol=lf
