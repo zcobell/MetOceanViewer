@@ -143,8 +143,8 @@ namespace {
                                           : QStringList{subject.source, state};
   }
   if (subject.refreshing) {
+    // Without the source: beside the peak there is no room for both.
     return {
-        subject.source,
         state_text(std::visit([](const auto& p) { return MemberStanding{p}; },
                               *subject.refreshing),
                    subject)};
@@ -304,6 +304,12 @@ QString saved(core::Time fetched, const QLocale& locale, const QTimeZone& zone,
 
 QString loaded(std::size_t answered, std::size_t members) {
   return QStringLiteral("%1 of %2 loaded").arg(answered).arg(counted(members));
+}
+
+QString not_refreshed(std::size_t stations, std::size_t members) {
+  return QStringLiteral("%1 of %2 not refreshed")
+      .arg(stations)
+      .arg(counted(members));
 }
 
 QString refreshing(std::size_t stations) {

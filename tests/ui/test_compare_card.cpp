@@ -645,6 +645,32 @@ TEST_CASE("Refresh stands before Export in both modes and fetches once",
   }
 }
 
+TEST_CASE("a row says in full what its newer data wait for",
+          "[ui][compare_card][refresh]") {
+  bool late = false;
+  Rig rig{[&late](const HttpRequest& r) {
+    return late ? mov::test::providers::hang(r)
+                : mov::test::providers::answer(r);
+  }};
+  rig.compare({1, 2, 5});
+  late = true;
+  rig.panel().refresh();
+  const auto waits = [&](int row) {
+    return rig.panel()
+        .data(rig.panel().index(row), ComparePanel::DetailRole)
+        .toString()
+        .startsWith(u"Waiting for ");
+  };
+  // Two of a network's requests are under way at once.
+  REQUIRE(mov::test::drive_until([&] { return waits(2); }, 10s));
+  rig.lay_out();
+  const QQuickItem& row = rig.row(2);
+  CHECK(item_in(row, "comparePeak")->isVisible());
+  const QQuickItem& detail = *item_in(row, "compareDetail");
+  CHECK(text_of(detail) == "Waiting for other requests");
+  CHECK_FALSE(detail.property("truncated").toBool());
+}
+
 TEST_CASE("Refresh says of a file's stations that they are none of a network",
           "[ui][compare_card][refresh]") {
   Rig rig;

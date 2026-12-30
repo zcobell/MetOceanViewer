@@ -190,14 +190,11 @@ TEST_CASE("a row whose newer data are on their way says how far they are",
   };
   const RowText before = text();
   subject.refreshing = app::OnItsWay{app::Waiting{}};
-  CHECK(text().parts ==
-        QStringList{QStringLiteral("NOAA CO-OPS"), said(app::Waiting{}).state});
+  CHECK(text().parts == QStringList{QStringLiteral("Starting")});
   // The value and its time are the line's, which stays.
   CHECK(text().peak == before.peak);
   CHECK(text().peak_time == before.peak_time);
   CHECK(text().state == before.state);
-  CHECK(app::compare_words::refreshing(1) == "Refreshing 1 station");
-  CHECK(app::compare_words::refreshing(3) == "Refreshing 3 stations");
 }
 
 TEST_CASE("the oldest saved data name the comparison's age",

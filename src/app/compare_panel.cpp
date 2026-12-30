@@ -558,6 +558,13 @@ std::size_t ComparePanel::refreshing() const {
       [this](const Row& row) { return data_->refreshing(row.id) != nullptr; }));
 }
 
+std::size_t ComparePanel::not_refreshed() const {
+  return static_cast<std::size_t>(
+      std::ranges::count_if(rows_, [this](const Row& row) {
+        return data_->not_refreshed(row.id) != nullptr;
+      }));
+}
+
 QString ComparePanel::refreshNote() const {
   if (data_->can_refresh()) {
     return {};
@@ -569,6 +576,9 @@ QString ComparePanel::refreshNote() const {
 QString ComparePanel::loadedText() const {
   if (const std::size_t waiting = refreshing(); waiting > 0) {
     return compare_words::refreshing(waiting);
+  }
+  if (const std::size_t older = not_refreshed(); older > 0) {
+    return compare_words::not_refreshed(older, rows_.size());
   }
   return compare_words::loaded(answered(), rows_.size());
 }
@@ -592,7 +602,8 @@ QString ComparePanel::savedText() const {
 }
 
 bool ComparePanel::allLoaded() const {
-  return answered() == rows_.size() and refreshing() == 0;
+  return answered() == rows_.size() and refreshing() == 0 and
+         not_refreshed() == 0;
 }
 
 bool ComparePanel::hasChart() const {

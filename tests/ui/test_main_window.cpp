@@ -2075,7 +2075,7 @@ TEST_CASE("Screenshots of a refresh", "[screenshot][chart_window][compare]") {
   }
   *then = Then::refuses;
   panel.refresh();
-  until([&] { return panel.allLoaded(); });
+  until([&] { return panel.loadedText().endsWith(u" not refreshed"); });
   shoot_all("refresh-compare-vain");
 }
 

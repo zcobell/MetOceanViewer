@@ -52,8 +52,8 @@ struct RowSubject {
 /// What a row says besides its letter and name.
 struct RowText {
   /// The second line, part by part: the source, and of a drawn line the datum
-  /// and the interval, or how far newer data are; else `state`. A state that
-  /// names the source stands for it.
+  /// and the interval; else `state`. A state that names the source stands for
+  /// it, and so does how far newer data are.
   QStringList parts;
   /// The highest value, or a residual's largest, with the digits of its series;
   /// when (time_text); and which of the two it is ("peak", "largest"). Empty
@@ -110,6 +110,10 @@ struct RowText {
 
 /// "3 of 4 stations loaded": of `members`, those that answered.
 [[nodiscard]] QString loaded(std::size_t answered, std::size_t members);
+
+/// "1 of 3 stations not refreshed": so many of `members` show their data from
+/// before, since a refresh brought them nothing.
+[[nodiscard]] QString not_refreshed(std::size_t stations, std::size_t members);
 
 /// "Refreshing 2 stations": newer data of so many are on their way.
 [[nodiscard]] QString refreshing(std::size_t stations);

@@ -2581,9 +2581,11 @@ The layout is A2's (§0.4).
     - The focus goes to Undo, and from there to the list's current row, with its ring when the
       keyboard pressed the button.
   - **Refresh (D158)** is the button of `docs/gui-design.md` §4.7, for all stations at once. Each line
-    stays until its newer one is here. The rows say how far each is, with Cancel, beside the peak of
-    the line that is drawn, and the footer "Refreshing 3 stations". A row that got nothing keeps its
-    line, its note says "Not refreshed: …", and Retry asks for that station alone. Refresh is off
+    stays until its newer one is here. The rows say how far each is, in place of the source and the
+    datum, with Cancel, beside the peak of the line that is drawn, and the footer "Refreshing 3
+    stations". A row that got nothing keeps its line, its note says "Not refreshed: …", and Retry asks
+    for that station alone. The footer counts such rows, also those cancelled: "1 of 3 stations not
+    refreshed", without the green check. Refresh is off
     while anything is on its way.
     - A `Station | Compare 3` segmented control is 216 px. It fits in the bar only when Parameter
       and Datum are gone, that is in Compare mode, so Station mode would have no way in.
@@ -2715,7 +2717,8 @@ The layout is A2's (§0.4).
 - **Announcements** (all from `CompareAnnouncer`): "Pilots Station East added to compare as E";
   "Pilots Station East removed from compare"; "Compare holds 6 stations", each time a station is
   refused. A fetch that failed is announced by itself. The stations that loaded are announced
-  together, once none is on its way any more: "6 of 6 stations loaded". Six messages in a row would
+  together, once none is on its way any more: "6 of 6 stations loaded", or after a refresh that some
+  did not get, "1 of 6 stations not refreshed". Six messages in a row would
   each cut off the one before. A removed layer is one message that names the layer, since its
   stations have no name by then. "Remove all" is one message, "5 stations removed from compare", and
   its Undo another, "5 stations back in compare".

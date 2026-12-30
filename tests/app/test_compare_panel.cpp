@@ -796,10 +796,45 @@ TEST_CASE("a row that was refreshed in vain can be asked again",
   rig.turn();
   REQUIRE(rig.land());
   CHECK(rig.action(0) == RowAction::Retry);
-  CHECK(rig.panel.loadedText() == "1 of 1 station loaded");
+  CHECK(rig.panel.loadedText() == "1 of 1 station not refreshed");
+  CHECK_FALSE(rig.panel.allLoaded());
   rig.panel.retry(0);
+  CHECK(rig.panel.loadedText() == "Refreshing 1 station");
   CHECK(rig.kind(0) == RowKind::Drawn);
   CHECK(rig.action(0) == RowAction::Cancel);
+}
+
+TEST_CASE("the footer counts the stations that were not refreshed",
+          "[app][compare_panel]") {
+  bool broken = false;
+  Rig rig{[&broken](const HttpRequest& r) {
+    const bool first = r.url.toString().contains(QStringLiteral("42001"));
+    return broken and first ? json("no", 403) : any_buoy(r);
+  }};
+  rig.landed(buoy(1));
+  rig.landed(buoy(2));
+  rig.landed(buoy(3));
+  CHECK(rig.panel.allLoaded());
+  broken = true;
+  rig.compare->refresh();
+  CHECK(rig.panel.loadedText() == "Refreshing 3 stations");
+  rig.turn();
+  SECTION("one got nothing") {
+    REQUIRE(rig.land());
+    CHECK(rig.panel.loadedText() == "1 of 3 stations not refreshed");
+  }
+  SECTION("and another was cancelled") {
+    rig.panel.cancel(1);
+    REQUIRE(rig.land());
+    CHECK(rig.panel.loadedText() == "2 of 3 stations not refreshed");
+  }
+  CHECK_FALSE(rig.panel.allLoaded());
+  broken = false;
+  rig.compare->refresh();
+  rig.turn();
+  REQUIRE(rig.land());
+  CHECK(rig.panel.loadedText() == "3 of 3 stations loaded");
+  CHECK(rig.panel.allLoaded());
 }
 
 TEST_CASE("Refresh says why it is off", "[app][compare_panel]") {
