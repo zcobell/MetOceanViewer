@@ -10,9 +10,10 @@ checks that the tag is v<project(VERSION)>, or that and -alpha.<n>, -beta.<n> or
 -rc.<n>, and prints two lines for $GITHUB_OUTPUT:
 
     version=5.0.0-beta.1       what the packages say (MOV_VERSION in CMake)
-    prerelease=beta.1          MOV_PRERELEASE, empty for a release
+    prerelease=beta.1          MOV_PRERELEASE, "none" for a release
 
-Without a tag (a manual run) they are project(VERSION) and empty.
+Without a tag (a push to a branch, a manual run) it is a development build of the
+commit that is checked out: 5.0.0-dev+abc1234 and dev+abc1234.
 
     python3 tools/release.py publish <tag> --repo <owner/name> <file>...
 
@@ -67,9 +68,9 @@ def prerelease_of(tag: str) -> str:
 
 
 def print_version(tag: str) -> None:
-    prerelease = prerelease_of(tag) if tag else ""
+    prerelease = prerelease_of(tag) if tag else f"dev+{checked_out_commit()[:7]}"
     version = project_version() + (f"-{prerelease}" if prerelease else "")
-    print(f"version={version}\nprerelease={prerelease}")
+    print(f"version={version}\nprerelease={prerelease or 'none'}")
 
 
 def files_of(version: str) -> set[str]:
@@ -101,9 +102,13 @@ def output_of(*command: str) -> str:
     return result.stdout.strip()
 
 
+def checked_out_commit() -> str:
+    return output_of("git", "-C", str(REPO), "rev-parse", "HEAD")
+
+
 def check_commit(tag: str, repo: str) -> None:
     """Fail unless the tag on GitHub names the commit that is checked out."""
-    built = output_of("git", "-C", str(REPO), "rev-parse", "HEAD")
+    built = checked_out_commit()
     # The commit, for an annotated tag too.
     tagged = output_of("gh", "api", f"repos/{repo}/commits/tags/{tag}", "--jq", ".sha")
     if tagged != built:

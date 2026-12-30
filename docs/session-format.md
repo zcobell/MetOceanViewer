@@ -59,7 +59,7 @@ before it unpacks the next.
 
 | Object | Member | What |
 |---|---|---|
-| line 2 | `application` | the version of the program that wrote the file, `5.0.0` or `5.0.0-beta.1`: text for information, which no reader compares |
+| line 2 | `application` | the version of the program that wrote the file, `5.0.0`, `5.0.0-beta.1` or `5.0.0-dev`: text for information, which no reader compares |
 | | `saved` | when |
 | | `display` | `units`? (`metric`, `english`) and `zone` (`utc`, or as the setting `defaults/displayZone` has it): for information, a reader changes no setting for it |
 | | `work` | what the user has made |

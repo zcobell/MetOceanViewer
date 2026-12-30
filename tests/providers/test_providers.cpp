@@ -385,7 +385,7 @@ TEST_CASE("the update check reads GitHub's latest release",
               .major_version = 5, .minor_version = 0, .patch_version = 0})));
 }
 
-TEST_CASE("a pre-release is an update only for who runs one",
+TEST_CASE("an update is a release, or a pre-release for who runs one",
           "[providers][update]") {
   const auto version_of = [](std::string_view text) {
     return mov::test::must(core::parse_version(text));
@@ -400,7 +400,7 @@ TEST_CASE("a pre-release is an update only for who runs one",
                                .notes = ""},
                       .etag = std::nullopt},
             .trail = {}},
-        version_of(current));
+        mov::test::must(core::parse_running_version(current)));
   };
   // Whatever GitHub calls the latest release.
   CHECK(std::holds_alternative<NoNewerRelease>(
@@ -409,6 +409,10 @@ TEST_CASE("a pre-release is an update only for who runs one",
       outcome_for("5.1.0-beta.2", "5.1.0-beta.1")));
   CHECK(std::holds_alternative<UpdateAvailable>(
       outcome_for("5.1.0", "5.1.0-beta.1")));
+  CHECK(std::holds_alternative<UpdateAvailable>(
+      outcome_for("5.1.0", "5.1.0-dev")));
+  CHECK(std::holds_alternative<NoNewerRelease>(
+      outcome_for("5.1.0-rc.1", "5.1.0-dev")));
 }
 
 TEST_CASE("a 304 to the update check is NotModified, not a skipped check",
