@@ -799,11 +799,12 @@ line, in both themes. The CLI's `hwm-stats` and the application give equal numbe
 - **Contrast.** The six classes between the ends have 1.3:1 to 3.0:1 on the light basemap. So a disc's light outline
   has a thin dark edge round it (`MapPalette.hwmEdge`), which has 3:1. In the dark theme every class has
   3:1 itself.
-- **A click** selects a mark, and nothing else: Shift does nothing on one, and the list of the
-  stations here leaves marks out. So what lies below cannot be clicked where they meet: a network's
-  station under a mark is reached by search or with the marks hidden, a mark in the ring of a project
-  station from the legend. The list for things on top of each other is to have the marks as well, once
-  the overlap list is in. The ring goes round the mark's own disc, and its label is "Mark 74 ·
+- **A click** selects a mark. Marks are in the list of what lies on each other (`StationsHere`,
+  `view::markers_here`), by the same rules as stations: the next click on the selected mark, or on its
+  label's "+1", opens it, with a gauge under a mark, a mark in the ring of a project station, or the
+  second mark at a point. A mark's row has its label, its file and its class's swatch. A mark has no
+  series, so Shift does nothing on it; over a station, Shift opens the list, where the station can be
+  compared. The ring goes round the mark's own disc, and its label is "Mark 74 ·
   +0.55 m".
 - **The legend** shows while the layer is shown. A click on a row, or Enter, goes to the next mark of
   its class: without the pointer this is the way to a mark.

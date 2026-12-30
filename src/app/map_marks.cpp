@@ -13,7 +13,9 @@
 #include <chrono>
 #include <concepts>
 #include <cstddef>
+#include <iterator>
 #include <optional>
+#include <ranges>
 #include <string_view>
 #include <utility>
 #include <variant>
@@ -149,10 +151,19 @@ namespace {
       QJsonDocument{collection}.toJson(QJsonDocument::Compact));
 }
 
+[[nodiscard]] view::MoreHere more_of(const StationMark& mark) {
+  return {.stations = static_cast<std::size_t>(mark.more - mark.more_marks),
+          .marks = static_cast<std::size_t>(mark.more_marks)};
+}
+
 }  // namespace
 
 QString StationMark::no_features() {
   return QStringLiteral(R"({"type":"FeatureCollection","features":[]})");
+}
+
+QString StationMark::others() const {
+  return to_qstring(view::more_here(more_of(*this)));
 }
 
 StationMark StationMark::of(core::Location location, QString name,
@@ -297,23 +308,30 @@ void MapMarks::update() {
 }
 
 void MapMarks::update_rings() {
+  const std::optional<view::Selected>& what = selection_.current();
+  // The selected one itself among them.
+  const std::vector<view::MarkerHere> here =
+      what ? markers_here(camera_, sources_, *what)
+           : std::vector<view::MarkerHere>{};
+  // With others on it, a station's own disc is drawn on top of theirs.
   const std::optional<view::StationRef> station = selection_.station();
-  // The selected station itself among them; none about a high-water mark.
-  const std::vector<view::StationHere> here =
-      station ? stations_here(camera_, sources_, *station)
-              : std::vector<view::StationHere>{};
-  // With others on it, its own disc is drawn on top of theirs.
-  StationMark selected = mark_of(
-      selection_.current(), station and here.size() > 1
-                                ? drawn_properties(sources_.catalogs, *station)
-                                : QJsonObject{});
-  selected.more = std::max(static_cast<int>(here.size()) - 1, 0);
-  const std::optional<view::StationRef> hovered_station =
-      view::selected_station(pointer_.hovered());
+  StationMark selected =
+      mark_of(what, station and here.size() > 1
+                        ? drawn_properties(sources_.catalogs, *station)
+                        : QJsonObject{});
+  // Not const: a filter finds its first element as it is asked for it.
+  auto others = here | std::views::filter([&what](const auto& other) {
+                  return other.what != *what;
+                });
+  selected.more = static_cast<int>(std::ranges::distance(others));
+  selected.more_marks =
+      static_cast<int>(std::ranges::count_if(others, [](const auto& other) {
+        return std::holds_alternative<view::HwmRef>(other.what);
+      }));
   const bool on_selected =
-      pointer_.hovered() == selection_.current() or
-      (hovered_station and
-       std::ranges::contains(here, *hovered_station, &view::StationHere::ref));
+      pointer_.hovered() == what or
+      (pointer_.hovered() and std::ranges::contains(here, *pointer_.hovered(),
+                                                    &view::MarkerHere::what));
   StationMark hovered =
       on_selected ? StationMark{} : mark_of(pointer_.hovered());
   if (selected != selected_) {
@@ -331,7 +349,7 @@ void MapMarks::update_rings() {
           ? std::optional{std::string_view{
                 name.constData(), static_cast<std::size_t>(name.size())}}
           : std::nullopt,
-      static_cast<std::size_t>(selected_.more)));
+      more_of(selected_)));
   if (description != map_description_) {
     map_description_ = std::move(description);
     Q_EMIT mapDescriptionChanged();

@@ -26,7 +26,7 @@ struct MapPointerParts {
   StationSources stations;
   CompareSet& compared;
   Selection& selection;
-  /// Where a tap shows the stations that lie on each other.
+  /// Where a tap shows what lies on each other.
   StationsHere& here;
 };
 
@@ -79,10 +79,11 @@ class MapPointer : public QObject {
   /// on, it is CompareSet::toggle, or nothing where there is no station, and
   /// the selection stays.
   ///
-  /// Where stations lie on each other (view::stations_here), the topmost is
-  /// the one picked, and a tap shows them all (StationsHere) instead: on a
-  /// marker with the selected station here; with Shift, where one of them is
-  /// compared already. The tap whose press closed them, on one of them, does
+  /// Where stations and marks lie on each other (view::markers_here), the
+  /// topmost is the one picked, and a tap shows them all (StationsHere)
+  /// instead: on a marker with the selected one here; with Shift, where one of
+  /// them is compared already, or a mark, which has no series to compare, is
+  /// over a station. The tap whose press closed them, on one of them, does
   /// nothing more: so a tap shows them and the next one hides them. `tapCount`
   /// is 2 for the second tap of a double click: it never opens what the first
   /// did not, nor hides what that opened.
@@ -90,7 +91,7 @@ class MapPointer : public QObject {
   /// A compared station's letter names one station, so a tap on it never means
   /// the others: it selects that station, or with Shift takes it out.
   ///
-  /// A mark is not compared, and shows no others: Shift does nothing on one.
+  /// On a mark without a station here Shift does nothing.
   Q_INVOKABLE void tapAt(QPointF point, int modifiers = Qt::NoModifier,
                          Press press = Press::Plain, int tapCount = 1);
   /// The pointer moved to `point` with no button down: the station or mark
@@ -127,11 +128,10 @@ class MapPointer : public QObject {
   };
   [[nodiscard]] std::optional<Picked> pick_at(QPointF point) const;
   [[nodiscard]] std::optional<view::Selected> hovered_at(QPointF point) const;
-  void tap_station(const view::StationRef& station, bool by_letter, bool shift,
-                   Press press, int tap_count);
-  /// Whether a tap on `station` shows the stations here.
-  [[nodiscard]] bool opens_stations(const view::StationRef& station, bool shift,
-                                    int tap_count) const;
+  void tap(const Picked& picked, bool shift, Press press, int tap_count);
+  /// Whether a tap on `what` shows what else is here.
+  [[nodiscard]] bool opens_list(const view::Selected& what, bool shift,
+                                int tap_count) const;
   void set_hovered(std::optional<view::Selected> hovered);
   /// Picks hovered() again at hover_point_.
   void repick_hover();

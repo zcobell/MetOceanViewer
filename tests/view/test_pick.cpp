@@ -423,11 +423,11 @@ TEST_CASE("a click finds the nested ring it is on", "[view][pick]") {
   CHECK(picked(10) == station_of(4));
   CHECK(not picked(12).has_value());
   // A click on the nest leads to all four, the first too.
-  CHECK(view::stations_here(layers, station_of(3), screen.point(0, 0), scale) ==
-        std::vector{view::StationHere{.ref = station_of(1), .layer = 0},
-                    view::StationHere{.ref = station_of(2), .layer = 1},
-                    view::StationHere{.ref = station_of(3), .layer = 2},
-                    view::StationHere{.ref = station_of(4), .layer = 3}});
+  CHECK(view::markers_here(layers, station_of(3), screen.point(0, 0), scale) ==
+        std::vector{view::MarkerHere{.what = station_of(1), .layer = 0},
+                    view::MarkerHere{.what = station_of(2), .layer = 1},
+                    view::MarkerHere{.what = station_of(3), .layer = 2},
+                    view::MarkerHere{.what = station_of(4), .layer = 3}});
 }
 
 TEST_CASE("a click in a wide ring wins over the center of a near one",
@@ -547,21 +547,46 @@ TEST_CASE("of marks at one place the first is picked, whatever their sizes",
   CHECK(picked(4, 0.1, 6.5) == "mark 7/0");
 }
 
-TEST_CASE("the stations here leave the marks out", "[view][pick][marks]") {
-  const auto scale = scale_at(zoom);
+TEST_CASE("the marks here are listed with the stations",
+          "[view][pick][marks]") {
+  const auto scale = scale_at(zoom);  // 5 px in the middle, 8 px at the ends
   const Screen screen{mov::test::view::mercator(0.25, 0.4), scale};
   const auto here = screen.location(0, 0);
   const auto buoy = payload({ndbc("41001", here)});
   const auto files = project(1, {here});
-  const Marks marks{7, {mark_at(here, 0.1)}};
+  // Two at one point, a third 6 px off, and one that is not here.
+  const Marks marks{
+      7,
+      {mark_at(here, 0.1), mark_at(here, 4), mark_at(screen.location(6, 0), 4),
+       mark_at(screen.location(40, 0), 0.1)}};
   const std::vector<PickLayer> layers{marks.layer(), ndbc_layer(buoy),
                                       project_layer(files)};
-  const view::StationRef station{
-      view::ProjectStationRef{.layer = view::LayerId{1}, .station = 0}};
-  CHECK(
-      view::stations_here(layers, station, screen.point(0, 0), scale) ==
-      std::vector{view::StationHere{.ref = station, .layer = 0},
-                  view::StationHere{
-                      .ref = view::CatalogRef<Ndbc>{.id = id_of<Ndbc>("41001")},
-                      .layer = 1}});
+  const auto mark = [](std::uint32_t n) {
+    return view::Selected{view::HwmRef{.layer = view::LayerId{7}, .mark = n}};
+  };
+  const view::Selected station{view::StationRef{
+      view::ProjectStationRef{.layer = view::LayerId{1}, .station = 0}}};
+  const view::Selected gauge{
+      view::StationRef{view::CatalogRef<Ndbc>{.id = id_of<Ndbc>("41001")}}};
+  const auto around = [&](const view::Selected& what, double x) {
+    return view::markers_here(layers, what, screen.point(x, 0), scale);
+  };
+  // As they are drawn: the ring, the marks with the first on top, the buoy.
+  // The third mark is here for the small one, whose disc it all but covers.
+  CHECK(around(mark(0), 0) ==
+        std::vector{view::MarkerHere{.what = station, .layer = 0},
+                    view::MarkerHere{.what = mark(0), .layer = 1},
+                    view::MarkerHere{.what = mark(1), .layer = 1},
+                    view::MarkerHere{.what = mark(2), .layer = 1},
+                    view::MarkerHere{.what = gauge, .layer = 2}});
+  // The larger one is not: enough of each shows.
+  CHECK_FALSE(std::ranges::contains(around(mark(1), 0), mark(2),
+                                    &view::MarkerHere::what));
+  for (const view::Selected& what : {station, gauge}) {
+    const auto found = around(what, 0);
+    CHECK(std::ranges::contains(found, mark(0), &view::MarkerHere::what));
+    CHECK(std::ranges::contains(found, mark(1), &view::MarkerHere::what));
+  }
+  CHECK(around(mark(3), 40) ==
+        std::vector{view::MarkerHere{.what = mark(3), .layer = 1}});
 }

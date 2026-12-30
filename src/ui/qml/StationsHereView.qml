@@ -6,9 +6,8 @@ import QtLocation
 import QtPositioning
 import MetOceanViewer.Design
 
-// The stations that lie on each other, listed over the map while the user picks
-// one (docs/gui-design.md §5.5, decision 161): AppState.stationsHere is open or
-// not, and this shows its list, under the selected station's label. It fills the
+// The stations and high-water marks that lie on each other, listed over the map
+// while the user picks one: AppState.stationsHere is open or not, and this shows its list, under the selected station's label. It fills the
 // map, so its places are the map's.
 //
 // Closed by itself, by Escape or a press outside, the list says so to
@@ -98,8 +97,8 @@ Item {
 
             objectName: "stationsHereList"
             rows: view.here.rows
-            heading: qsTr("%1 stations here").arg(view.here.rows.count)
-            zoomText: view.here.zoomParts ? qsTr("Zoom in to these %1 stations").arg(view.here.rows.count) : ""
+            heading: view.here.heading
+            zoomText: view.here.zoomText
             roomHeight: list.goesUp ? list.above : list.below
             width: Math.min(Tokens.stationListWidth, view.room.width)
             x: Math.max(view.room.x, Math.min(anchor.x, view.room.x + view.room.width - list.width)) - anchor.x

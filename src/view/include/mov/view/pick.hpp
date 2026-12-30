@@ -93,35 +93,32 @@ inline constexpr Pixels pick_tolerance = *Pixels::make(8.0);
 /// little of the lower one shows to aim at.
 inline constexpr Pixels here_tolerance = *Pixels::make(4.0);
 
-/// A station that is here (stations_here), and where its marker is in the
-/// stack.
-struct StationHere {
-  StationRef ref;
+/// A station or a high-water mark that is here (markers_here), and where its
+/// marker is in the stack.
+struct MarkerHere {
+  Selected what;
   /// Its layer's place among `layers`, counted from the top: 0 is drawn over
   /// every other.
   std::size_t layer;
-  friend bool operator==(const StationHere&, const StationHere&) = default;
+  friend bool operator==(const MarkerHere&, const MarkerHere&) = default;
 };
 
-/// The stations whose markers lie on `station`'s, itself among them, in a view
-/// of `scale`: each shown station S with
+/// The stations and marks whose markers lie on that of `what`, itself among
+/// them, in a view of `scale`: each shown one S with
 ///
-///     distance(station, S) < here_tolerance + |radius(station) - radius(S)|
+///     distance(what, S) < here_tolerance + |radius(what) - radius(S)|
 ///
 /// between centers, the radii those the map draws at scale.zoom(). A project
 /// station whose ring later layers cover (RingPlace::step) is shown too, with
 /// the first ring's radius: the list is where a click finds it. So "here"
 /// is mutual, but does not chain: A and C may each lie on B and not on each
-/// other. By layer from the top, then by position in the payload; the layers
-/// rank as in pick.
+/// other. By layer from the top, then by position in the payload, so of marks
+/// the one on top first; the layers rank as in pick.
 ///
-/// High-water marks are no stations: they are not in the list, and their layers
-/// do not count in StationHere::layer.
-///
-/// `place` is where `station` is. A `station` that no layer draws (its type
-/// is hidden) leads the list, and counts as a gauge.
-[[nodiscard]] std::vector<StationHere> stations_here(
-    std::span<const PickLayer> layers, const StationRef& station,
+/// `place` is where `what` is. One that no layer draws (its type or its layer
+/// is hidden) leads the list, and counts as large as a gauge.
+[[nodiscard]] std::vector<MarkerHere> markers_here(
+    std::span<const PickLayer> layers, const Selected& what,
     core::MercatorPoint place, ViewScale scale);
 
 }  // namespace mov::view

@@ -8,7 +8,6 @@
 #include <optional>
 #include <ranges>
 #include <utility>
-#include <variant>
 #include <vector>
 
 #include "mov/app/compare_set.hpp"
@@ -20,8 +19,8 @@
 #include "mov/app/station_facts.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/app/stations_here.hpp"
+#include "mov/core/filter_map.hpp"
 #include "mov/core/mercator.hpp"
-#include "mov/core/overloaded.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/to_vector.hpp"
 #include "mov/view/camera_view.hpp"
@@ -66,60 +65,53 @@ void MapPointer::tapAt(QPointF point, int modifiers, Press press,
     }
     return;
   }
-  std::visit(core::Overloaded{[&](const view::StationRef& station) {
-                                tap_station(station, picked->by_letter, shift,
-                                            press, tapCount);
-                              },
-                              // A mark has no series to compare. Nor is it in
-                              // the list of what lies here: a station under a
-                              // mark is reached by search or by hiding the
-                              // marks, a mark in a station's ring from the
-                              // legend.
-                              [&](const view::HwmRef& mark) {
-                                if (not shift) {
-                                  selection_.select(mark);
-                                  Q_EMIT stationTapped();
-                                }
-                              }},
-             picked->what);
+  tap(*picked, shift, press, tapCount);
 }
 
-void MapPointer::tap_station(const view::StationRef& station, bool by_letter,
-                             bool shift, Press press, int tap_count) {
+void MapPointer::tap(const Picked& picked, bool shift, Press press,
+                     int tap_count) {
+  const auto& [what, by_letter] = picked;
   if (not by_letter and press == Press::ClosedStations and
-      here_.rows()->contains(station)) {
+      here_.rows()->contains(what)) {
     if (tap_count == 2) {
-      here_.open_at(station);  // a double click opened them, and leaves them so
+      here_.open_at(what);  // a double click opened them, and leaves them so
     }
     return;
   }
-  if (not by_letter and opens_stations(station, shift, tap_count)) {
-    here_.open_at(station);
+  if (not by_letter and opens_list(what, shift, tap_count)) {
+    here_.open_at(what);
     return;
   }
-  if (shift) {
-    set_.toggle(station);
-    return;
+  if (not shift) {
+    selection_.select(what);
+    Q_EMIT stationTapped();
+  } else if (const auto station = view::selected_station(what)) {
+    set_.toggle(*station);
   }
-  selection_.select(station);
-  Q_EMIT stationTapped();
 }
 
-bool MapPointer::opens_stations(const view::StationRef& station, bool shift,
-                                int tap_count) const {
+bool MapPointer::opens_list(const view::Selected& what, bool shift,
+                            int tap_count) const {
   if (tap_count == 2) {
     return false;
   }
-  const std::vector<view::StationRef> here = here_.around(station);
+  const std::vector<view::Selected> here = here_.around(what);
   if (here.size() < 2) {
     return false;
   }
   if (shift) {
-    return std::ranges::any_of(here, [this](const view::StationRef& ref) {
-      return set_.slot_of(ref).has_value();
-    });
+    // Over a station, a mark cannot be what is to be compared.
+    const std::vector<view::StationRef> stations =
+        core::filter_map(here, [](const view::Selected& other) {
+          return view::selected_station(other);
+        });
+    return std::ranges::any_of(stations,
+                               [this](const view::StationRef& ref) {
+                                 return set_.slot_of(ref).has_value();
+                               }) or
+           (not view::selected_station(what) and not stations.empty());
   }
-  const std::optional<view::StationRef> selected = selection_.station();
+  const std::optional<view::Selected>& selected = selection_.current();
   return selected and std::ranges::contains(here, *selected);
 }
 

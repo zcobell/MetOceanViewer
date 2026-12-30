@@ -2239,7 +2239,7 @@ brightness, so what lies on it is drawn for the basemap, not for the theme:
   selection came with G7b (§5.5). Where several shown layers have a station at one position (to
   1e-5°, about a meter), their rings nest (`view::nest_rings`, P4): the first layer's is as wide as
   ever, each later one 3 px wider, and of more than three the last three are drawn. A click there
-  still lists all of them (`view::stations_here`), and the layer's row says how many of its stations
+  still lists all of them (`view::markers_here`), and the layer's row says how many of its stations
   "lie under later layers". The feature
   says which it is (`view::project_feature`), `circle-sort-key` puts the inner ones on top, and the
   rings of hover, selection and compare go around the widest (`widest_ring` of the mark's feature).
@@ -2436,8 +2436,9 @@ disagree. The radii and the tolerance are provisional until GH2 tries them on re
 hardware; G7b's tests click and hover overlapping markers with them. Tests
 cover overlapping markers, the stacking order, ties and types not shown.
 
-**The stations here** (decision 161): `view::stations_here(layers, station, place, scale)`
-gives `station` and every shown station (one whose ring later layers cover too) of whose marker less
+**The stations here** (decision 161): `view::markers_here(layers, what, place, scale)`
+gives `what`, a station or a high-water mark, and every other one shown (a station whose ring later
+layers cover too) of whose marker less
 than 4 px (`here_tolerance`) shows beside its own, or the other way round: `distance < 4 px +
 |radius − radius|`. That one can neither be seen nor be aimed at. It does not matter where on the
 marker the pointer is. `view::parting_box` says whether zooming in parts them, and

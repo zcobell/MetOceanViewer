@@ -29,6 +29,7 @@
 #include "mov/core/to_vector.hpp"
 #include "mov/core/type_list.hpp"
 #include "mov/io/station_catalog.hpp"
+#include "mov/view/hwm_ref.hpp"
 #include "mov/view/same_place.hpp"
 #include "mov/view/station_layer.hpp"
 #include "mov/view/station_ref.hpp"
@@ -136,7 +137,10 @@ void AlsoHere::update() {
   const std::optional<view::StationRef> selected = selection_.station();
   const std::vector<Named> others =
       selected ? others_at(sources_, *selected) : std::vector<Named>{};
-  rows_.show(core::to_vector(others | std::views::transform(&Named::ref)));
+  rows_.show(
+      core::to_vector(others | std::views::transform([](const Named& other) {
+                        return view::Selected{other.ref};
+                      })));
 }
 
 void AlsoHere::choose(int row) {

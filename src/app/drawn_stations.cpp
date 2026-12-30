@@ -16,6 +16,7 @@
 #include "mov/core/mercator.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/view/camera_view.hpp"
+#include "mov/view/hwm_ref.hpp"
 #include "mov/view/pick.hpp"
 #include "mov/view/station_layer.hpp"
 #include "mov/view/station_payload.hpp"
@@ -55,16 +56,31 @@ std::vector<view::PickLayer> drawn_layers(StationSources sources) {
   return layers;
 }
 
-std::vector<view::StationHere> stations_here(const MapCamera& camera,
-                                             StationSources sources,
-                                             const view::StationRef& station) {
+std::optional<core::Location> place_of(StationSources sources,
+                                       const view::Selected& what) {
+  return std::visit(
+      core::Overloaded{[&](const view::StationRef& station) {
+                         return facts_of(sources, station).at;
+                       },
+                       [&](const view::HwmRef& mark) {
+                         return sources.projects.mark(mark).transform(
+                             [](const HwmAt& found) {
+                               return found.mark->location;
+                             });
+                       }},
+      what);
+}
+
+std::vector<view::MarkerHere> markers_here(const MapCamera& camera,
+                                           StationSources sources,
+                                           const view::Selected& what) {
   const std::optional<view::CameraView>& view = camera.current();
-  const std::optional<core::Location> at = facts_of(sources, station).at;
+  const std::optional<core::Location> at = place_of(sources, what);
   if (not view or not at) {
     return {};
   }
-  return view::stations_here(drawn_layers(sources), station,
-                             core::to_mercator(*at), view->scale);
+  return view::markers_here(drawn_layers(sources), what, core::to_mercator(*at),
+                            view->scale);
 }
 
 }  // namespace mov::app

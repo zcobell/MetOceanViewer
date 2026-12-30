@@ -1,15 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
-// The stations that lie on each other (docs/gui-design.md §5.3, §5.5, decision
-// 161): which taps show them (MapPointer), what the list holds and does
-// (StationsHere, StationChoices), when it closes, and what the selected
-// station's mark says of them (MapMarks).
+// The stations and high-water marks that lie on each other: which taps show
+// them (MapPointer), what the list holds and does (StationsHere,
+// StationChoices), when it closes, and what the selected station's mark says of
+// them (MapMarks).
 
 #include <QObject>
 #include <QPointF>
 #include <QString>
 #include <QVariant>
+#include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <numbers>
 #include <optional>
@@ -18,19 +19,25 @@
 #include <vector>
 
 #include "catalog_test_support.hpp"
+#include "hwm_fixtures.hpp"
 #include "map_pointer_rig.hpp"
 #include "mov/app/also_here.hpp"
 #include "mov/app/chart_color.hpp"
+#include "mov/app/compare_set.hpp"
 #include "mov/app/geo_point.hpp"
+#include "mov/app/hwm_legend.hpp"
 #include "mov/app/map_camera.hpp"
 #include "mov/app/map_marks.hpp"
 #include "mov/app/map_pointer.hpp"
 #include "mov/app/station_choices.hpp"
+#include "mov/app/station_facts.hpp"
 #include "mov/app/stations_here.hpp"
 #include "mov/core/geo.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/to_vector.hpp"
+#include "mov/core/unit_system.hpp"
 #include "mov/test/map_view.hpp"
+#include "mov/test/must.hpp"
 #include "mov/view/hwm_ref.hpp"
 #include "mov/view/station_ref.hpp"
 #include "project_layer_fixtures.hpp"
@@ -88,6 +95,11 @@ struct CrowdedRig : mov::test::app::PointerRig {
 mov::view::StationRef gauge() { return ref<Coops>("8729840"); }
 mov::view::StationRef twin() { return ref<Ndbc>("PCLF1"); }
 mov::view::StationRef buoy() { return ref<Ndbc>("PNSB1"); }
+
+bool compares_nothing(const mov::app::CompareSet& set) {
+  return std::ranges::none_of(
+      set.members(), [](const auto& member) { return member.has_value(); });
+}
 
 }  // namespace
 
@@ -368,7 +380,7 @@ TEST_CASE("zooming in is offered where it parts the stations", "[app][here]") {
   CHECK(box.empty());
   // 5.5 px at style zoom 8 are 88 at 12.
   rig.here.toggleSelected();
-  REQUIRE(rig.here.zoomParts());
+  REQUIRE(rig.here.zoomText() == QStringLiteral("Zoom in to these 3 stations"));
   rig.here.zoomIn();
   CHECK_FALSE(rig.here.isOpen());
   REQUIRE(box.size() == 2);
@@ -380,7 +392,7 @@ TEST_CASE("zooming in is offered where it parts the stations", "[app][here]") {
       R"({"id":"PCLF1","name":"8729840 - Pensacola, FL","lon":-87.21082,"lat":30.4044,"ndbc":{"platform_type":"fixed"}})");
   rig.here.toggleSelected();
   REQUIRE(rig.here.isOpen());
-  CHECK_FALSE(rig.here.zoomParts());
+  CHECK(rig.here.zoomText().isEmpty());
   box.clear();
   rig.here.zoomIn();
   CHECK(box.empty());
@@ -477,4 +489,128 @@ TEST_CASE("the stations at the selected one's place on the ground",
   CHECK(also.rows()->station_at(0) == gauge());
   rig.selection.clear();
   CHECK(also.rows()->count() == 0);
+}
+
+TEST_CASE("a gauge under a high-water mark is in the list",
+          "[app][pointer][here][marks]") {
+  CrowdedRig rig;
+  rig.layers.set_shown(rig.layers.shown() -
+                       mov::core::TypeSet{ST::ndbc_fixed, ST::ndbc_buoy});
+  const mov::view::HwmRef mark{
+      .layer = mov::test::app::add_marks(
+          rig.projects, QStringLiteral("Ivan"),
+          {mov::test::app::mark_at(
+              {.lat = pensacola.lat(), .lon = pensacola.lon()}, 3.32)}),
+      .mark = 0};
+  // The mark is on top. The next tap leads to the gauge.
+  rig.tap();
+  REQUIRE(rig.selection.mark() == mark);
+  CHECK(rig.marks.selected().more == 1);
+  CHECK(rig.marks.selected().others() == QStringLiteral("1 more station here"));
+  rig.tap();
+  REQUIRE(rig.here.isOpen());
+  CHECK(rig.here.heading() == QStringLiteral("1 station and 1 mark here"));
+  CHECK(rig.names() == std::vector{QStringLiteral("Mark 1 · +0.55 m"),
+                                   QStringLiteral("Pensacola")});
+  CHECK(rig.shown(0, StationChoices::IsMarkRole) == true);
+  CHECK(rig.shown(1, StationChoices::IsMarkRole) == false);
+  CHECK(rig.shown(0, StationChoices::DetailRole) ==
+        QStringLiteral("Ivan · high-water mark"));
+  CHECK(rig.shown(0, StationChoices::HwmClassRole)
+            .value<mov::app::HwmClass>()
+            .ramp() == 5);
+  CHECK(rig.here.rows()->selectedRow() == 0);
+  // A mark has no series to compare, the gauge has.
+  rig.here.toggleCompared(0);
+  CHECK(compares_nothing(rig.compared));
+  rig.here.toggleCompared(1);
+  CHECK(rig.compared.slot_of(gauge()).has_value());
+  rig.here.choose(1);
+  CHECK(rig.selection.station() == gauge());
+  CHECK(rig.marks.selected().others() == QStringLiteral("1 more mark here"));
+}
+
+TEST_CASE("a tap with Shift on a mark over a gauge offers the gauge",
+          "[app][pointer][here][marks]") {
+  CrowdedRig rig;
+  const auto add = [&rig](mov::core::LatLon at) {
+    mov::test::app::add_marks(rig.projects, QStringLiteral("Ivan"),
+                              {mov::test::app::mark_at(at, 3.32)});
+  };
+  // Alone, Shift does nothing on it.
+  add({.lat = 30.475, .lon = -87.17});
+  rig.pointer.tapAt(
+      CrowdedRig::pixel_of(
+          mov::test::app::mark_at({.lat = 30.475, .lon = -87.17}, 3.32)
+              .location),
+      Qt::ShiftModifier);
+  CHECK_FALSE(rig.selection.current());
+  CHECK_FALSE(rig.here.isOpen());
+  add({.lat = pensacola.lat(), .lon = pensacola.lon()});
+  rig.tap(Qt::ShiftModifier);
+  CHECK(rig.here.isOpen());
+  CHECK_FALSE(rig.selection.current());
+  CHECK(compares_nothing(rig.compared));
+}
+
+TEST_CASE("a mark inside a project station's ring is in the list",
+          "[app][here][marks]") {
+  CrowdedRig rig;
+  const mov::view::StationRef station =
+      mov::view::ProjectStationRef{.layer = mov::test::app::add_project(
+                                       rig.projects, "io/imeds/msl_small.imeds",
+                                       QStringLiteral("run.imeds")),
+                                   .station = 0};
+  const mov::core::Location at = mov::test::must(
+      mov::app::facts_of({.catalogs = rig.layers, .projects = rig.projects},
+                         station)
+          .at);
+  const mov::view::HwmRef mark{
+      .layer = mov::test::app::add_marks(
+          rig.projects, QStringLiteral("Ivan"),
+          {mov::test::app::mark_at({.lat = at.lat(), .lon = at.lon()}, 3.32)}),
+      .mark = 0};
+  rig.selection.select(station);
+  rig.here.toggleSelected();
+  REQUIRE(rig.here.isOpen());
+  // The ring is drawn over the mark.
+  CHECK(rig.here.rows()->at(0) == mov::view::Selected{station});
+  CHECK(rig.here.rows()->at(1) == mov::view::Selected{mark});
+  rig.here.choose(1);
+  CHECK(rig.selection.mark() == mark);
+  CHECK(rig.marks.selected().others() == QStringLiteral("1 more station here"));
+  // The layer hidden, the mark stays the selected one, and leads the list.
+  rig.projects.setShown(1, false);
+  CHECK(rig.marks.selected().more == 1);
+}
+
+TEST_CASE("of two marks at one point the lower one is in the list",
+          "[app][pointer][here][marks]") {
+  CrowdedRig rig;
+  const mov::core::LatLon place{.lat = 30.475, .lon = -87.17};
+  const auto upper = mov::test::app::mark_at(place, 3.32);
+  const auto layer =
+      mov::test::app::add_marks(rig.projects, QStringLiteral("Ivan"),
+                                {upper, mov::test::app::mark_at(place, 2.07)});
+  const auto tap = [&](int modifiers = Qt::NoModifier) {
+    rig.pointer.tapAt(CrowdedRig::pixel_of(upper.location), modifiers);
+  };
+  tap();
+  REQUIRE(rig.selection.mark() == mov::view::HwmRef{.layer = layer, .mark = 0});
+  tap();
+  REQUIRE(rig.here.isOpen());
+  CHECK(rig.here.heading() == QStringLiteral("2 marks here"));
+  CHECK_FALSE(rig.here.rows()->anyStation());
+  // No zoom parts them.
+  CHECK(rig.here.zoomText().isEmpty());
+  CHECK(rig.names() == std::vector{QStringLiteral("Mark 1 · +0.55 m"),
+                                   QStringLiteral("Mark 2 · −0.70 m")});
+  // Their words follow the display units.
+  rig.projects.set_units(mov::core::UnitSystem::english);
+  CHECK(rig.here.isOpen());
+  CHECK(rig.names() == std::vector{QStringLiteral("Mark 1 · +1.80 ft"),
+                                   QStringLiteral("Mark 2 · −2.30 ft")});
+  rig.here.choose(1);
+  CHECK(rig.selection.mark() == mov::view::HwmRef{.layer = layer, .mark = 1});
+  CHECK(rig.marks.selected().others() == QStringLiteral("1 more mark here"));
 }

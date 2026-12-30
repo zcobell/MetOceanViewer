@@ -201,10 +201,10 @@ TEST_CASE("the stations here, over the three provider layers",
     const core::MercatorPoint at = payloads.place_of(place.gauge);
     const auto scale = mov::test::view::scale_at(place.zoom);
     const std::size_t here =
-        view::stations_here(layers, station, at, scale).size();
-    BENCHMARK(std::string{"stations_here at "} + place.name + ", " +
+        view::markers_here(layers, station, at, scale).size();
+    BENCHMARK(std::string{"markers_here at "} + place.name + ", " +
               std::to_string(here) + " here") {
-      return view::stations_here(layers, station, at, scale);
+      return view::markers_here(layers, station, at, scale);
     };
   }
 }

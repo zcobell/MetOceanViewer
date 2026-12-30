@@ -24,6 +24,7 @@
 #include "mov/core/overloaded.hpp"
 #include "mov/core/point_index.hpp"
 #include "mov/core/provider/station_type.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/view/hwm_ref.hpp"
 #include "mov/view/marker.hpp"
 #include "mov/view/ring_step.hpp"
@@ -176,63 +177,67 @@ struct Probe {
   }
 };
 
-/// A layer of stations: its marker, rank, index, and which of them it draws.
+/// A layer in the stack: its rank and its index, and what it draws.
 struct DrawnLayer {
-  MarkerKind marker;
+  const PickLayer* layer;
   std::size_t rank;
   const core::PointIndex* index;
-  /// The catalog's stations; empty for a project layer, which has rings.
-  std::span<const PayloadStation> stations;
-  core::TypeSet drawn;
-  /// A project layer's; empty for a catalog's.
-  std::span<const ProjectStationRef> refs;
-  std::span<const RingPlace> rings;
 
-  /// nullopt for a layer of marks, which has no stations.
-  [[nodiscard]] static std::optional<DrawnLayer> of(const PickLayer& layer) {
+  [[nodiscard]] static DrawnLayer of(const PickLayer& layer) {
     return std::visit(
-        core::Overloaded{
-            [](const CatalogPickLayer& l) {
-              const CatalogLayerInfo& row = info(l.layer);
-              return std::optional{DrawnLayer{.marker = row.marker,
-                                              .rank = rank_of(l.layer),
-                                              .index = &l.payload.index(),
-                                              .stations = l.payload.stations(),
-                                              .drawn = l.shown & row.types,
-                                              .refs = {},
-                                              .rings = {}}};
-            },
-            [](const ProjectPickLayer& l) {
-              return std::optional{DrawnLayer{.marker = MarkerKind::project,
-                                              .rank = project_layer_rank,
-                                              .index = &l.payload.index(),
-                                              .stations = {},
-                                              .drawn = {},
-                                              .refs = l.payload.refs(),
-                                              .rings = l.rings}};
-            },
-            [](const HwmPickLayer&) { return std::optional<DrawnLayer>{}; }},
+        core::Overloaded{[&layer](const CatalogPickLayer& l) {
+                           return DrawnLayer{.layer = &layer,
+                                             .rank = rank_of(l.layer),
+                                             .index = &l.payload.index()};
+                         },
+                         [&layer](const ProjectPickLayer& l) {
+                           return DrawnLayer{.layer = &layer,
+                                             .rank = project_layer_rank,
+                                             .index = &l.payload.index()};
+                         },
+                         [&layer](const HwmPickLayer& l) {
+                           return DrawnLayer{.layer = &layer,
+                                             .rank = hwm_layer_rank,
+                                             .index = &l.index};
+                         }},
         layer);
   }
-  /// Whether station `i` is one of those the map shows here. A project
+  /// Whether station or mark `i` is one of those the map shows here. A project
   /// station always is, also where the rings of later layers cover its own: a
   /// click must lead to it.
   [[nodiscard]] bool shows(std::uint32_t i) const {
-    return stations.empty() or not(stations[i].types & drawn).empty();
+    return std::visit(
+        core::Overloaded{[i](const CatalogPickLayer& l) {
+                           return not(l.payload.stations()[i].types & l.shown &
+                                      info(l.layer).types)
+                                         .empty();
+                         },
+                         [](const ProjectPickLayer&) { return true; },
+                         [](const HwmPickLayer&) { return true; }},
+        *layer);
   }
-  [[nodiscard]] StationRef ref(std::uint32_t i) const {
-    return stations.empty() ? StationRef{refs[i]} : stations[i].ref;
-  }
-  /// Of a station without a ring, the first ring's. Precondition: shows(i).
+  /// Of a station without a ring, the first ring's.
   [[nodiscard]] double radius(std::uint32_t i, StyleZoom zoom) const {
-    return marker_radius(marker, zoom).value() +
-           ring_widening(ring_of(rings, i).step.value_or(RingStep{})).value();
+    return std::visit(
+        core::Overloaded{
+            [zoom](const CatalogPickLayer& l) {
+              return marker_radius(info(l.layer).marker, zoom).value();
+            },
+            [i, zoom](const ProjectPickLayer& l) {
+              return project_radius(
+                         zoom, ring_of(l.rings, i).step.value_or(RingStep{}))
+                  .value();
+            },
+            [i, zoom](const HwmPickLayer& l) {
+              return hwm_radius(l.payload.categories()[i], zoom).value();
+            }},
+        *layer);
   }
 };
 
-/// A drawn station within the farthest reach of the one asked about.
+/// A drawn station or mark within the farthest reach of the one asked about.
 struct Nearby {
-  StationHere station;
+  MarkerHere marker;
   double radius;
   double distance;
 };
@@ -274,24 +279,29 @@ std::optional<Selected> pick(std::span<const PickLayer> layers,
   return ref_at(layers[nearest->position], nearest->index);
 }
 
-std::vector<StationHere> stations_here(std::span<const PickLayer> layers,
-                                       const StationRef& station,
-                                       core::MercatorPoint place,
-                                       ViewScale scale) {
+std::vector<MarkerHere> markers_here(std::span<const PickLayer> layers,
+                                     const Selected& what,
+                                     core::MercatorPoint place,
+                                     ViewScale scale) {
   const StyleZoom zoom = scale.zoom();
   const auto radius_of = [zoom](MarkerKind kind) {
     return marker_radius(kind, zoom).value();
   };
   // No two radii differ by more than the largest one.
-  const double largest =
+  const double largest = std::max(
       std::ranges::max(every_marker_kind | std::views::transform(radius_of)) +
-      ring_widening(RingStep::all.back()).value();
+          ring_widening(RingStep::all.back()).value(),
+      std::ranges::max(hwm_sizes |
+                       std::views::transform([zoom](core::HwmCategory size) {
+                         return hwm_radius(size, zoom).value();
+                       })));
   const core::MercatorDistance reach =
       scale.distance_of(*Pixels::make(here_tolerance.value() + largest));
 
-  std::vector<DrawnLayer> stack = core::filter_map(layers, &DrawnLayer::of);
+  std::vector<DrawnLayer> stack =
+      core::to_vector(layers | std::views::transform(&DrawnLayer::of));
   std::ranges::stable_sort(stack, {}, &DrawnLayer::rank);
-  // A loop: each layer adds the stations its index finds, by a visitor.
+  // A loop: each layer adds what its index finds, by a visitor.
   std::vector<Nearby> nearby;
   std::vector<core::Neighbor> found;
   for (std::size_t place_in_stack = 0; place_in_stack < stack.size();
@@ -306,30 +316,30 @@ std::vector<StationHere> stations_here(std::span<const PickLayer> layers,
     std::ranges::sort(found, {}, &core::Neighbor::index);
     std::ranges::transform(
         found, std::back_inserter(nearby), [&](const core::Neighbor& n) {
-          return Nearby{
-              .station = {.ref = drawn.ref(n.index), .layer = place_in_stack},
-              .radius = drawn.radius(n.index, zoom),
-              .distance =
-                  n.distance.world_widths() / scale.world_widths_per_pixel()};
+          return Nearby{.marker = {.what = ref_at(*drawn.layer, n.index),
+                                   .layer = place_in_stack},
+                        .radius = drawn.radius(n.index, zoom),
+                        .distance = n.distance.world_widths() /
+                                    scale.world_widths_per_pixel()};
         });
   }
 
   const auto itself = std::ranges::find(
-      nearby, station,
-      [](const Nearby& n) -> const StationRef& { return n.station.ref; });
+      nearby, what,
+      [](const Nearby& n) -> const Selected& { return n.marker.what; });
   const bool is_drawn = itself != nearby.end();
   const double radius =
       is_drawn ? itself->radius : radius_of(MarkerKind::gauge);
-  std::vector<StationHere> here = core::filter_map(
-      nearby, [&](const Nearby& n) -> std::optional<StationHere> {
+  std::vector<MarkerHere> here = core::filter_map(
+      nearby, [&](const Nearby& n) -> std::optional<MarkerHere> {
         const double limit =
             here_tolerance.value() + std::abs(n.radius - radius);
-        return n.station.ref == station or n.distance < limit
-                   ? std::optional{n.station}
+        return n.marker.what == what or n.distance < limit
+                   ? std::optional{n.marker}
                    : std::nullopt;
       });
   if (not is_drawn) {
-    here.insert(here.begin(), StationHere{.ref = station, .layer = 0});
+    here.insert(here.begin(), MarkerHere{.what = what, .layer = 0});
   }
   return here;
 }

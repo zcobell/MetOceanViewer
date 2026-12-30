@@ -42,9 +42,11 @@ struct StationMark {
   /// what its catalog's feature has (its types), by which the map draws its
   /// disc on top of theirs.
   Q_PROPERTY(QString geojson MEMBER geojson FINAL)
-  /// The selected station's: how many other stations lie on its marker
-  /// (view::stations_here), of those drawn. 0 for the hovered one.
+  /// The selected one's: how many other stations and marks lie on its marker
+  /// (view::markers_here), of those drawn. 0 for the hovered one.
   Q_PROPERTY(int more MEMBER more FINAL)
+  /// "2 more stations here" (view::more_here); empty without any.
+  Q_PROPERTY(QString others READ others FINAL)
 
  public:
   bool shown = false;
@@ -52,7 +54,10 @@ struct StationMark {
   QString name;
   QString geojson = no_features();
   int more = 0;
+  /// The high-water marks among them.
+  int more_marks = 0;
 
+  [[nodiscard]] QString others() const;
   /// The empty FeatureCollection: a source the map can hold before there
   /// is a station.
   [[nodiscard]] static QString no_features();
