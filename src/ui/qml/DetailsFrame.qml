@@ -273,6 +273,20 @@ Card {
         }
     }
 
+    // The progress of the station's refresh, in the room over the content: in
+    // sight wherever that is scrolled to, and in no layout, so nothing moves for
+    // it. Set, as the content item is.
+    readonly property ProgressBar refreshProgress: ProgressBar {
+        objectName: "detailsRefreshProgress"
+        parent: scroller
+        visible: !frame.comparing && frame.details.refreshing
+        x: scroller.room
+        width: scroller.width - 2 * scroller.room
+        indeterminate: !frame.details.progressKnown
+        value: frame.details.progressFraction
+        label: frame.details.progressText
+    }
+
     readonly property FocusReturn focusReturn: FocusReturn {
         area: frame
         fallback: frame.focusFallback

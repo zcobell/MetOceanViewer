@@ -226,21 +226,6 @@ ColumnLayout {
 
     // ---- Ready -------------------------------------------------------------
 
-    // A refresh's progress, in the gap over the content: a small window shows it
-    // there without a scroll, and nothing moves for it.
-    ProgressBar {
-        id: refreshProgress
-
-        objectName: "detailsRefreshProgress"
-        visible: panel.details.refreshing
-        Layout.fillWidth: true
-        Layout.topMargin: -Tokens.space3
-        Layout.bottomMargin: Tokens.space3 - refreshProgress.implicitHeight - panel.spacing
-        indeterminate: !panel.details.progressKnown
-        value: panel.details.progressFraction
-        label: panel.details.progressText
-    }
-
     // On top, where a small window shows it without a scroll.
     RowLayout {
         visible: panel.ready && panel.details.notRefreshed !== ""

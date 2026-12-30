@@ -189,7 +189,8 @@ TEST_CASE("data that the providers had kept are as old as they are",
   rig.select(buoy());
   REQUIRE(rig.settle());
   const std::size_t sent = rig.sent();
-  rig.time.advance(1h);
+  // The Network's clock runs on by itself while the first fetch does.
+  rig.time.advance(1h + 10min);
   rig.select(pensacola());
   REQUIRE(rig.settle());
   REQUIRE(rig.details.kind() == Details::Kind::Ready);
@@ -968,15 +969,17 @@ TEST_CASE("a refresh ends when another question can't be asked",
     install("{}");
     rig.time.advance(0ms);
     CHECK(rig.details.kind() == Details::Kind::Ready);
+    CHECK(rig.details.notRefreshed() ==
+          "Not refreshed: NOAA CO-OPS offers no data for this station.");
   }
   SECTION("another product, and then none at all") {
     install(R"({"predictions": "any_interval"})");
     install("{}");
     rig.time.advance(0ms);
     CHECK(rig.details.kind() == Details::Kind::Unlisted);
+    CHECK(rig.details.notRefreshed().isEmpty());
   }
   CHECK_FALSE(rig.details.refreshing());
-  CHECK(rig.details.notRefreshed().isEmpty());
 }
 
 TEST_CASE("units changed during a refresh are of both displays",
