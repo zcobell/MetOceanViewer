@@ -279,7 +279,7 @@ path_variables() {
 }
 
 # Runs the installer silently. /ALLUSERS asks for an install for all users,
-# which it must not know (plan decision 166). Its log says what it did.
+# which it must not know. Its log says what it did.
 install_for_user() {
   local log="${work}/install.log"
   "${package}" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /ALLUSERS "/LOG=$(cygpath -w "${log}")" ||

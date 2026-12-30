@@ -316,7 +316,7 @@ add_test(
         -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/version/run.cmake"
 )
 
-# The Windows installer is the user's alone (decision 166). CPack writes its
+# The Windows installer is the user's alone. CPack writes its
 # script on any system; the stand-in for Inno Setup is a shell script.
 if(UNIX)
     add_test(

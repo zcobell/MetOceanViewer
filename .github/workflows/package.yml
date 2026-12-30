@@ -14,13 +14,12 @@
 #                      also checks the vendored fonts against their upstream
 #                      release
 #
-# There is no weekly or pull request run until the owner turns CI on
-# (docs/release-plan.md section 3).
+# There is no weekly or pull request run until the owner turns CI on.
 #
 # UNVERIFIED: the macOS and Windows jobs have not run yet; the first beta is
-# their test (docs/release-plan.md section 6).
+# their test.
 #
-# The packages are not signed (plan decision 165). The steps for it skip
+# The packages are not signed. The steps for it skip
 # themselves without their secrets, unless the repository variable
 # MOV_REQUIRE_SIGNING is 'true'. The secrets would live in the GitHub
 # Environment "release", which only tag builds use (the owner restricts it to
@@ -476,7 +475,7 @@ jobs:
       # Every installed .exe and .dll, and the installer itself, must carry a
       # valid signature of our publisher (the executable's signer), Microsoft
       # or The Qt Company. Not Inno Setup's uninstaller, which is made while
-      # installing (docs/packaging.md, Known gaps).
+      # installing.
       - name: Verify signatures
         if: steps.signing.outputs.enabled == 'true'
         shell: pwsh

@@ -1,9 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 Zach Cobell
 #
-# The live-API job (docs/providers-design.md §10.5): started by hand, never
-# required. The owner may let it run nightly once CI is on
-# (docs/release-plan.md section 3). It runs the tests labelled `live` (one
+# The live-API job: started by hand, never required. The owner may let it run
+# nightly once CI is on. It runs the tests labelled `live` (one
 # small request per check, asserting structure only) against the real CO-OPS,
 # USGS, NDBC and GitHub APIs. An unreachable origin skips its check (each
 # check retries once); a changed shape fails it. A failure opens one issue

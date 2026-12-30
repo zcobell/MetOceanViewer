@@ -4,7 +4,7 @@
 # cmake -DMOV_REPO=... -DWORK_DIR=... -DCPACK=<cpack> [-DISCC=<Inno Setup's compiler>] -P run.cmake
 #
 # The Inno Setup script that CPack writes from packaging/windows/installer.cmake
-# must install for the user alone (plan decision 166): without administrator
+# must install for the user alone: without administrator
 # rights, without a way to ask for them, and into the user's own places. CPack
 # writes it on any system; what compiles it here is a stand-in, or with ISCC
 # the real one (a wrapper that runs it under Wine will do).
