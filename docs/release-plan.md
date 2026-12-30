@@ -48,7 +48,7 @@ as the builds take.
 | 3 | A manual run needs the workflow on the default branch, and `master` has only v4 | The first run is a beta tag, which needs nothing on `master` |
 | 4 | The weekly run, the pull request runs and `live-api.yml`'s nightly run would have started once v5 is the default branch | Done: those triggers are out until the owner turns CI on. Tags and manual runs stay |
 | 5 | The macOS and Windows jobs have never run | Open. Repair what the first beta finds. Windows needs the most: the Qt layers have never been compiled with MSVC, nor the netCDF tests run on a real Windows |
-| 6 | The packages stay unsigned (decision 165), and users have to know how to open them the first time | Done in the release notes and the README, from one text (§4). Open: the DMG's window |
+| 6 | The packages stay unsigned (decision 165), and users have to know how to open them the first time | Done in the release notes and the README, from one text, and in the DMG's window (§4) |
 | 7 | v4 reads `mov_release_revision.txt`, not the Releases API | When 5.0.0 is published, decide whether v4 users are told through that file |
 
 ## 4. No signing
@@ -63,8 +63,8 @@ The owner does not open signing accounts (decision 165), so the systems warn onc
 - **Linux** shows nothing; the AppImage has to be made executable.
 
 The release notes and the README say this (`packaging/first-start.md`), and name `SHA256SUMS.txt` and
-`gh attestation verify`, with which a download can be checked. The DMG's window does not say it yet
-(§7). To test in the first beta: whether macOS asks again for the keychain, where the map service's token is, after
+`gh attestation verify`, with which a download can be checked. The DMG's window says it for macOS
+(decision 170). To test in the first beta: whether macOS asks again for the keychain, where the map service's token is, after
 every update of an application without a lasting signature.
 
 The workflow's signing steps skip themselves without secrets. They stay as they are, unused.
@@ -78,8 +78,7 @@ job has to move to `macos-26` before then.
 
 ## 6. Order of work
 
-1. Done: gaps 1, 2, 4 and 6, with tests for the version rules, but for the DMG's window. This
-   needed no GitHub run.
+1. Done: gaps 1, 2, 4 and 6, with tests for the version rules. This needed no GitHub run.
 2. Rebuild the AppImage here with the merged Phase 6 work.
 3. With the owner's word: push `v5.0.0-beta.1`. Repair the macOS and Windows jobs until the draft is
    complete; the draft stays unpublished meanwhile.
@@ -117,4 +116,4 @@ that step 2 does not grow.
 
 1. The tag first and a draft to publish (§2), or everything public without a last look.
 2. Betas before 5.0.0, and whether others may see them.
-3. The DMG's window: a line of text on its background that names Open Anyway.
+3. Decided (decision 170) and done: the DMG's window says how to open the application the first time.
