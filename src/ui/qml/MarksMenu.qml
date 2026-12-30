@@ -4,8 +4,7 @@
 import QtQuick
 import MetOceanViewer.Design
 
-// The menu of the row of a layer of high-water marks (docs/phase6-design.md
-// §4.1): its name and its classes; then Zoom to and Remove. Its marks have the
+// The menu of the row of a layer of high-water marks: its name and its classes; then Zoom to and Remove. Its marks have the
 // colors of their classes, and it is no series: ProjectMenu is for stations.
 Menu {
     id: menu

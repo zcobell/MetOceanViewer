@@ -4,8 +4,7 @@
 import QtQuick
 import MetOceanViewer.Design
 
-// The menu of the row of a layer of stations (docs/gui-design.md §6.6,
-// docs/phase6-design.md §2.1): its name, its color, what it is used as, its units
+// The menu of the row of a layer of stations: its name, its color, what it is used as, its units
 // and datum and its shift; then Zoom to and Remove. Color and use change at once;
 // the rest asks its owner for a dialog. High-water marks have MarksMenu.
 Menu {

@@ -272,7 +272,7 @@ TEST_CASE("nested rings of three layers of 20,000 stations",
   BENCHMARK("project_source") { return view::project_source(drawn); };
 }
 
-// docs/phase6-design.md §4.5: the payload is made on the pool, as the layer
+// The payload is made on the pool, as the layer
 // comes and after an edit of its classes; the source is joined on the GUI
 // thread then; a pick is asked for at every move of the pointer.
 TEST_CASE("20,000 high-water marks", "[.][benchmark][view]") {

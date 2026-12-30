@@ -23,11 +23,11 @@ class MapCamera;
 class MapPointer;
 class Selection;
 
-/// A station or a high-water mark that the map marks with a ring and a label
-/// (docs/gui-design.md §5.5), as QML reads it. `shown` is false when there is
-/// none: nothing is selected or hovered, or the station is not in an installed
-/// catalog (a refresh dropped it); the other fields are then empty. Registered
-/// for QML by ui as the value type `stationMark`.
+/// A station or a high-water mark that the map marks with a ring and a label,
+/// as QML reads it. `shown` is false when there is none: nothing is selected or
+/// hovered, or the station is not in an installed catalog (a refresh dropped
+/// it); the other fields are then empty. Registered for QML by ui as the value
+/// type `stationMark`.
 struct StationMark {
   Q_GADGET
   Q_PROPERTY(bool shown MEMBER shown FINAL)
@@ -71,11 +71,10 @@ struct StationMark {
 /// come back), and once the map settles or shows other types (which stations
 /// lie on the selected one):
 ///
-/// - **The selected and the hovered station or high-water mark**
-/// (docs/gui-design.md §5.5): a ring
-///   source and a label each. The hovered one's is not shown while it is the
-///   selected one, or lies on it (decision 154): its label would hide the
-///   selected one's, which counts it.
+/// - **The selected and the hovered station or high-water mark**: a ring source
+///   and a label each. The hovered one's is not shown while it is the selected
+///   one, or lies on it: its label would hide the selected one's, which counts
+///   it.
 /// - **The compared stations** (docs/chart-design.md §7.3): one source. Every
 ///   member is marked, one whose row, network or project layer is hidden too:
 ///   the mark says that the station is in the set, and under which letter. A

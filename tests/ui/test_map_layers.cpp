@@ -3383,7 +3383,7 @@ void marks_along(std::vector<mov::core::HighWaterMark>& marks,
   }
 }
 
-// 116 marks round Pensacola Bay, as the drawing has them (decision 143).
+// 116 marks round Pensacola Bay, as many as the drawing of the design has.
 [[nodiscard]] std::vector<mov::core::HighWaterMark> marks_of_the_bay() {
   std::vector<mov::core::HighWaterMark> marks;
   marks_along(marks, 26,
@@ -3415,7 +3415,7 @@ void marks_along(std::vector<mov::core::HighWaterMark>& marks,
 
 }  // namespace
 
-// For a human to look at, beside the drawings of decision 143: the marks with
+// For a human to look at, beside the drawings of the design: the marks with
 // their legend, one's card and the classes' dialog, on OpenFreeMap's basemaps
 // (network), as marks-<what>-<size>-<light|dark>.png. Hidden: 16 pictures; run
 // it by name.

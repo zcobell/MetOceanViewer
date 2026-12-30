@@ -13,16 +13,15 @@
 
 namespace mov::app {
 
-/// The selected station or high-water mark, if any (docs/gui-design.md §1.3,
-/// §4.1, §5.5): one view::Selected, which names a station by its id, never by
-/// an index into a catalog. So a refresh that replaces the catalog leaves the
-/// selection as it was; whether its source still holds the station (the
-/// ring, the label) is facts_of(...).at, whatever the source: a catalog or
-/// a project layer (station_facts.hpp). The pointer, search, favorites and
-/// recents select in C++ (QML holds no handles, §4.2); the pointer clears on
-/// empty map, QML only by Esc and the panel's close button. Registered for QML
-/// by ui as the uncreatable type `Selection`. GUI thread. Not final: QML's
-/// registration derives from it.
+/// The selected station or high-water mark, if any: one view::Selected, which
+/// names a station by its id, never by an index into a catalog. So a refresh
+/// that replaces the catalog leaves the selection as it was; whether its source
+/// still holds the station (the ring, the label) is facts_of(...).at, whatever
+/// the source: a catalog or a project layer (station_facts.hpp). The pointer,
+/// search, favorites and recents select in C++ (QML holds no handles); the
+/// pointer clears on empty map, QML only by Esc and the panel's close button.
+/// Registered for QML by ui as the uncreatable type `Selection`. GUI thread.
+/// Not final: QML's registration derives from it.
 class Selection : public QObject {
   Q_OBJECT
   /// Whether a station or a mark is selected.

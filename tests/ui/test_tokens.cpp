@@ -820,10 +820,11 @@ TEST_CASE("The HWM ramp has a color for each error class", "[ui][tokens]") {
   CHECK(std::ranges::all_of(ramp, [](const QColor& c) { return c.isValid(); }));
 }
 
-// docs/phase6-design.md §4.1, for everyone who looks at the map.
+// The map shows both at once.
 TEST_CASE("An error's class and a network are never one color",
           "[ui][tokens]") {
-  // 100 times the distance in OKLab, as docs/gui-design.md §6.1 measures it.
+  // 100 times the distance in OKLab, the measure that the palettes were chosen
+  // by.
   constexpr double told_apart = 10.0;
   Tokens tokens;
   for (const Theme& theme : themes) {

@@ -502,7 +502,6 @@ namespace {
 
 }  // namespace
 
-// docs/phase6-design.md §4.1.
 TEST_CASE("a mark's disc, outline and edge are as wide as pick takes it to be",
           "[station-style][marks]") {
   using mov::core::HwmCategory;

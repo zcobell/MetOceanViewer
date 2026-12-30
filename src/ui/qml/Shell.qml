@@ -52,8 +52,8 @@ import MetOceanViewer.Design
 //   command; it asks Main.qml for the save dialog
 //   (saveFileRequested).
 // - A project layer's dialogs, which its menu in the Data tab asks for
-//   (RenameDialog, UnitsDialog, ShiftDialog; docs/phase6-design.md §2.1), and
-//   of a layer of high-water marks (ClassesDialog; §4.1).
+//   (RenameDialog, UnitsDialog, ShiftDialog), and that of a layer of high-water
+//   marks (ClassesDialog).
 // - The question before a quit while an export is saved (QuitDialog; decision
 //   129), which Main.qml's window asks for as it closes.
 // - The About, Settings, release notes and Keyboard shortcuts dialogs, and
