@@ -40,6 +40,7 @@
 #include "mov/providers/api_key.hpp"
 #include "mov/providers/data_providers.hpp"
 #include "mov/test/fixture.hpp"
+#include "mov/test/must.hpp"
 #include "mov/test/providers/fake_transport.hpp"
 #include "mov/test/providers/provider_test_support.hpp"
 #include "mov/test/qt_drive.hpp"
@@ -52,6 +53,7 @@ namespace cu = mov::core::usgs;
 namespace core = mov::core;
 using namespace mov::providers;
 using namespace mov::test::providers;
+using mov::test::must;
 using Kind = FakeLog::Kind;
 
 cc::Request one_minute(core::TimeRange range) {
@@ -290,7 +292,7 @@ TEST_CASE("a timeout ends a hung fetch", "[providers][network]") {
                                   .timeout = std::chrono::milliseconds{150},
                                   .retry = std::nullopt}));
   REQUIRE(r);
-  REQUIRE(not *r);
+  REQUIRE(not*r);
   CHECK(std::holds_alternative<mov::fetch::DeadlineExceeded>(r->error().error));
   CHECK(fake.log->count(Kind::aborted) == 1);
 }
@@ -334,9 +336,8 @@ TEST_CASE("a cached result says when it came from the network",
     return (*r)->cached_at;
   };
   CHECK(cached_at() == std::nullopt);  // it has just come
-  const auto hit = cached_at();
-  REQUIRE(hit);
-  CHECK(*hit >= start);
+  const core::Time hit = must(cached_at());
+  CHECK(hit >= start);
   CHECK(cached_at() == hit);  // a hit makes it no younger
 }
 

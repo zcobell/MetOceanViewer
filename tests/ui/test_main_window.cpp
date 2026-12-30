@@ -2006,7 +2006,7 @@ TEST_CASE("Screenshots of the compared stations",
 // 960 × 600 with "-small", {light,dark}:
 // - refresh-details, refresh-compare: under way, over the data from before;
 // - refresh-details-vain, refresh-compare-vain: it brought nothing.
-TEST_CASE("Screenshots of a refresh", "[screenshot][chart_window][compare]") {
+TEST_CASE("Screenshots of a refresh", "[screenshot][compare]") {
   enum class Then : std::uint8_t { answers, hangs, refuses };
   auto then = std::make_shared<Then>(Then::answers);
   PictureRig rig{[then, recorded = ComparedAnswers{}](
