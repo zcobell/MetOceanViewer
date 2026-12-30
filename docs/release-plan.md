@@ -1,12 +1,13 @@
 # Release plan
 
-**Status: proposed 2026-12-29. Decided so far: no signing (plan §6, decision 165).** How a version of MetOceanViewer v5
+**Status: proposed 2026-12-29. Decided so far: no signing (plan §6, decision 165). Step 1 of §6 is
+done; nothing of it has run on GitHub.** How a version of MetOceanViewer v5
 gets onto the GitHub release page with its packages. How the packages themselves are made is in
 [packaging.md](packaging.md).
 
 ## 1. What exists
 
-`.github/workflows/package.yml` already does most of it. A pushed tag `v*` builds, tests and
+`.github/workflows/package.yml` does it. A pushed tag `v5.0.0` or `v5.0.0-beta.1` builds, tests and
 smoke-tests every package, then a draft GitHub Release is made that holds:
 
 | File | For | State |
@@ -22,27 +23,32 @@ three.
 
 ## 2. What a release looks like
 
-1. Set `project(VERSION)`, finish the release notes, and merge.
-2. Push the tag: `git tag v5.0.0 && git push origin v5.0.0`.
+1. Set `project(VERSION)` and merge. A beta needs no change: its suffix is in the tag only.
+2. Push the tag: `git tag v5.0.0 && git push origin v5.0.0`, or `v5.0.0-beta.1`. A tag that is not
+   `project(VERSION)`, with or without `-alpha.<n>`, `-beta.<n>` or `-rc.<n>`, stops the workflow
+   before it builds. While the release is a draft the tag may move to a repair, and its new run
+   replaces the draft's files. A repair of a published beta takes the next number.
 3. GitHub builds the packages from pinned sources, with no caches. If any platform fails, no
    release appears.
-4. A **draft** release appears with every file and generated notes. Only maintainers see it.
+4. A **draft** release appears with every file. Its notes begin with how to open the unsigned
+   packages, then come GitHub's generated ones. A beta's is marked as a pre-release. Only
+   maintainers see it.
 5. The owner installs from the draft, edits the notes, and presses Publish.
 
 The tag comes first, and not a release made on the GitHub page, because a published release is
 seen at once: by visitors and by the application's update check. It would be without files for as long
 as the builds take.
 
-## 3. What is missing
+## 3. What was missing, and what still is
 
-| # | Gap | Change |
+| # | Gap | State |
 |---|---|---|
-| 1 | The tag must equal `project(VERSION)`, so no beta can be released | Accept `v5.0.0-beta.1`: the suffix goes into the application's version, the file names and the update check's comparison, and the release is marked as a pre-release. The update check asks for GitHub's latest release, which is never a pre-release |
-| 2 | A release published on the GitHub page first makes the workflow fail at its last step | Add the files to a published release that has none. One that has files stays untouched |
+| 1 | The tag had to equal `project(VERSION)`, so no beta could be released | Done. The suffix is in the application's version, the file names and the update check's order ([packaging.md](packaging.md#version)). The update check asks for GitHub's latest release, which is never a pre-release: someone on a beta is told of 5.0.0, not of the next beta |
+| 2 | A release published on the GitHub page first made the workflow fail at its last step | Done (`tools/release.py`). A published release without files gets them; one that has files stays untouched |
 | 3 | A manual run needs the workflow on the default branch, and `master` has only v4 | The first run is a beta tag, which needs nothing on `master` |
-| 4 | The weekly run, the pull request runs and `live-api.yml`'s nightly run would start once v5 is the default branch | Take out those triggers until the owner turns CI on. Tags and manual runs stay |
-| 5 | The macOS and Windows jobs have never run | Repair what the first beta finds. Windows needs the most: the Qt layers have never been compiled with MSVC, nor the netCDF tests run on a real Windows |
-| 6 | The packages stay unsigned (decision 165) | Tell users how to open them the first time (§4) |
+| 4 | The weekly run, the pull request runs and `live-api.yml`'s nightly run would have started once v5 is the default branch | Done: those triggers are out until the owner turns CI on. Tags and manual runs stay |
+| 5 | The macOS and Windows jobs have never run | Open. Repair what the first beta finds. Windows needs the most: the Qt layers have never been compiled with MSVC, nor the netCDF tests run on a real Windows |
+| 6 | The packages stay unsigned (decision 165), and users have to know how to open them the first time | Done in the release notes and the README, from one text (§4). Open: the DMG's window |
 | 7 | v4 reads `mov_release_revision.txt`, not the Releases API | When 5.0.0 is published, decide whether v4 users are told through that file |
 
 ## 4. No signing
@@ -56,9 +62,9 @@ The owner does not open signing accounts (decision 165), so the systems warn onc
   Control is on, it may block the application with no way around; to be tested with the beta.
 - **Linux** shows nothing; the AppImage has to be made executable.
 
-The release notes, the README and the DMG's window say this in two lines, and name
-`SHA256SUMS.txt` and `gh attestation verify`, with which a download can be checked. To test in the
-first beta: whether macOS asks again for the keychain, where the map service's token is, after
+The release notes and the README say this (`packaging/first-start.md`), and name `SHA256SUMS.txt` and
+`gh attestation verify`, with which a download can be checked. The DMG's window does not say it yet
+(§7). To test in the first beta: whether macOS asks again for the keychain, where the map service's token is, after
 every update of an application without a lasting signature.
 
 The workflow's signing steps skip themselves without secrets. They stay as they are, unused.
@@ -72,7 +78,8 @@ job has to move to `macos-26` before then.
 
 ## 6. Order of work
 
-1. Gaps 1, 2, 4 and 6, with tests for the version rules. This needs no GitHub run.
+1. Done: gaps 1, 2, 4 and 6, with tests for the version rules, but for the DMG's window. This
+   needed no GitHub run.
 2. Rebuild the AppImage here with the merged Phase 6 work.
 3. With the owner's word: push `v5.0.0-beta.1`. Repair the macOS and Windows jobs until the draft is
    complete; the draft stays unpublished meanwhile.
@@ -110,3 +117,4 @@ that step 2 does not grow.
 
 1. The tag first and a draft to publish (§2), or everything public without a last look.
 2. Betas before 5.0.0, and whether others may see them.
+3. The DMG's window: a line of text on its background that names Open Anyway.

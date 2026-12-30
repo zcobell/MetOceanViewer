@@ -2,12 +2,12 @@
 
 **Status (2026-10-07):** the Linux AppImage is built and verified end to end
 (in the dev environment: package build, tests, smoke tests on bare Ubuntu
-22.04, Ubuntu 24.04, Fedora). The macOS DMG and the Windows installer and zip
-are implemented but **have never run**; the first run of the package workflow
-is their test. Nothing is signed, by decision (plan §6.165).
+22.04, Ubuntu 24.04, Fedora). The macOS DMG and the Windows installer
+are implemented but **have never run**; the first beta is their test
+([release-plan.md](release-plan.md) §6). Nothing is signed, by decision (plan §6.165).
 
 How MetOceanViewer v5 becomes the release packages of plan §4: a DMG for
-macOS 14+ on Apple Silicon, an installer and a portable zip for Windows 10
+macOS 14+ on Apple Silicon, an installer for Windows 10
 22H2+/11 on x64, and an AppImage for x86-64 Linux with glibc 2.35 or newer
 (plan §6.24). Each package also carries the command-line tool
 `metocean-data` (plan §6.48; [The command-line tool](#the-command-line-tool)).
@@ -15,7 +15,7 @@ macOS 14+ on Apple Silicon, an installer and a portable zip for Windows 10
 | Platform | Package | Made by | Signing |
 |---|---|---|---|
 | macOS (arm64) | `MetOceanViewer-<v>-macos-arm64.dmg` | macdeployqt, CPack DragNDrop | Developer ID, hardened runtime; the DMG notarized and stapled |
-| Windows (x64) | `MetOceanViewer-<v>-windows-x64.exe` (Inno Setup), `...-windows-x64-portable.zip` | windeployqt, CPack INNOSETUP and ZIP | Azure Artifact Signing (executables, DLLs, installer) |
+| Windows (x64) | `MetOceanViewer-<v>-windows-x64.exe` (Inno Setup, for the user alone) | windeployqt, CPack INNOSETUP | Azure Artifact Signing (executables, DLLs, installer) |
 | Linux (x86-64) | `MetOceanViewer-<v>-linux-x86_64.AppImage` | linuxdeploy and its Qt plugin, through CPack External | none |
 
 Every signing step is in place and runs only when its secrets are set; without
@@ -26,14 +26,17 @@ them it is skipped with a notice and the packages are unsigned (see
 
 | What | Where |
 |---|---|
-| Version, the single source | `project(VERSION ...)` in `CMakeLists.txt` |
+| Version, the single source of its numbers | `project(VERSION ...)` in `CMakeLists.txt` |
+| A pre-release of it (`beta.1`) | `MOV_PRERELEASE`, `cmake/Version.cmake` ([Version](#version)) |
+| Release tags, the draft release | `tools/release.py`, tested by `tools/test_release.py` (hook `release-self-test`) |
+| What users read before the first start | `packaging/first-start.md` ([The first start](#the-first-start)) |
 | Identity (plan §6.19), install layout, install rules | `cmake/Packaging.cmake` |
 | The same values for the C++ code | `cmake/app_identity.hpp.in` → `mov/ui/app_identity.hpp` |
-| CPack configuration | `packaging/CMakeLists.txt`, `packaging/cpack-project-config.cmake` |
+| CPack configuration | `packaging/CMakeLists.txt`, `packaging/windows/installer.cmake` |
 | Qt deployment, macOS and Windows | `packaging/deploy-qt.cmake` (run at install time) |
 | AppImage | `packaging/linux/appimage.cmake`, `packaging/linux/apprun-hooks/` |
 | Info.plist, entitlements, DMG layout, signing | `packaging/macos/` |
-| VERSIONINFO, manifest, installer sections | `packaging/windows/` |
+| VERSIONINFO, manifest, installer sections, the mutex the installer looks for | `packaging/windows/` |
 | Icons, DMG background | `packaging/icons/`, `packaging/macos/dmg-background.png`, made by `tools/make_icons.py` |
 | Qt's license texts | `packaging/licenses/qt/`, fetched by `tools/fetch_qt_licenses.py` |
 | Fonts, their license texts | `src/ui/qml/design/fonts/` (resources of the binary; `SOURCES.txt` pins them), `packaging/licenses/fonts/`; the icon subset by `tools/subset_icons.py` |
@@ -42,10 +45,30 @@ them it is skipped with a notice and the packages are unsigned (see
 | CI | `.github/workflows/package.yml` |
 | AppImage build image | `tools/dev/appimage/Dockerfile` |
 
-`project(VERSION)` feeds `mov::core::version()`, the Info.plist
-(`CFBundleShortVersionString`, `CFBundleVersion`), the Windows `VERSIONINFO`
-and manifest `assemblyIdentity`, the CPack package version and file names,
-and the release job's check that the tag is `v<version>`.
+## Version
+
+`project(VERSION)` is numbers only. A beta's packages also have a pre-release:
+the CMake cache variable `MOV_PRERELEASE`, empty by default, or `alpha.<n>`,
+`beta.<n>` or `rc.<n>` with n from 1, of at most 9 digits. `cmake/Version.cmake` checks it and joins the
+two to `MOV_VERSION` (`5.0.0-beta.1`). The package presets take it from the
+environment variable of the same name, in which the workflow puts what the tag
+says. So a beta is a tag, not a change of the source.
+
+| Where | 5.0.0-beta.1 shows as |
+|---|---|
+| `mov::core::version()`: the About box, `metocean-data --version`, User-Agent, exported files, sessions | `5.0.0-beta.1` |
+| Package and source archive names, Inno Setup's `AppVersion` | `5.0.0-beta.1` |
+| `VERSIONINFO`, the texts `FileVersion` and `ProductVersion` | `5.0.0-beta.1`, with the flag `VS_FF_PRERELEASE` |
+| `VERSIONINFO`, the binary fields; the manifest's `assemblyIdentity` | `5.0.0.0`: numbers only |
+| Info.plist, `CFBundleShortVersionString` and `CFBundleVersion` | `5.0.0`: Apple allows numbers and periods only, so Finder does not tell a beta from its release |
+
+`mov::core::parse_version` reads a version back, and orders 5.0.0-beta.2 <
+5.0.0-beta.10 < 5.0.0-rc.1 < 5.0.0 as SemVer does. The update check asks GitHub for the
+latest release, which is never a pre-release: someone on a beta is told of 5.0.0, but
+not of the next beta. No program reads the version that a session or an exported file
+names. The ctest `prerelease_version` checks the metadata files, and the smoke test
+that `metocean-data --version` prints the version in the package's name. The ctests
+`cli_version` and `package_version` hold the program and CPack to `MOV_VERSION`.
 
 ## Building packages locally
 
@@ -69,6 +92,9 @@ and MapLibre (another compiler, so the dev image's binary cache does not
 apply). The CPack step downloads linuxdeploy, its Qt plugin and the AppImage
 runtime to `build/package-linux/_packaging-tools/` and checks their SHA-256.
 
+To build a beta's packages here, on any platform, set the variable, as in
+`MOV_PRERELEASE=beta.1 MOV_DEV_IMAGE=appimage tools/dev/run.sh cmake --workflow --preset package-linux`.
+
 **macOS (DMG).** *Unverified.* On a Mac with Xcode 16.2+ and the native setup
 of `tools/dev/README.md` (vcpkg, Qt in `QT_ROOT_DIR`):
 
@@ -82,12 +108,11 @@ permission to control Finder (System Settings, Privacy & Security,
 Automation). Set the `APPLE_*` variables of [Local signing](#local-signing-macos)
 to sign and notarize; without them the app is ad-hoc signed.
 
-**Windows (installer and zip).** *Unverified.* From a Visual Studio 2022
+**Windows (installer).** *Unverified.* From a Visual Studio 2022
 developer prompt with Inno Setup 6 installed, and Git Bash for the smoke test:
 
 ```sh
 cmake --workflow --preset package-windows
-packaging/smoke-test.sh build/package-windows/packages/MetOceanViewer-5.0.0-windows-x64-portable.zip
 packaging/smoke-test.sh build/package-windows/packages/MetOceanViewer-5.0.0-windows-x64.exe
 ```
 
@@ -164,19 +189,31 @@ that hangs in a graphics driver does not reach its own 30 s:
   libraries](#runtime-libraries));
 - the DMG mounted read-only, after checking its Applications link and the
   bundle's code signature;
-- the zip unpacked, after checking that `opengl32sw.dll` is there;
-- the installer run silently for the current user. It checks the
-  registry entries of `.movs`, and that its open command is the installed
-  executable, uninstalls, waits for the uninstaller, and checks that the
-  files and the entries are gone.
+- the installer run silently as the current user, into its own default place.
+  It checks that the install is the user's alone: the files under
+  `%LOCALAPPDATA%\Programs`, Inno Setup's log saying it was not in
+  administrative mode (though the test passes `/ALLUSERS`), the uninstaller
+  registered under `HKCU`, the Start menu entry in the user's own menu, and
+  nothing new in `HKLM`, the shared Start menu or `PATH`. It checks the
+  registry entries of `.movs`, that its open command is the installed
+  executable, that `opengl32sw.dll` and the MSVC runtime's DLLs are beside
+  it, and that no `vc_redist` installer came along. While a `metocean-data`
+  runs, neither the installer nor the uninstaller may touch anything. A file
+  that was in the directory before the first install must survive it, and
+  must go when the installer runs again, as an upgrade does. Then it
+  uninstalls, and waits until the files, the entries and the Start menu
+  entry are gone. It refuses to start where MetOceanViewer 5 is installed for
+  the user, since it would remove it. A script cannot see a UAC prompt; the
+  administrative mode in the log stands for it.
 
-In each package but the zip, which registers nothing, it checks that `.movs` is
+In each package it checks that `.movs` is
 registered and MetOceanViewer 4's `.mvs` is not. On Windows it first writes the
 `.mvs` entry that earlier test builds left, which the installer must delete.
 
 Then it runs the packaged `metocean-data` offline, through the AppImage's
 two entry points (first argument, and a link named `metocean-data`), from
-the mounted bundle, the unpacked zip and the installed tree: `--version`;
+the mounted bundle and the installed tree: `--version`,
+which must print the version in the package's file name;
 an unknown command, whose exit status 2 must come through; `stations list
 --provider ndbc`, which must list over 100 stations including 41002 from the
 compiled-in snapshot (with `HOME` in the work directory, so no cached
@@ -523,25 +560,51 @@ documentation; not yet run.*
   QMapLibre DLLs. It keeps `opengl32sw.dll`, Qt's software OpenGL: MapLibre
   draws with OpenGL on Windows, and machines without an OpenGL 2 driver need
   the fallback. Never pass `--no-opengl-sw`. The install step warns if Qt has
-  no `opengl32sw.dll`, and the zip smoke test requires it. Installing a Debug
+  no `opengl32sw.dll`, and the smoke test requires it. Installing a Debug
   configuration fails: MapLibre is release-only.
-- **Installer** (CPack INNOSETUP; Inno Setup 6 is preinstalled on GitHub's
-  Windows runners). It installs to Program Files by default, or per user from
-  the dialog or `/CURRENTUSER`. A fixed `AppId` makes a new version upgrade
+- **The MSVC runtime** is copied beside the executable as DLLs
+  (`cmake/Packaging.cmake`). windeployqt is told to leave out `vc_redist.exe`,
+  Microsoft's installer of it, which would ask for an administrator.
+- **Installer** (CPack INNOSETUP, set up in `packaging/windows/installer.cmake`;
+  Inno Setup 6 is preinstalled on GitHub's Windows runners). It is the only
+  Windows package, and it installs for the user alone (plan §6.166).
+  `PrivilegesRequired=lowest` never asks for administrator rights, and
+  without `PrivilegesRequiredOverridesAllowed` there is no choice of all
+  users, in the dialog or by `/ALLUSERS`. What it writes is the user's own:
+
+  | What | Where |
+  |---|---|
+  | The program | `%LOCALAPPDATA%\Programs\MetOceanViewer` (`{userpf}`) |
+  | Desktop shortcut, if the user ticks it | their desktop (`{autodesktop}`) |
+  | Start menu entry | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\MetOceanViewer` (`{group}`) |
+  | `.movs` and its ProgID `MetOceanViewer.Session` | `HKCU\Software\Classes` (`installer.iss`) |
+  | Uninstaller | `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall` |
+
+  It writes nothing to `HKLM`, Program Files or `PATH`. The ctest
+  `windows_installer_script` has CPack write the Inno Setup script (which it
+  does on Linux and macOS too) and checks it for this.
+  A fixed `AppId` makes a new version replace
   the old one in place, and `[InstallDelete]` (`installer.iss`) clears
-  `bin`, `plugins` and `qml` first, so no file of the old version stays behind.
+  `bin`, `plugins`, `qml` and `share` first, so no file of the old version stays behind.
+  It does so only where our own uninstaller is registered for the directory: there is
+  no page that asks where to install, but `/DIR=` can name any directory.
+  Neither an upgrade nor an uninstall goes over a running program. The application and
+  `metocean-data` each hold a mutex while they run (`running_mutex.cpp`), which the
+  installer and the uninstaller look for (`AppMutex`): they ask the user to close the
+  program, and when run silently they stop.
   It requires Windows 10 build 19045 (22H2) and offers to start the
-  application. It adds a Start menu entry and registers `.movs`, whose
-  default is the ProgID `MetOceanViewer.Session`; the file is passed as an
-  argument. It deletes the `.mvs` entry that test builds of v5 before Phase 6
+  application. A session file is passed to the application as an
+  argument. The installer deletes the `.mvs` entry that test builds of v5 before Phase 6
   made.
-- **Portable zip**: the same tree, unpacked anywhere.
+- **MetOceanViewer 4** in Program Files stays as it is: it has another
+  installer, and removing it needs an administrator. The user removes it in
+  Settings, Apps, if they want it gone.
 - **Signing** (CI only, `azure/artifact-signing-action`). Before CPack runs,
   every binary the packages take that has no valid signature yet is signed
   in place: the executables (the application and `metocean-data`), the DLLs
   beside them, the vcpkg DLLs and plugins,
   and any unsigned Qt DLL. After CPack runs, the installer is signed. Then
-  every `.exe` and `.dll` in the zip, and the installer, must carry a valid
+  every installed `.exe` and `.dll`, and the installer, must carry a valid
   signature of our publisher, Microsoft or The Qt Company. Inno's
   uninstaller is not signed; that would need Inno's `SignTool` hook with a
   local signing tool.
@@ -552,16 +615,18 @@ documentation; not yet run.*
 
 | Trigger | What happens |
 |---|---|
-| tag `v*` | release build: cold, signed when the secrets exist, attested, then a draft GitHub Release |
-| manual run (Actions, Package, Run workflow) | the packages as workflow artifacts, attested; no release |
-| pull request touching packaging inputs | build, test, package, smoke-test; unsigned, no attestation |
-| weekly (Monday) | the same, to catch tool and runner drift |
+| tag `v<x.y.z>`, or with `-alpha.<n>`, `-beta.<n>`, `-rc.<n>` | release build: cold, then the source archive, the checksums, attestations and a draft GitHub Release, a pre-release if the tag has a suffix. Any other `v*` tag stops before the builds |
+| manual run (Actions, Package, Run workflow) | the packages as workflow artifacts, neither attested nor released. Also checks the bundled fonts against their upstream release. GitHub offers it once the workflow is on the default branch |
+
+Nothing runs by itself: the weekly and the pull request runs were taken out on 2026-12-29,
+until the owner turns CI on.
 
 Each platform job configures, builds and tests (`ctest -LE gui`) before any
-secret is in its environment. It then packages, smoke-tests, attests build
-provenance (`actions/attest`; tags and manual runs), and uploads the packages
+secret is in its environment. It then packages, smoke-tests, and uploads the packages
 and the split symbols (`symbols-<platform>`) as artifacts:
 
+- **version** runs first: `tools/release.py version` checks the tag against
+  `project(VERSION)` and gives the other jobs the version and `MOV_PRERELEASE`.
 - **linux** builds in the Ubuntu 22.04 image through `tools/dev/run.sh`. It
   smoke-tests the AppImage on the Ubuntu 24.04 runner (the system
   libstdc++), again with Ubuntu 22.04's libstdc++ first on
@@ -569,11 +634,25 @@ and the split symbols (`symbols-<platform>`) as artifacts:
   floor, the bundled libstdc++).
 - **macos** (macos-15, Xcode 16.2) and **windows** (windows-2022) use the
   CI toolchains and share the build-test jobs' vcpkg caches.
-- **release** (tags only) checks that the tag is `v` + `project(VERSION)`,
-  collects the packages, builds the [corresponding source](#corresponding-source)
-  archive, writes `SHA256SUMS.txt` over all of them, and creates a **draft**
-  GitHub Release, or replaces the files of an existing draft on a rerun. It
-  refuses to touch a published release. The owner publishes the draft.
+- **files** (tags only) collects the packages, builds the [corresponding
+  source](#corresponding-source) archive and writes `SHA256SUMS.txt` over all of them.
+- **attest** (tags only) attests the build provenance of every one of these files
+  (`actions/attest`). It alone may ask for an identity token, and it runs no code of the
+  repository.
+- **release** (tags only) alone may write releases. It runs `tools/release.py publish`:
+
+  | The tag's release | What happens |
+  |---|---|
+  | none | a **draft** is made, for the owner to publish; its notes are [the first start](#the-first-start), then GitHub's generated ones |
+  | a draft (a rerun) | its files are replaced, and it is marked as a pre-release or not, as the tag says |
+  | published, without files | the files are added; nothing else changes. If its pre-release mark is not the tag's, the job fails and says which box to tick |
+  | published, with files | the job fails and changes nothing |
+
+  It refuses files that are not exactly those of the tag's version, and a tag that no longer
+  names the commit they were built from: a draft's tag may move, but a repair of a published
+  beta takes the next number. `SHA256SUMS.txt` goes up last, so a release that has it is
+  whole. After an upload that broke off, run the job again; if the release is published,
+  delete the files it has on its page first.
 
 **Release builds are cold.** A tag build restores no cache: vcpkg's binary
 cache is off (`VCPKG_BINARY_SOURCES=clear`), ccache and sccache are off, Qt is
@@ -583,7 +662,7 @@ behind. Allow 30-60 minutes per job for MapLibre; the Linux job also builds
 GCC in its image on every run (not measured on CI yet). Other runs use the
 caches; the Linux job caches Qt along with vcpkg and ccache.
 
-**Provenance.** Check a downloaded package with
+**Provenance.** Check any file of a release with
 `gh attestation verify <file> --repo zcobell/MetOceanViewer`.
 
 **Symbols.** The `symbols-*` artifacts hold what the stripped binaries lack,
@@ -593,7 +672,7 @@ matched by their build ids), the `.dSYM` bundles and the `.pdb` files. Keep the 
 ## Corresponding source
 
 GPL-3.0 §6 (plan §6.29): every GitHub Release carries
-`MetOceanViewer-<v>-sources.tar.xz`, made by the release job with
+`MetOceanViewer-<v>-sources.tar.xz`, made by the `files` job with
 `tools/source_archive.py` and covered by `SHA256SUMS.txt`. Its `SOURCES.md`
 lists the contents:
 
@@ -610,7 +689,7 @@ lists the contents:
 | GCC (the AppImage's bundled libstdc++ and its compiler) | under the GCC Runtime Library Exception; the release tarball's URL and SHA-256 are in `tools/versions.env` |
 | ICU 73 (inside Qt's Linux binaries) | permissive (Unicode license) |
 | The AppImage runtime | permissive (MIT) |
-| The Ubuntu 22.04 packages whose libraries the AppImage bundles | listed with source package and version (the packaging script writes `<AppImage>.ubuntu-sources.md`; the release job appends it to `SOURCES.md`, and it is a release asset too); Ubuntu keeps them at `launchpad.net/ubuntu/+source/...` |
+| The Ubuntu 22.04 packages whose libraries the AppImage bundles | listed with source package and version (the packaging script writes `<AppImage>.ubuntu-sources.md`; the `files` job appends it to `SOURCES.md`, and it is a release asset too); Ubuntu keeps them at `launchpad.net/ubuntu/+source/...` |
 | The MSVC runtime of the Windows packages | Microsoft's redistributable binaries, no source |
 
 Size: about 230 MB. MapLibre's test and render-test data and documents
@@ -664,9 +743,9 @@ package-macos`.
 
 ## What the owner must do
 
-1. **First run.** Run the Package workflow by hand on `v5` (Actions, Package,
-   Run workflow). The macOS and Windows jobs have never run; fix what they
-   find before the first tag.
+1. **First run.** The tag `v5.0.0-beta.1` ([release-plan.md](release-plan.md) §6). A manual
+   run needs the workflow on the default branch, which `master` does not have. The macOS
+   and Windows jobs have never run; the draft stays unpublished until they pass.
 2. **Signing: none** (plan §6.165). The steps for it stay in the workflow and skip themselves
    without the secrets above.
 3. **Windows.** Before a release, run `mov_io_netcdf_tests` once on a real Windows. HDF5
@@ -685,8 +764,8 @@ package-macos`.
 6. **AppStream metainfo.** Add `usr/share/metainfo/<app id>.metainfo.xml`
    (description, screenshots) when there is something to publish;
    `appimagetool` warns until then.
-7. **Releasing.** Push `v<project(VERSION)>` (the release job checks it),
-   review the draft release, and publish it.
+7. **Releasing.** Push `v<project(VERSION)>`, or that with a pre-release (the
+   workflow checks it first), review the draft release, and publish it.
 
 ## Keep in sync
 
@@ -694,9 +773,12 @@ Values repeated across files; change them together.
 
 | Value | Where |
 |---|---|
-| Application id `io.github.zcobell.metoceanviewer` | `cmake/Packaging.cmake` (`MOV_APP_ID`: Info.plist, manifest, `app_identity.hpp`, Inno `AppId`), the file names `packaging/linux/<id>.desktop` and `<id>.xml`, the `Icon=` line of the `.desktop` file and the `<icon>` of the MIME file |
+| Application id `io.github.zcobell.metoceanviewer` | `cmake/Packaging.cmake` (`MOV_APP_ID`: Info.plist, manifest, `app_identity.hpp`, Inno `AppId`), the uninstaller's registry key `<id>_is1` in `installer.iss` and `smoke-test.sh`, the file names `packaging/linux/<id>.desktop` and `<id>.xml`, the `Icon=` line of the `.desktop` file and the `<icon>` of the MIME file |
 | Session file type `.movs` | Info.plist (`UTExportedTypeDeclarations`, `<id>.session`), `packaging/windows/installer.iss` (ProgID `MetOceanViewer.Session`), `packaging/smoke-test.sh` (the registry entries it checks), `packaging/linux/<id>.xml` (`application/x-metoceanviewer-session`) and the `.desktop` `MimeType=` |
+| The mutex `MetOceanViewer.Running` | `packaging/windows/running_mutex.cpp`, `AppMutex` in `installer.cmake` (the ctest `windows_installer_script` compares them), `smoke-test.sh` |
+| The names of a release's files | `packaging/CMakeLists.txt`, `packaging/linux/appimage.cmake`, `tools/source_archive.py`, and `files_of` in `tools/release.py`, which refuses any other |
 | Install layout | `cmake/Packaging.cmake` (`MOV_INSTALL_*`, `MOV_APP_PROJ_DATA_DIR`); repeated in the layout table above, `installer.iss` (`{app}\bin`, `plugins`, `qml`), `appimage.cmake` (`usr/plugins/geoservices`, `usr/qml/MapLibre/Location`, `usr/share/...`) and `smoke-test.sh` (`bin/metoceanviewer.exe`, `MetOceanViewer.app`) |
+| The forms of a pre-release | `cmake/Version.cmake`, `mov::core::parse_version`, `TAG` in `tools/release.py` |
 | Command-line tool name `metocean-data` | the target (`src/cli/CMakeLists.txt`), `TOOLS` in `src/ui/CMakeLists.txt`, the AppRun hook (`apprun-hooks/mov-runtime.sh.in`), `smoke-test.sh`, the symbol artifacts and signing root in `package.yml`, `docs/cli.md` |
 | DMG window geometry | `packaging/macos/dmg-setup.applescript` (window bounds, icon positions) and `dmg-background.svg` (660 x 400, arrow between the icons) |
 | Bare Ubuntu 22.04 package list | `package.yml` (smoke test) and the list under [Linux](#linux) |
@@ -751,9 +833,17 @@ script refuses a fontTools other than its `FONTTOOLS`, because the subset's
 bytes depend on it. `tools/test_subset_icons.py` (hook
 `icon-font-self-test`) checks that `--check` catches a stale subset, that
 every other failure exits 2 (offline too), and that the three fontTools pins
-agree. `--verify-upstream`, run weekly by `package.yml`, downloads Inter's
+agree. `--verify-upstream`, run by `package.yml` when it is started by hand, downloads Inter's
 release archive and checks it and the files taken from it against
 `SOURCES.txt`.
+
+## The first start
+
+The packages are not signed (plan §6.165), so macOS and Windows warn. What users need to
+know is in `packaging/first-start.md`: the `release` job puts it at the head of the draft's
+notes, and the README has the same text (`tools/test_release.py` compares them). Each
+paragraph is one line, because GitHub shows a line break in release notes as one. A
+release published by hand before its files came keeps the notes its author wrote.
 
 ## Known gaps
 
@@ -768,6 +858,15 @@ release archive and checks it and the files taken from it against
   (above), including `metocean-data` in the bundle (macdeployqt with
   `-executable`, its signature, its `qt.conf` lookup) and in the Windows
   tree (windeployqt with a second binary, the installer and uninstaller).
+  Of the Windows installer, its script was compiled with Inno Setup 6.7.4
+  under Wine around `metocean-data` as the `dev-msvc-xwin` preset builds it
+  (also under the application's name), and that installer passed
+  `packaging/smoke-test.sh` there but for the programs' own checks
+  (2026-12-30): it kept off a running `metocean-data`, and so did the
+  uninstaller. That they keep off the running application follows only from
+  the mutex's name in its executable. Windows itself has not seen it: that it shows no UAC prompt,
+  and the self-tests from the installed tree, the first beta has to show. Try
+  it once from an account that is not an administrator.
   The MapLibre.Location QML module (G7a) is in that set: the first
   package-macos run must check `codesign --verify --deep --strict` on the
   bundle and `otool -L` and `otool -l` (load commands, `LC_RPATH`) on its

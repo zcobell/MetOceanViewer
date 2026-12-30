@@ -1,24 +1,28 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 Zach Cobell
 #
-# Release packages (docs/packaging.md): the macOS DMG, the Windows installer
-# and portable zip, and the Linux AppImage, each tested and smoke-tested with
-# the application's --self-test, with build provenance attestations and the
-# split debug symbols as artifacts.
+# Release packages (docs/packaging.md): the macOS DMG, the Windows installer,
+# and the Linux AppImage, each tested and smoke-tested with the application's
+# --self-test, and the split debug symbols as artifacts.
 #
-#   tag v*             release build: cold (no caches), signed when the
-#                      secrets exist (required with the repository variable
-#                      MOV_REQUIRE_SIGNING=true), then a draft GitHub Release
-#   manual run         the same packages as workflow artifacts, no release
-#   pull request       when packaging inputs change; unsigned, no attestation
-#   weekly             catches tool and runner drift; unsigned; also checks
-#                      the vendored fonts against their upstream release
+#   tag v*             release build: cold (no caches), then the source
+#                      archive, the checksums, build provenance attestations
+#                      and a draft GitHub Release. The tag is v<project(VERSION)>, or that with
+#                      -alpha.<n>, -beta.<n> or -rc.<n>, which makes packages
+#                      of that name and a draft pre-release (tools/release.py)
+#   manual run         the same packages as workflow artifacts, neither
+#                      attested nor released; also checks the vendored fonts
+#                      against their upstream release
 #
-# UNVERIFIED: the macOS and Windows jobs have not run yet; the first manual
-# run is their test (docs/packaging.md, "What the owner must do").
+# There is no weekly or pull request run until the owner turns CI on.
 #
-# Signing secrets live in the GitHub Environment "release", which only tag
-# builds use (the owner restricts it to v* tags):
+# UNVERIFIED: the macOS and Windows jobs have not run yet; the first beta is
+# their test.
+#
+# The packages are not signed. The steps for it skip themselves without their
+# secrets, unless the repository variable MOV_REQUIRE_SIGNING is 'true'. The secrets would live in the GitHub
+# Environment "release", which only tag builds use (the owner restricts it to
+# v* tags):
 #   macOS    APPLE_CERTIFICATE_P12_BASE64, APPLE_CERTIFICATE_PASSWORD,
 #            APPLE_SIGNING_IDENTITY (signing), and APPLE_API_KEY_P8_BASE64,
 #            APPLE_API_KEY_ID, APPLE_API_ISSUER_ID (notarization)
@@ -35,26 +39,10 @@ on:
   push:
     tags: ['v*']
   workflow_dispatch:
-  pull_request:
-    paths:
-      - .github/workflows/package.yml
-      - .github/actions/**
-      - cmake/Packaging.cmake
-      - cmake/app_identity.hpp.in
-      - cmake/vcpkg-ports/**
-      - packaging/**
-      - src/cli/CMakeLists.txt
-      - src/cli/qt/CMakeLists.txt
-      - src/ui/CMakeLists.txt
-      - tools/dev/appimage/**
-      - tools/dev/run.sh
-      - tools/versions.env
-  schedule:
-    - cron: '17 6 * * 1'
 
 concurrency:
   group: package-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -69,19 +57,34 @@ env:
   MOV_REQUIRE_SIGNING: ${{ startsWith(github.ref, 'refs/tags/') && vars.MOV_REQUIRE_SIGNING == 'true' }}
 
 jobs:
+  # What the packages are called. A tag that is not the project's version
+  # stops here, before the builds.
+  version:
+    name: Version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: version
+        env:
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: python3 tools/release.py version "${TAG}" >>"${GITHUB_OUTPUT}"
+
   linux:
     name: AppImage (Ubuntu 22.04 build)
+    needs: version
     runs-on: ubuntu-24.04
     # Every run builds the image, GCC included (8 min on 20 cores here; an
     # estimated 30-60 on CI's 4, not yet measured), and a
     # cold vcpkg cache builds MapLibre Native Qt.
     timeout-minutes: 240
-    permissions:
-      contents: read
-      id-token: write
-      attestations: write
-      artifact-metadata: write
     env:
+      MOV_PRERELEASE: ${{ needs.version.outputs.prerelease }}
       # tools/dev/run.sh: the Ubuntu 22.04 image (glibc 2.35, a GCC release
       # built from source in it). Its caches and Qt live beside the checkout; a release
       # build starts with empty ones and turns vcpkg's binary cache and
@@ -157,12 +160,14 @@ jobs:
               DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ${MOV_SMOKE_PACKAGES}
               packaging/smoke-test.sh build/package-linux/packages/*.AppImage'
 
-      - name: Attest build provenance
-        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
-        with:
-          subject-path: build/package-linux/packages/*.AppImage
-
+      # With several paths, if-no-files-found fires only when none exists.
+      - name: Check the package files
+        env:
+          PACKAGE: build/package-linux/packages/MetOceanViewer-${{ needs.version.outputs.version }}-linux-x86_64
+        run: |
+          for file in "${PACKAGE}.AppImage" "${PACKAGE}.ubuntu-sources.md"; do
+            [[ -s "${file}" ]] || { echo "::error::${file} is missing or empty"; exit 1; }
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package-linux
@@ -188,15 +193,13 @@ jobs:
 
   macos:
     name: DMG (macOS arm64)
+    needs: version
     runs-on: macos-15
     timeout-minutes: 150
     # Signing secrets: tag builds only (see the header).
     environment: ${{ startsWith(github.ref, 'refs/tags/') && 'release' || '' }}
-    permissions:
-      contents: read
-      id-token: write
-      attestations: write
-      artifact-metadata: write
+    env:
+      MOV_PRERELEASE: ${{ needs.version.outputs.prerelease }}
     defaults:
       run:
         shell: bash
@@ -308,12 +311,6 @@ jobs:
           xcrun stapler validate "${dmg}"
           spctl --assess --type open --context context:primary-signature --verbose=2 "${dmg}"
 
-      - name: Attest build provenance
-        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
-        with:
-          subject-path: build/package-macos/packages/*.dmg
-
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package-macos
@@ -334,16 +331,14 @@ jobs:
           if-no-files-found: error
 
   windows:
-    name: Installer and zip (Windows x64)
+    name: Installer (Windows x64)
+    needs: version
     runs-on: windows-2022
     timeout-minutes: 150
     # Signing secrets: tag builds only (see the header).
     environment: ${{ startsWith(github.ref, 'refs/tags/') && 'release' || '' }}
-    permissions:
-      contents: read
-      id-token: write
-      attestations: write
-      artifact-metadata: write
+    env:
+      MOV_PRERELEASE: ${{ needs.version.outputs.prerelease }}
     defaults:
       run:
         shell: bash
@@ -457,24 +452,24 @@ jobs:
           timestamp-digest: SHA256
 
       - name: Smoke test
-        run: |
-          packaging/smoke-test.sh build/package-windows/packages/*-portable.zip
-          for installer in build/package-windows/packages/*.exe; do
-            packaging/smoke-test.sh "${installer}"
-          done
+        run: packaging/smoke-test.sh build/package-windows/packages/*.exe
 
-      # Every .exe and .dll in the portable zip (the installer installs the
-      # same tree) and the installer itself must carry a valid signature of
-      # our publisher (the executable's signer), Microsoft or The Qt Company.
+      # Every installed .exe and .dll, and the installer itself, must carry a
+      # valid signature of our publisher (the executable's signer), Microsoft
+      # or The Qt Company. Not Inno Setup's uninstaller, which is made while
+      # installing.
       - name: Verify signatures
         if: steps.signing.outputs.enabled == 'true'
         shell: pwsh
         run: |
           $ours = (Get-AuthenticodeSignature build/package-windows/src/ui/metoceanviewer.exe).SignerCertificate.Subject
           $allowed = @($ours, 'O=Microsoft Corporation', 'O=The Qt Company')
-          $tree = Join-Path $env:RUNNER_TEMP 'portable'
-          Expand-Archive -Path (Get-ChildItem build/package-windows/packages/*-portable.zip).FullName -DestinationPath $tree
-          $files = @(Get-ChildItem -Recurse -File -Include *.exe, *.dll -Path $tree)
+          $tree = Join-Path $env:RUNNER_TEMP 'installed'
+          $installer = (Get-ChildItem build/package-windows/packages/*.exe).FullName
+          $silent = '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
+          Start-Process -Wait -FilePath $installer -ArgumentList ($silent + "/DIR=`"$tree`"")
+          $files = @(Get-ChildItem -Recurse -File -Include *.exe, *.dll -Exclude unins000.exe -Path $tree)
+          if ($files.Count -eq 0) { Write-Output "::error::nothing installed in $tree"; exit 1 }
           $files += Get-ChildItem build/package-windows/packages/*.exe
           $bad = 0
           foreach ($file in $files) {
@@ -489,20 +484,10 @@ jobs:
           Write-Output "$($files.Count) files checked, $bad without an allowed signature"
           if ($bad -gt 0) { exit 1 }
 
-      - name: Attest build provenance
-        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
-        with:
-          subject-path: |
-            build/package-windows/packages/*.exe
-            build/package-windows/packages/*.zip
-
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package-windows
-          path: |
-            build/package-windows/packages/*.exe
-            build/package-windows/packages/*.zip
+          path: build/package-windows/packages/*.exe
           if-no-files-found: error
       # With several paths, if-no-files-found fires only when none exists.
       - name: Check the symbol files
@@ -522,7 +507,7 @@ jobs:
   # pins both); the icon font's upstream is checked on every pre-commit run.
   fonts-upstream:
     name: Bundled fonts match their upstream release
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -532,14 +517,18 @@ jobs:
       # --verify-upstream needs no fontTools: the runner's Python 3.12 will do.
       - run: python3 tools/subset_icons.py --verify-upstream --cache "${RUNNER_TEMP}/upstream-fonts"
 
-  release:
-    name: Draft release
+  # What the release has beside the packages. In a job of its own, because it
+  # runs vcpkg: the jobs that may attest and write releases run nothing but
+  # what this one hands them.
+  files:
+    name: Source archive and checksums
     if: startsWith(github.ref, 'refs/tags/')
-    needs: [linux, macos, windows]
+    needs: [version, linux, macos, windows]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    permissions:
-      contents: write
+    defaults:
+      run:
+        shell: bash # with pipefail
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -550,49 +539,77 @@ jobs:
         with:
           cache-key: release-sources
           cold: 'true'
-      # The tag names the version the packages carry: project(VERSION).
-      - name: Tag and project version agree
-        env:
-          TAG: ${{ github.ref_name }}
-        run: |
-          version="$(sed -n 's/^ *VERSION \([0-9][0-9.]*\)$/\1/p' CMakeLists.txt | head -n 1)"
-          if [[ -z "${version}" || "${TAG}" != "v${version}" ]]; then
-            echo "::error::tag ${TAG} does not match project(VERSION ${version:-?}) in CMakeLists.txt"
-            exit 1
-          fi
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: package-*
           path: packages
           merge-multiple: true
-      # GPL-3.0 section 6 (plan §6.29): the corresponding source, as a release
-      # asset: this repository at the tag, the vcpkg ports' sources and
-      # recipes, MapLibre Native Qt with its submodules, the Qt module sources,
-      # and the sources referenced by URL and checksum (docs/packaging.md).
+      # GPL-3.0 section 6: the corresponding source, as a release asset: this
+      # repository at the tag, the vcpkg ports' sources and recipes, MapLibre
+      # Native Qt with its submodules, the Qt module sources, and the sources
+      # referenced by URL and checksum.
       - name: Source archive
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
         run: |
-          references=()
-          for section in packages/*.ubuntu-sources.md; do
-            references+=(--reference "${section}")
-          done
-          python3 tools/source_archive.py --output-dir packages --work-dir "${RUNNER_TEMP}" "${references[@]}"
+          python3 tools/source_archive.py --output-dir packages --work-dir "${RUNNER_TEMP}" \
+            --version "${VERSION}" \
+            --reference "packages/MetOceanViewer-${VERSION}-linux-x86_64.ubuntu-sources.md"
+      # Written elsewhere first: in packages/ the list could name itself.
       - name: Checksums
         working-directory: packages
-        run: sha256sum -- * | tee SHA256SUMS.txt
-      # Only drafts are created or changed; the owner publishes. A published
-      # release is never touched.
-      - name: Create or update the draft release
+        run: |
+          sha256sum -- * >"${RUNNER_TEMP}/SHA256SUMS.txt"
+          mv "${RUNNER_TEMP}/SHA256SUMS.txt" .
+          cat SHA256SUMS.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-files
+          path: packages/*
+          if-no-files-found: error
+
+  # Build provenance of every file of the release. The only job that may ask
+  # for an identity token, and it runs no code of the repository.
+  attest:
+    name: Attest the release's files
+    needs: files
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-files
+          path: packages
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: packages/*
+
+  release:
+    name: Draft release
+    needs: attest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash # with pipefail
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-files
+          path: packages
+      # A draft, which the owner publishes. A release that is published already
+      # gets the files only if it has none (tools/release.py).
+      - name: Put the files on the release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
-        run: |
-          if draft="$(gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" --json isDraft --jq .isDraft 2>/dev/null)"; then
-            if [[ "${draft}" != true ]]; then
-              echo "::error::release ${TAG} is already published; refusing to change its files"
-              exit 1
-            fi
-            gh release upload "${TAG}" packages/* --clobber --repo "${GITHUB_REPOSITORY}"
-          else
-            gh release create "${TAG}" packages/* --draft --verify-tag --generate-notes \
-              --title "MetOceanViewer ${TAG#v}" --repo "${GITHUB_REPOSITORY}"
-          fi
+        run: python3 tools/release.py publish "${TAG}" --repo "${GITHUB_REPOSITORY}" packages/*

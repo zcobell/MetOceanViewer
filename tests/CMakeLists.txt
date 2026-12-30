@@ -308,6 +308,37 @@ add_test(
         "${CMAKE_CURRENT_SOURCE_DIR}/cmake/core_detail_fence/run.cmake"
 )
 
+# MOV_PRERELEASE in the version and in the packages' metadata.
+add_test(
+    NAME prerelease_version
+    COMMAND
+        ${CMAKE_COMMAND} "-DMOV_REPO=${PROJECT_SOURCE_DIR}" "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/prerelease_version"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/version/run.cmake"
+)
+
+# The packages are named by the same version (packaging/, with the Qt layers).
+if(MOV_ENABLE_QT)
+    add_test(
+        NAME package_version
+        COMMAND
+            ${CMAKE_COMMAND} "-DCPACK_CONFIG=${PROJECT_BINARY_DIR}/CPackConfig.cmake" "-DVERSION=${MOV_VERSION}" -P
+            "${CMAKE_CURRENT_SOURCE_DIR}/cmake/version/package.cmake"
+    )
+endif()
+
+# The Windows installer is the user's alone. CPack writes its
+# script on any system; the stand-in for Inno Setup is a shell script.
+if(UNIX)
+    add_test(
+        NAME windows_installer_script
+        COMMAND
+            ${CMAKE_COMMAND} "-DMOV_REPO=${PROJECT_SOURCE_DIR}"
+            "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/windows_installer" "-DCPACK=${CMAKE_CPACK_COMMAND}" -P
+            "${CMAKE_CURRENT_SOURCE_DIR}/cmake/windows_installer/run.cmake"
+    )
+    set_tests_properties(windows_installer_script PROPERTIES SKIP_REGULAR_EXPRESSION "skipped: this CPack")
+endif()
+
 # The guards themselves: each must reject what it exists to reject.
 add_test(
     NAME layering_guard_rejects_violations

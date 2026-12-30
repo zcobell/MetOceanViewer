@@ -378,7 +378,8 @@ Implemented in Phase 1: see `docs/packaging.md` (macOS and Windows not yet run).
      for session files.
 - **Windows (x64):**
   - `windeployqt`.
-  - **Inno Setup** installer (CPack has an `INNOSETUP` generator), plus a portable zip.
+  - **Inno Setup** installer (CPack has an `INNOSETUP` generator), for the user alone
+    (§6.166; no portable zip).
   - Embed VERSIONINFO.
   - Ship an application manifest with `activeCodePage=UTF-8` and
     `longPathAware=true`: netCDF-C 4.9.3 treats Windows paths as text in the

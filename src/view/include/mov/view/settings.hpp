@@ -449,7 +449,7 @@ struct Preferences {
 /// The latest release the update check heard of (docs/gui-design.md
 /// §4.11): newer than the running version or not.
 struct KnownRelease {
-  /// `state/updates/latest`: "major.minor.patch".
+  /// `state/updates/latest`: as core::to_string writes it.
   core::VersionNumber version;
   /// `state/updates/url`: its page, which starts with
   /// io::wire::github::release_page_prefix (the only page the app opens).

@@ -3,7 +3,8 @@
 
 // Windows resources of metoceanviewer.exe: the icon (the first icon resource
 // is the one Explorer shows) and the version information. Configured by
-// mov_set_app_metadata() (cmake/Packaging.cmake) from project(VERSION).
+// mov_set_app_metadata() (cmake/Packaging.cmake): the numbers from
+// project(VERSION), the texts from MOV_VERSION, which has a beta's suffix too.
 
 #include <winver.h>
 
@@ -13,7 +14,7 @@ VS_VERSION_INFO VERSIONINFO
 FILEVERSION @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,@PROJECT_VERSION_PATCH@,0
 PRODUCTVERSION @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,@PROJECT_VERSION_PATCH@,0
 FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
-FILEFLAGS 0x0L
+FILEFLAGS @MOV_WINDOWS_FILEFLAGS@
 FILEOS VOS_NT_WINDOWS32
 FILETYPE VFT_APP
 FILESUBTYPE VFT2_UNKNOWN
@@ -25,12 +26,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "Zach Cobell"
             VALUE "FileDescription", "@MOV_APP_NAME@"
-            VALUE "FileVersion", "@PROJECT_VERSION@"
+            VALUE "FileVersion", "@MOV_VERSION@"
             VALUE "InternalName", "metoceanviewer"
             VALUE "LegalCopyright", "Copyright (c) 2026 Zach Cobell. GPL-3.0-or-later."
             VALUE "OriginalFilename", "metoceanviewer.exe"
             VALUE "ProductName", "@MOV_APP_NAME@"
-            VALUE "ProductVersion", "@PROJECT_VERSION@"
+            VALUE "ProductVersion", "@MOV_VERSION@"
         END
     END
     BLOCK "VarFileInfo"

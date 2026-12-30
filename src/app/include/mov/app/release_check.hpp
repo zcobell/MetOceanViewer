@@ -58,8 +58,8 @@ struct ReleaseCheckServices {
 /// - Toasts: a newer release raises one with Details (its notes, as plain
 ///   text, B23: releaseNotesRequested) and Download (its page:
 ///   downloadRequested). Nothing else is told unless the user asked: then
-///   "up to date", the stored release again after a 304, or that the check
-///   could not run.
+///   "up to date" (on a beta: that no release is newer), the stored release
+///   again after a 304, or that the check could not run.
 ///
 /// A check while one runs joins it (a request makes it told). Each check
 /// withdraws the toasts of the one before. GUI thread (the Network's).
@@ -72,8 +72,11 @@ class ReleaseCheck : public ToastSource {
   /// A check is under way.
   Q_PROPERTY(bool checking READ checking NOTIFY changed FINAL)
   Q_PROPERTY(Status status READ status NOTIFY changed FINAL)
-  /// "5.0.0".
+  /// "5.0.0", "5.0.0-beta.1".
   Q_PROPERTY(QString runningVersion READ runningVersion CONSTANT FINAL)
+  /// The running version is a pre-release. Status::Current then says only that
+  /// no release is newer: GitHub's latest is never a newer beta.
+  Q_PROPERTY(bool runsPreRelease READ runsPreRelease CONSTANT FINAL)
   /// The latest release's version, "" when none is known.
   Q_PROPERTY(QString latestVersion READ latestVersion NOTIFY changed FINAL)
   /// The latest release's page, empty when none is known.
@@ -85,8 +88,8 @@ class ReleaseCheck : public ToastSource {
   /// What the stored answer says of the running version.
   enum class Status : quint8 {
     NotChecked,       ///< no answer is stored
-    Current,          ///< the latest release is not newer
-    UpdateAvailable,  ///< the latest release is newer
+    Current,          ///< the latest release is no update for this version
+    UpdateAvailable,  ///< it is (core::VersionNumber::is_update_for)
   };
   Q_ENUM(Status)
 
@@ -114,6 +117,9 @@ class ReleaseCheck : public ToastSource {
   [[nodiscard]] bool checking() const noexcept { return running_.has_value(); }
   [[nodiscard]] Status status() const noexcept;
   [[nodiscard]] QString runningVersion() const;
+  [[nodiscard]] bool runsPreRelease() const noexcept {
+    return running_version_.pre_release.has_value();
+  }
   [[nodiscard]] QString latestVersion() const;
   [[nodiscard]] QUrl releaseUrl() const;
   [[nodiscard]] QDateTime lastChecked() const;

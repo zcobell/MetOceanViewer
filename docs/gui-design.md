@@ -1647,8 +1647,8 @@ The first-run card says the check is on and links to the setting (D76).
 - **Toasts.**
   - A background check tells only a newer release in a 200 answer. A 304 at startup is
     silent: the release was told when it came.
-  - "Check now" (Settings, and the Check for updates command) always tells: up to date, the
-    stored release again (Download only, unless this session has its notes), or that the
+  - "Check now" (Settings, and the Check for updates command) always tells: up to date
+    ("No newer release" on a beta), the stored release again (Download only, unless this session has its notes), or that the
     check could not run (a 304 that confirms no release included).
   - Each check withdraws the previous check's toasts.
 

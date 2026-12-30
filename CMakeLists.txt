@@ -17,9 +17,9 @@ if(NOT "--no-print-usage" IN_LIST VCPKG_INSTALL_OPTIONS)
     list(APPEND VCPKG_INSTALL_OPTIONS --no-print-usage)
 endif()
 
-# The single source of truth for the version: cmake/version.hpp.in, Info.plist,
-# the Windows VERSIONINFO and manifest, and the CPack metadata are generated
-# from it (cmake/Packaging.cmake, packaging/).
+# The single source of truth for the version's numbers: cmake/version.hpp.in,
+# Info.plist, the Windows VERSIONINFO and manifest, and the CPack metadata are
+# generated from it (cmake/Packaging.cmake, packaging/).
 project(
     MetOceanViewer
     VERSION 5.0.0
@@ -27,6 +27,13 @@ project(
     HOMEPAGE_URL "https://github.com/zcobell/MetOceanViewer"
     LANGUAGES CXX
 )
+
+# MOV_VERSION is project(VERSION) and the pre-release of a beta's packages. The
+# package presets take that from the environment, where package.yml puts what
+# the tag says (tools/release.py).
+include(cmake/Version.cmake)
+set(MOV_PRERELEASE "" CACHE STRING "The pre-release to build: alpha.<n>, beta.<n>, rc.<n>, or empty for a release")
+mov_set_version("${PROJECT_VERSION}" "${MOV_PRERELEASE}")
 
 include(cmake/PreventInSourceBuilds.cmake)
 

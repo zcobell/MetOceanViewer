@@ -48,15 +48,13 @@ constexpr const char* markup_notes =
 const QString markup_text = QStringLiteral(
     R"(<b>Bold</b> <a href="https://example.com">link</a> &amp; <img src="x.png">)");
 
-/// GitHub's answer naming 99.0.0, newer than any running version.
-ShellAnswers newer_release() {
-  return [](const providers::HttpRequest&) {
+/// GitHub's answer naming `tag`.
+ShellAnswers latest_release(const std::string& tag) {
+  return [tag](const providers::HttpRequest&) {
     const std::string body =
-        std::string{
-            R"({"tag_name":"v99.0.0","html_url":)"
-            R"("https://github.com/zcobell/MetOceanViewer/releases/tag/v99.0.0",)"
-            R"("body":")"} +
-        markup_notes + R"("})";
+        R"({"tag_name":")" + tag +
+        R"(","html_url":"https://github.com/zcobell/MetOceanViewer/releases/tag/)" +
+        tag + R"(","body":")" + markup_notes + R"("})";
     return providers::FakeResponse{
         .what = providers::FakeAnswer{.status = 200,
                                       .body = QByteArray::fromStdString(body)}};
@@ -219,10 +217,24 @@ TEST_CASE("Settings' units and zone apply at once", "[ui][settings]") {
   }
 }
 
+TEST_CASE("Settings says that no release is newer", "[ui][settings]") {
+  const ScratchDir dir;
+  ShellRig rig{dir.path(), ShellWindow::usual, latest_release("v4.5.1")};
+  mov::app::ReleaseCheck& check = *rig.state().releaseCheck();
+  check.checkNow();
+  REQUIRE(drive_until([&check] { return not check.checking(); }, 30s));
+  open_at(*popup_named(rig.harness, "settingsDialog"), "updates");
+  // A beta's packages run this test as a beta, which may not be the newest.
+  CHECK(rig.harness.accessibility_tree().contains(
+      check.runsPreRelease() ? QStringLiteral("No newer release; checked ")
+                             : QStringLiteral("Up to date; checked ")));
+}
+
 TEST_CASE("Release notes with markup are shown as plain text",
           "[ui][settings][regression][B23]") {
   const ScratchDir dir;
-  ShellRig rig{dir.path(), ShellWindow::usual, newer_release()};
+  // Newer than any running version.
+  ShellRig rig{dir.path(), ShellWindow::usual, latest_release("v99.0.0")};
   mov::app::ReleaseCheck& check = *rig.state().releaseCheck();
   check.checkNow();
   REQUIRE(drive_until([&check] { return not check.checking(); }, 30s));

@@ -17,7 +17,8 @@
 
 namespace mov::providers {
 
-/// A newer release than the running one. Its notes are raw server text:
+/// A release to tell the user of (core::VersionNumber::is_update_for the
+/// running version). Its notes are raw server text:
 /// the UI shows them as plain text only (B23).
 struct UpdateAvailable {
   io::wire::github::ReleaseInfo release;
@@ -27,7 +28,7 @@ struct UpdateAvailable {
                          const UpdateAvailable&) = default;
 };
 
-/// The latest release is not newer (core's version order, B23).
+/// The latest release is no update for the running version.
 struct NoNewerRelease {
   std::optional<fetch::EntityTag> etag;
   friend bool operator==(const NoNewerRelease&,
