@@ -26,7 +26,7 @@ UpdateOutcome classify_update(const Result<fetch::github::Release>& result,
     return CheckSkipped{.why = result.error()};
   }
   const auto& release = result->value;
-  if (current < release.info.version) {
+  if (release.info.version.is_update_for(current)) {
     return UpdateAvailable{.release = release.info, .etag = release.etag};
   }
   return NoNewerRelease{.etag = release.etag};

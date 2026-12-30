@@ -236,8 +236,47 @@ TEST_CASE("someone on a beta is told of the release, not of an older one",
     REQUIRE(rig.settle());
     CHECK(rig.check.status() == ReleaseCheck::Status::Current);
     REQUIRE(rig.toasts() == 1);
+    // Not "up to date": GitHub never names a newer beta as its latest.
+    CHECK(rig.toast(NotificationListModel::TitleRole).toString() ==
+          QStringLiteral("No newer release"));
     CHECK(rig.toast(NotificationListModel::BodyRole).toString() ==
           QStringLiteral("No release is newer than version 5.0.0-beta.1."));
+  }
+  SECTION("a newer beta, should GitHub name one") {
+    Rig rig{
+        [](const HttpRequest&) { return release("v5.0.0-beta.2"); }, {}, beta};
+    CHECK(rig.check.runsPreRelease());
+    rig.check.start();
+    REQUIRE(rig.settle());
+    CHECK(rig.check.status() == ReleaseCheck::Status::UpdateAvailable);
+    CHECK(rig.toasts() == 1);
+  }
+}
+
+TEST_CASE("someone on a release is never told of a beta",
+          "[app][release_check]") {
+  SECTION("a fresh answer that names one") {
+    Rig rig{[](const HttpRequest&) { return release("v5.1.0-beta.1"); }};
+    CHECK_FALSE(rig.check.runsPreRelease());
+    rig.check.checkNow();
+    REQUIRE(rig.settle());
+    CHECK(rig.check.status() == ReleaseCheck::Status::Current);
+    REQUIRE(rig.toasts() == 1);
+    CHECK(rig.toast(NotificationListModel::TitleRole).toString() ==
+          QStringLiteral("You are up to date"));
+  }
+  SECTION("a stored one that a 304 confirms") {
+    view::UpdateRecord record = stored(48h, true);
+    mov::test::must(record.latest).version =
+        mov::test::must(mov::core::parse_version("5.1.0-beta.1"));
+    Rig rig{[](const HttpRequest&) { return status(304); },
+            with_record(record)};
+    CHECK(rig.check.status() == ReleaseCheck::Status::Current);
+    rig.check.checkNow();
+    REQUIRE(rig.settle());
+    REQUIRE(rig.toasts() == 1);
+    CHECK(rig.toast(NotificationListModel::TitleRole).toString() ==
+          QStringLiteral("You are up to date"));
   }
 }
 

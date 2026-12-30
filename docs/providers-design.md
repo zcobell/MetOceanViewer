@@ -2101,14 +2101,15 @@ UpdateOutcome` says what the result means for the running version:
 
 | `UpdateOutcome` | When |
 |---|---|
-| `UpdateAvailable{release, etag}` | the latest release is newer, by core's version order (B23) |
+| `UpdateAvailable{release, etag}` | the latest release is an update for the running version: newer by core's version order (B23), and not a pre-release unless the running one is |
 | `NoNewerRelease{etag}` | it is not |
 | `NotModified` | 304: the app keeps the outcome it stored with that ETag |
 | `CheckSkipped{why}` | any other failure (403, 404, 429, the network): not an error to show |
 
 The order is SemVer's: 5.0.0-beta.2 < 5.0.0-beta.10 < 5.0.0-rc.1 < 5.0.0. GitHub's
-`releases/latest` never names a pre-release, so someone on a beta is told of 5.0.0, but
-not of the next beta.
+`releases/latest` never names what is marked as a pre-release, so someone on a beta is told
+of 5.0.0, but not of the next beta. Someone on a release is never told of a pre-release, even
+if the mark is missing (`core::VersionNumber::is_update_for`).
 
 The body reader is io's `wire::github::parse_latest_release`; an `html_url` outside
 `https://github.com/zcobell/MetOceanViewer/releases/` is `bad_member`. The release

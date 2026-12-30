@@ -82,8 +82,9 @@ ReleaseCheck::Status ReleaseCheck::status() const noexcept {
   if (not last or not last->latest) {
     return Status::NotChecked;
   }
-  return running_version_ < last->latest->version ? Status::UpdateAvailable
-                                                  : Status::Current;
+  return last->latest->version.is_update_for(running_version_)
+             ? Status::UpdateAvailable
+             : Status::Current;
 }
 
 QString ReleaseCheck::runningVersion() const {
@@ -215,7 +216,8 @@ void ReleaseCheck::settle(
             if (not requested) {
               return;
             }
-            if (kept->latest and running_version_ < kept->latest->version) {
+            if (kept->latest and
+                kept->latest->version.is_update_for(running_version_)) {
               const bool notes_known =
                   announced_ and announced_->version == kept->latest->version;
               announce(kept->latest->version,
@@ -278,7 +280,8 @@ void ReleaseCheck::tell(Toast::Kind kind, Message message) {
 
 void ReleaseCheck::tell_up_to_date() {
   tell(Toast::Kind::success,
-       Message{.title = QStringLiteral("You are up to date"),
+       Message{.title = runsPreRelease() ? QStringLiteral("No newer release")
+                                         : QStringLiteral("You are up to date"),
                .body = QStringLiteral("No release is newer than version %1.")
                            .arg(runningVersion()),
                .details = {}});

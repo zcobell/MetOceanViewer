@@ -502,7 +502,7 @@ DialogFrame {
                         case ReleaseCheck.UpdateAvailable:
                             return qsTr("Version %1 is available.").arg(updatesPage.check.latestVersion);
                         case ReleaseCheck.Current:
-                            return qsTr("Up to date; checked %1.").arg(updatesPage.check.lastChecked.toLocaleString(Qt.locale(), Locale.ShortFormat));
+                            return (updatesPage.check.runsPreRelease ? qsTr("No newer release; checked %1.") : qsTr("Up to date; checked %1.")).arg(updatesPage.check.lastChecked.toLocaleString(Qt.locale(), Locale.ShortFormat));
                         default:
                             return qsTr("Not checked yet.");
                         }

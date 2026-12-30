@@ -27,9 +27,10 @@ namespace mov::io::wire::github {
 inline constexpr std::string_view release_page_prefix =
     "https://github.com/zcobell/MetOceanViewer/releases/";
 
-/// The latest published release. GitHub's `releases/latest` never names a
-/// draft or a pre-release, so nobody is told of a beta, and someone on a beta
-/// is told of the release after it.
+/// The latest published release. GitHub's `releases/latest` names neither a
+/// draft nor what is marked as a pre-release. The mark is set by hand, so who
+/// is told of a version that is one is not left to it
+/// (core::VersionNumber::is_update_for).
 struct ReleaseInfo {
   /// `tag_name` as written ("v4.5.1").
   std::string tag;
