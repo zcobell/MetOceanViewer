@@ -824,14 +824,20 @@ line, in both themes. The CLI's `hwm-stats` and the application give equal numbe
 
   | | GUI-thread call | first frame's sync, which blocks the GUI thread | seen after |
   |---|---|---|---|
-  | layer added | 30.9 ms | 83.7 ms | 123 ms |
-  | classes changed | 4.7 ms | 68.3 ms | 101 ms |
-  | hidden | 1.7 ms | 3.7 ms | 19 ms |
-  | shown again | 6.5 ms | 8.8 ms | 21 ms |
+  | layer added | 28 ms | 58 ms | 104 ms |
+  | classes changed | 4.7 ms | 55 ms | 0.32 s |
+  | hidden | 1.2 ms | 3.0 ms | 33 ms |
+  | shown again | 6.2 ms | 10 ms | 21 ms |
 
-  After a change of the classes, one interval between frames was 308 ms. Panning at zoom 11 with the
-  20,000 marks shown takes 30.7 ms per frame (median; 33.5 ms at the 95th percentile), and 12.3 ms
-  without them.
+  Two runs; of the classes the median of ten changes on a map that stands still. The slowest of twenty,
+  ten of them on a moving map, blocked the GUI thread for 99 ms. The first frame after a change (at 87 ms) still has the old colors: the map's workers lay the
+  tiles out again first, which took 0.3 s, and 0.5 s for the first change of a run.
+
+  Panning at zoom 11 with the 20,000 marks shown takes 29 ms per frame (the median; six runs, 26 to
+  32 ms), 22 ms without the layer of dark edges, and 11 ms without marks. 11 ms of the marks' 18 ms are
+  the software renderer's drawing, and of the edges' 7 ms it is 5 ms. So the edges stay a layer of
+  their own until a machine with a graphics card shows that they cost something there; a circle has
+  only one stroke, which is the light outline.
 
 ---
 
