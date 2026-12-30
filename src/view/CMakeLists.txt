@@ -36,6 +36,7 @@ mov_add_module(
         in_view.cpp
         layer_choices.cpp
         layer_color.cpp
+        legacy_import.cpp
         letter_column.cpp
         map_description.cpp
         nested_rings.cpp

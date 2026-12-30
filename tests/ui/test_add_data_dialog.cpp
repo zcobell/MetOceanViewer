@@ -22,8 +22,10 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "control_checklist.hpp"
+#include "legacy_session_fixtures.hpp"
 #include "mov/app/add_data.hpp"
 #include "mov/app/app_state.hpp"
 #include "mov/app/appearance.hpp"
@@ -54,9 +56,15 @@ QUrl fixture_url(std::string_view relative) {
 /// The Shell with the dialog open on `files` of tests/fixtures, each as far as
 /// it gets without the user.
 struct DialogRig {
+  /// Whether the files open the dialog, or whoever derives from this.
+  enum class Open : bool { now, later };
   explicit DialogRig(std::initializer_list<std::string_view> files,
-                     ShellWindow size = ShellWindow::usual)
+                     ShellWindow size = ShellWindow::usual,
+                     Open open = Open::now)
       : shell{dir.path(), size} {
+    if (open == Open::later) {
+      return;
+    }
     QList<QUrl> urls;
     for (const std::string_view file : files) {
       urls.push_back(fixture_url(file));
@@ -370,6 +378,132 @@ TEST_CASE("The stations of a run that are in doubt are told, and turned",
   rig.look("crsNote");
   CHECK(rig.note("crsNote").contains(QStringLiteral("36.000° N, 76.000° W")));
   CHECK_FALSE(rig.note("crsNote").contains(QStringLiteral("exchanged")));
+}
+
+namespace {
+
+/// The Shell with a session of MetOceanViewer 4 dropped on it: a gauge that is
+/// there, a run whose shift is asked about, a file that is gone and one on
+/// another computer.
+struct SessionRig : DialogRig {
+  explicit SessionRig(ShellWindow size) : DialogRig{{}, size, Open::later} {
+    const auto put = [&](std::string_view from, const char* name) {
+      std::filesystem::copy_file(fixture(from), dir / name);
+    };
+    put(gauges, "gauges.imeds");
+    put(levels, "fort.61");
+    put(stations, "stations.csv");
+    const ncgen::SessionNc session{
+        .files = {"gauges.imeds", "fort.61", "gone/wind.imeds",
+                  "//server.invalid/runs/gauges.imeds"},
+        .names = {"Pensacola", "Ivan", "Wind", "Copy"},
+        .colors = {"#0a64ff", "#d02020", "blue-ish", "#208020"},
+        .kinds = {4, -99992, 4, 4},
+        .cold_starts = std::vector<std::string>(4, "2004-09-05 06:00:00"),
+        .station_files = {"", "stations.csv", "", ""},
+        .x_shifts = {0, -5, 0, 0},
+        .y_shifts = std::vector<double>(4, 0.0),
+        .multipliers = {1.05, 1, 1, 1},
+        .shown = std::vector<double>(4, 1.0),
+        .epsg = std::vector<double>(4, 4326.0),
+        .dflow_variables = std::vector<std::string>(4, ""),
+        .layers = std::vector<double>(4, 1.0),
+        .line_styles = std::vector<double>(4, 1.0)};
+    ncgen::make_session_nc(dir / "storm.mvs", session);
+    add().addFiles({url_of(dir / "storm.mvs")});
+    settle();
+    REQUIRE(wait_until_opened(dialog()));
+  }
+};
+
+}  // namespace
+
+TEST_CASE("The shift of an imported run is asked by keys",
+          "[ui][add_data][session_import]") {
+  const auto size = GENERATE(ShellWindow::usual, ShellWindow::narrowest);
+  SessionRig rig{size};
+  QuickHarness& harness = rig.harness();
+  // The run needs options, so the pane has it.
+  CHECK(rig.text("paneTitle") == QStringLiteral("fort.61"));
+  QQuickItem& list = rig.item("shiftChoice");
+  REQUIRE(list.isVisible());
+  CHECK(rig.text("shiftQuestion")
+            .startsWith(QStringLiteral("This run is shifted by")));
+  const QString tree = harness.accessibility_tree();
+  INFO(tree.toStdString());
+  CHECK(tree.contains(QStringLiteral("Yes, it corrected the time zone")));
+  CHECK_FALSE(rig.item("addButton").isEnabled());
+  rig.run().chooseDatum(1);
+  rig.look("crsNote");
+  CHECK_FALSE(rig.item("addButton").isEnabled());
+  // Nothing is chosen, and the keys choose.
+  QQuickItem& yes = *container_item(list, 0);
+  QQuickItem& no = *container_item(list, 1);
+  CHECK(accessible_description(no) ==
+        QStringLiteral("The run starts on Sep 5, 2004 01:00 UTC."));
+  tab_to(harness, yes);
+  harness.press_key(Qt::Key_Space);
+  CHECK(rig.run().shiftIndex() == 0);
+  harness.press_key(Qt::Key_Down);
+  CHECK(rig.run().shiftIndex() == 1);
+  CHECK(no.hasActiveFocus());
+  CHECK(rig.item("addButton").isEnabled());
+}
+
+TEST_CASE("The files of a session that are not here",
+          "[ui][add_data][session_import]") {
+  const auto size = GENERATE(ShellWindow::usual, ShellWindow::narrowest);
+  SessionRig rig{size};
+  QuickHarness& harness = rig.harness();
+  CHECK(accessible_description(rig.row(3)) == QStringLiteral("Not found"));
+  harness.click(rig.row(3));
+  REQUIRE(rig.item("lookInFolder").isVisible());
+  CHECK_FALSE(rig.item("openAnyway").isVisible());
+  tab_to(harness, rig.item("lookInFolder"));
+  harness.press_key(Qt::Key_Space);
+  CHECK(rig.shell.counter("folderRequests") == 1);
+
+  harness.click(rig.row(4));
+  CHECK(rig.text("paneStatus") == QStringLiteral("On another computer"));
+  CHECK(rig.item("lookInFolder").isVisible());
+  REQUIRE(rig.item("openAnyway").isVisible());
+  // Everything is inside the window.
+  const QQuickItem& open = rig.item("openAnyway");
+  CHECK(harness.window().contentItem()->contains(
+      open.mapToScene({open.width(), open.height()})));
+
+  // The session's own row says what is lost, and offers nothing.
+  harness.click(rig.row(0));
+  CHECK(rig.text("paneKind") == QStringLiteral("MetOceanViewer 4 session"));
+  CHECK(rig.text("message").contains(QStringLiteral("“blue-ish”")));
+  CHECK_FALSE(rig.item("lookInFolder").isVisible());
+
+  rig.add().lookInFolder(url_of(rig.dir.path()));
+  REQUIRE(drive_until(
+      [&] { return rig.shell.state().projectLayers()->count() == 2; }, 30s));
+  CHECK(rig.shell.state().projectLayers()->layers()[1].name ==
+        QStringLiteral("Copy"));
+}
+
+TEST_CASE("Pictures of a session of MetOceanViewer 4",
+          "[.][screenshot][add_data]") {
+  const auto size = GENERATE(ShellWindow::usual, ShellWindow::narrowest);
+  SessionRig rig{size};
+  using Theme = mov::app::Appearance::Theme;
+  for (const auto& [theme, word] :
+       {std::pair{Theme::Light, "light"}, std::pair{Theme::Dark, "dark"}}) {
+    rig.shell.state().appearance()->setTheme(theme);
+    set_token_input(rig.harness(), "dark", theme == Theme::Dark);
+    for (const auto& [row, what] :
+         {std::pair{0, "session"}, std::pair{2, "shift"},
+          std::pair{3, "missing"}, std::pair{4, "elsewhere"}}) {
+      rig.harness().click(rig.row(row));
+      const std::string name =
+          std::string{"import-"} + what + "-" +
+          (size == ShellWindow::narrowest ? "small-" : "") + word + ".png";
+      save_frame(rig.harness(), name.c_str());
+    }
+  }
 }
 
 TEST_CASE("Pictures of the Add data dialog on a run",

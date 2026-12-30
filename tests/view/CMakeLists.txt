@@ -64,6 +64,7 @@ mov_add_test(
         test_stations_here.cpp
         test_layer_choices.cpp
         test_layer_color.cpp
+        test_legacy_import.cpp
         test_letter_column.cpp
         test_tick_label_places.cpp
         test_time_steps.cpp

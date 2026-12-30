@@ -133,6 +133,14 @@ QString SelectedFile::statusText() const {
 QString SelectedFile::message() const {
   return text(AddFileListModel::MessageRole);
 }
+bool SelectedFile::away() const {
+  const AddFile* const now = file();
+  return now != nullptr and now->away();
+}
+bool SelectedFile::elsewhere() const {
+  const AddFile* const now = file();
+  return now != nullptr and now->status == view::AddStatus::elsewhere;
+}
 bool SelectedFile::running() const {
   return files_.data(files_.index(row()), AddFileListModel::RunningRole)
       .toBool();

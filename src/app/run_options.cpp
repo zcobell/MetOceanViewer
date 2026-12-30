@@ -24,6 +24,8 @@
 #include <vector>
 
 #include "mov/app/add_data.hpp"
+#include "mov/app/import_words.hpp"
+#include "mov/app/listed.hpp"
 #include "mov/app/place_words.hpp"
 #include "mov/app/run_words.hpp"
 #include "mov/app/selected_file.hpp"
@@ -59,6 +61,9 @@ using view::RunQuestion;
 /// In the order of unitsNames.
 constexpr std::array units_choices{io::AdcircUnits::metric,
                                    io::AdcircUnits::english};
+/// In the order of shiftNames.
+constexpr std::array shift_choices{view::ShiftMeant::time_zone,
+                                   view::ShiftMeant::the_run};
 
 /// "Sep 5, 2004 00:00".
 [[nodiscard]] QString time_text(core::Time time) {
@@ -139,7 +144,7 @@ template <std::ranges::random_access_range R>
              : std::nullopt;
 }
 template <std::ranges::random_access_range R, class T>
-[[nodiscard]] int row_of(const R& choices, const T& choice) {
+[[nodiscard]] int index_in(const R& choices, const T& choice) {
   return static_cast<int>(std::ranges::find(choices, choice) -
                           std::ranges::begin(choices));
 }
@@ -182,6 +187,8 @@ template <std::ranges::random_access_range R, class T>
       return QStringLiteral("datum");
     case RunQuestion::cold_start:
       return QStringLiteral("start");
+    case RunQuestion::time_shift:
+      return QStringLiteral("shift in time");
     case RunQuestion::station_file:
       break;
   }
@@ -217,19 +224,10 @@ template <std::ranges::random_access_range R, class T>
                        .arg(to_qstring(start.date), to_qstring(start.time));
     }
     case RunQuestion::station_file:
+    case RunQuestion::time_shift:  // no answer of the run: one file's alone
       break;
   }
   return {};
-}
-
-/// "a", "a and b", "a, b and c".
-[[nodiscard]] QString listed(const QStringList& words) {
-  return words.size() < 2
-             ? words.join(QString{})
-             : QStringLiteral("%1 and %2")
-                   .arg(
-                       words.first(words.size() - 1).join(QStringLiteral(", ")),
-                       words.back());
 }
 
 }  // namespace
@@ -369,6 +367,14 @@ void RunOptions::chooseDatum(int row) {
   }
 }
 
+void RunOptions::chooseShift(int row) {
+  if (const auto meant = item_at(shift_choices, row); meant and asksShift()) {
+    edit([&](RunForm& next) {
+      next.shift = view::ImportedShift{.by = next.shift->by, .meant = meant};
+    });
+  }
+}
+
 void RunOptions::chooseStationFile(const QUrl& url) {
   if (not url.isLocalFile() or not ascii()) {
     return;
@@ -425,7 +431,7 @@ int RunOptions::kindIndex() const {
   const view::AsciiRun* const run = ascii_run();
   return run == nullptr
              ? 0
-             : row_of(view::kinds_of(run->found.header.columns), run->kind);
+             : index_in(view::kinds_of(run->found.header.columns), run->kind);
 }
 
 QString RunOptions::stationFile() const {
@@ -479,7 +485,7 @@ QStringList RunOptions::unitsNames() {
 }
 int RunOptions::unitsIndex() const {
   const auto units = ascii() ? view::units_of(*form()) : std::nullopt;
-  return units ? row_of(units_choices, units->value) : -1;
+  return units ? index_in(units_choices, units->value) : -1;
 }
 
 QString RunOptions::crs() const {
@@ -578,7 +584,7 @@ int RunOptions::datumIndex() const {
     return -1;
   }
   const auto& stated = now->run.datum->value.stated;
-  return stated ? row_of(view::datum_choices, *stated) + 1 : 0;
+  return stated ? index_in(view::datum_choices, *stated) + 1 : 0;
 }
 
 bool RunOptions::asksStart() const {
@@ -623,6 +629,34 @@ QString RunOptions::startProblem() const {
                    "This is no date and time. Write Sep 5, 2004 and 00:00.");
 }
 
+bool RunOptions::asksShift() const {
+  return active() and view::is_asked(*form(), RunQuestion::time_shift);
+}
+QString RunOptions::shiftQuestion() const {
+  return asksShift()
+             ? import_words::shift_question(QLocale{}, form()->shift->by)
+             : QString{};
+}
+QStringList RunOptions::shiftNames() {
+  return {QStringLiteral("Yes, it corrected the time zone"),
+          QStringLiteral("No, it moved the run")};
+}
+QStringList RunOptions::shiftHints() const {
+  const auto start =
+      asksShift() ? view::start_of(*form()) : std::optional<core::Time>{};
+  if (not start) {
+    return {QStringLiteral("The run is not shifted here."),
+            QStringLiteral("The run is shifted here too.")};
+  }
+  return {QStringLiteral("The run starts on %1 UTC.").arg(time_text(*start)),
+          QStringLiteral("The run starts on %1 UTC.")
+              .arg(time_text(*start + form()->shift->by))};
+}
+int RunOptions::shiftIndex() const {
+  const auto meant = asksShift() ? form()->shift->meant : std::nullopt;
+  return meant ? index_in(shift_choices, *meant) : -1;
+}
+
 // ---- The other files of the run ----
 
 bool RunOptions::is_other(const AddFile& file) const {
@@ -652,6 +686,7 @@ std::vector<RunQuestion> RunOptions::shared_parts() const {
   return core::to_vector(
       view::run_questions | std::views::filter([&](RunQuestion question) {
         return question != RunQuestion::station_file and
+               question != RunQuestion::time_shift and
                view::is_asked(now, question) and
                std::ranges::any_of(files, [&](const AddFile* file) {
                  const RunForm& asked = *run_asked(*file);

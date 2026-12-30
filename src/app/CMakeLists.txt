@@ -24,6 +24,7 @@ mov_add_module(
     app
     SOURCES
         add_data.cpp
+        add_data_import.cpp
         app_services.cpp
         also_here.cpp
         app_state.cpp
@@ -77,9 +78,11 @@ mov_add_module(
         export_words.cpp
         drawn_stations.cpp
         first_run.cpp
+        import_words.cpp
         keychain_thread.cpp
         layer_color.cpp
         layer_words.cpp
+        legacy_files.cpp
         locale_country.cpp
         map_camera.cpp
         map_marks.cpp

@@ -248,7 +248,7 @@ struct LayerPlan { ReadRequest read; std::optional<core::VerticalDatum> datum; L
 - **A computed speed or direction** (§2.4) comes from the file's own components in the unit that is
   stated for them, and moves in time with the layer. A shift of a component does not reach it: it is
   no height, and to add to one component alone says nothing of the wind.
-- **A scale** (§7) comes with P16, which gives it its words in the row and the legend, and its place in
+- **A scale** (§7) came with P16 (§7.1), which gave it its words in the row and the legend, and its place in
   `core::ColumnSettings` and so in a session; the settings of the scatter plot come with P13.
 - **What nesting costs**, on the GUI thread, once per change of the layers: 5.1 ms for the rings and
   24 ms for the points of three layers of 20,000 stations each, all at the same places
@@ -1236,6 +1236,41 @@ merely opening one can send the login's hash to that server.
 **Tests.** Both committed sessions with the values of LF §10.4; B19 to B22; a session with each
 variable absent; every menu factor, as v4 wrote it; the x shift with both answers, against the
 instants v4 drew; a wind row; missing files found in another folder; a hostile schema.
+
+### 7.1 As built (P16)
+
+- **A session is a file of Add data's list**, with a route of its own (`AddRoute::import_session`),
+  however it comes: the command, a drop, the chooser, the system. `app::find_session` reads it on the
+  netCDF queue and looks there which of its files exist (`mov/app/legacy_files.hpp`); then each row
+  joins the same list through `AddData::add_files`, with its `RunSeed` and an `app::ListedFile`: the
+  session's key and the layer's looks (`view::ImportedLayer`). A session that another one names is
+  refused, so none can name itself.
+- **What is not taken over is said in one place: the session's row**, which grows while its files are
+  read. A warning there opens the dialog as any other does: a setting that cannot be read, a row
+  without a file, a file of another kind than the session took it for (`LegacyKindHint::allows`),
+  another start than the file says, a missing station file, a lost factor or shift, dates that are no
+  range. What is so for nearly every session is a note, and opens nothing: the plot's title, axis
+  labels and y range, the range that was set, and that runs moved to their right time. When everything
+  is added silently, the notes are in the toast.
+- **Three new states of a file:** "Imported" for the session, "Not found", and "On another computer".
+  The last two offer "Look in another folder…", which looks for all of them at once, and for their
+  station files, by name and for regular files only (`app::look_in`, on the pool). It does not look in
+  the folders inside.
+- **A file on another computer** than the session is neither opened nor looked for until the user
+  presses "Open it". That holds for a station file too; there the user chooses the file in the pane.
+- **What the x shift was for** is a question of the run's form (`RunQuestion::time_shift`,
+  `view::ImportedShift`), with the start under each answer. It has no preset answer, so such a run is
+  never read unseen, and the answer goes to no other file. The shift of a file that is no run is kept
+  without asking.
+- **A start that is not on a full minute is dropped:** v4 wrote the moment that a row was added when
+  nobody chose one.
+- **`core::ColumnSettings::scale`** is the bare factor: finite, not 0, between `stated` and `shift`,
+  refused for a direction; 1 is none. The row and the legend say "× 1.05"; the Shift dialog shows it
+  and can remove it, and does not edit it. The session format has it as `scale`.
+- **A file with several series keeps neither factor nor shift.** v4 drew the speed, and here the speed
+  is computed from its components, which has no settings of its own. A factor that only changes the
+  unit is dropped without a word.
+- **The days that the session showed** become the range, in UTC, all of the last day too.
 
 ---
 

@@ -1321,7 +1321,8 @@ recent first, at most 10; favorites are capped at 500.
 Phase 4 accepts only the formats D74 lists. Phase 6 adds ADCIRC's outputs and files of high-water
 marks, and with them the options pane (`docs/phase6-design.md` §2, and §2.7 as built).
 
-**Entry points:** the Data panel button, the app menu, Ctrl ⇧ O, and a drop anywhere. Since
+**Entry points:** the Data panel button, the app menu (also Import MetOceanViewer 4 session, whose
+chooser shows `.mvs`), Ctrl ⇧ O, and a drop anywhere. Since
 Phase 6 also a file named on the command line or opened from the system
 (`ui::FilesToOpen`, `docs/phase6-design.md` §6.6).
 
@@ -1342,7 +1343,8 @@ task: immediate for a task still queued, at the next stop poll for the running o
 |---|---|
 | `station_netcdf`, `foreign_cf_netcdf`, `legacy_station_netcdf`, `imeds` | Read: netCDF on the queue, IMEDS on the pool. Added as a project layer with a name, station count, time span, the next palette slot, a visible switch and a menu (§6.6); its stations on the map, in search and in Details. |
 | `adcirc_netcdf`, `adcirc_ascii`, `hwm_csv` | Since Phase 6 read, with the options that the pane asks for. In Phase 4 listed as the next row's. |
-| `dflow_netcdf`; `session`, `legacy_session` (since Phase 6) | Listed as "arrives in a later version" with the reason. |
+| `legacy_session` (since Phase 6) | Read on the queue: each file that it names joins the list, with its options and its looks (`docs/phase6-design.md` §7.1). |
+| `dflow_netcdf`; `session` (since Phase 6) | Listed as "arrives in a later version" with the reason. |
 | `unrecognized_text`, `unsupported_netcdf`, `other_format_netcdf`, a read error | Listed as "can't be read", with `describe`'s reason. |
 
 D55 applies: when every file loads with nothing to ask and no warning, the files are added

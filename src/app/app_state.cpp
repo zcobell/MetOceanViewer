@@ -222,6 +222,8 @@ void AppState::connect_parts(const AppStateServices& services) {
   forget_removed_layers(project_layers_, selection_, compare_.set());
   tell_units(display_setting_, project_layers_);
   count_in_view(map_camera_, station_layers_);
+  QObject::connect(&add_data_, &AddData::rangeImported, &query_,
+                   &RangeField::choose_imported);
 }
 
 }  // namespace mov::app

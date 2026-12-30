@@ -280,6 +280,8 @@ Basic.ApplicationWindow {
         onQuitRequested: Qt.quit()
         onAddFilesRequested: fileChooser.open()
         onStationFileRequested: stationFileChooser.open()
+        onFolderRequested: folderChooser.open()
+        onLegacySessionRequested: legacySessionChooser.open()
         choosingExportFile: exportFileDialog.visible
         onSaveFileRequested: (file, nameFilter) => exportFileDialog.choose(file, nameFilter)
         // Shell.openLink checked it: a page of the project.
@@ -363,6 +365,26 @@ Basic.ApplicationWindow {
         title: qsTr("Station file")
         fileMode: Dialogs.FileDialog.OpenFile
         onAccepted: window.appState.addData.run.chooseStationFile(stationFileChooser.selectedFile)
+    }
+
+    // The folder with the files that a session names (Shell.folderRequested).
+    Dialogs.FolderDialog {
+        id: folderChooser
+
+        objectName: "folderChooser"
+        title: qsTr("Look in another folder")
+        onAccepted: window.appState.addData.lookInFolder(folderChooser.selectedFolder)
+    }
+
+    // A session of MetOceanViewer 4 (Shell.legacySessionRequested).
+    Dialogs.FileDialog {
+        id: legacySessionChooser
+
+        objectName: "legacySessionChooser"
+        title: qsTr("Import MetOceanViewer 4 session")
+        fileMode: Dialogs.FileDialog.OpenFile
+        nameFilters: window.appState.addData.sessionNameFilters
+        onAccepted: window.appState.addData.addFiles([legacySessionChooser.selectedFile])
     }
 
     // The export's (Shell.saveFileRequested).

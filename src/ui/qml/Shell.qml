@@ -131,6 +131,10 @@ Item {
     signal addFilesRequested
     // The same for the station file of a run, which goes to addData.run.
     signal stationFileRequested
+    // The same for the folder that missing files are in (addData.lookInFolder), and
+    // for a session of MetOceanViewer 4 (addData.addFiles).
+    signal folderRequested
+    signal legacySessionRequested
     // The export's save dialog, on `file` and with `nameFilter`: Main.qml opens
     // the platform's (ExportFileDialog).
     signal saveFileRequested(file: url, nameFilter: string)
@@ -196,6 +200,13 @@ Item {
 
         function onTriggered() {
             shell.addFilesRequested();
+        }
+    }
+    Connections {
+        target: shell.actions.importLegacySession
+
+        function onTriggered() {
+            shell.legacySessionRequested();
         }
     }
     Connections {
@@ -581,6 +592,7 @@ Item {
         addData: shell.appState.addData
         onAddMoreRequested: shell.addFilesRequested()
         onStationFileRequested: shell.stationFileRequested()
+        onFolderRequested: shell.folderRequested()
     }
 
     // Drops land anywhere, over any card or dialog: in the popups' overlay.

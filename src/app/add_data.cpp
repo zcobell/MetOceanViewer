@@ -27,6 +27,7 @@
 #include <memory>
 #include <optional>
 #include <ranges>
+#include <span>
 #include <type_traits>
 #include <utility>
 #include <variant>
@@ -34,7 +35,9 @@
 
 #include "mov/app/display_setting.hpp"
 #include "mov/app/hwm_options.hpp"
+#include "mov/app/import_words.hpp"
 #include "mov/app/layer_words.hpp"
+#include "mov/app/legacy_files.hpp"
 #include "mov/app/list_row.hpp"
 #include "mov/app/message.hpp"
 #include "mov/app/model_inspection.hpp"
@@ -54,6 +57,7 @@
 #include "mov/app/to_qstring.hpp"
 #include "mov/app/toast.hpp"
 #include "mov/core/hwm.hpp"
+#include "mov/core/meta.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/series_settings.hpp"
 #include "mov/core/station_table.hpp"
@@ -66,6 +70,7 @@
 #include "mov/io/file_type.hpp"
 #include "mov/io/hwm_file.hpp"
 #include "mov/io/imeds.hpp"
+#include "mov/io/legacy_path.hpp"
 #include "mov/io/read.hpp"
 #include "mov/io/read_limits.hpp"
 #include "mov/io/station_netcdf.hpp"
@@ -77,6 +82,7 @@
 #include "mov/view/hwm_content.hpp"
 #include "mov/view/layer_color.hpp"
 #include "mov/view/layer_id.hpp"
+#include "mov/view/legacy_import.hpp"
 #include "mov/view/line_style.hpp"
 #include "mov/view/palette.hpp"
 #include "mov/view/run_form.hpp"
@@ -169,25 +175,56 @@ static_assert(std::ranges::all_of(view::file_kind_table,
                        : QStringLiteral("Reading…");
 }
 
-/// The layer of `data`, read as `plan` says, without a color of its own: a
-/// run is a model, with what the user stated. An error is why the statement
-/// does not fit the file.
-[[nodiscard]] std::expected<BuiltLayer, QString> layer_of(
-    std::shared_ptr<const StationContent> data, const view::LayerPlan& plan) {
-  const view::LayerRole role = std::holds_alternative<view::RunPlan>(plan)
-                                   ? view::LayerRole::model
-                                   : view::LayerRole::observations;
-  return view::settings_of(plan, data->table->schema())
-      .and_then([&](const core::SeriesSettings& settings) {
-        return StationLayer::make(std::move(data), role,
-                                  view::next_palette_slot({}),
-                                  view::LineStyle::solid, settings.fields());
+/// A layer, and what a session did to its values that it does not have.
+struct MadeLayer {
+  StationLayer layer;
+  std::optional<view::LostCalibration> lost;
+};
+
+/// The layer of `data`, read as `plan` says and with the looks that a session
+/// gave it, `imported`: a run is a model, with what the user stated. Without a
+/// color of the session's it still has none of its own. An error is why the
+/// statement does not fit the file.
+[[nodiscard]] std::expected<MadeLayer, QString> layer_of(
+    std::shared_ptr<const StationContent> data, const view::LayerPlan& plan,
+    const view::ImportedLayer& imported) {
+  const bool is_run = std::holds_alternative<view::RunPlan>(plan);
+  const std::span<const core::SeriesMeta> schema = data->table->schema();
+  return view::settings_of(plan, schema)
+      .transform([&](const core::SeriesSettings& settings) {
+        return view::imported_series(schema, settings, imported, is_run);
       })
-      .transform(
-          [](StationLayer layer) { return BuiltLayer{std::move(layer)}; })
+      .and_then([&](const view::ImportedSeries& series) {
+        const view::LayerColor color =
+            imported.color ? view::LayerColor{*imported.color}
+                           : view::LayerColor{view::next_palette_slot({})};
+        return StationLayer::make(std::move(data),
+                                  is_run ? view::LayerRole::model
+                                         : view::LayerRole::observations,
+                                  color, imported.line,
+                                  series.settings.fields())
+            .transform([&](StationLayer layer) {
+              return MadeLayer{.layer = std::move(layer), .lost = series.lost};
+            });
+      })
       .transform_error([](const core::SettingsError& error) {
         return layer_words::fault(error.fault);
       });
+}
+
+/// Whether `layer` came with a color of its own, a session's.
+[[nodiscard]] bool has_own_color(const StationLayer& layer) {
+  return std::holds_alternative<view::OwnColor>(layer.set().color);
+}
+
+/// A session that a file still under way is of.
+[[nodiscard]] bool is_told_to(const AddFile& session,
+                              const std::vector<AddFile>& files) {
+  return session.status == AddStatus::imported and
+         std::ranges::any_of(files, [&](const AddFile& file) {
+           return file.listed and file.listed->session == session.key and
+                  view::pending(file.status);
+         });
 }
 
 /// Reads the output of ADCIRC at `path`.
@@ -227,13 +264,30 @@ static_assert(std::ranges::all_of(view::file_kind_table,
           locale.toString(static_cast<qulonglong>(view::steps_of(run).count)));
 }
 
-/// The status line of a file added with `warnings` warnings.
-[[nodiscard]] QString added_text(std::size_t warnings) {
+/// `done`, with `warnings` warnings: "Added, with a warning".
+[[nodiscard]] QString warned_text(const QString& done, std::size_t warnings) {
   if (warnings == 1) {
-    return QStringLiteral("Added, with a warning");
+    return QStringLiteral("%1, with a warning").arg(done);
   }
-  return warnings > 0 ? QStringLiteral("Added, with %1 warnings").arg(warnings)
-                      : QStringLiteral("Added");
+  return warnings > 0
+             ? QStringLiteral("%1, with %2 warnings").arg(done).arg(warnings)
+             : done;
+}
+
+/// The status line of a file that a session names and that is not here.
+[[nodiscard]] QString away_text(const AddFile& file) {
+  return file.status == AddStatus::elsewhere
+             ? QStringLiteral("On another computer")
+             : QStringLiteral("Not found");
+}
+
+/// The status line of a file whose stage waits for its turn.
+[[nodiscard]] QString waiting_text(const AddFile& file,
+                                   const QString& blocker) {
+  return file.on_queue and not blocker.isEmpty()
+             ? QStringLiteral("Waiting for %1, which isn't responding")
+                   .arg(blocker)
+             : QStringLiteral("Waiting");
 }
 
 /// The status line of a file; `blocker` names the file the queue waits
@@ -241,10 +295,7 @@ static_assert(std::ranges::all_of(view::file_kind_table,
 [[nodiscard]] QString status_text(const AddFile& file, const QString& blocker) {
   switch (file.status) {
     case AddStatus::queued:
-      return file.on_queue and not blocker.isEmpty()
-                 ? QStringLiteral("Waiting for %1, which isn't responding")
-                       .arg(blocker)
-                 : QStringLiteral("Waiting");
+      return waiting_text(file, blocker);
     case AddStatus::detecting:
     case AddStatus::reading:
       return running_text(file);
@@ -252,7 +303,12 @@ static_assert(std::ranges::all_of(view::file_kind_table,
       return is_wrong(file) or file.held ? QStringLiteral("Check the options")
                                          : QStringLiteral("Needs options");
     case AddStatus::added:
-      return added_text(file.warnings);
+      return warned_text(QStringLiteral("Added"), file.warnings);
+    case AddStatus::imported:
+      return warned_text(QStringLiteral("Imported"), file.warnings);
+    case AddStatus::missing:
+    case AddStatus::elsewhere:
+      return away_text(file);
     case AddStatus::later:
       return QStringLiteral("Arrives in a later version");
     case AddStatus::unreadable:
@@ -292,18 +348,21 @@ static_assert(std::ranges::all_of(view::file_kind_table,
       .arg(names.size() - shown);
 }
 
-/// The success toast of a batch that added the files `added` (D55).
-[[nodiscard]] Toast added_toast(const QStringList& added) {
+/// The success toast of a batch that added the files `added`, and `notes`, what
+/// its sessions have to say.
+[[nodiscard]] Toast added_toast(const QStringList& added,
+                                const QStringList& notes) {
+  const QString body =
+      QStringLiteral("%1 %2 on the map.")
+          .arg(names_text(added), added.size() == 1 ? QStringLiteral("is")
+                                                    : QStringLiteral("are"));
   return Toast{
       .kind = Toast::Kind::success,
       .message = {.title =
                       added.size() == 1
                           ? QStringLiteral("Added 1 file")
                           : QStringLiteral("Added %1 files").arg(added.size()),
-                  .body = QStringLiteral("%1 %2 on the map.")
-                              .arg(names_text(added),
-                                   added.size() == 1 ? QStringLiteral("is")
-                                                     : QStringLiteral("are")),
+                  .body = (QStringList{body} + notes).join(QLatin1Char{' '}),
                   .details = {}},
       .origin = std::nullopt};
 }
@@ -371,16 +430,23 @@ QVariant AddFileListModel::data(const QModelIndex& index, int role) const {
              file.status == AddStatus::reading;
     case WrongRole:
       return is_wrong(file);
+    case HasWarningsRole:
+      return file.warnings > 0;
     default:
       return {};
   }
 }
 
 QHash<int, QByteArray> AddFileListModel::roleNames() const {
-  return {{NameRole, "name"},       {KindRole, "kind"},
-          {StatusRole, "status"},   {StatusTextRole, "statusText"},
-          {MessageRole, "message"}, {PendingRole, "pending"},
-          {RunningRole, "running"}, {WrongRole, "wrong"}};
+  return {{NameRole, "name"},
+          {KindRole, "kind"},
+          {StatusRole, "status"},
+          {StatusTextRole, "statusText"},
+          {MessageRole, "message"},
+          {PendingRole, "pending"},
+          {RunningRole, "running"},
+          {WrongRole, "wrong"},
+          {HasWarningsRole, "hasWarnings"}};
 }
 
 AddFile* AddFileListModel::find(std::uint64_t key) noexcept {
@@ -441,6 +507,10 @@ static_assert(mirrors<AddFileListModel::Status::Reading, AddStatus::reading>);
 static_assert(
     mirrors<AddFileListModel::Status::NeedsOptions, AddStatus::needs_options>);
 static_assert(mirrors<AddFileListModel::Status::Added, AddStatus::added>);
+static_assert(mirrors<AddFileListModel::Status::Imported, AddStatus::imported>);
+static_assert(mirrors<AddFileListModel::Status::Missing, AddStatus::missing>);
+static_assert(
+    mirrors<AddFileListModel::Status::Elsewhere, AddStatus::elsewhere>);
 static_assert(mirrors<AddFileListModel::Status::Later, AddStatus::later>);
 static_assert(
     mirrors<AddFileListModel::Status::Unreadable, AddStatus::unreadable>);
@@ -495,6 +565,9 @@ AddData::~AddData() {
       file.pool_stop->store(true);
     }
   }
+  if (folder_stop_) {
+    folder_stop_->store(true);
+  }
 }
 
 bool AddData::accepts(const QList<QUrl>& urls) {
@@ -505,6 +578,11 @@ QStringList AddData::nameFilters() {
   return to_list(view::add_name_filters() | std::views::transform(to_qstring));
 }
 
+QStringList AddData::sessionNameFilters() {
+  return to_list(view::session_name_filters() |
+                 std::views::transform(to_qstring));
+}
+
 void AddData::addFiles(const QList<QUrl>& urls) {
   add_files(core::to_vector(urls | std::views::filter(&QUrl::isLocalFile) |
                             std::views::transform([](const QUrl& url) {
@@ -512,28 +590,59 @@ void AddData::addFiles(const QList<QUrl>& urls) {
                             })));
 }
 
+namespace {
+
+/// How a file comes into the list.
+struct Start {
+  QString name;
+  AddStatus status;
+  QString message;
+};
+
+/// A file that a session names was looked for already, on a worker. It is not
+/// looked at here: it can be on another computer.
+[[nodiscard]] Start start_of(const NewFile& file) {
+  if (file.listed) {
+    const io::LegacyPath& listed = file.listed->file;
+    const bool here = file.listed->place == FilePlace::here;
+    return {.name = QString::fromStdU16String(listed.file_name.u16string()),
+            .status = here ? AddStatus::queued
+                      : file.listed->place == FilePlace::elsewhere
+                          ? AddStatus::elsewhere
+                          : AddStatus::missing,
+            .message = here ? QString{} : import_words::not_here(listed)};
+  }
+  const QFileInfo info{file.path};
+  const bool folder = info.isDir();
+  return {.name = info.fileName().isEmpty() ? file.path : info.fileName(),
+          .status = folder ? AddStatus::folder : AddStatus::queued,
+          .message = folder ? QStringLiteral("Add the files inside it instead.")
+                            : QString{}};
+}
+
+}  // namespace
+
 void AddData::add_files(const std::vector<NewFile>& files) {
   std::vector<std::uint64_t> to_detect;
   for (const NewFile& file : files) {
-    const QFileInfo info{file.path};
     const std::uint64_t key = next_key_++;
-    const bool folder = info.isDir();
+    const Start start = start_of(file);
     files_.append(AddFile{
         .key = key,
-        .name = info.fileName().isEmpty() ? file.path : info.fileName(),
+        .name = start.name,
         .path = file.path,
-        .status = folder ? AddStatus::folder : AddStatus::queued,
+        .status = start.status,
         .kind = std::nullopt,
-        .message = folder ? QStringLiteral("Add the files inside it instead.")
-                          : QString{},
+        .message = start.message,
         .warnings = 0,
         .silent = not dialog_open_,
         .stage = 0,
         // Reserved now: the layers join in the order the files came.
         .layer = projects_.reserve_id(),
         .seed = file.seed,
+        .listed = file.listed,
     });
-    if (not folder) {
+    if (start.status == AddStatus::queued) {
       to_detect.push_back(key);
     }
   }
@@ -647,10 +756,20 @@ void AddData::closeDialog() {
               std::views::transform(&AddFile::name));
   // First, so that a file that the pane moves on to is not seen.
   set_dialog_open(false);
-  // The files that ended go; those under way go on, as a batch.
-  files_.remove_if(
-      [](const AddFile& file) { return not view::pending(file.status); });
-  files_.update_each([](AddFile& file) { file.silent = true; });
+  // The files that ended go; those under way go on, as a batch. So does the
+  // session that they are of, which hears what becomes of them; what it said
+  // so far was seen.
+  files_.remove_if([this](const AddFile& file) {
+    return not view::pending(file.status) and
+           not is_told_to(file, files_.files());
+  });
+  files_.update_each([](AddFile& file) {
+    file.silent = true;
+    if (file.status == AddStatus::imported) {
+      file.message.clear();
+      file.warnings = 0;
+    }
+  });
   run_.closed();
   if (pendingCount() > 0) {
     start_batch();
@@ -768,6 +887,7 @@ void AddData::on_detected(std::uint64_t key,
   }
   const io::FileType kind = io::file_type_of(*detected);
   files_.find(key)->kind = kind;
+  tell_kind(key, kind);
   const view::FileKindInfo& info = view::file_kind(kind);
   switch (info.route) {
     case view::AddRoute::read_netcdf:
@@ -782,6 +902,9 @@ void AddData::on_detected(std::uint64_t key,
     case view::AddRoute::inspect_text:
       inspect(key, info.route);
       return;
+    case view::AddRoute::import_session:
+      import_session(key);
+      return;
     case view::AddRoute::later:
       finish(key, AddStatus::later, to_qstring(info.reason));
       return;
@@ -789,6 +912,24 @@ void AddData::on_detected(std::uint64_t key,
       break;
   }
   finish(key, AddStatus::unreadable, to_qstring(info.reason));
+}
+
+void AddData::import_session(std::uint64_t key) {
+  if (files_.find(key)->listed) {
+    // It could name itself.
+    finish(key, AddStatus::unreadable,
+           QStringLiteral("A session that another one names isn't imported."));
+    return;
+  }
+  follow_on_queue(
+      key,
+      queue_.look(
+          [path = path_of(*files_.find(key))](const io::ReadContext& ctx) {
+            return find_session(path, ctx);
+          }),
+      AddStatus::reading, [this, key](QueuedRead<FoundSession> found) {
+        on_session(key, std::move(found));
+      });
 }
 
 std::expected<AddData::FileRead, io::Error> AddData::read_file(
@@ -876,6 +1017,7 @@ void AddData::on_inspected(std::uint64_t key, QueuedRead<view::RunForm> found) {
     on_failed(key, found.error());
     return;
   }
+  tell_run(key, *found);
   const AddFile& file = *files_.find(key);
   if (const auto* const before =
           file.form ? std::get_if<view::RunForm>(&*file.form) : nullptr) {
@@ -1059,12 +1201,22 @@ void AddData::build(std::uint64_t key, const view::LayerPlan& plan, Make make,
 
 void AddData::on_stations(std::uint64_t key, const view::LayerPlan& plan,
                           std::shared_ptr<const StationContent> stations) {
-  auto layer = layer_of(std::move(stations), plan);
-  if (not layer) {
-    finish(key, AddStatus::unreadable, std::move(layer).error());
+  const AddFile& file = *files_.find(key);
+  const std::shared_ptr<const StationContent> data = stations;
+  auto made =
+      layer_of(std::move(stations), plan,
+               file.listed ? file.listed->layer : view::ImportedLayer{});
+  if (not made) {
+    finish(key, AddStatus::unreadable, std::move(made).error());
     return;
   }
-  on_built(key, *std::move(layer));
+  if (made->lost) {
+    tell_session(key,
+                 import_words::lost(QLocale{}, file.name, data->table->schema(),
+                                    *made->lost),
+                 Told::warning);
+  }
+  on_built(key, std::move(made->layer));
 }
 
 void AddData::on_built(std::uint64_t key, BuiltLayer built) {
@@ -1089,20 +1241,25 @@ void AddData::commit_in_order() {
     if (not built) {
       return;  // the first file under way is not built yet
     }
-    QString name = file->name;
+    const view::ImportedLayer looks =
+        file->listed ? file->listed->layer : view::ImportedLayer{};
+    QString name = looks.name.empty() ? file->name : to_qstring(looks.name);
     QString message = file->message;
     const std::size_t warnings = file->warnings;
     // The file ends first: the layer's signals find it added.
     end(key, AddStatus::added, std::move(message), warnings);
     std::visit(
         core::Overloaded{[&](StationLayer stations) {
-                           stations.set_color(projects_.next_color());
+                           if (not has_own_color(stations)) {
+                             stations.set_color(projects_.next_color());
+                           }
                            projects_.add(std::move(name), std::move(stations));
                          },
                          [&](HwmLayer marks) {
                            projects_.add(std::move(name), std::move(marks));
                          }},
         *std::move(built));
+    projects_.setShown(projects_.count() - 1, looks.shown);
   }
 }
 
@@ -1278,6 +1435,14 @@ void AddData::end_batch() {
                 return file.silent and file.status == AddStatus::added;
               }) |
               std::views::transform(&AddFile::name));
+  const QStringList notes =
+      to_list(files_.files() | std::views::filter([](const AddFile& file) {
+                return file.silent and file.status == AddStatus::imported and
+                       not file.message.isEmpty();
+              }) |
+              std::views::transform([](const AddFile& file) {
+                return QString{file.message}.replace(u'\n', u' ');
+              }));
   files_.remove_if([](const AddFile& file) { return file.silent; });
   progress_timer_->stop();
   const bool shown = std::exchange(progress_shown_, false);
@@ -1287,7 +1452,7 @@ void AddData::end_batch() {
     }
     return;  // every file was cancelled
   }
-  Toast done = added_toast(added);
+  Toast done = added_toast(added, notes);
   if (shown) {
     // The progress toast becomes the done toast (decision 110), or, if
     // the user closed it, the done toast comes on its own.

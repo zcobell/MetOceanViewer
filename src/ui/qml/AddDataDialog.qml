@@ -26,6 +26,8 @@ DialogFrame {
     signal addMoreRequested
     // The same for the station file of a run.
     signal stationFileRequested
+    // The same for the folder that missing files are in.
+    signal folderRequested
 
     // Adds, and puts the focus where the user goes on: the button that was
     // pressed may be gone, or wait for the next file's options.
@@ -145,6 +147,7 @@ DialogFrame {
             anchors.bottom: parent.bottom
             addData: dialog.addData
             onStationFileRequested: dialog.stationFileRequested()
+            onFolderRequested: dialog.folderRequested()
         }
     }
 }

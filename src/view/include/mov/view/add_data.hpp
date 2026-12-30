@@ -40,6 +40,9 @@ enum class AddRoute : std::uint8_t {
   /// (RunForm).
   inspect_netcdf,
   inspect_text,
+  /// Read on the netCDF queue: a session of MetOceanViewer 4, each of whose
+  /// files is then a file of the list of its own.
+  import_session,
   /// A kind of ours that Add data does not take yet: listed as arriving in a
   /// later version, with the row's reason.
   later,
@@ -51,7 +54,7 @@ enum class AddRoute : std::uint8_t {
 [[nodiscard]] constexpr bool reads_at_once(AddRoute route) noexcept {
   return route == AddRoute::read_netcdf or route == AddRoute::read_text;
 }
-/// Whether a file on this route becomes a project layer.
+/// Whether a file on this route becomes project layers.
 [[nodiscard]] constexpr bool is_read(AddRoute route) noexcept {
   return route != AddRoute::later and route != AddRoute::unreadable;
 }
@@ -118,12 +121,10 @@ inline constexpr std::array file_kind_table{
                  .reason = "This version can't open sessions yet.",
                  .patterns = {}},
     FileKindInfo{.type = io::FileType::legacy_session,
-                 .route = AddRoute::later,
+                 .route = AddRoute::import_session,
                  .label = "MetOceanViewer 4 session",
-                 .reason =
-                     "This version can't import sessions of MetOceanViewer 4 "
-                     "yet.",
-                 .patterns = {}},
+                 .reason = {},
+                 .patterns = "*.mvs"},
     FileKindInfo{.type = io::FileType::unrecognized_text,
                  .route = AddRoute::unreadable,
                  .label = "Unrecognized file",
@@ -155,9 +156,11 @@ static_assert(std::ranges::all_of(file_kind_table, [](const FileKindInfo& k) {
 
 /// The file chooser's name filters (Qt's "Label (*.a *.b)"): the station
 /// files Add data reads, every pattern of file_kind_table's read kinds
-/// once, in the table's order; then every file, as detection goes by
-/// content.
+/// once, in the table's order; the sessions of MetOceanViewer 4; then every
+/// file, as detection goes by content.
 [[nodiscard]] std::vector<std::string> add_name_filters();
+/// Those of a chooser for such a session alone.
+[[nodiscard]] std::vector<std::string> session_name_filters();
 
 /// The kind's row.
 [[nodiscard]] constexpr const FileKindInfo& file_kind(
@@ -182,6 +185,13 @@ enum class AddStatus : std::uint8_t {
   needs_options,
   /// Added as a project layer.
   added,
+  /// A session whose files are in the list now (AddRoute::import_session).
+  imported,
+  /// It is not where the session that names it says.
+  missing,
+  /// It is on another computer than the session that names it, and nobody
+  /// looked there: the user says whether to.
+  elsewhere,
   /// A kind that arrives in a later version (AddRoute::later).
   later,
   /// No reader for it, or the read failed.
@@ -209,12 +219,14 @@ struct AddOutcome {
 
 /// Whether a file's outcome needs the dialog (decision 55): anything but a
 /// pending file or one added without a warning, so a file that needs options
-/// too. A cancel is the user's own
-/// doing and needs no dialog.
+/// too. So with a session. A cancel is the user's own doing and needs no
+/// dialog.
 [[nodiscard]] constexpr bool needs_dialog(AddOutcome outcome) noexcept {
   return not pending(outcome.status) and
          outcome.status != AddStatus::cancelled and
-         (outcome.status != AddStatus::added or outcome.warnings > 0);
+         ((outcome.status != AddStatus::added and
+           outcome.status != AddStatus::imported) or
+          outcome.warnings > 0);
 }
 
 /// Decision 55: a batch of files ends silently, with no dialog (and a

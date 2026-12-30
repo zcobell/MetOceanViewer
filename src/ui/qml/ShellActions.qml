@@ -73,12 +73,10 @@ QtObject {
         keysInMenuBar: actions.keysInMenuBar
         keys: "Ctrl+Shift+O"
     }
-    // Not built, so off.
     readonly property Command importLegacySession: Command {
         text: qsTr("Import MetOceanViewer 4 session…")
         glyph: Icons.file_open
         keysInMenuBar: actions.keysInMenuBar
-        enabled: false
     }
     // Shows the compared stations, also when no card is open to do it from
     // (chart-design §7.3). PROVISIONAL.
