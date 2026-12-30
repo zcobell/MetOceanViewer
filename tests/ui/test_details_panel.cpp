@@ -353,7 +353,11 @@ TEST_CASE("A run beside its gauge keeps the card's width", "[ui][details]") {
                    "A fine mesh of the northern Gulf with a name that is much "
                    "longer than the card is wide"));
   CAPTURE(name.toStdString());
-  Rig rig{mov::test::providers::answer};
+  bool hangs = false;
+  Rig rig{[&hangs](const HttpRequest& r) {
+    return hangs ? FakeResponse{.when = Hang{}}
+                 : mov::test::providers::answer(r);
+  }};
   const mov::view::LayerId run = mov::test::app::add_table(
       rig.projects, mov::test::app::run_of_five_days(), name);
   rig.projects.setModel(0, true);
@@ -394,6 +398,24 @@ TEST_CASE("A run beside its gauge keeps the card's width", "[ui][details]") {
                fits(*mov::test::item_named(harness, "detailsChart"));
       },
       5s));
+
+  // The age, in two lines or more, gives way to Cancel, and nothing moves.
+  const auto height = [&harness, &panel] {
+    REQUIRE_FALSE(harness.window().grabWindow().isNull());
+    return panel.implicitHeight();
+  };
+  REQUIRE(mov::test::item_named(harness, "detailsFetchAge")
+              ->property("lineCount")
+              .toInt() > 1);
+  const double before = height();
+  hangs = true;
+  rig.details.refresh();
+  CHECK(shown(harness, "detailsCancelRefreshButton"));
+  CHECK_FALSE(shown(harness, "detailsFetchAge"));
+  CHECK(height() == before);
+  rig.details.cancel();
+  CHECK(shown(harness, "detailsFetchAge"));
+  CHECK(height() == before);
 }
 
 TEST_CASE("A tile shows the whole of a long time", "[ui][details]") {
@@ -611,6 +633,9 @@ TEST_CASE("Details keep their data while newer ones are fetched",
   rig.time.advance(0ms);
   REQUIRE(lands());
   CHECK(text_of(harness, "detailsFetchAge").startsWith(u"Saved "));
+  CHECK(mov::test::item_named(harness, "detailsFetchAge")
+            ->property("lineCount")
+            .toInt() == 1);  // the row has room for it
   CHECK_FALSE(shown(harness, "detailsRefreshProgress"));
   CHECK_FALSE(shown(harness, "detailsCancelRefreshButton"));
   CHECK_FALSE(shown(harness, "detailsNotRefreshed"));
