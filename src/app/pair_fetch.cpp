@@ -160,7 +160,10 @@ void PairFetch::begin(const PairQuestion& question) {
 
 bool PairFetch::give_saved(const PairQuestion& question, Part part) {
   const std::optional<view::RequestState> request = request_for(question, part);
-  const auto asked = request.and_then(&view::question_of);
+  if (not request) {
+    return false;
+  }
+  const auto asked = view::question_of(*request);
   SharedAnswer answer = asked ? saved_->find(*asked) : nullptr;
   if (answer == nullptr or not has_series(answer, question.wanted)) {
     return false;
