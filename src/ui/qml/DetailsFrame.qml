@@ -10,8 +10,9 @@ import MetOceanViewer.Design
 // The Details card (docs/gui-design.md §4.7, §6.6), on the right while a
 // station is selected, and in Compare mode with or without one
 // (docs/chart-design.md §7.3). Its header names what the content is of: the
-// station (StationHeading), the selected high-water mark (HwmHeading), or the
-// compared stations (CompareHeading): `mode` says which, and each part of the
+// station (StationHeading), the selected high-water mark (HwmHeading), the scatter
+// plot of a layer of marks (HwmPlotHeading), or the compared stations
+// (CompareHeading): `mode` says which, and each part of the
 // frame the modes that it is for. Beside
 // it are buttons that stations and Compare have: Compare, with the number of
 // compared stations; Refresh, which fetches what is shown again; Export, which
@@ -34,13 +35,19 @@ Card {
     id: frame
 
     // What the card is of. A high-water mark has no series: of the buttons only
-    // Close is left.
+    // Close is left, and the scatter plot of a layer of them has Expand too, and
+    // the way back to the selected mark or station. The scatter plot comes
+    // before Compare, whose end it is (AppState), so that no frame shows both.
     enum Mode {
         Station,
         Mark,
-        Compare
+        Compare,
+        Plot
     }
+    readonly property bool hasSeries: frame.mode === DetailsFrame.Station || frame.mode === DetailsFrame.Compare
     readonly property int mode: {
+        if (frame.hwmPlot?.active ?? false)
+            return DetailsFrame.Plot;
         if (frame.comparePanel?.comparing ?? false)
             return DetailsFrame.Compare;
         return frame.hwmCard?.active ? DetailsFrame.Mark : DetailsFrame.Station;
@@ -55,13 +62,15 @@ Card {
     property ComparePanel comparePanel: null
     // The selected high-water mark; null for a frame of stations only.
     property HwmCard hwmCard: null
+    // The scatter plot of a layer of marks; null for a frame without one.
+    property HwmPlotPanel hwmPlot: null
     // The other stations at the selected one's place; null shows none.
     property AlsoHere alsoHere: null
     // The star's favorites; without them the star is disabled.
     property Favorites favorites: null
     // Where the focus goes when Compare mode's or Station mode's content hides
     // with it.
-    readonly property Item modeButton: frame.mode === DetailsFrame.Mark ? closeButton : compareButton
+    readonly property Item modeButton: frame.hasSeries ? compareButton : closeButton
     // There is something to export, or an export to cancel: its button is
     // enabled.
     property bool exportOffered: false
@@ -100,7 +109,7 @@ Card {
 
     implicitWidth: Tokens.detailsPanelWidth
     padding: Tokens.space5
-    Accessible.name: frame.mode === DetailsFrame.Compare ? qsTr("Compare") : qsTr("Details")
+    Accessible.name: frame.mode === DetailsFrame.Compare ? qsTr("Compare") : frame.mode === DetailsFrame.Plot ? qsTr("Scatter plot") : qsTr("Details")
 
     readonly property QtObject painted: QtObject {
         id: own
@@ -161,6 +170,16 @@ Card {
                 }
             }
 
+            Loader {
+                Layout.fillWidth: true
+                active: frame.mode === DetailsFrame.Plot
+                visible: active
+                sourceComponent: HwmPlotHeading {
+                    objectName: "hwmPlotHeading"
+                    panel: frame.hwmPlot
+                }
+            }
+
             RowLayout {
                 Layout.alignment: Qt.AlignTop
                 spacing: 0
@@ -204,7 +223,7 @@ Card {
                     id: compareButton
 
                     objectName: "compareButton"
-                    visible: frame.comparePanel !== null && frame.mode !== DetailsFrame.Mark
+                    visible: frame.comparePanel !== null && frame.hasSeries
                     glyph: Icons.stacked_line_chart
                     checkable: true
                     badge: frame.comparePanel?.count ?? 0
@@ -221,8 +240,16 @@ Card {
                 }
 
                 IconButton {
+                    objectName: "backButton"
+                    visible: frame.mode === DetailsFrame.Plot && frame.selection.active
+                    glyph: Icons.arrow_back
+                    text: qsTr("Back to %1").arg(frame.selectedName)
+                    onClicked: frame.hwmPlot.close()
+                }
+
+                IconButton {
                     objectName: "refreshButton"
-                    visible: frame.mode !== DetailsFrame.Mark
+                    visible: frame.hasSeries
                     glyph: Icons.refresh
                     text: qsTr("Refresh")
                     unavailableReason: frame.refreshNote
@@ -233,7 +260,7 @@ Card {
 
                 IconButton {
                     objectName: "downloadDataButton"
-                    visible: frame.mode !== DetailsFrame.Mark
+                    visible: frame.hasSeries
                     glyph: Icons.download
                     text: qsTr("Export data")
                     enabled: frame.exportOffered
@@ -244,7 +271,7 @@ Card {
                     objectName: "expandButton"
                     visible: frame.mode !== DetailsFrame.Mark
                     glyph: Icons.open_in_full
-                    text: qsTr("Expand chart")
+                    text: frame.mode === DetailsFrame.Plot ? qsTr("Expand plot") : qsTr("Expand chart")
                     enabled: frame.expandOffered
                     onClicked: frame.expandRequested()
                 }
@@ -254,8 +281,9 @@ Card {
 
                     objectName: "detailsCloseButton"
                     glyph: Icons.close
-                    text: frame.mode === DetailsFrame.Compare ? qsTr("Close compare") : qsTr("Close details")
+                    text: frame.mode === DetailsFrame.Compare ? qsTr("Close compare") : frame.mode === DetailsFrame.Plot ? qsTr("Close scatter plot") : qsTr("Close details")
                     onClicked: {
+                        frame.hwmPlot?.close();
                         if (frame.comparePanel)
                             frame.comparePanel.close();
                         else
@@ -280,7 +308,7 @@ Card {
             id: pinnedSlot
 
             Layout.fillWidth: true
-            visible: pinnedSlot.children.length > 0 && frame.mode !== DetailsFrame.Mark
+            visible: pinnedSlot.children.length > 0 && frame.hasSeries
             spacing: Tokens.space2
         }
 

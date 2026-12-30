@@ -11,10 +11,10 @@ import MetOceanViewer.Design
 // keys, and its keys as the platform writes them. Built from the shell's
 // commands (ShellActions.all), so it lists what the keys do now; a command
 // not built yet is left out with its keys. Then the keys of the chart, the map,
-// the compared stations' list and the chart's table, which work while that has
-// the focus (chart/ChartKeys.qml and chart/ChartTable.qml, docs/chart-design.md
-// §7.5; StationMap.qml's mapKey, docs/gui-design.md §5.6; CompareMembers.qml):
-// they are no commands, so they are listed here, as those four read them.
+// the compared stations' list, the chart's table and the scatter plot, which
+// work while that has the focus (chart/ChartKeys.qml and chart/ChartTable.qml;
+// StationMap.qml's mapKey; CompareMembers.qml; ScatterPlot.qml): they are no
+// commands, so they are listed here, as those five read them.
 DialogFrame {
     id: dialog
 
@@ -111,6 +111,18 @@ DialogFrame {
         {
             text: qsTr("Remove it"),
             keys: qsTr("Delete, Backspace")
+        }
+    ]
+
+    // The same of the scatter plot's, in step with ScatterPlot.qml.
+    readonly property var plotKeys: [
+        {
+            text: qsTr("Go from mark to mark"),
+            keys: qsTr("Arrow keys, Home, End")
+        },
+        {
+            text: qsTr("Select the mark"),
+            keys: qsTr("Enter")
         }
     ]
 
@@ -226,6 +238,12 @@ DialogFrame {
                 Layout.topMargin: Tokens.space2
                 heading: qsTr("On the chart's table")
                 keyRows: dialog.tableKeys
+            }
+
+            KeySection {
+                Layout.topMargin: Tokens.space2
+                heading: qsTr("On a scatter plot")
+                keyRows: dialog.plotKeys
             }
         }
     }

@@ -24,12 +24,13 @@ Menu {
     required property ProjectLayerListModel layers
 
     // The dialogs that a layer's menu asks its owner for (Shell opens them);
-    // Classes is HwmMenu's.
+    // Classes and ScatterPlot, which is a card and no dialog, are HwmMenu's.
     enum Dialog {
         Rename,
         Units,
         Shift,
-        Classes
+        Classes,
+        ScatterPlot
     }
 
     // One of Dialog is wanted for the layer.

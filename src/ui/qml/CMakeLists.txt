@@ -49,18 +49,26 @@ qt_add_qml_module(
         DetailsFrame.qml
         DetailsPanel.qml
         DrawerMotion.qml
+        ExpandedPlot.qml
         ExportDialog.qml
         ExportFileDialog.qml
         FirstRunCard.qml
         FocusReturn.qml
         FormLabel.qml
         HelpMenu.qml
+        HwmBandControl.qml
+        HwmClassBars.qml
         HwmFields.qml
         HwmHeading.qml
         HwmLegend.qml
         HwmMenu.qml
         HwmPanel.qml
+        HwmPlotCard.qml
+        HwmPlotHeading.qml
+        HwmPlotKeys.qml
+        HwmStatistics.qml
         HwmSwatch.qml
+        HwmZeroSwitch.qml
         MacMenuBar.qml
         LagsBehind.qml
         LimitFields.qml
@@ -88,6 +96,7 @@ qt_add_qml_module(
         RowMotion.qml
         RunFields.qml
         ScaleBar.qml
+        ScatterPlot.qml
         SearchPanel.qml
         SectionHeading.qml
         SettingsDialog.qml

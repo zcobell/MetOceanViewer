@@ -134,6 +134,7 @@ mov_add_test(
         test_progress_bar.cpp
         test_marks.cpp
         test_project_menu.cpp
+        test_scatter_plot.cpp
         test_scroll_mark.cpp
         test_query_bar.cpp
         test_rail.cpp
@@ -229,6 +230,7 @@ mov_add_test(
         test_chart_motion_pixels.cpp
         test_chart_view_pixels.cpp
         test_expanded_chart_pixels.cpp
+        test_scatter_plot_pixels.cpp
         test_line_layer_pixels.cpp
         bench_catalog_refresh.cpp
         bench_map_layers.cpp
