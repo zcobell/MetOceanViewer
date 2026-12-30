@@ -865,6 +865,10 @@ line, in both themes. The CLI's `hwm-stats` and the application give equal numbe
   at every new size, in Mesa's software renderer, and 43.6 s with the curve renderer. A path with a
   stroke instead of the edge lost its fills under its neighbours' strokes, and round dots on a stroked
   path (105 ms) had no edge. The lines, the band and the rings are still a `Shape`.
+- **Cost** of 10,000 marks in the card (debug build, Mesa's software renderer, Xvfb;
+  `[scatter_plot_time]` in `tests/ui/test_scatter_plot_pixels.cpp`, hidden): opening the plot takes 0.1 s
+  on the GUI thread and is seen after 0.5 s, another band is seen after 0.13 s, and the ring of the next
+  mark after 17 ms.
 - **Order.** The outer classes are drawn last, for they are few and are what one looks for.
 - **Discs** have the map's colors, its dark edge and its difference in size between the classes
   (6.5 px for the outer two), but not its light outline: they lie closer than on the map. The edges of
