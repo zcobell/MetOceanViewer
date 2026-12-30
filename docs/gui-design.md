@@ -1194,8 +1194,8 @@ Project stations select the same way. Their Details come from memory, with no fe
   they are displayed. When none come, `notRefreshed` says why over the tiles, "Not refreshed:
   Couldn't reach NOAA CO-OPS", with the message's icon, and aloud; it stays until the next refresh or
   other data, and the footer has no green check meanwhile. Cancel ends it without a word, also while
-  the newer data are being displayed. The progress bar is in the gap over the tiles, in sight in the
-  smallest window too. The footer's row has the progress in words in place of the summary, and
+  the newer data are being displayed. The progress bar is in the gap over the content (`DetailsFrame`),
+  in no layout, and in sight wherever that is scrolled to. The footer's row has the progress in words in place of the summary, and
   Cancel in place of the fetch age. So the card keeps its height.
 - **A session's data** (`Restored`, §4.3) are shown as a fetch's are. The footer says when they were
   fetched, "Saved Dec 20, 14:05". Refresh asks for newer ones.

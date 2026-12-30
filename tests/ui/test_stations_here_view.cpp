@@ -433,6 +433,10 @@ TEST_CASE("the list's rows take the mouse", "[ui][here]") {
   SECTION("the pointer over a row hovers no marker under it") {
     rig.harness.hover(rig.middle());
     REQUIRE(rig.state().mapPointer()->hovered());
+    // Where the pointer comes in moves no highlight: the list may have opened
+    // under it.
+    rig.harness.hover(*rig.row(2));
+    CHECK(list.property("highlight") == 0);
     rig.harness.hover(*rig.row(1));
     CHECK(list.property("highlight") == 1);
     CHECK_FALSE(rig.state().mapPointer()->hovered());
