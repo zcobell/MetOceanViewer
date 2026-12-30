@@ -100,7 +100,7 @@ overlays, dialogs and the painter.
 | K4 | Zones in Qt-free code | `view` has no tz database. `app` builds a checked `view::ZoneOffsets` table from `QTimeZone` on the pool: offsets in seconds, transitions over the chart's span, abbreviations per period. `view::time_ticks` walks local civil time over it (§5.5). |
 | K5 | Chart objects and names | `app::Chart` holds the content, the visibility and the viewport. `app::ChartSurface` is one drawing of it (`panel`, `expanded`) with its geometry, cursor and frame. A surface has **panes**: one value axis each, stacked on the shared time axis. Nothing is named `view` or `plot`; the window gadget is `window` (§6.1). |
 | K6 | Line-renderer boundary | `LineLayer.qml` draws the lines and markers of one pane and nothing else. Its written interface is in §3.2. The overview is another instance. A renderer swap changes only `LineLayer.qml` and the feeder behind it, as D128's did, so nothing is injected (§3.2). |
-| K7 | Axis compatibility | Series share a pane when `view::axis_key(meta, station)` matches: the axis quantity (`core::axis_quantity`: a prediction is its observed quantity, a gust its wind speed), the unit and an `AxisDatum`. STND and unset datums or units match only within one station (§5.6). |
+| K7 | Axis compatibility | Series share a pane when `view::axis_key(meta, station)` matches: the axis quantity (`core::axis_quantity`: a prediction is its observed quantity, a gust its wind speed), the unit and an `AxisDatum`. STND matches only within one station. An unset datum or unit matches within one source: a project layer, or one station of a network (§5.6). |
 | K8 | x extent | A chart spans the requested range joined with `[first sample, last sample + 1 ms)`, so a station that stops reporting shows the empty stretch (§5.4). "The fetched range" on screen is this span. |
 | K9 | Files | `app::Export` makes every file, data and image alike, by an atomic write (`io::write_file_atomic`). `ui` hands it bytes or a byte producer, never a path it writes itself (§6.4). |
 | K10 | Testable QML | The `qt`-label harness tests use the real `LineLayer`: a `Shape` draws its lines on Qt Quick's software renderer too (seen on Linux). There is no stub. If macOS or Windows fails there, the chart cases move to the `gui` label on that OS (§8). |
@@ -1061,9 +1061,10 @@ cursor is always inside the window: once a pan, a zoom or new content leaves it 
   struct NoDatum {};                                  // the quantity has none (wind, residual)
   struct CommonDatum { core::VerticalDatum datum; };  // compares from station to station
   struct StationDatum { StationRef station; };        // STND: one station's own zero
-  struct UnsetDatum { StationRef station; };          // applicable, but the series names none
+  using AxisSource = std::variant<CatalogRef<P>..., LayerId>;  // a network's station, or a file
+  struct UnsetDatum { AxisSource source; };           // applicable, but the series names none
   using AxisDatum = std::variant<NoDatum, CommonDatum, StationDatum, UnsetDatum>;
-  using AxisUnit = std::variant<core::Unit, UnsetUnit /* {StationRef station} */>;
+  using AxisUnit = std::variant<core::Unit, UnsetUnit /* {AxisSource source} */>;
   ```
 
   `core::comparable_across_stations(VerticalDatum)`, an exhaustive switch, tells `CommonDatum`
@@ -1074,13 +1075,17 @@ cursor is always inside the window: once a pan, a zoom or new content leaves it 
     `core::detail::datum_free_tokens` lists it. The list has USGS parameters whose official
     description measures something other than a height (turbidity, pH, dissolved oxygen). Those have
     `NoDatum`, and two sites share their axis. Any other generic quantity without a datum has
-    `UnsetDatum`, and each site gets its own pane. That is the safe side, and the reason to check a
-    parameter's description before it is added to the list.
-  - **The unknown quantity.** The generic `value`, which IMEDS and v4 netCDF files give every
-    series, is one quantity: two stations share its axis when the unit and the datum are named
-    and equal. So two IMEDS water levels overlay, and so would a wave height and a water level
-    that both say meters above MSL. Provisional, owner to confirm: Q34 (§11.4). An IMEDS file that
-    MetOceanViewer wrote names its quantity in its header, and is read as that (CD §5.2).
+    `UnsetDatum`, and each site of a network gets its own pane. That is the safe side, and the reason
+    to check a parameter's description before it is added to the list.
+  - **An unset datum or unit** is told apart by its source. A file has one column for all its
+    stations, so what it leaves out for one it leaves out for all, and their values share an axis.
+    Two files that leave it out do not, nor do two stations of a network, each an answer of its own.
+    What the user states of a layer's column holds for all its stations, so they still share.
+  - **The unknown quantity.** The generic `value`, which v4 netCDF files and some IMEDS files give
+    every series, is one quantity. Two stations of one file share its axis in any case, and those of
+    two files when both name the unit and the datum and they are equal. So a wave height and a water
+    level that both say meters above MSL overlay, too (Q34, §11.4). An IMEDS file whose header names
+    a water level is read as one (CD §5.2).
   - **Against the export.** The key is at least as strict as `io::assemble`: what a table refuses
     (`QuantityConflict`, `DatumConflict`, `UnitConflict`) never shares an axis. The one exception is
     two generic series that differ in their labels alone (§6.4). A test checks this over every pair
@@ -3088,7 +3093,7 @@ Decided by the main session under D112 on 2026-12-23; the owner is to confirm.
 
 | # | Question | Provisional answer |
 |---|---|---|
-| Q34 | Do two series of the unknown quantity (`value`, from IMEDS and v4 netCDF files) share an axis at two stations? | Yes, when the unit and the datum are named and equal (§5.6). No would keep a wave height off a water level's axis, and also give every IMEDS station its own pane |
+| Q34 | Do two series of the unknown quantity (`value`, from IMEDS and v4 netCDF files) share an axis at two stations? | Decided: yes, always for two stations of one file, and else when the unit and the datum are named and equal (§5.6) |
 
 ---
 

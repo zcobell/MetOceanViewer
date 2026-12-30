@@ -100,6 +100,9 @@ enum class WarningCode : std::uint8_t {
   row_shape_changed,
   /// A station block without rows. Subject: the station.
   empty_station,
+  /// The value column's title names another unit than the header line that says
+  /// the unit, which holds. Subject: the title's unit.
+  header_units_disagree,
   /// Written values that a reader masks as a sentinel. Subject: the column
   /// token (station netCDF), or empty (IMEDS).
   value_reads_as_missing,

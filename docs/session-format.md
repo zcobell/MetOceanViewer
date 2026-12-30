@@ -121,9 +121,10 @@ own version, and draws the same numbers. For a column in a unit of length, state
 - a `stated.datum` of what can have none is dropped, like the column's own `datum`
   (`session_datum_dropped`).
 
-Settings that then do not fit (a rebase from another datum than the heights are on, a unit that the
-file itself says) are no damage, in any version. The reader leaves out the whole layer, with all that
-refers to it (`session_settings_unfit`), and never shows it as if nothing were set.
+Settings that then do not fit (a rebase from another datum than the heights are on, another unit than
+the one that the file itself says) are no damage, in any version. The reader leaves out the whole
+layer, with all that refers to it (`session_settings_unfit`), and never shows it as if nothing were
+set.
 
 ### 3.2 `view`
 

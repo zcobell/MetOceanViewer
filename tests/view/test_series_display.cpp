@@ -416,6 +416,11 @@ TEST_CASE("labels and titles", "[view][series_display]") {
   const core::SeriesMeta generic = core::SeriesMeta::make({.label = "Gauge"});
   CHECK(view::quantity_title(generic) == "Gauge");
   CHECK(view::quantity_title(core::SeriesMeta{}) == "Values");
+  CHECK(view::unit_line(core::SeriesMeta{}).empty());
+  CHECK(
+      view::unit_line(
+          core::SeriesMeta{}.assume_datum(core::VerticalDatum::mllw).value()) ==
+      "above MLLW");
 
   CHECK(view::label(TileKind::peak_observed) == "Peak observed");
   CHECK(view::label(TileKind::peak_predicted) == "Peak predicted");

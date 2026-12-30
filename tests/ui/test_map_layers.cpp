@@ -59,6 +59,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <expected>
 #include <filesystem>
@@ -141,6 +142,7 @@
 #include "mov/view/basemap.hpp"
 #include "mov/view/compare_mark.hpp"
 #include "mov/view/hwm_ref.hpp"
+#include "mov/view/layer_id.hpp"
 #include "mov/view/marker.hpp"
 #include "mov/view/ring_step.hpp"
 #include "mov/view/station_ref.hpp"
@@ -2807,6 +2809,60 @@ TEST_CASE("Screenshots of the compared stations' marks",
   rig.state().compare().set().add(compare::gauge());
   rig.look_at(compare::place_of(rig, compare::gauge()), glyph_zoom);
   shoot(rig, "imagery");
+}
+
+// For a human to look at: Compare of the two stations of one IMEDS file, whose
+// first two lines alone say that it is a water level in meters, on the map and
+// expanded, then of a file that says nothing. On OpenFreeMap's basemaps
+// (network), so hidden. Saves one-file-*.png.
+TEST_CASE("Screenshots of the compared stations of one file",
+          "[.][screenshot][one-file-screenshot]") {
+  mov::test::require_maplibre_provider();
+  using Theme = mov::app::Appearance::Theme;
+  MapRig rig{{.real_basemaps = true, .answer = mov::test::providers::answer}};
+  mov::app::ComparePanel& panel = *rig.state().comparePanel();
+  auto* const expanded =
+      rig.window().findChild<QObject*>(QStringLiteral("expandedChart"));
+  auto* const button =
+      rig.window().findChild<QQuickItem*>(QStringLiteral("expandButton"));
+  REQUIRE(expanded != nullptr);
+  REQUIRE(button != nullptr);
+  const auto shoot = [&rig](const std::string& name) {
+    if (not rig.wait_for_settled_frames(20s)) {
+      WARN("The map was still changing after 20 s");
+    }
+    WARN("Screenshot: " << MapRig::save(rig.window().grabWindow(),
+                                        ("one-file-" + name + ".png").c_str())
+                               .toStdString());
+  };
+  const auto compare_both = [&](mov::view::LayerId layer) {
+    static_cast<void>(rig.state().compare().set().clear());
+    for (const std::uint32_t station : {0U, 1U}) {
+      rig.state().compare().set().add(
+          mov::view::ProjectStationRef{.layer = layer, .station = station});
+    }
+    panel.setComparing(true);
+    REQUIRE(mov::test::drive_until([&] { return panel.allLoaded(); }, 30s));
+  };
+  rig.look_at(QGeoCoordinate{41.5, -68.0}, 5);
+  compare_both(mov::test::app::add_project(
+      *rig.state().projectLayers(),
+      "../../MetOceanViewer/function_tests/ReadIMEDS/mllw.imeds",
+      QStringLiteral("mllw.imeds")));
+  for (const bool dark : {false, true}) {
+    rig.state().appearance()->setTheme(dark ? Theme::Dark : Theme::Light);
+    const std::string theme = dark ? "dark" : "light";
+    shoot(theme);
+    REQUIRE(QMetaObject::invokeMethod(button, "click"));
+    shoot(theme + "-expanded");
+    REQUIRE(QMetaObject::invokeMethod(expanded, "close"));
+  }
+  rig.state().appearance()->setTheme(Theme::Light);
+  rig.look_at(QGeoCoordinate{30.3, -86.0}, 6);
+  compare_both(mov::test::app::add_table(
+      *rig.state().projectLayers(), mov::test::app::gauges_without_a_word(),
+      QStringLiteral("heights.imeds")));
+  shoot("light-without-a-word");
 }
 
 // Add data in the main window (docs/gui-design.md §4.9): a project's

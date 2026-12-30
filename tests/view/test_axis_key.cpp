@@ -47,10 +47,17 @@ using core::VerticalDatum;
 using view::AxisGroup;
 using view::AxisKey;
 
-/// Two stations; the key uses a StationRef's identity only, so which
-/// network they are of does not matter.
+/// Stations of one file.
 view::StationRef station(std::uint32_t i) {
   return view::ProjectStationRef{.layer = view::LayerId{1}, .station = i};
+}
+/// The first station of another file.
+view::StationRef other_file() {
+  return view::ProjectStationRef{.layer = view::LayerId{2}, .station = 0};
+}
+view::StationRef gauge(std::string_view id) {
+  return view::CatalogRef<core::provider::Coops>{
+      .id = core::StationId<core::provider::Coops>::make(id).value()};
 }
 
 core::QuantityId generic(std::string_view token,
@@ -75,17 +82,36 @@ core::SeriesMeta level(std::optional<VerticalDatum> datum) {
 }
 
 /// Which stations' series of two metadatas share an axis.
-enum class Shares : std::uint8_t { never, within_a_station, across_stations };
+enum class Shares : std::uint8_t {
+  never,
+  within_a_station,
+  /// Any two stations of one file; a network's within the station only.
+  within_a_file,
+  across_stations
+};
 
 Shares sharing(const core::SeriesMeta& a, const core::SeriesMeta& b) {
-  const AxisKey key = view::axis_key(a, station(0));
-  const bool within = key == view::axis_key(b, station(0));
-  const bool across = key == view::axis_key(b, station(1));
-  CHECK((within or not across));  // across stations implies within one
-  if (across) {
+  const auto share = [&](const view::StationRef& of_a,
+                         const view::StationRef& of_b) {
+    return view::axis_key(a, of_a) == view::axis_key(b, of_b);
+  };
+  const bool station_alone = share(station(0), station(0));
+  const bool file = share(station(0), station(1));
+  const bool any = share(station(0), other_file());
+  // Each implies the one before it.
+  CHECK((station_alone or not file));
+  CHECK((file or not any));
+  // A network's stations are as those of files of their own.
+  CHECK(share(gauge("8761724"), gauge("8761724")) == station_alone);
+  CHECK(share(gauge("8761724"), gauge("8729840")) == any);
+  CHECK(share(gauge("8761724"), station(0)) == any);
+  if (any) {
     return Shares::across_stations;
   }
-  return within ? Shares::within_a_station : Shares::never;
+  if (file) {
+    return Shares::within_a_file;
+  }
+  return station_alone ? Shares::within_a_station : Shares::never;
 }
 
 struct Case {
@@ -125,7 +151,7 @@ std::vector<Case> cases() {
       {.name = "an unset datum",
        .a = level(std::nullopt),
        .b = level(std::nullopt),
-       .expected = within_a_station},
+       .expected = within_a_file},
       {.name = "a station datum and an unset one",
        .a = level(VerticalDatum::stnd),
        .b = level(std::nullopt),
@@ -141,7 +167,7 @@ std::vector<Case> cases() {
       {.name = "an unset unit",
        .a = meta(Quantity::discharge, std::nullopt),
        .b = meta(Quantity::discharge, std::nullopt),
-       .expected = within_a_station},
+       .expected = within_a_file},
       {.name = "a unit and an unset one",
        .a = meta(Quantity::wind_speed, speed),
        .b = meta(Quantity::wind_speed, std::nullopt),
@@ -173,7 +199,7 @@ std::vector<Case> cases() {
       {.name = "a generic quantity, which may need a datum",
        .a = meta(generic("usgs_63160"), LengthUnit::foot),
        .b = meta(generic("usgs_63160"), LengthUnit::foot),
-       .expected = within_a_station},
+       .expected = within_a_file},
       {.name = "a USGS parameter that has no datum",
        .a = meta(generic("usgs_63680"), unit("FNU")),
        .b = meta(generic("usgs_63680"), unit("FNU")),
@@ -186,7 +212,6 @@ std::vector<Case> cases() {
        .a = meta(generic("x", "a"), LengthUnit::meter, VerticalDatum::msl),
        .b = meta(generic("x", "b"), LengthUnit::meter, VerticalDatum::msl),
        .expected = never},
-      // Provisional, owner to confirm (chart-design.md section 11.4, Q34).
       {.name = "the unknown quantity on one datum",
        .a = meta(core::GenericQuantity::value(), LengthUnit::meter,
                  VerticalDatum::msl),
@@ -196,7 +221,7 @@ std::vector<Case> cases() {
       {.name = "the unknown quantity, unit and datum unset",
        .a = meta(core::GenericQuantity::value(), std::nullopt),
        .b = meta(core::GenericQuantity::value(), std::nullopt),
-       .expected = within_a_station},
+       .expected = within_a_file},
   };
 }
 
@@ -374,9 +399,14 @@ TEST_CASE("axis_key holds what a pane's title names", "[view][axis_key]") {
   CHECK(gage.datum() ==
         view::AxisDatum{view::StationDatum{.station = station(3)}});
   const AxisKey unset = view::axis_key({}, station(4));
-  CHECK(unset.datum() ==
-        view::AxisDatum{view::UnsetDatum{.station = station(4)}});
-  CHECK(unset.unit() == view::AxisUnit{view::UnsetUnit{.station = station(4)}});
+  const view::AxisSource file{view::LayerId{1}};
+  CHECK(unset.datum() == view::AxisDatum{view::UnsetDatum{.source = file}});
+  CHECK(unset.unit() == view::AxisUnit{view::UnsetUnit{.source = file}});
+  const view::AxisSource network{
+      std::get<view::CatalogRef<core::provider::Coops>>(gauge("8761724"))};
+  const AxisKey of_a_gauge = view::axis_key({}, gauge("8761724"));
+  CHECK(of_a_gauge.unit() ==
+        view::AxisUnit{view::UnsetUnit{.source = network}});
   const AxisKey wind = wind_key();
   CHECK(wind.datum() == view::AxisDatum{view::NoDatum{}});
 }

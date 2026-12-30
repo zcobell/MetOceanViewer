@@ -27,7 +27,7 @@
 namespace mov::io {
 
 /// What the third line of an IMEDS file says: `<source> <time zone> <datum>
-/// [<unit>]`. The first two lines are free text and are not kept.
+/// [<unit>]`. What the first two add is in the table's column alone.
 struct ImedsHeader {
   /// As written: in a file of MetOceanViewer's, with its quantity's token
   /// ("MetOceanViewer_water_level").
@@ -41,10 +41,12 @@ struct ImedsHeader {
 };
 
 /// An IMEDS file: its header and one table with a single column, carrying the
-/// header's unit and datum. Its quantity is the generic `value`; or the
-/// registry's, where write_imeds named one in the source, unless the header has
-/// a datum that this quantity cannot have. Station ids are the station names
-/// (made unique), every station has `DataSource::user`.
+/// header's datum. The column's quantity is the registry's where write_imeds
+/// named one in the source, else where the first two lines name one without
+/// doubt (parse_imeds), and otherwise the generic `value`; also where the
+/// header has a datum that the quantity cannot have. Its unit is the header's,
+/// else the one of the second line. Station ids are the station names (made
+/// unique), every station has `DataSource::user`.
 struct ImedsFile {
   ImedsHeader header;
   core::StationTable table;
@@ -54,7 +56,9 @@ struct ImedsFile {
 /// Parses IMEDS text (docs/legacy-formats.md section 2, with the v5 rules of
 /// docs/core-design.md section 5.2).
 ///
-///   line 1, 2   free text
+///   line 1      [%] IMEDS generic format [- <quantity>], or free text
+///   line 2      [%] year month day hour min [sec] <name>[(<unit>)], or free
+///               text
 ///   line 3      [%] <source> [<time zone> [<datum> [<unit>]]]
 ///   then        blocks of: <name> <lat> <lon>
 ///                          <yyyy> <mm> <dd> <hh> <mi> [<ss>] <value>   (0..n)
@@ -86,6 +90,11 @@ struct ImedsFile {
 ///   (`duplicate_station_id_renamed`, subject the name, count the renamed).
 ///   Bytes in a name that are not UTF-8, and NUL, become U+FFFD
 ///   (`invalid_utf8_replaced`).
+/// - Lines 1 and 2 are comments, so little of them is believed: the unit, if it
+///   is one of a family, and the quantity, if every name they give is `value`,
+///   or "Water Level", `water_level` or `watlev` in any case, and it goes with
+///   the unit and the datum. In any other form a line names nothing. The third
+///   line's unit holds against the second's (`header_units_disagree`).
 /// - Header warnings: `tz_assumed_utc`, `datum_unknown`, `unrecognized_unit`.
 ///   A v4 header may have a unit where the datum goes ("NOAA UTC ft"): a lone
 ///   third word that is not a datum but is a unit of a family is the unit. A
