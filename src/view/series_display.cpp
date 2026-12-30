@@ -18,14 +18,18 @@
 #include <vector>
 
 #include "mov/core/datum.hpp"
+#include "mov/core/overloaded.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/series_ops.hpp"
+#include "mov/core/station_table.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/core/unit_system.hpp"
 #include "mov/core/units.hpp"
 #include "mov/view/min_max_index.hpp"
 #include "mov/view/plot_series.hpp"
+#include "mov/view/series_origin.hpp"
 #include "mov/view/time_steps.hpp"
 #include "mov/view/value_axis.hpp"
 #include "mov/view/value_digits.hpp"
@@ -51,19 +55,66 @@ namespace {
 ShownSeries shown(SeriesInput input, core::UnitSystem units,
                   std::size_t other_index) {
   const SeriesRole role = series_role(input.role);
-  const SeriesOrigin origin = input.origin;
   const ValueDigits digits =
       input.digits ? *input.digits : digits_of(input.series);
   auto converted = core::convert(input.series, units);
   if (not converted) {
     return ShownSeries::make(std::move(input.series), role, other_index, digits,
-                             origin, std::move(input.note));
+                             input.origin, std::move(input.note));
   }
   const double scale =
       scale_between(input.series.meta().unit(), converted->meta().unit());
   return ShownSeries::make(*std::move(converted), role, other_index,
-                           scaled(digits, scale), origin,
+                           scaled(digits, scale), input.origin,
                            std::move(input.note));
+}
+
+/// Whether a speed among `inputs` is computed from `column`.
+[[nodiscard]] bool is_component(std::span<const SeriesInput> inputs,
+                                core::ColumnIndex column) {
+  return std::ranges::any_of(inputs, [column](const SeriesInput& input) {
+    const auto* const from = std::get_if<FromComponents>(&input.origin);
+    return from != nullptr and
+           not core::is_direction(input.series.meta().quantity()) and
+           std::ranges::contains(from->columns, column);
+  });
+}
+
+/// Where an input is shown: less is earlier, and equal ones keep their order.
+struct Place {
+  /// It is a component of a speed that is shown too.
+  bool component;
+  /// Among the inputs: its own, or that of the component it stands for.
+  std::size_t at;
+  friend constexpr auto operator<=>(const Place&, const Place&) = default;
+};
+
+/// By input (display_series).
+[[nodiscard]] std::vector<Place> places_of(
+    std::span<const SeriesInput> inputs) {
+  const auto place_of = [&](std::size_t at) {
+    return std::visit(
+        core::Overloaded{
+            [at](FromProvider) { return Place{.component = false, .at = at}; },
+            [&](FromColumn from) {
+              return Place{.component = is_component(inputs, from.column),
+                           .at = at};
+            },
+            [&](FromComponents from) {
+              const auto first = std::ranges::find(
+                  inputs, SeriesOrigin{FromColumn{from.columns.front()}},
+                  &SeriesInput::origin);
+              return Place{
+                  .component = false,
+                  .at = is_component(inputs, from.columns.front()) and
+                                first != inputs.end()
+                            ? static_cast<std::size_t>(first - inputs.begin())
+                            : at};
+            }},
+        inputs[at].origin);
+  };
+  return core::to_vector(std::views::iota(std::size_t{0}, inputs.size()) |
+                         std::views::transform(place_of));
 }
 
 const ShownSeries* find_role(std::span<const ShownSeries> series,
@@ -197,10 +248,17 @@ DisplayedSeries display_series(std::vector<SeriesInput> inputs,
                                core::UnitSystem units) {
   DisplayedSeries out;
   out.series.reserve(inputs.size() + 1);
+  const std::vector<Place> places = places_of(inputs);
+  std::vector<std::size_t> order =
+      core::to_vector(std::views::iota(std::size_t{0}, inputs.size()));
+  std::ranges::stable_sort(order, {}, [&](std::size_t k) { return places[k]; });
   std::size_t others = 0;
-  for (SeriesInput& input : inputs) {
-    const bool other = input.role == InputRole::other;
-    out.series.push_back(shown(std::move(input), units, others));
+  for (const std::size_t k : order) {
+    const bool other = inputs[k].role == InputRole::other;
+    ShownSeries series = shown(std::move(inputs[k]), units, others);
+    out.series.push_back(places[k].component
+                             ? std::move(series).hidden_at_first()
+                             : std::move(series));
     others += other ? 1 : 0;
   }
   if (out.series.empty()) {
@@ -226,7 +284,7 @@ DisplayedSeries display_series(std::vector<SeriesInput> inputs,
   if (residual) {
     out.series.push_back(ShownSeries::make(
         *std::move(residual), SeriesRole::residual, 0,
-        finer(observed->digits(), predicted->digits()), SeriesOrigin::given,
+        finer(observed->digits(), predicted->digits()), SeriesOrigin{},
         note_of_difference(observed->note(), predicted->note())));
   } else {
     out.residual_error = residual.error();
@@ -266,15 +324,13 @@ std::string quantity_title(const core::SeriesMeta& meta) {
 }
 
 std::string unit_line(const core::SeriesMeta& meta) {
-  if (not meta.unit()) {
-    return {};
+  const std::string_view unit =
+      meta.unit() ? core::symbol(*meta.unit()) : std::string_view{};
+  if (not meta.datum()) {
+    return std::string{unit};
   }
-  std::string line{core::symbol(*meta.unit())};
-  if (const auto datum = meta.datum()) {
-    line += " above ";
-    line += core::to_string(*datum);
-  }
-  return line;
+  return std::format("{}{}above {}", unit, unit.empty() ? "" : " ",
+                     core::to_string(*meta.datum()));
 }
 
 std::string interval_label(core::Time::duration step) {

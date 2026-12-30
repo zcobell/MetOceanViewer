@@ -224,10 +224,10 @@ TEST_CASE("Settings says that no release is newer", "[ui][settings]") {
   check.checkNow();
   REQUIRE(drive_until([&check] { return not check.checking(); }, 30s));
   open_at(*popup_named(rig.harness, "settingsDialog"), "updates");
-  // A beta's packages run this test as a beta, which may not be the newest.
+  // Most builds that run this test are no release, so not "up to date".
   CHECK(rig.harness.accessibility_tree().contains(
-      check.runsPreRelease() ? QStringLiteral("No newer release; checked ")
-                             : QStringLiteral("Up to date; checked ")));
+      check.runsRelease() ? QStringLiteral("Up to date; checked ")
+                          : QStringLiteral("No newer release; checked ")));
 }
 
 TEST_CASE("Release notes with markup are shown as plain text",

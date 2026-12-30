@@ -51,6 +51,7 @@
 #include <memory>
 #include <numbers>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <utility>
@@ -73,6 +74,7 @@
 #include "mov/app/compare_panel.hpp"
 #include "mov/app/compare_set.hpp"
 #include "mov/app/details.hpp"
+#include "mov/app/display_setting.hpp"
 #include "mov/app/export.hpp"
 #include "mov/app/first_run.hpp"
 #include "mov/app/map_settings.hpp"
@@ -93,11 +95,14 @@
 #include "mov/app/station_layers.hpp"
 #include "mov/app/station_search.hpp"
 #include "mov/app/toast.hpp"
+#include "mov/core/geo.hpp"
+#include "mov/core/meta.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/sample.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/core/time.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/core/units.hpp"
 #include "mov/fetch/policy.hpp"
 #include "mov/test/fixture.hpp"
@@ -821,6 +826,93 @@ TEST_CASE("Screenshots of the open Data panel",
   // NDBC's eye, over its two types.
   rows.setShown(rows.rowCount(QModelIndex{}) - 3, false);
   shoot_all("data-panel-project");
+}
+
+// Saves the Details card of a run's current and of its wind, whose components
+// are off at first, for review: speed-{current,wind}-*.png, each light and
+// dark, at 1280 x 800 and in the smallest window (-small); and the current
+// with a component switched on (speed-component.png). The run is of September
+// 2004, in a zone that has another name in winter. By hand:
+//   build/<preset>/tests/ui/mov_ui_tests "[speed-screenshot]"
+TEST_CASE("Screenshots of a run's speeds",
+          "[.][screenshot][speed-screenshot]") {
+  using mov::core::Quantity;
+  using Theme = mov::app::Appearance::Theme;
+  // Two components over five days, an hour apart; `size` in m/s.
+  const auto run = [](Quantity u, Quantity v, double size) {
+    const auto hour = std::views::iota(0, 5 * 24);
+    const auto component = [&](Quantity q, double turn) {
+      return mov::core::Variable{
+          .meta = mov::core::SeriesMeta::make(
+              {.quantity = q, .unit = mov::core::SpeedUnit::meter_per_second}),
+          .per_station = {mov::core::to_vector(
+              hour | std::views::transform([size, turn](int h) {
+                const double t = h;
+                const double grown =
+                    size * std::exp(-std::pow(t - 70, 2) / 900);
+                return mov::core::finite_or_missing(
+                    (0.2 * size + grown) * std::sin((t / 12.42) + turn));
+              }))}};
+    };
+    const mov::core::Time first{
+        std::chrono::sys_days{std::chrono::year{2004} / 9 / 13}};
+    auto table = mov::core::StationTable::make(
+        {component(u, 0.0), component(v, 1.2)},
+        {mov::core::to_vector(hour | std::views::transform([first](int h) {
+                                return first + (h * 1h);
+                              }))},
+        {{.station = {.id = mov::core::StationKey::make("Perdido Pass").value(),
+                      .name = {},
+                      .location =
+                          mov::core::Location::make({.lat = 30.3, .lon = -87.5})
+                              .value(),
+                      .native = {},
+                      .source = {}},
+          .axis = 0}});
+    REQUIRE(table);
+    return std::make_shared<const mov::core::StationTable>(*std::move(table));
+  };
+
+  PictureRig rig{mov::test::providers::answer};
+  mov::app::AppState& state = rig.state();
+  mov::app::DisplaySetting& display = *state.displaySetting();
+  const QString denver = QStringLiteral("America/Denver");
+  REQUIRE(mov::test::drive_until(
+      [&] { return display.zoneNames().contains(denver); }, 30s));
+  display.chooseZone(static_cast<int>(display.zoneNames().indexOf(denver)));
+  const auto shoot_all = [&](const std::string& name) {
+    for (const auto& [theme, word] :
+         {std::pair{Theme::Light, "light"}, std::pair{Theme::Dark, "dark"}}) {
+      rig.set_theme(theme);
+      rig.window().resize(1280, 800);
+      rig.shoot((name + "-" + word + ".png").c_str());
+      rig.window().resize(960, 600);
+      rig.shoot((name + "-small-" + word + ".png").c_str());
+    }
+    rig.set_theme(Theme::Light);
+    rig.window().resize(1280, 800);
+  };
+  const auto show = [&](const std::shared_ptr<const mov::core::StationTable>& t,
+                        const char* file) {
+    const mov::view::LayerId layer = mov::test::app::add_table(
+        *state.projectLayers(), t, QString::fromLatin1(file));
+    state.selection()->select(
+        mov::view::ProjectStationRef{.layer = layer, .station = 0});
+    REQUIRE(mov::test::drive_until([&] { return state.details()->has_chart(); },
+                                   30s));
+  };
+  show(run(Quantity::wind_u, Quantity::wind_v, 38.0), "fort.72.nc");
+  shoot_all("speed-wind");
+  show(run(Quantity::current_u, Quantity::current_v, 1.1), "fort.62.nc");
+  REQUIRE(mov::test::drive_until(
+      [&] {
+        return state.details()->seriesTitle() ==
+               QStringLiteral("Current speed");
+      },
+      30s));
+  shoot_all("speed-current");
+  state.details()->chart()->setVisible(1, true);
+  rig.shoot("speed-component.png");
 }
 
 // Frames of the Data panel and of the session menu as they open and close
@@ -1909,7 +2001,7 @@ class ComparedAnswers {
 // - compare-cleared-{light,dark}.png: after it, without a selected station and,
 //   in compare-cleared-selected.png, with one, Undo having the focus.
 TEST_CASE("Screenshots of the compared stations",
-          "[screenshot][chart_window][compare]") {
+          "[screenshot][compare_window][compare]") {
   PictureRig rig{ComparedAnswers{}, mov::test::ui::gauge_time};
   mov::app::AppState& state = rig.state();
   using Theme = mov::app::Appearance::Theme;
@@ -2090,7 +2182,7 @@ TEST_CASE("Screenshots of a refresh", "[screenshot][compare]") {
 //   refused, and one with predictions alone;
 //   export-compare-notes-file.png: the PNG that it exports.
 TEST_CASE("Screenshots of the comparison over the window",
-          "[screenshot][chart_window][compare]") {
+          "[screenshot][compare_window][compare]") {
   PictureRig rig{ComparedAnswers{}, mov::test::ui::gauge_time};
   mov::app::AppState& state = rig.state();
   QQuickWindow& window = rig.window();

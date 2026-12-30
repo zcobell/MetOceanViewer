@@ -99,7 +99,7 @@ TEST_CASE("a column that is not a length surfaces as the UnitError alternative",
   REQUIRE(unit_error != nullptr);
   CHECK(std::holds_alternative<core::IncompatibleUnits>(*unit_error));
 
-  const auto unitless = imeds_to_csv_in_feet(fixture("mllw_small.imeds"));
+  const auto unitless = imeds_to_csv_in_feet(fixture("six_field.imeds"));
   REQUIRE(not unitless.has_value());
   const auto* unknown = std::get_if<core::UnitError>(&unitless.error());
   REQUIRE(unknown != nullptr);

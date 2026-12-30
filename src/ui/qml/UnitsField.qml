@@ -17,6 +17,9 @@ UnitsButton {
     id: unitsButton
 
     required property DisplaySetting displaySetting
+    // The zone as the chart's time axis names it: data of a summer have the
+    // summer's name in winter too. Empty before the chart is drawn.
+    property string chartZone: ""
 
     // Settings is wanted at `section`.
     signal settingsRequested(string section)
@@ -25,7 +28,7 @@ UnitsButton {
     Layout.maximumWidth: parent.width
     visible: unitsButton.text !== ""
     zoneName: unitsButton.displaySetting.zoneName
-    zoneAbbreviation: unitsButton.displaySetting.zoneAbbreviation
+    zoneAbbreviation: unitsButton.chartZone || unitsButton.displaySetting.zoneAbbreviation
     onClicked: unitsMenu.toggle()
 
     Menu {

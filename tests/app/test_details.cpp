@@ -69,6 +69,7 @@
 #include "mov/view/plot_series.hpp"
 #include "mov/view/query_state.hpp"
 #include "mov/view/series_display.hpp"
+#include "mov/view/series_origin.hpp"
 #include "mov/view/settings.hpp"
 #include "mov/view/station_ref.hpp"
 #include "project_layer_fixtures.hpp"
@@ -1170,7 +1171,7 @@ TEST_CASE("a project station's data, from its layer in memory",
   CHECK(rig.details.fetchAge() == QStringLiteral("From gauges.imeds"));
   CHECK(rig.details.series()->rowCount({}) == 1);
   CHECK(rig.details.seriesTitle().toStdString() ==
-        "Values");  // IMEDS names no quantity
+        "Water level");  // the file's first two lines say it
 
   // The layer is removed: the selection lets go, the header follows.
   int headers = 0;
@@ -1200,7 +1201,7 @@ TEST_CASE("a project station's display is each column of its table",
        .now = test_now()});
   REQUIRE(shown.series().series.size() == 1);
   CHECK(shown.text().title.toStdString() ==
-        "Values");  // IMEDS names no quantity
+        "Water level");  // the file's first two lines say it
   CHECK_FALSE(shown.text().summary.isEmpty());
   CHECK_FALSE(shown.text().tiles.empty());
 }
@@ -1215,7 +1216,7 @@ TEST_CASE("a project station's display has the speed and direction of its wind",
       {.source = mov::test::app::series_as_read(*built, 0),
        .inputs = {.units = mov::core::UnitSystem::metric,
                   .column = std::nullopt}});
-  // After the file's own, so that these keep their places.
+  // The speed first, the file's own components last.
   REQUIRE(shown->series.size() == 4);
   const auto is = [&shown](std::size_t i, mov::core::Quantity q,
                            view::SeriesOrigin origin) {
@@ -1224,17 +1225,49 @@ TEST_CASE("a project station's display has the speed and direction of its wind",
            series.origin() == origin;
   };
   using enum mov::core::Quantity;
-  using enum view::SeriesOrigin;
-  CHECK(is(0, wind_u, given));
-  CHECK(is(1, wind_v, given));
-  CHECK(is(2, wind_speed, components));
-  CHECK(is(3, wind_direction, components));
-  CHECK(shown->series[2].plot().values()[0] == 5.0);
+  constexpr mov::core::ColumnIndex u{0};
+  constexpr mov::core::ColumnIndex v{1};
+  CHECK(is(0, wind_speed, view::FromComponents{{u, v}}));
+  CHECK(is(1, wind_direction, view::FromComponents{{u, v}}));
+  CHECK(is(2, wind_u, view::FromColumn{u}));
+  CHECK(is(3, wind_v, view::FromColumn{v}));
+  CHECK(shown->series[0].plot().values()[0] == 5.0);
   // From the north-west: 270 + atan(4 / 3), which is 53.13 degrees.
-  CHECK(std::abs(shown->series[3].plot().values()[0] - 323.1301023541560) <
+  CHECK(std::abs(shown->series[1].plot().values()[0] - 323.1301023541560) <
         1e-9);
   // The layer holds what its file does.
   CHECK((*built)->table->schema().size() == 2);
+}
+
+TEST_CASE("a run's wind is told by its speed", "[app][details]") {
+  mov::test::app::DetailsRig rig{mov::test::providers::hang};
+  const view::LayerId run = mov::test::app::add_table(
+      rig.projects, mov::test::app::wind_table(), QStringLiteral("fort.72"));
+  rig.select(view::ProjectStationRef{.layer = run, .station = 0});
+  REQUIRE(rig.settle());
+  mov::app::Chart& chart = *rig.details.chart();
+
+  CHECK(rig.details.seriesTitle() == QStringLiteral("Wind speed"));
+  const QString five = QStringLiteral("5 m/s");
+  CHECK(rig.stat_values() == QStringList{five, five, five});
+  CHECK(chart.visibility() == std::vector{true, true, false, false});
+  const QString said = chart.description();
+  INFO(said.toStdString());
+  CHECK(said.contains(QStringLiteral("Wind speed")));
+  CHECK(
+      said.contains(QStringLiteral("Hidden: Eastward wind, Northward wind.")));
+
+  // The user's choice holds in other units.
+  chart.setVisible(2, true);
+  chart.setVisible(0, false);
+  rig.settings.update([](view::UserSettings& s) {
+    s.preferences.display.units = mov::core::UnitSystem::english;
+  });
+  rig.time.advance(0ms);
+  REQUIRE(mov::test::drive_until(
+      [&rig, &five] { return rig.stat_values().front() != five; }, 30s));
+  CHECK(chart.visibility() == std::vector{false, true, true, false});
+  CHECK(rig.sent() == 0);
 }
 
 TEST_CASE("a computed speed takes the stated unit and the time, and no shift",
@@ -1271,13 +1304,13 @@ TEST_CASE("a computed speed takes the stated unit and the time, and no shift",
           .value());
   REQUIRE(series.size() == 4);
   // The component is moved, in knots on a metric display.
-  CHECK_THAT(series[0].plot().values()[0],
+  CHECK_THAT(series[2].plot().values()[0],
              Catch::Matchers::WithinRel(13.0 * 1852.0 / 3600.0));
   // 5 knots, of the file's own components.
-  CHECK_THAT(series[2].plot().values()[0],
+  CHECK_THAT(series[0].plot().values()[0],
              Catch::Matchers::WithinRel(5.0 * 1852.0 / 3600.0));
-  CHECK(series[2].note() == view::SeriesNote{.moved = "1 h later"});
-  CHECK(series[2].series().times()[0] ==
+  CHECK(series[0].note() == view::SeriesNote{.moved = "1 h later"});
+  CHECK(series[0].series().times()[0] ==
         (*built)->table->times(mov::core::StationIndex{0})[0] + 1h);
-  CHECK(series[3].series().times()[0] == series[2].series().times()[0]);
+  CHECK(series[1].series().times()[0] == series[0].series().times()[0]);
 }

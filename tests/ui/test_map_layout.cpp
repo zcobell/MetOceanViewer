@@ -144,22 +144,28 @@ TEST_CASE("A toast stands in the room that the drawer and Details leave",
     double right;
   };
   for (const Case& c : {
-           // The window's middle, clear of the style menu, whatever the drawer.
+           // The window's middle, clear of the style menu.
            Case{.width = 1280,
                 .drawer = false,
                 .details = false,
                 .left = 230,
                 .right = 1050},
-           Case{.width = 1280,
-                .drawer = true,
-                .details = false,
-                .left = 230,
-                .right = 1050},
            Case{.width = 960,
-                .drawer = true,
+                .drawer = false,
                 .details = false,
                 .left = 230,
                 .right = 730},
+           // Right of the open drawer, up to the window's margin.
+           Case{.width = 1280,
+                .drawer = true,
+                .details = false,
+                .left = 352,
+                .right = 1264},
+           Case{.width = 960,
+                .drawer = true,
+                .details = false,
+                .left = 352,
+                .right = 944},
            // Beside Details at 744, right of the drawer.
            Case{.width = 1280,
                 .drawer = false,
@@ -199,6 +205,14 @@ TEST_CASE("A toast stands in the room that the drawer and Details leave",
   CHECK(rig.number("toastsLeft") == 744 - 8 - 330);
   rig.set("drawerRight", 744 - 16 - 329);
   CHECK(rig.number("toastsLeft") == 88);
+  // The same up to the window's edge: else in the window's middle.
+  rig.set("open", false);
+  rig.set("drawerRight", 1264 - 8 - 330);
+  CHECK(rig.number("toastsLeft") == 1264 - 330);
+  CHECK(rig.number("toastsRight") == 1264);
+  rig.set("drawerRight", 1264 - 8 - 329);
+  CHECK(rig.number("toastsLeft") == 230);
+  CHECK(rig.number("toastsRight") == 1050);
 }
 
 TEST_CASE("The free map is what the drawer and the card leave",

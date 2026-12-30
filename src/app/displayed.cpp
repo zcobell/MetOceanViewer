@@ -253,11 +253,12 @@ namespace {
           return SeriesInput{.series = std::move(computed),
                              .role = InputRole::other,
                              .note = note,
-                             .origin = view::SeriesOrigin::components,
+                             .origin = series.origin(),
                              .digits = digits};
         }
         const core::SeriesMeta& said = table.schema()[column->value()];
         SeriesInput out = input(stations.values(station, series));
+        out.origin = series.origin();
         out.note = layer_words::series_note(locale, said, project.settings,
                                             *column, units);
         // Of the values as read: the sums have the noise of their addition. An

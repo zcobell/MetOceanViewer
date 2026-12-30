@@ -674,6 +674,8 @@ TEST_CASE("a file can go while its stations are looked for",
           "[app][add_data][run]") {
   const mov::test::ScratchDir dir;
   Rig rig;
+  // Written while no read runs: netCDF is for one thread at a time.
+  const auto next = netcdf(dir, "fort.72.nc", wind());
   const auto held = std::make_shared<std::atomic<bool>>(true);
   rig.drop({netcdf(dir, "fort.61.nc", AdcircNc{})});
   static_cast<void>(rig.queue.read(
@@ -689,7 +691,7 @@ TEST_CASE("a file can go while its stations are looked for",
   CHECK(rig.files().empty());
   *held = false;
   // The queue goes on to what comes next.
-  rig.drop({netcdf(dir, "fort.72.nc", wind())});
+  rig.drop({next});
   CHECK(mov::test::drive_until([&] { return rig.projects.count() == 1; }, 30s));
 }
 

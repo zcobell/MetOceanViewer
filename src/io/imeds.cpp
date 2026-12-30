@@ -27,10 +27,12 @@
 #include "mov/core/meta.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/sample.hpp"
+#include "mov/core/series_settings.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
+#include "mov/core/units.hpp"
 #include "mov/io/detail/civil_time.hpp"
 #include "mov/io/detail/line_cursor.hpp"
 #include "mov/io/detail/parse_at.hpp"
@@ -50,7 +52,8 @@ using detail::subject_of;
 // split_ws_into report a longer line.
 constexpr std::size_t word_slots = 8;
 constexpr std::size_t header_lines = 3;
-// Line 3 is a handful of words; a longer one is not an IMEDS header.
+// A header line is a handful of words; a longer line 3 is not an IMEDS header,
+// and a longer line 1 or 2 says nothing.
 constexpr std::size_t max_header_line_bytes = 4096;
 // How often the driver asks whether it should stop (lines, then stations).
 constexpr std::size_t stop_poll_interval = 4096;
@@ -136,19 +139,25 @@ Read<DatumAndUnit> datum_and_unit(std::optional<std::string_view> third,
   return read;
 }
 
+// ADCIRCModules puts the comment mark of the first two lines, a percent sign,
+// on the third as well.
+std::string_view without_mark(std::string_view line) {
+  line = core::ascii::trim(line);
+  if (line.size() > 1 and line.starts_with('%')) {
+    line.remove_prefix(1);
+  }
+  return line;
+}
+
 // Line 3: <source> [<time zone> [<datum> [<unit>]]]. Only the source is
-// required. ADCIRCModules puts the comment mark of the first two lines, a
-// percent sign, on this one as well: it is not the source when one follows.
+// required; a comment mark is not the source when one follows.
 std::expected<Read<ImedsHeader>, ParseError> parse_header(
     const LineCursor::Line& line) {
   if (line.text.size() > max_header_line_bytes) {
     return std::unexpected{too_large(line.number, line.text.size(),
                                      max_header_line_bytes, "bytes")};
   }
-  std::string_view rest = core::ascii::trim(line.text);
-  if (rest.size() > 1 and rest.starts_with('%')) {
-    rest.remove_prefix(1);
-  }
+  std::string_view rest = without_mark(line.text);
   const auto source = detail::next_word(rest);
   if (not source) {
     return std::unexpected{ParseError::make(ParseErrc::missing_header,
@@ -166,6 +175,134 @@ std::expected<Read<ImedsHeader>, ParseError> parse_header(
                 .datum = rest_of_line.value.datum,
                 .unit = std::move(rest_of_line.value.unit)},
       .warnings = std::move(time_zone.warnings)};
+}
+
+// ---- header lines 1 and 2
+// ----------------------------------------------------
+//
+// "% IMEDS generic format - Water Level"
+// "% year month day hour min sec watlev(m)"
+//
+// They are comments that programs fill as they like, and what is read here the
+// user cannot change afterwards. So only these two forms are read, and only
+// names that leave no doubt; anything else is as if it were not there.
+
+// What a line calls the values: the generic quantity for `value` and for a
+// line that has no name, nullopt for a name that is not known.
+using Naming = std::optional<core::QuantityId>;
+
+Naming naming_of(std::string_view name) {
+  struct Name {
+    std::string_view name;
+    core::QuantityId quantity;
+  };
+  static const std::array names{
+      Name{.name = "value", .quantity = core::GenericQuantity::value()},
+      Name{.name = "watlev", .quantity = core::Quantity::water_level},
+      Name{.name = "water level", .quantity = core::Quantity::water_level},
+      Name{.name = "water_level", .quantity = core::Quantity::water_level},
+  };
+  const auto known = std::ranges::find_if(names, [name](const Name& n) {
+    return core::ascii::equal_ignore_case(n.name, name);
+  });
+  return known != names.end() ? Naming{known->quantity} : std::nullopt;
+}
+
+// Line 1: % IMEDS generic format [- <name>].
+Naming naming_of_title(std::string_view line) {
+  constexpr std::string_view format{"IMEDS generic format"};
+  if (line.size() > max_header_line_bytes) {
+    return std::nullopt;
+  }
+  const std::string title = core::ascii::collapsed(without_mark(line));
+  std::string_view rest{title};
+  if (not core::ascii::equal_ignore_case(rest.substr(0, format.size()),
+                                         format)) {
+    return std::nullopt;
+  }
+  rest = core::ascii::trim(rest.substr(format.size()));
+  if (rest.empty()) {
+    return core::GenericQuantity::value();
+  }
+  return rest.starts_with('-') ? naming_of(core::ascii::trim(rest.substr(1)))
+                               : std::nullopt;
+}
+
+struct ValueColumn {
+  Naming name;
+  std::optional<core::Unit> unit;
+};
+
+// Line 2: % year month day hour min [sec] <name>[(<unit>)].
+ValueColumn value_column_of(std::string_view line) {
+  constexpr std::array<std::string_view, 5> date{"year", "month", "day", "hour",
+                                                 "min"};
+  if (line.size() > max_header_line_bytes) {
+    return {};
+  }
+  std::string_view rest = without_mark(line);
+  const auto takes = [&rest](std::string_view expected) {
+    std::string_view after = rest;
+    const auto word = detail::next_word(after);
+    const bool is_it = word and core::ascii::equal_ignore_case(*word, expected);
+    rest = is_it ? after : rest;
+    return is_it;
+  };
+  if (not std::ranges::all_of(date, takes)) {
+    return {};
+  }
+  takes("sec");
+  rest = core::ascii::trim(rest);
+  const std::size_t open = std::min(rest.find('('), rest.size());
+  const std::string_view name = core::ascii::trim(rest.substr(0, open));
+  // Two words are two columns, or a remark.
+  if (std::ranges::any_of(name, core::ascii::is_space)) {
+    return {};
+  }
+  if (open == rest.size()) {
+    return {.name = naming_of(name), .unit = std::nullopt};
+  }
+  std::string_view inside = rest.substr(open + 1);
+  if (not inside.ends_with(')')) {
+    return {};
+  }
+  inside.remove_suffix(1);
+  std::optional<core::Unit> unit = core::parse_unit(inside);
+  // "(predicted)" is no unit, and makes the name before it doubtful too.
+  if (not unit or not is_family_unit(*unit)) {
+    return {};
+  }
+  return {.name = naming_of(name), .unit = std::move(unit)};
+}
+
+// What the two lines say together.
+struct Described {
+  std::optional<core::Quantity> quantity;
+  std::optional<core::Unit> unit;
+};
+
+// The registry's quantity that the two lines name, or the one of them that
+// names any; none when one has a name that is not known or they name two.
+std::optional<core::Quantity> agreed(const Naming& title,
+                                     const Naming& column) {
+  if (not title or not column) {
+    return std::nullopt;
+  }
+  const core::QuantityId generic{core::GenericQuantity::value()};
+  const core::QuantityId& named = *title == generic ? *column : *title;
+  const auto* const known = std::get_if<core::Quantity>(&named);
+  return known != nullptr and (*column == named or *column == generic)
+             ? std::optional{*known}
+             : std::nullopt;
+}
+
+Described described_by(const Naming& title, ValueColumn column) {
+  const std::optional<core::Quantity> quantity = agreed(title, column.name);
+  if (quantity and column.unit and
+      not core::unit_fits(*quantity, *column.unit)) {
+    return {};
+  }
+  return {.quantity = quantity, .unit = std::move(column.unit)};
 }
 
 // ---- values
@@ -382,6 +519,8 @@ class ImedsParser {
 
   std::size_t max_elements_;
   std::size_t lines_{0};
+  Naming title_;           // line 1
+  ValueColumn described_;  // line 2
   std::optional<Read<ImedsHeader>> header_;
   std::vector<StationBlock> stations_;
   bool after_row_{false};    // the last line was a data row
@@ -404,8 +543,13 @@ std::expected<void, ParseError> ImedsParser::charge(
 std::expected<void, ParseError> ImedsParser::take_header(
     const LineCursor::Line& line) {
   ++lines_;
-  if (lines_ < header_lines) {
-    return {};  // lines 1 and 2 are free text
+  if (lines_ == 1) {
+    title_ = naming_of_title(line.text);
+    return {};
+  }
+  if (lines_ == 2) {
+    described_ = value_column_of(line.text);
+    return {};
   }
   auto parsed = parse_header(line);
   if (not parsed) {
@@ -552,16 +696,17 @@ std::expected<Read<core::StationTable>, Error> assemble(
                                   .warnings = std::move(warnings)};
 }
 
-// The quantity that write_imeds named in the source; the generic one for any
-// other text, and for a quantity that cannot have the header's datum.
-core::QuantityId quantity_of(const ImedsHeader& header) {
+// The quantity that write_imeds named in the source: the generic one for a word
+// that is no quantity's, and for a quantity that cannot have the header's
+// datum; nullopt for a source that names none.
+std::optional<core::QuantityId> named_in_source(const ImedsHeader& header) {
   std::string_view token = header.source;
   if (not token.starts_with(detail::imeds_source)) {
-    return {};
+    return std::nullopt;
   }
   token.remove_prefix(detail::imeds_source.size());
   if (not token.starts_with('_')) {
-    return {};
+    return std::nullopt;
   }
   return core::parse_quantity_token(token.substr(1))
       .and_then([&header](core::Quantity q) {
@@ -572,20 +717,49 @@ core::QuantityId quantity_of(const ImedsHeader& header) {
       .value_or(core::QuantityId{});
 }
 
-// The column's metadata: its quantity with the header's unit and datum.
-std::expected<core::SeriesMeta, ParseError> column_meta(
-    const ImedsHeader& header) {
-  core::SeriesMeta meta = core::SeriesMeta::make(
-      {.quantity = quantity_of(header), .unit = header.unit});
+// The quantity of the source, else the one of lines 1 and 2, if it goes with
+// the datum and with `unit`, line 3's.
+core::QuantityId quantity_of(const ImedsHeader& header,
+                             const Described& described) {
+  if (auto named = named_in_source(header)) {
+    return *std::move(named);
+  }
+  return described.quantity
+      .and_then([&header](core::Quantity q) {
+        const bool fits = (not header.datum or core::datum_applicable(q)) and
+                          (not header.unit or core::unit_fits(q, *header.unit));
+        return fits ? std::optional{core::QuantityId{q}} : std::nullopt;
+      })
+      .value_or(core::QuantityId{});
+}
+
+// The column's metadata. What line 3 says holds; lines 1 and 2 add what it
+// leaves out.
+std::expected<Read<core::SeriesMeta>, ParseError> column_meta(
+    const ImedsHeader& header, const Described& described) {
+  const core::QuantityId quantity = quantity_of(header, described);
+  const bool adds_unit = not header.unit and described.unit and
+                         core::unit_fits(quantity, *described.unit);
+  Read<core::SeriesMeta> read{
+      .value = core::SeriesMeta::make(
+          {.quantity = quantity,
+           .unit = adds_unit ? described.unit : header.unit}),
+      .warnings = {}};
+  if (header.unit and described.unit and *header.unit != *described.unit) {
+    read.warnings.push_back(
+        {.code = WarningCode::header_units_disagree,
+         .subject = std::string{core::symbol(*described.unit)}});
+  }
   if (not header.datum) {
-    return meta;
+    return read;
   }
   // quantity_of gives none that cannot carry it: failing here is a bug.
-  auto with_datum = std::move(meta).assume_datum(*header.datum);
+  auto with_datum = std::move(read.value).assume_datum(*header.datum);
   if (not with_datum) {
     return std::unexpected{internal_error("datum on the column's quantity")};
   }
-  return *std::move(with_datum);
+  read.value = *std::move(with_datum);
+  return read;
 }
 
 std::expected<Read<ImedsFile>, Error> ImedsParser::finish(
@@ -598,7 +772,8 @@ std::expected<Read<ImedsFile>, Error> ImedsParser::finish(
     return std::unexpected{Error{
         ParseError::make(ParseErrc::missing_header, {.line = lines_ + 1}, "")}};
   }
-  const auto meta = column_meta(header_->value);
+  auto meta =
+      column_meta(header_->value, described_by(title_, std::move(described_)));
   if (not meta) {
     return std::unexpected{Error{meta.error()}};
   }
@@ -608,11 +783,12 @@ std::expected<Read<ImedsFile>, Error> ImedsParser::finish(
       stations_, std::back_inserter(names),
       [](const StationBlock& b) { return std::string{b.name.view()}; });
   const detail::UniqueIds unique = detail::uniquify_ids(names);
-  auto table = assemble(std::move(stations_), *meta, unique, stop);
+  auto table = assemble(std::move(stations_), meta->value, unique, stop);
   if (not table) {
     return std::unexpected{std::move(table).error()};
   }
   std::vector<Warning> warnings = std::move(header_->warnings);
+  append(warnings, std::move(meta->warnings));
   append(warnings, std::move(table->warnings));
   append_if_counted(warnings, {.code = WarningCode::invalid_utf8_replaced,
                                .subject = {},

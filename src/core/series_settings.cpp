@@ -41,6 +41,21 @@ namespace {
   return unit ? std::get_if<LengthUnit>(&*unit) : nullptr;
 }
 
+/// `stated` without what the file says of the column too.
+[[nodiscard]] ColumnStatement without_repeats(const SeriesMeta& meta,
+                                              ColumnStatement stated) {
+  if (stated.quantity and QuantityId{*stated.quantity} == meta.quantity()) {
+    stated.quantity.reset();
+  }
+  if (stated.unit == meta.unit()) {
+    stated.unit.reset();
+  }
+  if (stated.datum == meta.datum()) {
+    stated.datum.reset();
+  }
+  return stated;
+}
+
 /// What the statement contradicts in what the file says of the column, if
 /// anything.
 [[nodiscard]] std::optional<SettingsFault> contradiction(
@@ -351,6 +366,12 @@ std::expected<SeriesSettings, SettingsError> SeriesSettings::make(
   if (fields.columns.size() != schema.size()) {
     return std::unexpected{SettingsError{.fault = SettingsFault::column_count}};
   }
+  std::ranges::transform(schema, fields.columns, fields.columns.begin(),
+                         [](const SeriesMeta& meta, ColumnSettings column) {
+                           column.stated =
+                               without_repeats(meta, std::move(column.stated));
+                           return column;
+                         });
   // A loop: it ends at the first column at fault, and gives the fault.
   for (std::size_t k = 0; k < schema.size(); ++k) {
     std::optional<SettingsFault> fault = fault_of(schema[k], fields.columns[k]);
