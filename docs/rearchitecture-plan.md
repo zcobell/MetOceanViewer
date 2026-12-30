@@ -1308,6 +1308,10 @@ style A). The mockups are not in the repository.
 170. **The disk image's window tells how to open the application the first time (decided 2026-12-30,
      owner).** "macOS blocks the first start. Open it once, then: System Settings › Privacy &
      Security › Open Anyway", as outlines in the background picture.
+171. **Two water levels share a plot in Compare (owner report 2026-12-30).** An IMEDS file's first two
+     header lines name the quantity and the unit where they are plain; what they name is shown locked
+     in "Units and datum…". Two stations of one file share an axis also when nothing names the unit;
+     two files without one stay apart.
 
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 
