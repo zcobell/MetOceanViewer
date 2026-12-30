@@ -318,7 +318,8 @@ struct DisplayedSeries {
 /// ("Water level"), else its label, else "Values".
 [[nodiscard]] std::string quantity_title(const core::SeriesMeta& meta);
 
-/// The chart's unit line: "m above MLLW", "kn", or empty without a unit.
+/// The chart's unit line: "m above MLLW", "kn", "above MLLW" of a series whose
+/// unit nobody says, or empty when it has neither.
 [[nodiscard]] std::string unit_line(const core::SeriesMeta& meta);
 
 /// A time step as the footer words it: "6-min", "1-h", "30-s", "1-day";

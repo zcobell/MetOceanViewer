@@ -166,7 +166,8 @@ void check_second_parse(const io::ImedsFile& file, const io::ImedsFile& second,
   }
   require(value_count(second.table) + masked_by_text == value_count(table));
   require(second.header.datum == file.header.datum);
-  require(second.header.unit == file.header.unit);
+  // The writer says the unit in line 3, wherever it was read.
+  require(second.header.unit == table.schema()[0].unit());
   require(second.table.schema()[0].unit() == table.schema()[0].unit());
   require(second.table.schema()[0].datum() == table.schema()[0].datum());
   require(second.table.schema()[0].quantity() == table.schema()[0].quantity());

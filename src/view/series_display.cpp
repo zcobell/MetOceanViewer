@@ -266,15 +266,13 @@ std::string quantity_title(const core::SeriesMeta& meta) {
 }
 
 std::string unit_line(const core::SeriesMeta& meta) {
-  if (not meta.unit()) {
-    return {};
+  const std::string_view unit =
+      meta.unit() ? core::symbol(*meta.unit()) : std::string_view{};
+  if (not meta.datum()) {
+    return std::string{unit};
   }
-  std::string line{core::symbol(*meta.unit())};
-  if (const auto datum = meta.datum()) {
-    line += " above ";
-    line += core::to_string(*datum);
-  }
-  return line;
+  return std::format("{}{}above {}", unit, unit.empty() ? "" : " ",
+                     core::to_string(*meta.datum()));
 }
 
 std::string interval_label(core::Time::duration step) {

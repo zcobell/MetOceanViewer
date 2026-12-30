@@ -1170,7 +1170,7 @@ TEST_CASE("a project station's data, from its layer in memory",
   CHECK(rig.details.fetchAge() == QStringLiteral("From gauges.imeds"));
   CHECK(rig.details.series()->rowCount({}) == 1);
   CHECK(rig.details.seriesTitle().toStdString() ==
-        "Values");  // IMEDS names no quantity
+        "Water level");  // the file's first two lines say it
 
   // The layer is removed: the selection lets go, the header follows.
   int headers = 0;
@@ -1200,7 +1200,7 @@ TEST_CASE("a project station's display is each column of its table",
        .now = test_now()});
   REQUIRE(shown.series().series.size() == 1);
   CHECK(shown.text().title.toStdString() ==
-        "Values");  // IMEDS names no quantity
+        "Water level");  // the file's first two lines say it
   CHECK_FALSE(shown.text().summary.isEmpty());
   CHECK_FALSE(shown.text().tiles.empty());
 }

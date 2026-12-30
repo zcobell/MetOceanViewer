@@ -127,8 +127,8 @@ programs' sources (branch `model-formats`); P8 follows what that finds.
 - Rename…; Color (the eight palette slots, then a color of one's own); Line style (solid, long
   dashes, dotted; decision 156; disabled for a layer of predictions alone, which keep their short
   dashes); Use as (Model, Observations);
-  "Units and datum…" for what the file leaves out (an IMEDS or v4 file calls its series only
-  `value`); "Shift…", with the present shift beside it;
+  "Units and datum…" for what the file leaves out (a v4 file, and an IMEDS file whose header
+  does not name it, calls its series only `value`); "Shift…", with the present shift beside it;
 - "Compare all stations…" (§3.6, for a Model layer); Zoom to;
 - Remove.
 
