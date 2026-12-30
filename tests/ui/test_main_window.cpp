@@ -1909,7 +1909,7 @@ class ComparedAnswers {
 // - compare-cleared-{light,dark}.png: after it, without a selected station and,
 //   in compare-cleared-selected.png, with one, Undo having the focus.
 TEST_CASE("Screenshots of the compared stations",
-          "[screenshot][chart_window][compare]") {
+          "[screenshot][compare_window][compare]") {
   PictureRig rig{ComparedAnswers{}, mov::test::ui::gauge_time};
   mov::app::AppState& state = rig.state();
   using Theme = mov::app::Appearance::Theme;
@@ -2090,7 +2090,7 @@ TEST_CASE("Screenshots of a refresh", "[screenshot][compare]") {
 //   refused, and one with predictions alone;
 //   export-compare-notes-file.png: the PNG that it exports.
 TEST_CASE("Screenshots of the comparison over the window",
-          "[screenshot][chart_window][compare]") {
+          "[screenshot][compare_window][compare]") {
   PictureRig rig{ComparedAnswers{}, mov::test::ui::gauge_time};
   mov::app::AppState& state = rig.state();
   QQuickWindow& window = rig.window();

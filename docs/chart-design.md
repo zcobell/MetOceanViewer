@@ -2388,12 +2388,13 @@ items by it, and `StationMap.qml` moves the map by it.
   shows. At 960 × 600 it is 486 px: the first pane and its time axis end at y = 533, inside the
   viewport's 540. The residual pane and the footer scroll.
 - **Toasts** stand centered at the bottom, above the controls' row.
-  - While Details is closed they stand in the window's middle, 230 px clear of both sides
+  - While the drawer is open they stand right of it, between it and the card or the window's edge,
+    where that leaves `Tokens.toastRoomMinWidth` (330). So they do not cover "Add data…".
+  - While the drawer and Details are closed they stand in the window's middle, 230 px clear of both sides
     (`Tokens.toastSideRoom`), so that they do not meet the map's style menu while that is open.
-  - While Details is open they stand between the drawer and the card, where that leaves
-    `Tokens.toastRoomMinWidth` (330), else over the open drawer's foot. At 960 × 600 a toast has 330
-    px, too little for a title and four buttons on one line, so `Toast` is stacked when its text does
-    not fit on one line.
+  - Beside Details they stand left of the card, and over the open drawer's foot where the drawer
+    leaves them too little. At 960 × 600 a toast has 330 px, too little for a title and four buttons
+    on one line, so `Toast` is stacked when its text does not fit on one line.
 - **The first-run card** waits for Details to close where the two would meet.
 - **Flying to a station.** The window's center is under the card at 960 px. A flight therefore
   puts the station in the center of the **free map**: right of the drawer, left of the card, below the
