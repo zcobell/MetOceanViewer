@@ -292,11 +292,11 @@ QtObject {
     // The least width of the free map beside Details for which the open side
     // panel counts (docs/chart-design.md §7.1).
     readonly property int freeMapMinWidth: 120
-    // The same of the toasts' room there: a toast's two actions, Details
-    // and Close fit in it.
+    // The same of the toasts' room beside the open side panel: a toast's two
+    // actions, Details and Close fit in it.
     readonly property int toastRoomMinWidth: 330
-    // What a toast leaves free on both sides while Details is closed: at the
-    // left, the map's style menu fits in it.
+    // What a toast leaves free on both sides while the side panel and Details
+    // are closed: at the left, the map's style menu fits in it.
     readonly property int toastSideRoom: 230
     // The station search field at its widest.
     readonly property int searchFieldMaxWidth: 440

@@ -28,12 +28,17 @@ project(
     LANGUAGES CXX
 )
 
-# MOV_VERSION is project(VERSION) and the pre-release of a beta's packages. The
-# package presets take that from the environment, where package.yml puts what
-# the tag says (tools/release.py).
+# MOV_VERSION is project(VERSION) and what this build is of it: a development
+# build, unless told otherwise. The package presets take both variables from the
+# environment, where package.yml puts what the tag says (tools/release.py).
 include(cmake/Version.cmake)
-set(MOV_PRERELEASE "" CACHE STRING "The pre-release to build: alpha.<n>, beta.<n>, rc.<n>, or empty for a release")
-mov_set_version("${PROJECT_VERSION}" "${MOV_PRERELEASE}")
+set(MOV_PRERELEASE
+    dev
+    CACHE STRING
+    "What to build of the version: dev or dev+<commit>, alpha.<n>, beta.<n>, rc.<n>, or none for the release"
+)
+set(MOV_RELEASE_BUILD OFF CACHE STRING "Refuse to configure a development build (the workflow's builds of a tag)")
+mov_set_version("${PROJECT_VERSION}" "${MOV_PRERELEASE}" "${MOV_RELEASE_BUILD}")
 
 include(cmake/PreventInSourceBuilds.cmake)
 

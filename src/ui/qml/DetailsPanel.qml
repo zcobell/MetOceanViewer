@@ -313,6 +313,7 @@ ColumnLayout {
                 objectName: "unitsButton"
                 displaySetting: panel.display
                 text: panel.details.unitLine
+                chartZone: panel.details.chart.panel.zoneText
                 onSettingsRequested: section => panel.settingsRequested(section)
             }
         }

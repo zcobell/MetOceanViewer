@@ -560,6 +560,25 @@ TEST_CASE("of stations at one place the first of the run comes first",
       }));
 }
 
+TEST_CASE("a run of currents is compared by its speed first",
+          "[view][pairing]") {
+  // No network observes a current's speed.
+  const core::Unit speed{core::SpeedUnit::meter_per_second};
+  const auto tokens = [](const view::PairingLayer& run) {
+    return core::to_vector(view::compared_quantities(run.stations()) |
+                           std::views::transform([](const core::QuantityId& q) {
+                             return std::string{core::token(q)};
+                           }));
+  };
+  const t::TestColumn u{.quantity = Quantity::current_u, .unit = speed};
+  const t::TestColumn v{.quantity = Quantity::current_v, .unit = speed};
+  CHECK(tokens(t::run(1, {here()}, {u, v})) ==
+        std::vector<std::string>{"current_speed", "current_u", "current_v"});
+  // Without the other there is no speed.
+  CHECK(tokens(t::run(1, {here()}, {v})) ==
+        std::vector<std::string>{"current_v"});
+}
+
 TEST_CASE("what is compared: no direction, what a network observes first",
           "[view][pairing]") {
   const core::Unit speed{core::SpeedUnit::meter_per_second};

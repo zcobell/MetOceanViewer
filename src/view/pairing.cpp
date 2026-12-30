@@ -38,6 +38,7 @@
 #include "mov/view/network_table.hpp"
 #include "mov/view/observed_choice.hpp"
 #include "mov/view/query_state.hpp"
+#include "mov/view/series_origin.hpp"
 #include "mov/view/station_ref.hpp"
 #include "mov/view/station_settings.hpp"
 
@@ -663,19 +664,39 @@ const RunStation& drawn_station(
 }
 
 std::vector<core::QuantityId> compared_quantities(const AdjustedTable& run) {
-  std::vector<core::QuantityId> quantities = core::filter_map(
+  enum class Rank : std::uint8_t { observed, other, component };
+  struct Ranked {
+    Rank rank;
+    core::QuantityId quantity;
+  };
+  const auto is_component = [&run](const AdjustedSeries& series) {
+    return std::ranges::any_of(run.series(), [&series](const auto& other) {
+      return not core::is_direction(other.meta().quantity()) and
+             is_computed_from(other.origin(), series.origin());
+    });
+  };
+  const auto rank_of = [&is_component](const AdjustedSeries& series) {
+    const auto* const registered =
+        std::get_if<core::Quantity>(&series.meta().quantity());
+    if (registered != nullptr and is_observed(*registered)) {
+      return Rank::observed;
+    }
+    return is_component(series) ? Rank::component : Rank::other;
+  };
+  std::vector<Ranked> ranked = core::filter_map(
       run.series(),
-      [](const AdjustedSeries& series) -> std::optional<core::QuantityId> {
+      [&rank_of](const AdjustedSeries& series) -> std::optional<Ranked> {
         const core::QuantityId& quantity = series.meta().quantity();
         return says_what(quantity) and not core::is_direction(quantity)
-                   ? std::optional{quantity}
+                   ? std::optional{Ranked{.rank = rank_of(series),
+                                          .quantity = quantity}}
                    : std::nullopt;
       });
-  std::ranges::stable_partition(quantities, [](const core::QuantityId& q) {
-    const auto* const registered = std::get_if<core::Quantity>(&q);
-    return registered != nullptr and is_observed(*registered);
-  });
-  return quantities;
+  std::ranges::stable_sort(ranked, {}, &Ranked::rank);
+  return core::to_vector(
+      ranked | std::views::transform([](Ranked& of) -> core::QuantityId {
+        return std::move(of.quantity);
+      }));
 }
 
 std::vector<core::QuantityId> quantities_beside(const PairingInputs& inputs,

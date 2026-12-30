@@ -249,6 +249,22 @@ TEST_CASE("a component that is Missing or Dry leaves no speed or direction",
   CHECK(column(table, "wind_direction") == expected);
 }
 
+TEST_CASE("a derived column names its components, u first",
+          "[core][vector_columns]") {
+  const std::vector<Column> one{values(std::array{1.0})};
+  const StationTable table =
+      table_of({{.token = "wind_v", .unit = mps, .per_station = one},
+                {.token = "air_pressure",
+                 .unit = Unit{mov::core::PressureUnit::hectopascal},
+                 .per_station = one},
+                {.token = "wind_u", .unit = mps, .per_station = one}});
+  const std::vector<DerivedColumn> derived = derived_columns(table);
+  REQUIRE(derived.size() == 2);
+  for (const DerivedColumn& column : derived) {
+    CHECK(column.components() == std::array{ColumnIndex{2}, ColumnIndex{0}});
+  }
+}
+
 TEST_CASE("the wind's come before the current's", "[core][vector_columns]") {
   const StationTable table = table_of(
       {{.token = "current_v", .unit = mps, .per_station = {{val(0.0)}}},

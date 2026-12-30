@@ -100,7 +100,7 @@ overlays, dialogs and the painter.
 | K4 | Zones in Qt-free code | `view` has no tz database. `app` builds a checked `view::ZoneOffsets` table from `QTimeZone` on the pool: offsets in seconds, transitions over the chart's span, abbreviations per period. `view::time_ticks` walks local civil time over it (§5.5). |
 | K5 | Chart objects and names | `app::Chart` holds the content, the visibility and the viewport. `app::ChartSurface` is one drawing of it (`panel`, `expanded`) with its geometry, cursor and frame. A surface has **panes**: one value axis each, stacked on the shared time axis. Nothing is named `view` or `plot`; the window gadget is `window` (§6.1). |
 | K6 | Line-renderer boundary | `LineLayer.qml` draws the lines and markers of one pane and nothing else. Its written interface is in §3.2. The overview is another instance. A renderer swap changes only `LineLayer.qml` and the feeder behind it, as D128's did, so nothing is injected (§3.2). |
-| K7 | Axis compatibility | Series share a pane when `view::axis_key(meta, station)` matches: the axis quantity (`core::axis_quantity`: a prediction is its observed quantity, a gust its wind speed), the unit and an `AxisDatum`. STND and unset datums or units match only within one station (§5.6). |
+| K7 | Axis compatibility | Series share a pane when `view::axis_key(meta, station)` matches: the axis quantity (`core::axis_quantity`: a prediction is its observed quantity, a gust its wind speed), the unit and an `AxisDatum`. STND matches only within one station. An unset datum or unit matches within one source: a project layer, or one station of a network (§5.6). |
 | K8 | x extent | A chart spans the requested range joined with `[first sample, last sample + 1 ms)`, so a station that stops reporting shows the empty stretch (§5.4). "The fetched range" on screen is this span. |
 | K9 | Files | `app::Export` makes every file, data and image alike, by an atomic write (`io::write_file_atomic`). `ui` hands it bytes or a byte producer, never a path it writes itself (§6.4). |
 | K10 | Testable QML | The `qt`-label harness tests use the real `LineLayer`: a `Shape` draws its lines on Qt Quick's software renderer too (seen on Linux). There is no stub. If macOS or Windows fails there, the chart cases move to the `gui` label on that OS (§8). |
@@ -1061,9 +1061,10 @@ cursor is always inside the window: once a pan, a zoom or new content leaves it 
   struct NoDatum {};                                  // the quantity has none (wind, residual)
   struct CommonDatum { core::VerticalDatum datum; };  // compares from station to station
   struct StationDatum { StationRef station; };        // STND: one station's own zero
-  struct UnsetDatum { StationRef station; };          // applicable, but the series names none
+  using AxisSource = std::variant<CatalogRef<P>..., LayerId>;  // a network's station, or a file
+  struct UnsetDatum { AxisSource source; };           // applicable, but the series names none
   using AxisDatum = std::variant<NoDatum, CommonDatum, StationDatum, UnsetDatum>;
-  using AxisUnit = std::variant<core::Unit, UnsetUnit /* {StationRef station} */>;
+  using AxisUnit = std::variant<core::Unit, UnsetUnit /* {AxisSource source} */>;
   ```
 
   `core::comparable_across_stations(VerticalDatum)`, an exhaustive switch, tells `CommonDatum`
@@ -1074,13 +1075,17 @@ cursor is always inside the window: once a pan, a zoom or new content leaves it 
     `core::detail::datum_free_tokens` lists it. The list has USGS parameters whose official
     description measures something other than a height (turbidity, pH, dissolved oxygen). Those have
     `NoDatum`, and two sites share their axis. Any other generic quantity without a datum has
-    `UnsetDatum`, and each site gets its own pane. That is the safe side, and the reason to check a
-    parameter's description before it is added to the list.
-  - **The unknown quantity.** The generic `value`, which IMEDS and v4 netCDF files give every
-    series, is one quantity: two stations share its axis when the unit and the datum are named
-    and equal. So two IMEDS water levels overlay, and so would a wave height and a water level
-    that both say meters above MSL. Provisional, owner to confirm: Q34 (§11.4). An IMEDS file that
-    MetOceanViewer wrote names its quantity in its header, and is read as that (CD §5.2).
+    `UnsetDatum`, and each site of a network gets its own pane. That is the safe side, and the reason
+    to check a parameter's description before it is added to the list.
+  - **An unset datum or unit** is told apart by its source. A file has one column for all its
+    stations, so what it leaves out for one it leaves out for all, and their values share an axis.
+    Two files that leave it out do not, nor do two stations of a network, each an answer of its own.
+    What the user states of a layer's column holds for all its stations, so they still share.
+  - **The unknown quantity.** The generic `value`, which v4 netCDF files and some IMEDS files give
+    every series, is one quantity. Two stations of one file share its axis in any case, and those of
+    two files when both name the unit and the datum and they are equal. So a wave height and a water
+    level that both say meters above MSL overlay, too (Q34, §11.4). An IMEDS file whose header names
+    a water level is read as one (CD §5.2).
   - **Against the export.** The key is at least as strict as `io::assemble`: what a table refuses
     (`QuantityConflict`, `DatumConflict`, `UnitConflict`) never shares an axis. The one exception is
     two generic series that differ in their labels alone (§6.4). A test checks this over every pair
@@ -1890,8 +1895,10 @@ and words why not. Export plans again at the press. `ExportPlan` has a private c
 - `notes()`, a `MemberNotes`: what the user should know of the compare members and the series, and the
   file does not show by itself.
   - `skipped`: members that the request asks for but that give nothing, each with its slot and a
-    `SkipReason`: `NotReady`, `SitsOut` (under Shown), `NoSamples` in the range, or
-    `OnlyPredictions` (IMEDS, below). Under Shown a hidden member is not asked for;
+    `SkipReason`: `NotReady`, `SitsOut` (under Shown), `NoSamples` in the range,
+    or for IMEDS `OnlyPredictions` (below) or `OnlyComputed` (a run's speed: its two components are
+    more than the one series that the file holds of a station). Under Shown a hidden member is not
+    asked for;
   - `stand_ins`: members whose prediction stands in for observations (`view::is_stand_in`, §6.3);
   - `out_of_view`: members that an image names in its legend, though they have no value in its
     window;
@@ -1900,7 +1907,8 @@ and words why not. Export plans again at the press. `ExportPlan` has a private c
     line for each in its `comment` attribute (`StationNetcdfTable::comment`); a CSV has only its
     column names and IMEDS only its three header lines, so there the dialog and the toast say it;
   - `computed`: the names of the series asked for that a data file leaves out because the application
-    computed them (the speed and direction of a run's components); a station's file has this note too;
+    computed them (the speed and direction of a run's components); a station's file has this note too.
+    The file has the two components instead, also when they are hidden (`FromComponents`);
 - `file_name()`, below.
 
 A `DataPlan` holds its tables by format, `variant<CsvPlan, ImedsPlan, StationNetcdfPlan>`: several
@@ -2388,12 +2396,13 @@ items by it, and `StationMap.qml` moves the map by it.
   shows. At 960 × 600 it is 486 px: the first pane and its time axis end at y = 533, inside the
   viewport's 540. The residual pane and the footer scroll.
 - **Toasts** stand centered at the bottom, above the controls' row.
-  - While Details is closed they stand in the window's middle, 230 px clear of both sides
+  - While the drawer is open they stand right of it, between it and the card or the window's edge,
+    where that leaves `Tokens.toastRoomMinWidth` (330). So they do not cover "Add data…".
+  - While the drawer and Details are closed they stand in the window's middle, 230 px clear of both sides
     (`Tokens.toastSideRoom`), so that they do not meet the map's style menu while that is open.
-  - While Details is open they stand between the drawer and the card, where that leaves
-    `Tokens.toastRoomMinWidth` (330), else over the open drawer's foot. At 960 × 600 a toast has 330
-    px, too little for a title and four buttons on one line, so `Toast` is stacked when its text does
-    not fit on one line.
+  - Beside Details they stand left of the card, and over the open drawer's foot where the drawer
+    leaves them too little. At 960 × 600 a toast has 330 px, too little for a title and four buttons
+    on one line, so `Toast` is stacked when its text does not fit on one line.
 - **The first-run card** waits for Details to close where the two would meet.
 - **Flying to a station.** The window's center is under the card at 960 px. A flight therefore
   puts the station in the center of the **free map**: right of the drawer, left of the card, below the
@@ -3087,7 +3096,7 @@ Decided by the main session under D112 on 2026-12-23; the owner is to confirm.
 
 | # | Question | Provisional answer |
 |---|---|---|
-| Q34 | Do two series of the unknown quantity (`value`, from IMEDS and v4 netCDF files) share an axis at two stations? | Yes, when the unit and the datum are named and equal (§5.6). No would keep a wave height off a water level's axis, and also give every IMEDS station its own pane |
+| Q34 | Do two series of the unknown quantity (`value`, from IMEDS and v4 netCDF files) share an axis at two stations? | Decided: yes, always for two stations of one file, and else when the unit and the datum are named and equal (§5.6) |
 
 ---
 

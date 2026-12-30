@@ -54,6 +54,22 @@ namespace mov::test::app {
       std::move(read->value.table));
 }
 
+/// Two gauges of one file that says nothing of their values: neither what they
+/// are, nor the unit, nor the datum. Four hours of 2020 each.
+[[nodiscard]] inline std::shared_ptr<const core::StationTable>
+gauges_without_a_word() {
+  auto read = io::parse_imeds(
+      "% heights\n% as measured\nus UTC\n"
+      "East 30.25 -88.075\n"
+      "2020 09 16 00 00 1.0\n2020 09 16 04 00 2.0\n"
+      "West 30.40 -87.211\n"
+      "2020 09 16 00 00 1.5\n2020 09 16 04 00 0.5\n",
+      io::ReadContext{});
+  REQUIRE(read);
+  return std::make_shared<const core::StationTable>(
+      std::move(read->value.table));
+}
+
 /// The series of station `station` of `content`, as they were read.
 [[nodiscard]] inline mov::app::ProjectSeries series_as_read(
     std::shared_ptr<const mov::app::StationContent> content,

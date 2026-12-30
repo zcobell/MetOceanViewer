@@ -250,7 +250,14 @@ struct OnlyPredictions {
   friend constexpr bool operator==(OnlyPredictions, OnlyPredictions) = default;
 };
 
-using SkipReason = std::variant<NotReady, SitsOut, NoSamples, OnlyPredictions>;
+/// The member's series is computed from two (FromComponents), and an IMEDS file
+/// holds one series of a station.
+struct OnlyComputed {
+  friend constexpr bool operator==(OnlyComputed, OnlyComputed) = default;
+};
+
+using SkipReason =
+    std::variant<NotReady, SitsOut, NoSamples, OnlyPredictions, OnlyComputed>;
 
 /// A member that the request asks for and that gives nothing. With
 /// SeriesChoice::shown a hidden member is not asked for, so it is not one.
@@ -300,7 +307,7 @@ struct MemberNotes {
   /// An image's: in its legend, without a value in its window.
   std::vector<NamedMember> out_of_view;
   /// The names (series_label) of the series asked for that a data file does not
-  /// have, as they are computed from its others (SeriesOrigin::components);
+  /// have, as they are computed from its others (FromComponents);
   /// each once.
   std::vector<std::string> computed{};
   /// The series that are shifted, or of which the user stated what their file
@@ -324,8 +331,8 @@ enum class NothingReason : std::uint8_t {
   all_hidden,
   /// Every member is.
   members_hidden,
-  /// The series shown are computed from others (SeriesOrigin::components),
-  /// which are hidden. An image has them all the same.
+  /// The series shown are computed from others, and the format cannot have
+  /// those in their place (OnlyComputed).
   only_computed,
   /// A member is not ready or sits out: NothingToExport::skipped says which.
   members_left_out,

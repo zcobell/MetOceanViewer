@@ -30,6 +30,7 @@
 #include <utility>
 #include <variant>
 
+#include "../app/project_layer_fixtures.hpp"
 #include "control_checklist.hpp"
 #include "mov/app/details.hpp"
 #include "mov/app/display_setting.hpp"
@@ -199,6 +200,7 @@ DetailsFrame {
         Layout.fillWidth: true
         query: frame.query
         display: frame.display
+        shownName: frame.details.seriesTitle
     }
     DetailsPanel {
         objectName: "detailsPanel"
@@ -487,6 +489,38 @@ TEST_CASE("The Details bar at a project station: its file's series, no range",
     mov::test::tab(harness);
   }
   CHECK(range->hasActiveFocus());
+}
+
+TEST_CASE("A run's wind is named by its speed, in the zone of its times",
+          "[ui][details][query-bar]") {
+  Rig rig{mov::test::providers::hang};
+  rig.settings.update([](mov::view::UserSettings& s) {
+    s.preferences.display.zone =
+        mov::view::DisplayZone{*mov::view::ZoneId::make("America/Chicago")};
+  });
+  rig.time.advance(100 * 24h);
+  REQUIRE(rig.display.zoneAbbreviation() == QStringLiteral("CST"));
+  QuickHarness harness;
+  load(harness, rig);
+  CHECK(text_of(harness, "parameterField") == QStringLiteral("None"));
+  // Of September 1.
+  const mov::view::LayerId run = mov::test::app::add_table(
+      rig.projects, mov::test::app::wind_table(), QStringLiteral("fort.72"));
+  rig.select(mov::view::ProjectStationRef{.layer = run, .station = 0});
+  REQUIRE(rig.settle());
+  rig.time.advance(0ms);
+
+  CHECK(text_of(harness, "parameterField") == QStringLiteral("Wind speed"));
+  CHECK(text_of(harness, "zoneLabel") == QStringLiteral("CDT"));
+  CHECK(
+      field(harness, "unitsButton")->property("zoneAbbreviation").toString() ==
+      QStringLiteral("CDT"));
+  // Four chips leave it no room beside them.
+  const QQuickItem* const title = field(harness, "detailsSeriesTitle");
+  CHECK(title->property("text").toString() == QStringLiteral("Wind speed"));
+  REQUIRE(mov::test::drive_until(
+      [title] { return not title->property("truncated").toBool(); }, 5s));
+  CHECK(field(harness, "seriesChips")->y() >= title->height());
 }
 
 TEST_CASE("A failed fetch keeps the Details bar", "[ui][details][query-bar]") {

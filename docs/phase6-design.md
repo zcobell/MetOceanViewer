@@ -127,8 +127,8 @@ programs' sources (branch `model-formats`); P8 follows what that finds.
 - Rename…; Color (the eight palette slots, then a color of one's own); Line style (solid, long
   dashes, dotted; decision 156; disabled for a layer of predictions alone, which keep their short
   dashes); Use as (Model, Observations);
-  "Units and datum…" for what the file leaves out (an IMEDS or v4 file calls its series only
-  `value`); "Shift…", with the present shift beside it;
+  "Units and datum…" for what the file leaves out (a v4 file, and an IMEDS file whose header
+  does not name it, calls its series only `value`); "Shift…", with the present shift beside it;
 - "Compare all stations…" (§3.6, for a Model layer); Zoom to;
 - Remove.
 
@@ -217,6 +217,16 @@ struct LayerPlan { ReadRequest read; std::optional<core::VerticalDatum> datum; L
   more to stop, and a session stores no derived column. A menu lists them without computing one. A
   data export leaves them out and says so (`view::SeriesOrigin`, `docs/station-netcdf.md` §6); an
   image draws them.
+- **A computed speed is shown for its components**, for wind and current alike, since people read
+  both by it. `view::display_series` puts it in the place of the first of the two, with the wind's
+  direction after it; the two come last and are hidden at first, and their chips switch them on. So
+  the cards, the chart's title, its upper plot, the summary and a comparison are the speed's. In a
+  file that has other series before the components, those stay first. A layer's own order
+  (`AdjustedTable`) is the file's: menus, dialogs, pairing and sessions do not see this rule, and a
+  data export writes the file's columns in the file's order. A speed that is shown brings its
+  components into the file, though they are hidden; not into an IMEDS file, which holds one series
+  of a station. Components that give no speed, or that have the file's own speed beside them, stay
+  as they are.
 - **Winds at two heights** have one standard name, and which u is of which v is not known: a table
   with a second column of a component's standard name gets neither speed nor direction.
 - A reader's error about an option (`cold_start_required`, `station_count_mismatch`) comes back to
@@ -683,6 +693,9 @@ the measure is Observed again.
 - A gauge that is selected beside runs starts on their datum (`Query`, `DatumBy::follows_run`) unless
   the user picked one. Where the pair waits for a station list, the datum follows when that has come. A
   run that comes later does not change the datum of the gauge that is shown.
+- A run of wind or current components is compared, and named in its layer's color, by its speed, also
+  where no network observes one (a current). Its components stay hidden and the gauge gives its speed
+  alone. In a data export each station's speed brings that station's own components.
 - **For P11.** The quantity compared is the run's first (`compared_quantities`), a water level where it
   has one; for a gauge it is the one shown. `ModelComparison::pairing` has the pair for the row, and
   `comparisonNote` gives way to that row. The rows of the table are `beside()`, with the distance and

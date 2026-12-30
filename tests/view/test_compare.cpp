@@ -16,10 +16,16 @@
 
 #include "export_test_support.hpp"
 #include "mov/core/datum.hpp"
+#include "mov/core/quantity.hpp"
 #include "mov/core/series_ops.hpp"
+#include "mov/core/station_table.hpp"
 #include "mov/core/timeseries.hpp"
+#include "mov/core/unit_system.hpp"
+#include "mov/core/units.hpp"
+#include "mov/test/must.hpp"
 #include "mov/view/compare.hpp"
 #include "mov/view/series_display.hpp"
+#include "mov/view/series_origin.hpp"
 
 namespace core = mov::core;
 namespace view = mov::view;
@@ -147,6 +153,33 @@ TEST_CASE("a measure draws one series of a member, or says why none",
     CHECK(drawn(Measure::predicted) == c.predicted);
     CHECK(drawn(Measure::residual) == c.residual);
   }
+}
+
+TEST_CASE("a station of a run's current is compared by the speed",
+          "[view][compare]") {
+  const core::QuantityId current_speed =
+      mov::test::must(core::GenericQuantity::parse(
+          {.token = "current_speed", .standard_name = "sea_water_speed"}));
+  const auto speed = [](const core::QuantityId& q, double value,
+                        view::SeriesOrigin origin) {
+    return view::SeriesInput{
+        .series =
+            hourly({.quantity = q, .unit = core::SpeedUnit::meter_per_second},
+                   {value}),
+        .role = view::InputRole::other,
+        .origin = origin};
+  };
+  constexpr core::ColumnIndex u{0};
+  constexpr core::ColumnIndex v{1};
+  const auto display =
+      std::make_shared<const view::DisplayedSeries>(view::display_series(
+          {speed(core::Quantity::current_u, 3.0, view::FromColumn{u}),
+           speed(core::Quantity::current_v, 4.0, view::FromColumn{v}),
+           speed(current_speed, 5.0, view::FromComponents{{u, v}})},
+          core::UnitSystem::metric));
+  const auto drawn = view::member_series(Measure::observed, display);
+  REQUIRE(drawn.has_value());
+  CHECK((*drawn)->series().meta().quantity() == current_speed);
 }
 
 TEST_CASE("the measures are offered in order, and one is a difference",

@@ -12,18 +12,30 @@
 #include "mov/core/datum.hpp"
 #include "mov/core/meta.hpp"
 #include "mov/core/quantity.hpp"
+#include "mov/core/type_list.hpp"
 #include "mov/core/units.hpp"
+#include "mov/io/station_catalog.hpp"
+#include "mov/view/layer_id.hpp"
 #include "mov/view/station_ref.hpp"
 
 /// Which series share a value axis (docs/chart-design.md section 5.6, K7;
 /// decision 88): those whose AxisKeys are equal. A pane has one value axis,
 /// so the groups made here are the chart's panes.
 ///
-/// Whatever makes two stations' series incomparable is in the key, together
-/// with the station: a station datum, an unset datum, an unset unit. Such a
-/// key equals only another of the same station, so equality alone is the
-/// rule and no caller tests for a special case.
+/// Whatever makes two series incomparable is in the key, together with what
+/// they must have in common: the station for a station datum, the source for an
+/// unset datum or unit. Such a key equals only another of the same one, so
+/// equality alone is the rule and no caller tests for a special case.
 namespace mov::view {
+
+/// Whose silence it is when a series names no unit or no datum. A file has one
+/// column for all its stations, so what it does not say of one it does not say
+/// of the others, and their values were written alike: the layer. A network's
+/// stations are answers of their own: the station.
+using AxisSource = core::apply_types<
+    core::append_types<core::map_types<io::CatalogProviders, CatalogRef>,
+                       LayerId>,
+    std::variant>;
 
 /// The quantity has no datum: wind, a residual, a USGS turbidity.
 struct NoDatum {
@@ -46,7 +58,7 @@ struct StationDatum {
 /// The quantity can carry a datum (core::datum_applicable) and the series
 /// names none. A generic quantity can, unless it is known to have none.
 struct UnsetDatum {
-  StationRef station;
+  AxisSource source;
   friend bool operator==(const UnsetDatum&, const UnsetDatum&) = default;
 };
 
@@ -55,7 +67,7 @@ using AxisDatum = std::variant<NoDatum, CommonDatum, StationDatum, UnsetDatum>;
 
 /// The series names no unit.
 struct UnsetUnit {
-  StationRef station;
+  AxisSource source;
   friend bool operator==(const UnsetUnit&, const UnsetUnit&) = default;
 };
 
@@ -112,7 +124,7 @@ class AxisKey {
 /// QuantityConflict, DatumConflict or UnitConflict, with one exception: two
 /// generic series that differ in their labels alone share an axis, where a
 /// table, which has one label for both, refuses them. The converse does not
-/// hold. A table lets two stations share STND, an unset datum or an unset
+/// hold. A table lets any two stations share STND, an unset datum or an unset
 /// unit, because each column is labeled with its own station, and it
 /// converts a unit where the chart compares the units as displayed.
 [[nodiscard]] AxisKey axis_key(const core::SeriesMeta& meta,

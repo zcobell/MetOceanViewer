@@ -25,6 +25,9 @@
 #include <variant>
 #include <vector>
 
+#include "mov/core/datum.hpp"
+#include "mov/core/meta.hpp"
+#include "mov/core/quantity.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/core/units.hpp"
 #include "mov/io/imeds.hpp"
@@ -100,7 +103,8 @@ TEST_CASE("mllw_small: two stations, header tokens, no final newline",
   REQUIRE(t.size() == 2);
   REQUIRE(t.schema().size() == 1);
   CHECK(t.schema()[0].quantity() ==
-        core::QuantityId{core::GenericQuantity::value()});
+        core::QuantityId{core::Quantity::water_level});
+  CHECK(t.schema()[0].unit() == core::Unit{core::LengthUnit::meter});
   CHECK(t.schema()[0].datum() == core::VerticalDatum::mllw);
   CHECK(id_of(t, 0) == "NOAA_8413320");
   CHECK(id_of(t, 1) == "NOAA_8531680");
@@ -250,6 +254,165 @@ TEST_CASE("the datum 'none' and the unit 'unknown' are no datum and no unit",
   CHECK(read.value.header.unit == std::nullopt);
   CHECK(read.value.table.schema()[0].datum() == std::nullopt);
   CHECK(read.value.table.schema()[0].unit() == std::nullopt);
+}
+
+namespace {
+
+constexpr std::string_view title{"% IMEDS generic format - Water Level"};
+constexpr std::string_view columns{"% year month day hour min sec watlev(m)"};
+
+core::SeriesMeta meta_of(std::string_view line1, std::string_view line2,
+                         std::string_view line3 = "NOAA UTC MLLW") {
+  const auto read =
+      test::parse_text(std::format("{}\n{}\n{}\n", line1, line2, line3));
+  REQUIRE(read.has_value());
+  CHECK(read->warnings.empty());
+  return read->value.table.schema()[0];
+}
+
+/// Whether the column is a water level, and its unit's symbol.
+std::pair<bool, std::string> read_as(const core::SeriesMeta& meta) {
+  const std::optional<core::Unit>& unit = meta.unit();
+  const bool level =
+      meta.quantity() == core::QuantityId{core::Quantity::water_level};
+  CHECK((level or
+         meta.quantity() == core::QuantityId{core::GenericQuantity::value()}));
+  return {level, unit ? std::string{core::symbol(*unit)} : ""};
+}
+
+using ReadAs = std::pair<bool, std::string>;
+
+}  // namespace
+
+TEST_CASE("lines 1 and 2 name the quantity and the unit where they are plain",
+          "[io][imeds][header]") {
+  const ReadAs level{true, "m"};
+  CHECK(read_as(meta_of(title, columns)) == level);
+  // ADCIRC's own scripts have a space before the unit; case and the percent
+  // sign mean nothing, and neither do the seconds.
+  for (const std::string_view line :
+       {"% year month day hour min sec watlev (m)",
+        "%  YEAR month  day hour min sec\tWATLEV( m )",
+        "year month day hour min watlev(m)",
+        "% year month day hour min sec water_level(m)",
+        "% year month day hour min sec value(m)"}) {
+    CAPTURE(line);
+    CHECK(read_as(meta_of(title, line)) == level);
+  }
+  CHECK(read_as(meta_of(title, "% year month day hour min sec watlev(ft)")) ==
+        ReadAs{true, "ft"});
+  // Either line alone.
+  CHECK(read_as(meta_of("% IMEDS generic format", columns)) == level);
+  CHECK(read_as(meta_of(title, "% year month day hour min sec value")) ==
+        ReadAs{true, ""});
+  CHECK(read_as(meta_of("imeds  generic format -  water  level",
+                        "% year month day hour min sec watlev")) ==
+        ReadAs{true, ""});
+}
+
+TEST_CASE("the header that MetOceanViewer writes says nothing in lines 1 and 2",
+          "[io][imeds][header]") {
+  CHECK(read_as(meta_of("% IMEDS generic format",
+                        "% year month day hour min sec value")) ==
+        ReadAs{false, ""});
+}
+
+TEST_CASE("a name that is not known names no quantity, and the unit stays",
+          "[io][imeds][header]") {
+  const ReadAs meters{false, "m"};
+  for (const std::string_view line :
+       {"% IMEDS generic format - Predicted Water Level",
+        "% IMEDS generic format - Water Level - predicted",
+        "% IMEDS generic format - Significant Wave Height",
+        "% IMEDS generic format Water Level", "% IMEDS", "% Water Level",
+        "tides of July", "%", ""}) {
+    CAPTURE(line);
+    CHECK(read_as(meta_of(line, columns)) == meters);
+  }
+  CHECK(read_as(meta_of(title, "% year month day hour min sec hs(m)")) ==
+        meters);
+  CHECK(read_as(meta_of("% IMEDS generic format",
+                        "% year month day hour min sec hs(m)")) == meters);
+}
+
+TEST_CASE("a line 2 in any other form says nothing", "[io][imeds][header]") {
+  for (const std::string_view line :
+       {"% year month day hour min sec watlev(predicted)",
+        "% year month day hour min sec watlev(furlongs)",
+        "% year month day hour min sec watlev()",
+        "% year month day hour min sec watlev(m", "% watlev(m)",
+        "% year month day hour min sec watlev(m) quality",
+        "% year month day hour min sec watlev quality(m)",
+        "% year month day hour min sec watlev(m)(ft)",
+        "% month day year hour min sec watlev(m)", "units are watlev(m)", "%",
+        ""}) {
+    CAPTURE(line);
+    CHECK(read_as(meta_of(title, line)) == ReadAs{false, ""});
+    CHECK(read_as(meta_of("% IMEDS generic format", line)) ==
+          ReadAs{false, ""});
+  }
+  // The name and the unit contradict each other.
+  CHECK(read_as(meta_of(title, "% year month day hour min sec watlev(m/s)")) ==
+        ReadAs{false, ""});
+  // Longer than any header.
+  const std::string padding(5000, ' ');
+  CHECK(read_as(meta_of(title, std::string{columns} + padding)) ==
+        ReadAs{false, ""});
+  CHECK(read_as(meta_of(std::string{title} + padding, columns)) ==
+        ReadAs{false, "m"});
+}
+
+TEST_CASE("line 3 holds against lines 1 and 2", "[io][imeds][header]") {
+  const auto read_with = [](std::string_view line3) {
+    const auto read =
+        test::parse_text(std::format("{}\n{}\n{}\n", title, columns, line3));
+    REQUIRE(read.has_value());
+    return *read;
+  };
+  const std::vector disagree{
+      Warning{.code = WarningCode::header_units_disagree, .subject = "m"}};
+  SECTION("the same unit, and none") {
+    CHECK(read_as(meta_of(title, columns, "NOAA UTC MLLW m")) ==
+          ReadAs{true, "m"});
+    CHECK(read_as(meta_of(title, columns, "NOAA UTC MLLW unknown")) ==
+          ReadAs{true, "m"});
+  }
+  SECTION("another unit of length") {
+    const auto read = read_with("NOAA UTC MLLW ft");
+    CHECK(read_as(read.value.table.schema()[0]) == ReadAs{true, "ft"});
+    CHECK(read.warnings == disagree);
+  }
+  SECTION("a unit that no water level has") {
+    const auto read = read_with("NOAA UTC none m s-1");
+    CHECK(read_as(read.value.table.schema()[0]) == ReadAs{false, "m/s"});
+    CHECK(read.warnings == disagree);
+  }
+  SECTION("the header says only what line 3 does") {
+    const auto read = read_with("NOAA UTC MLLW");
+    CHECK(read.value.header.unit == std::nullopt);
+    CHECK(read.warnings.empty());
+  }
+}
+
+TEST_CASE("the quantity in the source holds against lines 1 and 2",
+          "[io][imeds][header]") {
+  const auto quantity = [](std::string_view line3) {
+    const core::SeriesMeta meta = meta_of(title, columns, line3);
+    return core::QuantityId{meta.quantity()};
+  };
+  const core::QuantityId generic{core::GenericQuantity::value()};
+  CHECK(quantity("MetOceanViewer_water_level_prediction UTC MLLW") ==
+        core::QuantityId{core::Quantity::water_level_prediction});
+  // It names one that cannot be: the file contradicts itself.
+  CHECK(quantity("MetOceanViewer_tides UTC MLLW") == generic);
+  CHECK(quantity("MetOceanViewer_wind_speed UTC MLLW") == generic);
+  // It names none.
+  CHECK(quantity("MetOceanViewer UTC MLLW") ==
+        core::QuantityId{core::Quantity::water_level});
+  // A unit that this quantity cannot have is not taken.
+  const core::SeriesMeta wind =
+      meta_of(title, columns, "MetOceanViewer_wind_speed UTC none");
+  CHECK(wind.unit() == std::nullopt);
 }
 
 TEST_CASE("an empty input or too few header lines is an error",

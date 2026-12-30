@@ -52,7 +52,9 @@ from compliance_checker.runner import CheckSuite
 # IOOS compliance-checker weights: 3 = required (error), 2 = recommended
 # (warning), 1 = suggestion (not checked).
 HIGH, MEDIUM = 3, 2
-APP_VERSION = re.compile(r"MetOceanViewer [0-9]+\.[0-9]+\.[0-9]+(-[a-z]+\.[0-9]+)?")
+APP_VERSION = re.compile(
+    r"MetOceanViewer [0-9]+\.[0-9]+\.[0-9]+(-(dev(\+[0-9a-f]+)?|[a-z]+\.[0-9]+))?"
+)
 
 
 @dataclass

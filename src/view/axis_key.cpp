@@ -10,10 +10,12 @@
 #include <ranges>
 #include <span>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "mov/core/datum.hpp"
 #include "mov/core/meta.hpp"
+#include "mov/core/overloaded.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/to_vector.hpp"
 #include "mov/view/station_ref.hpp"
@@ -22,13 +24,23 @@ namespace mov::view {
 
 namespace {
 
+AxisSource source_of(const StationRef& owner) {
+  return std::visit(
+      core::Overloaded{
+          [](const ProjectStationRef& station) -> AxisSource {
+            return station.layer;
+          },
+          [](const auto& station) -> AxisSource { return station; }},
+      owner);
+}
+
 AxisDatum axis_datum(const core::SeriesMeta& meta, const StationRef& owner) {
   if (not core::datum_applicable(meta.quantity())) {
     return NoDatum{};
   }
   const std::optional<core::VerticalDatum> datum = meta.datum();
   if (not datum) {
-    return UnsetDatum{.station = owner};
+    return UnsetDatum{.source = source_of(owner)};
   }
   if (not core::comparable_across_stations(*datum)) {
     return StationDatum{.station = owner};
@@ -38,7 +50,7 @@ AxisDatum axis_datum(const core::SeriesMeta& meta, const StationRef& owner) {
 
 AxisUnit axis_unit(const core::SeriesMeta& meta, const StationRef& owner) {
   if (not meta.unit()) {
-    return UnsetUnit{.station = owner};
+    return UnsetUnit{.source = source_of(owner)};
   }
   return *meta.unit();
 }

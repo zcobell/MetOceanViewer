@@ -46,6 +46,7 @@
 #include "mov/view/compare.hpp"
 #include "mov/view/compare_slot.hpp"
 #include "mov/view/series_display.hpp"
+#include "mov/view/series_origin.hpp"
 #include "mov/view/station_ref.hpp"
 #include "mov/view/time_span.hpp"
 
@@ -158,6 +159,10 @@ struct Wanted {
   /// Whether series computed from others go in: not in data
   /// (docs/station-netcdf.md section 6).
   bool computed{};
+  /// Whether a computed series that is asked for brings the two that it is
+  /// computed from: they are hidden at first, and all that a file has of it.
+  /// Not in an IMEDS file, which holds one series of a station.
+  bool components{};
 };
 
 using Window = std::optional<core::TimeRange>;
@@ -226,8 +231,41 @@ struct Selection {
   std::vector<std::string> computed;
 };
 
-bool is_computed(const SharedSeries& s) {
-  return s->origin() == SeriesOrigin::components;
+bool is_computed(const SharedSeries& s) { return is_computed(s->origin()); }
+
+/// Whether there are some, and each is computed from others.
+bool all_computed(std::span<const SharedSeries> series) {
+  return not series.empty() and std::ranges::all_of(series, is_computed);
+}
+
+/// Whether one of `asked` is computed from `s`.
+bool brings(std::span<const SharedSeries> asked, const SharedSeries& s) {
+  return std::ranges::any_of(asked, [&s](const SharedSeries& one) {
+    return is_computed_from(one->origin(), s->origin());
+  });
+}
+
+/// The series of `asked` with the components that they bring of `all`, which
+/// has them too. A file's columns are in the file's order, whatever the
+/// display's is, and before any other series.
+std::vector<SharedSeries> with_components(std::vector<SharedSeries> asked,
+                                          std::span<const SharedSeries> all,
+                                          const Wanted& wanted) {
+  if (wanted.components) {
+    const std::vector<SharedSeries> brought = core::to_vector(
+        all | std::views::filter([&asked](const SharedSeries& s) {
+          return brings(asked, s) and not std::ranges::contains(asked, s);
+        }));
+    asked.insert(asked.end(), brought.begin(), brought.end());
+  }
+  if (not wanted.computed) {
+    std::ranges::stable_sort(asked, {}, [](const SharedSeries& s) {
+      const auto* const own = std::get_if<FromColumn>(&s->origin());
+      return own != nullptr ? std::pair{false, own->column}
+                            : std::pair{true, core::ColumnIndex{}};
+    });
+  }
+  return asked;
 }
 
 /// `series` without those that are computed, whose names `computed` gets, once
@@ -261,40 +299,53 @@ std::vector<SharedSeries> with_samples(std::vector<SharedSeries> series,
   return series;
 }
 
-Selection select(const DetailsSnapshot& chart, const Wanted& wanted) {
+/// The series of `station` that are asked for, with the components that they
+/// bring: of its own alone, as another file has columns of the same places.
+std::vector<SharedSeries> asked_of(const DetailsSnapshot& chart,
+                                   const ExportStation& station,
+                                   const Wanted& wanted) {
+  const auto is_own = [&station](const ChartedSeries& s) {
+    return s.station.ref() == station.ref();
+  };
   const auto is_asked = [&wanted](const ChartedSeries& s) {
     return s.shown or wanted.series == SeriesChoice::all;
   };
-  const auto asked =
-      core::to_vector(chart.series | std::views::filter(is_asked) |
-                      std::views::transform(&ChartedSeries::series));
-  Selection selection{.offered = chart.series.size(),
-                      .asked = asked.size(),
-                      .only_computed = not wanted.computed and
-                                       not asked.empty() and
-                                       std::ranges::all_of(asked, is_computed),
-                      .contributors = {},
-                      .skipped = {},
-                      .stand_ins = {},
-                      .computed = {}};
-  const auto contribution =
-      [&](const ExportStation& station) -> std::optional<Contributor> {
-    std::vector<SharedSeries> series = with_samples(
-        without_computed(
-            core::to_vector(
-                chart.series | std::views::filter([&](const ChartedSeries& s) {
-                  return s.station.ref() == station.ref() and is_asked(s);
-                }) |
-                std::views::transform(&ChartedSeries::series)),
-            wanted, selection.computed),
-        wanted);
-    return series.empty()
-               ? std::nullopt
-               : std::optional{Contributor{.slot = std::nullopt,
-                                           .station = station,
-                                           .series = std::move(series)}};
-  };
-  selection.contributors = core::filter_map(stations_of(chart), contribution);
+  return with_components(
+      core::to_vector(chart.series | std::views::filter(is_own) |
+                      std::views::filter(is_asked) |
+                      std::views::transform(&ChartedSeries::series)),
+      core::to_vector(chart.series | std::views::filter(is_own) |
+                      std::views::transform(&ChartedSeries::series)),
+      wanted);
+}
+
+Selection select(const DetailsSnapshot& chart, const Wanted& wanted) {
+  std::vector<Contributor> asked = core::to_vector(
+      stations_of(chart) | std::views::transform([&](ExportStation& station) {
+        std::vector<SharedSeries> series = asked_of(chart, station, wanted);
+        return Contributor{.slot = std::nullopt,
+                           .station = std::move(station),
+                           .series = std::move(series)};
+      }));
+  const auto series_asked = core::to_vector(
+      asked | std::views::transform(&Contributor::series) | std::views::join);
+  Selection selection{
+      .offered = chart.series.size(),
+      .asked = series_asked.size(),
+      .only_computed = not wanted.computed and all_computed(series_asked),
+      .contributors = {},
+      .skipped = {},
+      .stand_ins = {},
+      .computed = {}};
+  selection.contributors = core::filter_map(
+      asked, [&](Contributor& station) -> std::optional<Contributor> {
+        station.series =
+            with_samples(without_computed(std::move(station.series), wanted,
+                                          selection.computed),
+                         wanted);
+        return station.series.empty() ? std::nullopt
+                                      : std::optional{std::move(station)};
+      });
   return selection;
 }
 
@@ -303,19 +354,24 @@ Selection select(const DetailsSnapshot& chart, const Wanted& wanted) {
 std::expected<std::vector<SharedSeries>, SkipReason> series_of(
     const ReadyMember& member, Measure measure, const Wanted& wanted,
     std::vector<std::string>& computed) {
+  const std::vector<SharedSeries> all =
+      core::to_vector(member.display->series |
+                      std::views::transform([&member](const ShownSeries& s) {
+                        return SharedSeries{member.display, &s};
+                      }));
   std::vector<SharedSeries> series;
   if (wanted.series == SeriesChoice::all) {
-    series =
-        core::to_vector(member.display->series |
-                        std::views::transform([&member](const ShownSeries& s) {
-                          return SharedSeries{member.display, &s};
-                        }));
+    series = all;
   } else {
     auto drawn = member_series(measure, member.display);
     if (not drawn) {
       return std::unexpected{SkipReason{drawn.error()}};
     }
     series.push_back(*std::move(drawn));
+  }
+  series = with_components(std::move(series), all, wanted);
+  if (not wanted.computed and all_computed(series)) {
+    return std::unexpected{SkipReason{OnlyComputed{}}};
   }
   series = with_samples(without_computed(std::move(series), wanted, computed),
                         wanted);
@@ -407,6 +463,9 @@ NothingReason nothing_reason(const Selection& chosen, const Wanted& wanted,
     return hidden;
   }
   if (chosen.only_computed) {
+    return NothingReason::only_computed;
+  }
+  if (not chosen.skipped.empty() and all_skipped_for<OnlyComputed>(chosen)) {
     return NothingReason::only_computed;
   }
   if (not chosen.skipped.empty() and all_skipped_for<OnlyPredictions>(chosen)) {
@@ -1127,7 +1186,8 @@ std::expected<ExportPlan, ExportProblem> plan_of(const DataExport& request,
   return selected(chart, {.series = request.series,
                           .samples = samples,
                           .stand_ins = request.format != DataFormat::imeds,
-                          .computed = false})
+                          .computed = false,
+                          .components = request.format != DataFormat::imeds})
       .and_then([&](Selection chosen) {
         return detail::ExportPlanner::data(request.format, std::move(chosen),
                                            samples);
@@ -1140,7 +1200,8 @@ std::expected<ExportPlan, ExportProblem> plan_of(const ImageExport& request,
   return selected(chart, {.series = SeriesChoice::shown,
                           .samples = drawn_samples(chart),
                           .stand_ins = true,
-                          .computed = true})
+                          .computed = true,
+                          .components = false})
       .and_then([&](Selection chosen) {
         return detail::ExportPlanner::image(request.format, std::move(chosen),
                                             chart.window);

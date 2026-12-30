@@ -11,7 +11,7 @@ import MetOceanViewer.Design
 // - Parameter: the station's products, series or columns, grouped and
 //   filterable, each with its code, unit and sublocation (D37). A USGS
 //   site's waits for its series list; a project station's file shows
-//   every series, so it has none.
+//   every series, so it has none and names the one that is read first.
 // - Datum: CO-OPS only; off, with the reason, while the product takes
 //   none.
 // - Range: the window of data fetched (RangePopover); off for a project
@@ -27,6 +27,8 @@ ColumnLayout {
 
     required property Query query
     required property DisplaySetting display
+    // What is shown, for a station that offers no parameters to choose from.
+    property string shownName: ""
 
     spacing: Tokens.space1
 
@@ -60,7 +62,7 @@ ColumnLayout {
             unavailableReason: bar.query.productMenu.total === 0 ? bar.query.parameterNote : ""
             // An NDBC station shows the first column it reports until one is
             // chosen.
-            text: parameter.busy ? qsTr("Loading…") : bar.query.productMenu.total === 0 ? qsTr("None") : bar.query.productMenu.chosenLabel || qsTr("Automatic")
+            text: parameter.busy ? qsTr("Loading…") : bar.query.productMenu.total === 0 ? bar.shownName || qsTr("None") : bar.query.productMenu.chosenLabel || qsTr("Automatic")
             detail: bar.query.productMenu.chosenDetail
             filterable: bar.query.productMenu.total > 8
             filterPlaceholder: qsTr("Filter %n parameters", "", bar.query.productMenu.total)

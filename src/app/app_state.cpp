@@ -110,7 +110,7 @@ void forget_removed_layers(ProjectLayerListModel& layers, Selection& selection,
           .toasts = toasts,
           .clock = services.clock,
           .timers = services.timer_source,
-          .running = core::version_number()};
+          .running = core::running_version()};
 }
 
 }  // namespace

@@ -286,6 +286,9 @@ constexpr std::array warning_codes{
     Row<WarningCode>{WarningCode::row_shape_changed,
                      "a station's rows switch between 6 and 7 fields"},
     Row<WarningCode>{WarningCode::empty_station, "a station has no rows"},
+    Row<WarningCode>{WarningCode::header_units_disagree,
+                     "the header names two units: the one beside the datum was "
+                     "used"},
     Row<WarningCode>{WarningCode::value_reads_as_missing,
                      "values were written that a reader takes as missing"},
     Row<WarningCode>{WarningCode::station_id_not_written,

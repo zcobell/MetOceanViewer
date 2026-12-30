@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -28,6 +29,10 @@ class DerivedColumn {
  public:
   [[nodiscard]] const SeriesMeta& meta() const& noexcept { return meta_; }
   [[nodiscard]] const SeriesMeta& meta() const&& = delete;
+  /// The columns of the two components, u first.
+  [[nodiscard]] std::array<ColumnIndex, 2> components() const noexcept {
+    return {u_, v_};
+  }
 
  private:
   friend std::vector<DerivedColumn> derived_columns(

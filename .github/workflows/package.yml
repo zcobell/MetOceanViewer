@@ -1,23 +1,26 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 Zach Cobell
 #
-# Release packages (docs/packaging.md): the macOS DMG, the Windows installer,
+# Packages (docs/packaging.md): the macOS DMG, the Windows installer,
 # and the Linux AppImage, each tested and smoke-tested with the application's
 # --self-test, and the split debug symbols as artifacts.
 #
+#   push to package-test
+#                      a development build, 5.0.0-dev+<commit>: the packages as
+#                      workflow artifacts, kept for 14 days. No tag, no release,
+#                      no signing, and nothing that may write
 #   tag v*             release build: cold (no caches), then the source
 #                      archive, the checksums, build provenance attestations
 #                      and a draft GitHub Release. The tag is v<project(VERSION)>, or that with
 #                      -alpha.<n>, -beta.<n> or -rc.<n>, which makes packages
 #                      of that name and a draft pre-release (tools/release.py)
-#   manual run         the same packages as workflow artifacts, neither
-#                      attested nor released; also checks the vendored fonts
-#                      against their upstream release
+#   manual run         as a push to package-test; also checks the vendored
+#                      fonts against their upstream release
 #
 # There is no weekly or pull request run until the owner turns CI on.
 #
-# UNVERIFIED: the macOS and Windows jobs have not run yet; the first beta is
-# their test.
+# UNVERIFIED: the macOS and Windows jobs have not run yet; the first push to
+# package-test is their test.
 #
 # The packages are not signed. The steps for it skip themselves without their
 # secrets, unless the repository variable MOV_REQUIRE_SIGNING is 'true'. The secrets would live in the GitHub
@@ -38,8 +41,10 @@ name: Package
 on:
   push:
     tags: ['v*']
+    branches: [package-test]
   workflow_dispatch:
 
+# A second push waits for the first, whose jobs fill the caches it uses.
 concurrency:
   group: package-${{ github.ref }}
   cancel-in-progress: false
@@ -52,6 +57,12 @@ env:
   CTEST_OUTPUT_ON_FAILURE: 1
   # Release builds start from nothing: no vcpkg, compiler or Qt cache.
   MOV_COLD: ${{ startsWith(github.ref, 'refs/tags/') }}
+  # The build of a tag, which alone may sign, and must not be a development
+  # build (cmake/Version.cmake). MOV_PRERELEASE says what it is.
+  MOV_RELEASE_BUILD: ${{ startsWith(github.ref, 'refs/tags/') }}
+  # A development build's packages are for trying out; a release's symbols read
+  # its crash reports.
+  MOV_ARTIFACT_DAYS: ${{ startsWith(github.ref, 'refs/tags/') && 90 || 14 }}
   # Tag builds fail instead of skipping signing when this repository
   # variable is 'true'.
   MOV_REQUIRE_SIGNING: ${{ startsWith(github.ref, 'refs/tags/') && vars.MOV_REQUIRE_SIGNING == 'true' }}
@@ -81,26 +92,43 @@ jobs:
     runs-on: ubuntu-24.04
     # Every run builds the image, GCC included (8 min on 20 cores here; an
     # estimated 30-60 on CI's 4, not yet measured), and a
-    # cold vcpkg cache builds MapLibre Native Qt.
-    timeout-minutes: 240
+    # cold vcpkg cache builds MapLibre Native Qt. GitHub's own limit is 360.
+    timeout-minutes: 350
     env:
       MOV_PRERELEASE: ${{ needs.version.outputs.prerelease }}
       # tools/dev/run.sh: the Ubuntu 22.04 image (glibc 2.35, a GCC release
-      # built from source in it). Its caches and Qt live beside the checkout; a release
-      # build starts with empty ones and turns vcpkg's binary cache and
-      # ccache off.
+      # built from source in it). A release build starts with empty caches and
+      # turns vcpkg's binary cache and ccache off. One compiler per core:
+      # ninja's two more would not fit in the runner's 16 GB.
       MOV_DEV_IMAGE: appimage
-      MOV_DEV_CACHE: ${{ github.workspace }}/../dev-cache
-      MOV_QT_ROOT: ${{ github.workspace }}/../Qt
-      MOV_DOCKER_ARGS: ${{ startsWith(github.ref, 'refs/tags/') && '--env VCPKG_BINARY_SOURCES=clear --env CCACHE_DISABLE=1' || '' }}
+      MOV_DOCKER_ARGS: >-
+        --env CMAKE_BUILD_PARALLEL_LEVEL=4
+        ${{ startsWith(github.ref, 'refs/tags/') && '--env VCPKG_BINARY_SOURCES=clear --env CCACHE_DISABLE=1' || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/load-versions
 
+      # The runner promises 14 GB. The image, its GCC, Qt, the ports and an
+      # 8 GB build tree need more than that, so what no step uses goes.
+      - name: Make room
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup
+          df -h
+      # Where run.sh keeps its caches and Qt. No path with `..`: the cache action
+      # refuses to save one.
+      - name: Place the build caches
+        run: |
+          {
+            echo "MOV_DEV_CACHE=${RUNNER_TEMP}/dev-cache"
+            echo "MOV_QT_ROOT=${RUNNER_TEMP}/Qt"
+          } >>"${GITHUB_ENV}"
+
       # vcpkg binary cache, ccache and Qt (run.sh downloads Qt into
-      # MOV_QT_ROOT otherwise). Saved once per key, like setup-vcpkg does.
+      # MOV_QT_ROOT otherwise). A cache is never changed once it is saved: a
+      # build that failed saves what it has under a name of its own, for the
+      # next one to go on from.
       - name: Restore build caches
         id: cache
         if: env.MOV_COLD != 'true'
@@ -110,19 +138,42 @@ jobs:
             ${{ env.MOV_DEV_CACHE }}
             ${{ env.MOV_QT_ROOT }}
           key: package-linux-${{ hashFiles('tools/dev/appimage/Dockerfile', 'tools/versions.env', 'vcpkg.json', 'vcpkg-configuration.json', 'cmake/vcpkg-ports/**') }}
+          restore-keys: package-linux-
 
-      # Configure, build, test (the preset excludes labels gui and live) and package.
-      - name: Build and package
-        run: tools/dev/run.sh cmake --workflow --preset package-linux
-
+      # Compiler errors as annotations.
+      - run: echo "::add-matcher::.github/problem-matchers/compilers.json"
+      # Builds the image and vcpkg's ports first.
+      - name: Configure
+        id: configure
+        run: tools/dev/run.sh cmake --preset package-linux
+      # What is wrong shows in one run: ninja goes on after an error (-k 0), and
+      # in a development build neither a test that does not compile nor one
+      # that fails keeps the packages from being made. The job fails at its end.
+      - name: Build
+        id: build
+        continue-on-error: ${{ env.MOV_RELEASE_BUILD != 'true' }}
+        run: tools/dev/run.sh cmake --build --preset package-linux -- -k 0
+      - name: Build what the packages take
+        run: tools/dev/run.sh cmake --build --preset package-linux --target metoceanviewer metocean-data
+      - name: Test
+        id: test
+        if: steps.build.outcome == 'success'
+        continue-on-error: ${{ env.MOV_RELEASE_BUILD != 'true' }}
+        timeout-minutes: 60
+        run: tools/dev/run.sh ctest --preset package-linux --parallel 4
       - name: Save build caches
-        if: always() && env.MOV_COLD != 'true' && steps.cache.outputs.cache-hit != 'true'
+        if: always() && env.MOV_COLD != 'true' && steps.configure.outcome != 'skipped' && steps.cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ${{ env.MOV_DEV_CACHE }}
             ${{ env.MOV_QT_ROOT }}
-          key: package-linux-${{ hashFiles('tools/dev/appimage/Dockerfile', 'tools/versions.env', 'vcpkg.json', 'vcpkg-configuration.json', 'cmake/vcpkg-ports/**') }}
+          key: package-linux-${{ hashFiles('tools/dev/appimage/Dockerfile', 'tools/versions.env', 'vcpkg.json', 'vcpkg-configuration.json', 'cmake/vcpkg-ports/**') }}${{ steps.build.outcome != 'success' && format('-partial-{0}-{1}', github.run_id, github.run_attempt) || '' }}
+
+      # The tests above left out the labels gui and live (the preset).
+      - name: Package
+        id: package
+        run: tools/dev/run.sh cpack --preset package-linux
 
       # On the runner (Ubuntu 24.04): the system's libstdc++ is new enough.
       # Then again with Ubuntu 22.04's libstdc++ first on LD_LIBRARY_PATH,
@@ -161,7 +212,9 @@ jobs:
               packaging/smoke-test.sh build/package-linux/packages/*.AppImage'
 
       # With several paths, if-no-files-found fires only when none exists.
+      # A package that failed its smoke test is kept too, to look at.
       - name: Check the package files
+        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
         env:
           PACKAGE: build/package-linux/packages/MetOceanViewer-${{ needs.version.outputs.version }}-linux-x86_64
         run: |
@@ -169,7 +222,9 @@ jobs:
             [[ -s "${file}" ]] || { echo "::error::${file} is missing or empty"; exit 1; }
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
         with:
+          retention-days: ${{ env.MOV_ARTIFACT_DAYS }}
           name: package-linux
           # The AppImage, and where the sources of the Ubuntu packages it
           # bundles are (a section of the release's source archive).
@@ -179,27 +234,52 @@ jobs:
           if-no-files-found: error
       # With several paths, if-no-files-found fires only when none exists.
       - name: Check the symbol files
+        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
         run: |
           for file in build/package-linux/src/ui/metoceanviewer.debug build/package-linux/src/cli/metocean-data.debug; do
             [[ -e "${file}" ]] || { echo "::error::${file} is missing"; exit 1; }
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
         with:
+          retention-days: ${{ env.MOV_ARTIFACT_DAYS }}
           name: symbols-linux
           path: |
             build/package-linux/src/ui/metoceanviewer.debug
             build/package-linux/src/cli/metocean-data.debug
           if-no-files-found: error
+      - name: Fail if the build or the tests did
+        if: ${{ !cancelled() && (steps.build.outcome != 'success' || steps.test.outcome != 'success') }}
+        run: |
+          echo "::error::build: ${{ steps.build.outcome }}, tests: ${{ steps.test.outcome }} (see these steps)"
+          exit 1
+      - name: Show the free disk space
+        if: always()
+        run: df -h
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          retention-days: ${{ env.MOV_ARTIFACT_DAYS }}
+          name: logs-linux
+          path: |
+            build/package-linux/Testing/Temporary/*.log
+            build/package-linux/vcpkg-manifest-install.log
+            build/package-linux/packages/_CPack_Packages/**/*.log
+          if-no-files-found: ignore
 
   macos:
     name: DMG (macOS arm64)
     needs: version
     runs-on: macos-15
-    timeout-minutes: 150
+    # Two to four hours without a cache, an estimate. GitHub's own limit is 360.
+    timeout-minutes: 350
     # Signing secrets: tag builds only (see the header).
     environment: ${{ startsWith(github.ref, 'refs/tags/') && 'release' || '' }}
     env:
       MOV_PRERELEASE: ${{ needs.version.outputs.prerelease }}
+      # The runner has 3 cores and 7 GB.
+      CMAKE_BUILD_PARALLEL_LEVEL: 3
+      VCPKG_MAX_CONCURRENCY: 3
     defaults:
       run:
         shell: bash
@@ -221,28 +301,59 @@ jobs:
           key: package-macos
           max-size: 500M
       - uses: ./.github/actions/setup-vcpkg
+        id: vcpkg
         with:
           cache-key: macos-arm64-appleclang-gui
+          restore-only: 'true'
           cold: ${{ env.MOV_COLD }}
       - uses: ./.github/actions/setup-qt
         with:
           arch: clang_64
           cache: ${{ env.MOV_COLD != 'true' }}
 
+      # Compiler errors as annotations.
+      - run: echo "::add-matcher::.github/problem-matchers/compilers.json"
       # Everything that runs third-party build code (vcpkg ports, MapLibre,
       # the tests) runs before any secret is in the environment.
-      - name: Build and test
+      # vcpkg builds its ports in the configure, and keeps no build tree of one.
+      - name: Configure
+        id: configure
         run: |
+          df -h
           cache="$([[ "${MOV_COLD}" == true ]] && echo OFF || echo ON)"
-          cmake --preset package-macos "-DMOV_ENABLE_CACHE=${cache}"
-          cmake --build --preset package-macos
-          ctest --preset package-macos
+          cmake --preset package-macos "-DMOV_ENABLE_CACHE=${cache}" -DCMAKE_JOB_POOLS=link=2 \
+            "-DVCPKG_INSTALL_OPTIONS=--clean-buildtrees-after-build;--clean-packages-after-build"
+      # Also after a failed configure: vcpkg archives each port it has built. A
+      # cache is never changed once it is saved, so that one has a name of its
+      # own, for the next run to go on from.
+      - name: Save the vcpkg binary cache
+        if: always() && env.MOV_COLD != 'true' && steps.configure.outcome != 'skipped' && steps.vcpkg.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.vcpkg.outputs.cache-path }}
+          key: ${{ steps.vcpkg.outputs.cache-key }}${{ steps.configure.outcome != 'success' && format('-partial-{0}-{1}', github.run_id, github.run_attempt) || '' }}
+      # What is wrong shows in one run: ninja goes on after an error (-k 0), and
+      # in a development build neither a test that does not compile nor one
+      # that fails keeps the packages from being made. The job fails at its end.
+      - name: Build
+        id: build
+        continue-on-error: ${{ env.MOV_RELEASE_BUILD != 'true' }}
+        run: cmake --build --preset package-macos -- -k 0
+      - name: Build what the packages take
+        run: cmake --build --preset package-macos --target metoceanviewer metocean-data
+      - name: Test
+        id: test
+        if: steps.build.outcome == 'success'
+        continue-on-error: ${{ env.MOV_RELEASE_BUILD != 'true' }}
+        timeout-minutes: 60
+        run: ctest --preset package-macos --parallel 3
 
       # A temporary keychain with the Developer ID certificate (its key not
       # extractable, usable by codesign only) and the App Store Connect API
       # key, from the secrets; sign.sh reads the APPLE_* variables this
       # exports.
       - name: Signing setup
+        if: env.MOV_RELEASE_BUILD == 'true'
         env:
           CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE_P12_BASE64 }}
           CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
@@ -291,9 +402,19 @@ jobs:
           } >>"${GITHUB_ENV}"
 
       # CPack checks and signs the app before it makes the DMG, then signs,
-      # notarizes and staples the DMG (packaging/macos/sign.sh).
+      # notarizes and staples the DMG (packaging/macos/sign.sh). hdiutil and
+      # Finder fail now and then on the runners ("Resource busy", an Apple event
+      # that timed out), so it may try three times.
       - name: Package
-        run: cpack --preset package-macos
+        id: package
+        run: |
+          for attempt in 1 2 3; do
+            cpack --preset package-macos && exit 0
+            echo "::warning title=cpack failed::attempt ${attempt} of 3"
+            hdiutil detach -force /Volumes/MetOceanViewer 2>/dev/null || true
+            sleep 20
+          done
+          exit 1
 
       - name: Remove the signing keychain
         if: always() && env.APPLE_KEYCHAIN != ''
@@ -312,33 +433,61 @@ jobs:
           spctl --assess --type open --context context:primary-signature --verbose=2 "${dmg}"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
         with:
+          retention-days: ${{ env.MOV_ARTIFACT_DAYS }}
           name: package-macos
           path: build/package-macos/packages/*.dmg
           if-no-files-found: error
       # With several paths, if-no-files-found fires only when none exists.
       - name: Check the symbol files
+        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
         run: |
           for file in build/package-macos/src/ui/MetOceanViewer.app.dSYM build/package-macos/src/cli/metocean-data.dSYM; do
             [[ -e "${file}" ]] || { echo "::error::${file} is missing"; exit 1; }
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
         with:
+          retention-days: ${{ env.MOV_ARTIFACT_DAYS }}
           name: symbols-macos
           path: |
             build/package-macos/src/ui/MetOceanViewer.app.dSYM
             build/package-macos/src/cli/metocean-data.dSYM
           if-no-files-found: error
+      - name: Fail if the build or the tests did
+        if: ${{ !cancelled() && (steps.build.outcome != 'success' || steps.test.outcome != 'success') }}
+        run: |
+          echo "::error::build: ${{ steps.build.outcome }}, tests: ${{ steps.test.outcome }} (see these steps)"
+          exit 1
+      - name: Show the free disk space
+        if: always()
+        run: df -h
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          retention-days: ${{ env.MOV_ARTIFACT_DAYS }}
+          name: logs-macos
+          path: |
+            build/package-macos/Testing/Temporary/*.log
+            build/package-macos/vcpkg-manifest-install.log
+            build/package-macos/packages/_CPack_Packages/**/*.log
+            ${{ runner.temp }}/vcpkg/buildtrees/*/*.log
+          if-no-files-found: ignore
 
   windows:
     name: Installer (Windows x64)
     needs: version
     runs-on: windows-2022
-    timeout-minutes: 150
+    # Two to four hours without a cache, an estimate. GitHub's own limit is 360.
+    timeout-minutes: 350
     # Signing secrets: tag builds only (see the header).
     environment: ${{ startsWith(github.ref, 'refs/tags/') && 'release' || '' }}
     env:
       MOV_PRERELEASE: ${{ needs.version.outputs.prerelease }}
+      # One compiler per core: the runner has 4, and 16 GB.
+      CMAKE_BUILD_PARALLEL_LEVEL: 4
+      VCPKG_MAX_CONCURRENCY: 4
     defaults:
       run:
         shell: bash
@@ -355,24 +504,55 @@ jobs:
           arch: x64
       # No sccache: the package build writes PDBs (/Zi), which it cannot cache.
       - uses: ./.github/actions/setup-vcpkg
+        id: vcpkg
         with:
           cache-key: windows-msvc-gui
+          restore-only: 'true'
           cold: ${{ env.MOV_COLD }}
       - uses: ./.github/actions/setup-qt
         with:
           arch: win64_msvc2022_64
           cache: ${{ env.MOV_COLD != 'true' }}
 
+      # Compiler errors as annotations.
+      - run: echo "::add-matcher::.github/problem-matchers/compilers.json"
       # Everything that runs third-party build code runs before any secret
       # is in the environment.
-      - name: Build and test
+      # vcpkg builds its ports in the configure, and keeps no build tree of one.
+      - name: Configure
+        id: configure
         run: |
-          cmake --preset package-windows -DMOV_ENABLE_CACHE=OFF
-          cmake --build --preset package-windows
-          ctest --preset package-windows
+          df -h
+          cmake --preset package-windows -DMOV_ENABLE_CACHE=OFF -DCMAKE_JOB_POOLS=link=2 \
+            "-DVCPKG_INSTALL_OPTIONS=--clean-buildtrees-after-build;--clean-packages-after-build"
+      # Also after a failed configure: vcpkg archives each port it has built. A
+      # cache is never changed once it is saved, so that one has a name of its
+      # own, for the next run to go on from.
+      - name: Save the vcpkg binary cache
+        if: always() && env.MOV_COLD != 'true' && steps.configure.outcome != 'skipped' && steps.vcpkg.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.vcpkg.outputs.cache-path }}
+          key: ${{ steps.vcpkg.outputs.cache-key }}${{ steps.configure.outcome != 'success' && format('-partial-{0}-{1}', github.run_id, github.run_attempt) || '' }}
+      # What is wrong shows in one run: ninja goes on after an error (-k 0), and
+      # in a development build neither a test that does not compile nor one
+      # that fails keeps the packages from being made. The job fails at its end.
+      - name: Build
+        id: build
+        continue-on-error: ${{ env.MOV_RELEASE_BUILD != 'true' }}
+        run: cmake --build --preset package-windows -- -k 0
+      - name: Build what the packages take
+        run: cmake --build --preset package-windows --target metoceanviewer metocean-data
+      - name: Test
+        id: test
+        if: steps.build.outcome == 'success'
+        continue-on-error: ${{ env.MOV_RELEASE_BUILD != 'true' }}
+        timeout-minutes: 60
+        run: ctest --preset package-windows --parallel 4
 
       - name: Signing configuration
         id: signing
+        if: env.MOV_RELEASE_BUILD == 'true'
         env:
           AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
           AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
@@ -433,6 +613,7 @@ jobs:
           timestamp-digest: SHA256
 
       - name: Package
+        id: package
         run: cpack --preset package-windows
 
       - name: Sign the installer
@@ -485,23 +666,47 @@ jobs:
           if ($bad -gt 0) { exit 1 }
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
         with:
+          retention-days: ${{ env.MOV_ARTIFACT_DAYS }}
           name: package-windows
           path: build/package-windows/packages/*.exe
           if-no-files-found: error
       # With several paths, if-no-files-found fires only when none exists.
       - name: Check the symbol files
+        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
         run: |
           for file in build/package-windows/src/ui/metoceanviewer.pdb build/package-windows/src/cli/metocean-data.pdb; do
             [[ -e "${file}" ]] || { echo "::error::${file} is missing"; exit 1; }
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
         with:
+          retention-days: ${{ env.MOV_ARTIFACT_DAYS }}
           name: symbols-windows
           path: |
             build/package-windows/src/ui/metoceanviewer.pdb
             build/package-windows/src/cli/metocean-data.pdb
           if-no-files-found: error
+      - name: Fail if the build or the tests did
+        if: ${{ !cancelled() && (steps.build.outcome != 'success' || steps.test.outcome != 'success') }}
+        run: |
+          echo "::error::build: ${{ steps.build.outcome }}, tests: ${{ steps.test.outcome }} (see these steps)"
+          exit 1
+      - name: Show the free disk space
+        if: always()
+        run: df -h
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          retention-days: ${{ env.MOV_ARTIFACT_DAYS }}
+          name: logs-windows
+          path: |
+            build/package-windows/Testing/Temporary/*.log
+            build/package-windows/vcpkg-manifest-install.log
+            build/package-windows/packages/_CPack_Packages/**/*.log
+            ${{ runner.temp }}/vcpkg/buildtrees/*/*.log
+          if-no-files-found: ignore
 
   # The vendored Inter files against Inter's release archive (SOURCES.txt
   # pins both); the icon font's upstream is checked on every pre-commit run.
@@ -564,6 +769,7 @@ jobs:
           cat SHA256SUMS.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
+          retention-days: ${{ env.MOV_ARTIFACT_DAYS }}
           name: release-files
           path: packages/*
           if-no-files-found: error
@@ -572,6 +778,7 @@ jobs:
   # for an identity token, and it runs no code of the repository.
   attest:
     name: Attest the release's files
+    if: startsWith(github.ref, 'refs/tags/')
     needs: files
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -590,6 +797,7 @@ jobs:
 
   release:
     name: Draft release
+    if: startsWith(github.ref, 'refs/tags/')
     needs: attest
     runs-on: ubuntu-24.04
     timeout-minutes: 30

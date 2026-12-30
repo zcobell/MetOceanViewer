@@ -379,9 +379,11 @@ const RunStation& drawn_station(
 // ---- What is compared, and what is asked of the gauge -----------------------
 
 /// The quantities of a run that can be compared, those first that a network
-/// observes, else in the order of its series. So a run of wind components
-/// starts at the wind speed. Neither a direction (core::ComparisonErrc) nor a
-/// series that does not say what it measures is among them.
+/// observes, else in the order of its series; the components of a computed
+/// speed come last, as people read a wind or a current by its speed. So a run
+/// of components starts at the speed, which its display starts with. Neither a
+/// direction (core::ComparisonErrc) nor a series that does not say what it
+/// measures is among them.
 [[nodiscard]] std::vector<core::QuantityId> compared_quantities(
     const AdjustedTable& run);
 

@@ -10,12 +10,14 @@
 #include <QStringList>
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <chrono>
 #include <cstddef>
 #include <functional>
 #include <iterator>
 #include <optional>
 #include <ranges>
+#include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -196,12 +198,16 @@ TEST_CASE("of a run with many series the compared one stands for it",
     return core::SeriesMeta::make(
         {.quantity = quantity, .unit = core::SpeedUnit::meter_per_second});
   };
-  // More than there are colors: the fifth has the first one's.
+  // The currents' speed, the wind's and its direction, a viscosity, then the
+  // water level: more than there are colors, so it has the first one's.
   const view::LayerId run = add_run(
       rig.projects,
       mov::test::app::run_of(
           {speed(core::Quantity::current_u), speed(core::Quantity::current_v),
            speed(core::Quantity::wind_u), speed(core::Quantity::wind_v),
+           core::SeriesMeta::make(
+               {.quantity = must(core::GenericQuantity::parse(
+                    {.token = "eddy_viscosity", .standard_name = {}}))}),
            water_level_above_navd88()},
           {}, mov::test::app::five_days()),
       QStringLiteral("Many series"));
@@ -226,6 +232,76 @@ TEST_CASE("of a run with many series the compared one stands for it",
   REQUIRE(tiles.rowCount({}) > 0);
   CHECK(tiles.data(tiles.index(0), mov::app::StatListModel::ColorRole)
             .value<ChartColor>() == series[0].color);
+}
+
+TEST_CASE("a run of wind or current beside a gauge leads with its speed",
+          "[app][details][runs]") {
+  struct Vector {
+    core::Quantity u;
+    core::Quantity v;
+    std::string_view speed;
+  };
+  const Vector of = GENERATE(Vector{.u = core::Quantity::wind_u,
+                                    .v = core::Quantity::wind_v,
+                                    .speed = "wind_speed"},
+                             Vector{.u = core::Quantity::current_u,
+                                    .v = core::Quantity::current_v,
+                                    .speed = "current_speed"});
+  CAPTURE(of.speed);
+  mov::test::app::DetailsRig rig{answer};
+  const auto table = [&of] {
+    const auto component = [](core::Quantity quantity) {
+      return core::SeriesMeta::make(
+          {.quantity = quantity, .unit = core::SpeedUnit::meter_per_second});
+    };
+    return mov::test::app::run_of({component(of.u), component(of.v)}, {},
+                                  mov::test::app::five_days());
+  };
+  const view::LayerId own = mov::test::app::add_table(
+      rig.projects, table(), QStringLiteral("Own gauge"));
+  const view::LayerId run =
+      add_run(rig.projects, table(), QStringLiteral("Fine mesh"));
+  rig.select(station_of_run(run));
+  const auto lines = [&rig] { return rig.details.chart()->content().series(); };
+  // Of the gauge its speed.
+  const auto is_gauge = [own](const ChartSeries& s) {
+    return s.owner == station_of_run(own);
+  };
+  REQUIRE(mov::test::drive_until(
+      [&] {
+        rig.time.advance(0ms);
+        return rig.details.kind() == Details::Kind::Ready and
+               not rig.details.refreshing() and
+               std::ranges::any_of(lines(), is_gauge);
+      },
+      30s));
+  const auto token_of = [](const ChartSeries& s) {
+    return core::token(s.series->series().meta().quantity());
+  };
+  const ChartSeries& first = lines().front();
+  CHECK(token_of(first) == of.speed);
+  CHECK(first.owner == station_of_run(run));
+  CHECK(first.label == QStringLiteral("Fine mesh"));
+  CHECK(first.color ==
+        ChartColor{stations_of(*rig.projects.find(run))->set().color});
+  CHECK(first.starts_visible);
+  CHECK(rig.details.seriesTitle().endsWith(QStringLiteral("speed"),
+                                           Qt::CaseInsensitive));
+  // The gauge's speed, too, and no component of either until it is asked for.
+  REQUIRE(std::ranges::count_if(lines(), is_gauge) == 1);
+  const ChartSeries& gauge = *std::ranges::find_if(lines(), is_gauge);
+  CHECK(token_of(gauge) == of.speed);
+  CHECK(gauge.starts_visible);
+  CHECK(std::ranges::none_of(lines(), [&](const ChartSeries& s) {
+    return s.starts_visible and (token_of(s) == core::token(of.u) or
+                                 token_of(s) == core::token(of.v));
+  }));
+  // The tiles are the speed's, in the run's color.
+  const mov::app::StatListModel& tiles = *rig.details.stats();
+  REQUIRE(tiles.rowCount({}) > 0);
+  CHECK(tiles.data(tiles.index(0), mov::app::StatListModel::ColorRole)
+            .value<ChartColor>() == first.color);
+  CHECK(rig.sent() == 0);
 }
 
 TEST_CASE("a run's station is shown beside its gauge", "[app][details][runs]") {

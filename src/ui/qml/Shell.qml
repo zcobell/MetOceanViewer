@@ -452,6 +452,7 @@ Item {
                 visible: details.mode === DetailsFrame.Station
                 query: shell.appState.query
                 display: shell.appState.displaySetting
+                shownName: shell.appState.details.seriesTitle
             },
             CompareBar {
                 id: compareBar
