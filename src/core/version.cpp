@@ -29,7 +29,7 @@ std::string_view version() noexcept { return build_info::version; }
 VersionNumber version_number() noexcept { return built; }
 
 std::string to_string(VersionNumber version) {
-  const std::string release =
+  std::string release =
       std::format("{}.{}.{}", version.major_version, version.minor_version,
                   version.patch_version);
   if (not version.pre_release) {
