@@ -4,7 +4,7 @@
 (in the dev environment: package build, tests, smoke tests on bare Ubuntu
 22.04, Ubuntu 24.04, Fedora). The macOS DMG and the Windows installer and zip
 are implemented but **have never run**; the first run of the package workflow
-is their test. Nothing is signed yet: no signing account exists (plan §6.1).
+is their test. Nothing is signed, by decision (plan §6.165).
 
 How MetOceanViewer v5 becomes the release packages of plan §4: a DMG for
 macOS 14+ on Apple Silicon, an installer and a portable zip for Windows 10
@@ -667,14 +667,9 @@ package-macos`.
 1. **First run.** Run the Package workflow by hand on `v5` (Actions, Package,
    Run workflow). The macOS and Windows jobs have never run; fix what they
    find before the first tag.
-2. **Apple.** Join the Apple Developer Program, create a Developer ID
-   Application certificate and an App Store Connect API key, and add the six
-   `APPLE_*` secrets to the `release` environment.
-3. **Windows.** Create an Azure subscription with an Artifact Signing account
-   (formerly Trusted Signing), pass identity validation for a Public Trust
-   certificate profile, create an app registration with the signer role, and
-   add the six `AZURE_*` secrets to the `release` environment.
-   Before a release, run `mov_io_netcdf_tests` once on a real Windows. HDF5
+2. **Signing: none** (plan §6.165). The steps for it stay in the workflow and skip themselves
+   without the secrets above.
+3. **Windows.** Before a release, run `mov_io_netcdf_tests` once on a real Windows. HDF5
    does not run under Wine (`tools/dev/README.md`), so there the tests skip, and
    the code that asks HDF5 for a new file's bytes (`src/io/netcdf/image.cpp`) has
    never run on Windows. If netCDF and the application each had their own HDF5,
@@ -683,8 +678,7 @@ package-macos`.
    its first use. Protect it (Settings, Environments, `release`): under
    deployment branches and tags allow only tags matching `v*`, and optionally
    require a reviewer. Add a tag ruleset (Settings, Rules, Rulesets) that lets
-   only maintainers create, update or delete `v*` tags. Once the signing
-   secrets are in, set the repository variable `MOV_REQUIRE_SIGNING=true`.
+   only maintainers create, update or delete `v*` tags.
 5. **MapLibre source archive.** Publish the pinned maplibre-native-qt tree with
    its submodules as a release asset, so the vcpkg port no longer depends on
    about 30 shallow git fetches (`tools/dev/README.md`, MapLibre Native Qt).
