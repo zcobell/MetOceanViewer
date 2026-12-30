@@ -995,7 +995,7 @@ TEST_CASE("a station that only predicts is the partner for the tide alone",
 TEST_CASE("neither files nor a chosen gauge without predictions have the tide",
           "[view][pairing][tide]") {
   view::PairingInputs inputs = one_against_the_tide();
-  inputs.layers.push_back(t::observations(3, {here()}));
+  inputs.layers.push_back(t::observations_in(2020, 3, {here()}));
   CHECK(partner(inputs, t::station(1)) ==
         Partner{.station = t::station(3), .by = PairedBy::own_file});
   CHECK(partner(inputs, t::station(2)) == the_predictor());
