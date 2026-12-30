@@ -2,26 +2,25 @@
 # Copyright (c) 2026 Zach Cobell
 #
 # Release packages (docs/packaging.md): the macOS DMG, the Windows installer,
-# and the Linux AppImage, each tested and smoke-tested with
-# the application's --self-test, with build provenance attestations and the
-# split debug symbols as artifacts.
+# and the Linux AppImage, each tested and smoke-tested with the application's
+# --self-test, and the split debug symbols as artifacts.
 #
-#   tag v*             release build: cold (no caches), then a draft GitHub
-#                      Release. The tag is v<project(VERSION)>, or that with
+#   tag v*             release build: cold (no caches), then the source
+#                      archive, the checksums, build provenance attestations
+#                      and a draft GitHub Release. The tag is v<project(VERSION)>, or that with
 #                      -alpha.<n>, -beta.<n> or -rc.<n>, which makes packages
 #                      of that name and a draft pre-release (tools/release.py)
-#   manual run         the same packages as workflow artifacts, no release;
-#                      also checks the vendored fonts against their upstream
-#                      release
+#   manual run         the same packages as workflow artifacts, neither
+#                      attested nor released; also checks the vendored fonts
+#                      against their upstream release
 #
 # There is no weekly or pull request run until the owner turns CI on.
 #
 # UNVERIFIED: the macOS and Windows jobs have not run yet; the first beta is
 # their test.
 #
-# The packages are not signed. The steps for it skip
-# themselves without their secrets, unless the repository variable
-# MOV_REQUIRE_SIGNING is 'true'. The secrets would live in the GitHub
+# The packages are not signed. The steps for it skip themselves without their
+# secrets, unless the repository variable MOV_REQUIRE_SIGNING is 'true'. The secrets would live in the GitHub
 # Environment "release", which only tag builds use (the owner restricts it to
 # v* tags):
 #   macOS    APPLE_CERTIFICATE_P12_BASE64, APPLE_CERTIFICATE_PASSWORD,
@@ -84,11 +83,6 @@ jobs:
     # estimated 30-60 on CI's 4, not yet measured), and a
     # cold vcpkg cache builds MapLibre Native Qt.
     timeout-minutes: 240
-    permissions:
-      contents: read
-      id-token: write
-      attestations: write
-      artifact-metadata: write
     env:
       MOV_PRERELEASE: ${{ needs.version.outputs.prerelease }}
       # tools/dev/run.sh: the Ubuntu 22.04 image (glibc 2.35, a GCC release
@@ -166,11 +160,14 @@ jobs:
               DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ${MOV_SMOKE_PACKAGES}
               packaging/smoke-test.sh build/package-linux/packages/*.AppImage'
 
-      - name: Attest build provenance
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
-        with:
-          subject-path: build/package-linux/packages/*.AppImage
-
+      # With several paths, if-no-files-found fires only when none exists.
+      - name: Check the package files
+        env:
+          PACKAGE: build/package-linux/packages/MetOceanViewer-${{ needs.version.outputs.version }}-linux-x86_64
+        run: |
+          for file in "${PACKAGE}.AppImage" "${PACKAGE}.ubuntu-sources.md"; do
+            [[ -s "${file}" ]] || { echo "::error::${file} is missing or empty"; exit 1; }
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package-linux
@@ -201,11 +198,6 @@ jobs:
     timeout-minutes: 150
     # Signing secrets: tag builds only (see the header).
     environment: ${{ startsWith(github.ref, 'refs/tags/') && 'release' || '' }}
-    permissions:
-      contents: read
-      id-token: write
-      attestations: write
-      artifact-metadata: write
     env:
       MOV_PRERELEASE: ${{ needs.version.outputs.prerelease }}
     defaults:
@@ -319,11 +311,6 @@ jobs:
           xcrun stapler validate "${dmg}"
           spctl --assess --type open --context context:primary-signature --verbose=2 "${dmg}"
 
-      - name: Attest build provenance
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
-        with:
-          subject-path: build/package-macos/packages/*.dmg
-
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package-macos
@@ -350,11 +337,6 @@ jobs:
     timeout-minutes: 150
     # Signing secrets: tag builds only (see the header).
     environment: ${{ startsWith(github.ref, 'refs/tags/') && 'release' || '' }}
-    permissions:
-      contents: read
-      id-token: write
-      attestations: write
-      artifact-metadata: write
     env:
       MOV_PRERELEASE: ${{ needs.version.outputs.prerelease }}
     defaults:
@@ -502,11 +484,6 @@ jobs:
           Write-Output "$($files.Count) files checked, $bad without an allowed signature"
           if ($bad -gt 0) { exit 1 }
 
-      - name: Attest build provenance
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
-        with:
-          subject-path: build/package-windows/packages/*.exe
-
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package-windows
@@ -540,14 +517,18 @@ jobs:
       # --verify-upstream needs no fontTools: the runner's Python 3.12 will do.
       - run: python3 tools/subset_icons.py --verify-upstream --cache "${RUNNER_TEMP}/upstream-fonts"
 
-  release:
-    name: Draft release
+  # What the release has beside the packages. In a job of its own, because it
+  # runs vcpkg: the jobs that may attest and write releases run nothing but
+  # what this one hands them.
+  files:
+    name: Source archive and checksums
     if: startsWith(github.ref, 'refs/tags/')
     needs: [version, linux, macos, windows]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    permissions:
-      contents: write
+    defaults:
+      run:
+        shell: bash # with pipefail
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -563,23 +544,68 @@ jobs:
           pattern: package-*
           path: packages
           merge-multiple: true
-      # GPL-3.0 section 6 (plan §6.29): the corresponding source, as a release
-      # asset: this repository at the tag, the vcpkg ports' sources and
-      # recipes, MapLibre Native Qt with its submodules, the Qt module sources,
-      # and the sources referenced by URL and checksum (docs/packaging.md).
+      # GPL-3.0 section 6: the corresponding source, as a release asset: this
+      # repository at the tag, the vcpkg ports' sources and recipes, MapLibre
+      # Native Qt with its submodules, the Qt module sources, and the sources
+      # referenced by URL and checksum.
       - name: Source archive
         env:
           VERSION: ${{ needs.version.outputs.version }}
         run: |
-          references=()
-          for section in packages/*.ubuntu-sources.md; do
-            references+=(--reference "${section}")
-          done
           python3 tools/source_archive.py --output-dir packages --work-dir "${RUNNER_TEMP}" \
-            --version "${VERSION}" "${references[@]}"
+            --version "${VERSION}" \
+            --reference "packages/MetOceanViewer-${VERSION}-linux-x86_64.ubuntu-sources.md"
+      # Written elsewhere first: in packages/ the list could name itself.
       - name: Checksums
         working-directory: packages
-        run: sha256sum -- * | tee SHA256SUMS.txt
+        run: |
+          sha256sum -- * >"${RUNNER_TEMP}/SHA256SUMS.txt"
+          mv "${RUNNER_TEMP}/SHA256SUMS.txt" .
+          cat SHA256SUMS.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-files
+          path: packages/*
+          if-no-files-found: error
+
+  # Build provenance of every file of the release. The only job that may ask
+  # for an identity token, and it runs no code of the repository.
+  attest:
+    name: Attest the release's files
+    needs: files
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-files
+          path: packages
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: packages/*
+
+  release:
+    name: Draft release
+    needs: attest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash # with pipefail
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-files
+          path: packages
       # A draft, which the owner publishes. A release that is published already
       # gets the files only if it has none (tools/release.py).
       - name: Put the files on the release

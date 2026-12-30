@@ -20,9 +20,15 @@ puts the files on the tag's GitHub Release, with the gh command:
 
     no release                 makes a draft, whose notes are packaging/first-start.md
                                and GitHub's generated ones; a pre-release if the tag is
-    a draft                    replaces its files
-    published, without files   adds the files and changes nothing else
+    a draft                    replaces its files, and marks it a pre-release or not
+                               as the tag asks
+    published, without files   adds the files and changes nothing else; refuses if it is
+                               marked otherwise than the tag asks
     published, with files      refuses
+
+The files must be those of the tag's version, all of them (files_of), and the tag on GitHub
+must still name the commit they were built from: a rerun of an old run would otherwise put old
+files on a tag that moved. SHA256SUMS.txt goes up last, so a release that has it is whole.
 
 tools/test_release.py tests both, with a gh of its own.
 """
@@ -37,7 +43,9 @@ from typing import NoReturn
 
 from source_archive import project_version
 
-FIRST_START = Path(__file__).resolve().parent.parent / "packaging/first-start.md"
+REPO = Path(__file__).resolve().parent.parent
+FIRST_START = REPO / "packaging/first-start.md"
+CHECKSUMS = "SHA256SUMS.txt"
 # The pre-releases cmake/Version.cmake and mov::core::parse_version take.
 TAG = re.compile(r"v([0-9]+\.[0-9]+\.[0-9]+)(?:-((?:alpha|beta|rc)\.[1-9][0-9]{0,8}))?")
 
@@ -64,10 +72,52 @@ def print_version(tag: str) -> None:
     print(f"version={version}\nprerelease={prerelease}")
 
 
-def published_state(tag: str, repo: str) -> dict | None:
-    """Return the release's isDraft and assets, None if there is no release."""
+def files_of(version: str) -> set[str]:
+    """Return the names of the files a release of `version` has."""
+    packages = (
+        "macos-arm64.dmg",
+        "windows-x64.exe",
+        "linux-x86_64.AppImage",
+        "linux-x86_64.ubuntu-sources.md",
+        "sources.tar.xz",
+    )
+    return {CHECKSUMS, *(f"MetOceanViewer-{version}-{end}" for end in packages)}
+
+
+def check_files(tag: str, files: list[Path]) -> None:
+    """Fail unless `files` are exactly the files of the tag's release."""
+    expected = files_of(tag.removeprefix("v"))
+    given = {file.name for file in files}
+    problems = [f"missing: {name}" for name in sorted(expected - given)]
+    problems += [f"not of this release: {name}" for name in sorted(given - expected)]
+    if problems:
+        fail(f"the files are not those of {tag}: {'; '.join(problems)}")
+
+
+def output_of(*command: str) -> str:
+    result = subprocess.run(command, capture_output=True, text=True, check=False)
+    if result.returncode != 0:
+        fail(f"{' '.join(command)} failed: {result.stderr.strip()}")
+    return result.stdout.strip()
+
+
+def check_commit(tag: str, repo: str) -> None:
+    """Fail unless the tag on GitHub names the commit that is checked out."""
+    built = output_of("git", "-C", str(REPO), "rev-parse", "HEAD")
+    # The commit, for an annotated tag too.
+    tagged = output_of("gh", "api", f"repos/{repo}/commits/tags/{tag}", "--jq", ".sha")
+    if tagged != built:
+        fail(
+            f"{tag} is now at {tagged}, but these files are of {built}: "
+            "use the run of the tag as it is now"
+        )
+
+
+def state_of_release(tag: str, repo: str) -> dict | None:
+    """Return isDraft, isPrerelease and assets of the release, None if there is none."""
+    fields = "isDraft,isPrerelease,assets"
     view = subprocess.run(
-        ["gh", "release", "view", tag, "--repo", repo, "--json", "isDraft,assets"],
+        ["gh", "release", "view", tag, "--repo", repo, "--json", fields],
         capture_output=True,
         text=True,
         check=False,
@@ -80,26 +130,50 @@ def published_state(tag: str, repo: str) -> dict | None:
     return None
 
 
-def publish(tag: str, repo: str, files: list[str]) -> None:
-    prerelease = prerelease_of(tag)
-    release = published_state(tag, repo)
+def check_published(tag: str, release: dict, *, prerelease: bool) -> None:
+    """Fail unless the published release may get the files."""
+    if release["assets"]:
+        fail(f"release {tag} is already published with files; refusing to change them")
+    if release["isPrerelease"] != prerelease:
+        fail(
+            f"release {tag} is published with the wrong mark: edit it on its page, "
+            f"{'tick' if prerelease else 'untick'} 'Set as a pre-release', "
+            "then run this job again"
+        )
+
+
+def publish(tag: str, repo: str, files: list[Path]) -> None:
+    prerelease = bool(prerelease_of(tag))
+    check_files(tag, files)
+    check_commit(tag, repo)
+    release = state_of_release(tag, repo)
+    is_draft = release is None or release["isDraft"]
+    if not is_draft:
+        check_published(tag, release, prerelease=prerelease)
+    how_to_go_on = (
+        "nothing is public yet: run this job again, which replaces a draft's files"
+        if is_draft
+        else "the release is published and may have some of its files: "
+        "delete the files it has on its page, then run this job again"
+    )
+
+    def change(command: str, *arguments: str) -> None:
+        call = ["gh", "release", command, tag, *arguments, "--repo", repo]
+        if subprocess.run(call, check=False).returncode != 0:
+            fail(f"gh release {command} {tag} failed; {how_to_go_on}")
+
     if release is None:
-        command = [
-            "create", tag, *files, "--draft", "--verify-tag",
+        change(
+            "create", "--draft", "--verify-tag",
             "--title", f"MetOceanViewer {tag.removeprefix('v')}",
             "--notes-file", str(FIRST_START), "--generate-notes",
-        ]  # fmt: skip
-        if prerelease:
-            command.append("--prerelease")
-    elif release["isDraft"]:
-        command = ["upload", tag, *files, "--clobber"]
-    elif not release["assets"]:
-        command = ["upload", tag, *files]
-    else:
-        fail(f"release {tag} is already published with files; refusing to change them")
-    result = subprocess.run(["gh", "release", *command, "--repo", repo], check=False)
-    if result.returncode != 0:
-        sys.exit(result.returncode)
+            *(["--prerelease"] if prerelease else []),
+        )  # fmt: skip
+    elif release["isPrerelease"] != prerelease:
+        change("edit", f"--prerelease={str(prerelease).lower()}")
+    clobber = ["--clobber"] if is_draft else []
+    change("upload", *[str(f) for f in files if f.name != CHECKSUMS], *clobber)
+    change("upload", *[str(f) for f in files if f.name == CHECKSUMS], *clobber)
 
 
 def main() -> None:
@@ -110,7 +184,7 @@ def main() -> None:
     release = commands.add_parser("publish")
     release.add_argument("tag")
     release.add_argument("--repo", required=True)
-    release.add_argument("files", nargs="+")
+    release.add_argument("files", nargs="+", type=Path)
     args = parser.parse_args()
     if args.command == "version":
         print_version(args.tag)

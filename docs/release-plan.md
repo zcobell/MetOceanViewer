@@ -26,7 +26,8 @@ three.
 1. Set `project(VERSION)` and merge. A beta needs no change: its suffix is in the tag only.
 2. Push the tag: `git tag v5.0.0 && git push origin v5.0.0`, or `v5.0.0-beta.1`. A tag that is not
    `project(VERSION)`, with or without `-alpha.<n>`, `-beta.<n>` or `-rc.<n>`, stops the workflow
-   before it builds.
+   before it builds. While the release is a draft the tag may move to a repair, and its new run
+   replaces the draft's files. A repair of a published beta takes the next number.
 3. GitHub builds the packages from pinned sources, with no caches. If any platform fails, no
    release appears.
 4. A **draft** release appears with every file. Its notes begin with how to open the unsigned

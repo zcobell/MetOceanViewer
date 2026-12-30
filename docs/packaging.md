@@ -605,15 +605,14 @@ documentation; not yet run.*
 
 | Trigger | What happens |
 |---|---|
-| tag `v<x.y.z>`, or with `-alpha.<n>`, `-beta.<n>`, `-rc.<n>` | release build: cold, attested, then a draft GitHub Release, a pre-release if the tag has a suffix. Any other `v*` tag stops before the builds |
-| manual run (Actions, Package, Run workflow) | the packages as workflow artifacts, attested; no release. Also checks the bundled fonts against their upstream release. GitHub offers it once the workflow is on the default branch |
+| tag `v<x.y.z>`, or with `-alpha.<n>`, `-beta.<n>`, `-rc.<n>` | release build: cold, then the source archive, the checksums, attestations and a draft GitHub Release, a pre-release if the tag has a suffix. Any other `v*` tag stops before the builds |
+| manual run (Actions, Package, Run workflow) | the packages as workflow artifacts, neither attested nor released. Also checks the bundled fonts against their upstream release. GitHub offers it once the workflow is on the default branch |
 
 Nothing runs by itself: the weekly and the pull request runs were taken out on 2026-12-29,
 until the owner turns CI on.
 
 Each platform job configures, builds and tests (`ctest -LE gui`) before any
-secret is in its environment. It then packages, smoke-tests, attests build
-provenance (`actions/attest`), and uploads the packages
+secret is in its environment. It then packages, smoke-tests, and uploads the packages
 and the split symbols (`symbols-<platform>`) as artifacts:
 
 - **version** runs first: `tools/release.py version` checks the tag against
@@ -625,16 +624,25 @@ and the split symbols (`symbols-<platform>`) as artifacts:
   floor, the bundled libstdc++).
 - **macos** (macos-15, Xcode 16.2) and **windows** (windows-2022) use the
   CI toolchains and share the build-test jobs' vcpkg caches.
-- **release** (tags only) collects the packages, builds the [corresponding
-  source](#corresponding-source) archive, writes `SHA256SUMS.txt` over all of them, and
-  runs `tools/release.py publish`:
+- **files** (tags only) collects the packages, builds the [corresponding
+  source](#corresponding-source) archive and writes `SHA256SUMS.txt` over all of them.
+- **attest** (tags only) attests the build provenance of every one of these files
+  (`actions/attest`). It alone may ask for an identity token, and it runs no code of the
+  repository.
+- **release** (tags only) alone may write releases. It runs `tools/release.py publish`:
 
   | The tag's release | What happens |
   |---|---|
   | none | a **draft** is made, for the owner to publish; its notes are [the first start](#the-first-start), then GitHub's generated ones |
-  | a draft (a rerun) | its files are replaced |
-  | published, without files | the files are added; nothing else changes |
-  | published, with files | the job fails and changes nothing. After an upload that broke off, delete the files on the release page, then run the job again |
+  | a draft (a rerun) | its files are replaced, and it is marked as a pre-release or not, as the tag says |
+  | published, without files | the files are added; nothing else changes. If its pre-release mark is not the tag's, the job fails and says which box to tick |
+  | published, with files | the job fails and changes nothing |
+
+  It refuses files that are not exactly those of the tag's version, and a tag that no longer
+  names the commit they were built from: a draft's tag may move, but a repair of a published
+  beta takes the next number. `SHA256SUMS.txt` goes up last, so a release that has it is
+  whole. After an upload that broke off, run the job again; if the release is published,
+  delete the files it has on its page first.
 
 **Release builds are cold.** A tag build restores no cache: vcpkg's binary
 cache is off (`VCPKG_BINARY_SOURCES=clear`), ccache and sccache are off, Qt is
@@ -644,7 +652,7 @@ behind. Allow 30-60 minutes per job for MapLibre; the Linux job also builds
 GCC in its image on every run (not measured on CI yet). Other runs use the
 caches; the Linux job caches Qt along with vcpkg and ccache.
 
-**Provenance.** Check a downloaded package with
+**Provenance.** Check any file of a release with
 `gh attestation verify <file> --repo zcobell/MetOceanViewer`.
 
 **Symbols.** The `symbols-*` artifacts hold what the stripped binaries lack,
@@ -654,7 +662,7 @@ matched by their build ids), the `.dSYM` bundles and the `.pdb` files. Keep the 
 ## Corresponding source
 
 GPL-3.0 §6 (plan §6.29): every GitHub Release carries
-`MetOceanViewer-<v>-sources.tar.xz`, made by the release job with
+`MetOceanViewer-<v>-sources.tar.xz`, made by the `files` job with
 `tools/source_archive.py` and covered by `SHA256SUMS.txt`. Its `SOURCES.md`
 lists the contents:
 
@@ -671,7 +679,7 @@ lists the contents:
 | GCC (the AppImage's bundled libstdc++ and its compiler) | under the GCC Runtime Library Exception; the release tarball's URL and SHA-256 are in `tools/versions.env` |
 | ICU 73 (inside Qt's Linux binaries) | permissive (Unicode license) |
 | The AppImage runtime | permissive (MIT) |
-| The Ubuntu 22.04 packages whose libraries the AppImage bundles | listed with source package and version (the packaging script writes `<AppImage>.ubuntu-sources.md`; the release job appends it to `SOURCES.md`, and it is a release asset too); Ubuntu keeps them at `launchpad.net/ubuntu/+source/...` |
+| The Ubuntu 22.04 packages whose libraries the AppImage bundles | listed with source package and version (the packaging script writes `<AppImage>.ubuntu-sources.md`; the `files` job appends it to `SOURCES.md`, and it is a release asset too); Ubuntu keeps them at `launchpad.net/ubuntu/+source/...` |
 | The MSVC runtime of the Windows packages | Microsoft's redistributable binaries, no source |
 
 Size: about 230 MB. MapLibre's test and render-test data and documents
