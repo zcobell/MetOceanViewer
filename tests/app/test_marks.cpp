@@ -130,7 +130,7 @@ class SortsHeld {
   SortsHeld& operator=(SortsHeld&&) = delete;
   ~SortsHeld() { let_go(); }
 
-  void let_go() {
+  static void let_go() {
     held_ = false;
     held_.notify_all();
   }
@@ -616,7 +616,7 @@ TEST_CASE("classes are kept for new layers when asked, for their unit",
 TEST_CASE("the last classes asked for are the ones a layer gets",
           "[app][marks][classes]") {
   Rig rig;
-  SortsHeld held;
+  const SortsHeld held;
   const core::ErrorClasses before = rig.classes();
   for (const char* const top : {"2", "3", "4"}) {
     rig.form.open(LayerKey{rig.id});
@@ -630,7 +630,7 @@ TEST_CASE("the last classes asked for are the ones a layer gets",
   // Opened meanwhile, the form has what was asked for.
   rig.form.open(LayerKey{rig.id});
   CHECK(rig.form.limits()->texts().back() == QStringLiteral("4"));
-  held.let_go();
+  SortsHeld::let_go();
   REQUIRE(rig.reclassified(before));
   CHECK(rig.classes().breaks().back() == metres(4));
 }
@@ -638,7 +638,7 @@ TEST_CASE("the last classes asked for are the ones a layer gets",
 TEST_CASE("an edit taken back before it is shown leaves what is shown",
           "[app][marks][classes]") {
   Rig rig;
-  SortsHeld held;
+  const SortsHeld held;
   const mov::app::HwmLayer before = *marks_of(*rig.layers.find(rig.id));
   for (const char* const top : {"2", "1.5"}) {
     rig.form.open(LayerKey{rig.id});
@@ -648,7 +648,7 @@ TEST_CASE("an edit taken back before it is shown leaves what is shown",
   int shown = 0;
   QObject::connect(&rig.layers, &ProjectLayerListModel::layersChanged,
                    &rig.layers, [&shown] { ++shown; });
-  held.let_go();
+  SortsHeld::let_go();
   let_the_pool_answer();
   CHECK(shown == 0);
   CHECK(rig.classes() == before.classes());
