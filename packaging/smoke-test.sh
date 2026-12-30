@@ -9,8 +9,8 @@
 # and --self-test=render (one map frame and a chart's line drawn with GL;
 # MOV_SMOKE_RENDER=0 skips it where there is no GL). It checks that the
 # package carries the license notices (the application's and the bundled
-# fonts') and registers .movs, but not MetOceanViewer 4's .mvs, which it cannot
-# open yet. The AppImage also runs --self-test=keychain on a private Secret
+# fonts') and registers .movs and, to open only, MetOceanViewer 4's .mvs. The
+# AppImage also runs --self-test=keychain on a private Secret
 # Service and must not need libsecret (QtKeychain dlopen()s it). Then it runs
 # the packaged command-line tool, metocean-data, offline: --version, an
 # unknown command (its exit status must come through), the compiled-in NDBC
@@ -238,22 +238,21 @@ cli_tests() {
 }
 
 # The files <file...> that tell the system of our file types (Info.plist, the
-# MIME type, the desktop entry): each names the session's, and none
-# MetOceanViewer 4's.
+# MIME type, the desktop entry): each names the session's and MetOceanViewer
+# 4's.
 check_type_files() {
   local file
   for file in "$@"; do
     grep -Eq 'x-metoceanviewer-session|<string>movs</string>' "${file}" ||
       fail "${file} does not name the session's file type"
-    if grep -Eqi 'mvs|legacy-session' "${file}"; then
-      fail "${file} names MetOceanViewer 4's sessions"
-    fi
+    grep -Eq 'x-metoceanviewer-legacy-session|<string>mvs</string>' "${file}" ||
+      fail "${file} does not name the file type of MetOceanViewer 4's session"
   done
-  echo "file types: .movs only"
+  echo "file types: .movs and .mvs"
 }
 
-# The session's file type as packaging/windows/installer.iss registers it for
-# the current user, installed in <directory>: each line a key and the name or
+# The file types as packaging/windows/installer.iss registers them for the
+# current user, installed in <directory>: each line a key and the name or
 # the text of a value in it.
 registered_type() {
   cat <<EOF
@@ -261,6 +260,9 @@ HKCU\\Software\\Classes\\MetOceanViewer.Session|MetOceanViewer session
 HKCU\\Software\\Classes\\MetOceanViewer.Session\\shell\\open\\command|"$1\\bin\\metoceanviewer.exe" "%1"
 HKCU\\Software\\Classes\\.movs|MetOceanViewer.Session
 HKCU\\Software\\Classes\\.movs\\OpenWithProgids|MetOceanViewer.Session
+HKCU\\Software\\Classes\\MetOceanViewer.LegacySession|MetOceanViewer 4 session
+HKCU\\Software\\Classes\\MetOceanViewer.LegacySession\\shell\\open\\command|"$1\\bin\\metoceanviewer.exe" "%1"
+HKCU\\Software\\Classes\\.mvs\\OpenWithProgids|MetOceanViewer.LegacySession
 EOF
 }
 
@@ -302,7 +304,8 @@ check_only_the_users() {
   [[ -f "$(cygpath -u "${APPDATA}")/${start_menu}/MetOceanViewer.lnk" ]] || fail "no Start menu entry of the user"
   [[ ! -e "$(cygpath -u "${ALLUSERSPROFILE}")/${start_menu}" ]] || fail "a Start menu entry for all users"
   local key
-  for key in "${uninstall_key}" 'Software\Classes\.movs' 'Software\Classes\MetOceanViewer.Session'; do
+  for key in "${uninstall_key}" 'Software\Classes\.movs' 'Software\Classes\MetOceanViewer.Session' \
+    'Software\Classes\MetOceanViewer.LegacySession'; do
     if reg query "HKLM\\${key}" >/dev/null 2>&1; then
       fail "the installer wrote HKLM\\${key}"
     fi
@@ -354,7 +357,7 @@ left_by_the_uninstaller() {
   fi
 }
 
-# Makes the .mvs entry that a test build of v5 before Phase 6 left, for the
+# Makes the .mvs entry that an early test build of v5 left, for the
 # installer to delete, and has the cleanup delete what of it was not there.
 add_legacy_type() {
   local key added="'${legacy_type_key}' /v MetOceanViewer.Session"
@@ -437,8 +440,12 @@ case "${package}" in
     while IFS='|' read -r key value; do
       is_registered "${key}" "${value}" || fail "the installer did not register ${key}: ${value}"
     done < <(registered_type "${native_installed}")
-    if is_registered "${legacy_type_key}" MetOceanViewer; then
-      fail "MetOceanViewer 4's sessions are registered: ${legacy_type_key}"
+    if is_registered "${legacy_type_key}" MetOceanViewer.Session; then
+      fail "the entry of an early test build is still there: ${legacy_type_key}"
+    fi
+    # MetOceanViewer 4 may have it.
+    if [[ "$(reg query "${legacy_type_key%\\*}" /ve 2>/dev/null)" == *MetOceanViewer.LegacySession* ]]; then
+      fail "the installer made itself the default program of .mvs"
     fi
 
     # MapLibre draws with OpenGL; opengl32sw.dll is Qt's software fallback,

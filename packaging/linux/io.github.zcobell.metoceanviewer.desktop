@@ -9,5 +9,5 @@ Exec=metoceanviewer %f
 Icon=io.github.zcobell.metoceanviewer
 Terminal=false
 Categories=Science;Geoscience;
-MimeType=application/x-metoceanviewer-session;
+MimeType=application/x-metoceanviewer-session;application/x-metoceanviewer-legacy-session;
 Keywords=ADCIRC;NOAA;USGS;NDBC;tide;water level;storm surge;
