@@ -15,9 +15,9 @@
 
 /// The basemaps the map can show (docs/gui-design.md section 5.1, decisions
 /// 61, 81, 111 and 148): the service each comes from, their style URLs and the
-/// attribution their terms require, which one the map shows for a theme and
-/// the user's choice, and the size of the tile cache they fill (decision
-/// 86).
+/// attribution their terms require, what the user chooses among (map_styles),
+/// which one the map shows for a theme and the user's choice, and the size of
+/// the tile cache they fill (decision 86).
 namespace mov::view {
 
 /// Where a basemap's style and tiles come from. Each service is one map
@@ -69,7 +69,7 @@ static_assert(core::indexed_by_enumerator(basemap_service_table,
   return basemap_service_table[static_cast<std::size_t>(service)];
 }
 
-/// A basemap the user can pick.
+/// A basemap the map can show. The user picks among map_styles.
 enum class Basemap : std::uint8_t {
   /// OpenFreeMap "positron": the light theme's.
   positron,
@@ -117,9 +117,6 @@ struct BasemapInfo {
   BasemapService service;
   /// The `map/basemap` setting's value for it.
   std::string_view setting_value;
-  /// The name a picker shows: what it looks like, not always its service's name
-  /// for it (decision 149).
-  std::string_view name;
   /// Its MapLibre style in the light theme.
   std::string_view light_style;
   /// In the dark theme: light_style again for a basemap that keeps its look
@@ -172,7 +169,6 @@ inline constexpr std::array basemap_table{
     BasemapInfo{.basemap = Basemap::positron,
                 .service = BasemapService::openfreemap,
                 .setting_value = "positron",
-                .name = "Light",
                 .light_style = "https://tiles.openfreemap.org/styles/positron",
                 .dark_style = "https://tiles.openfreemap.org/styles/positron",
                 .imagery = false,
@@ -181,7 +177,6 @@ inline constexpr std::array basemap_table{
     BasemapInfo{.basemap = Basemap::dark,
                 .service = BasemapService::openfreemap,
                 .setting_value = "dark",
-                .name = "Dark",
                 .light_style = "https://tiles.openfreemap.org/styles/dark",
                 .dark_style = "https://tiles.openfreemap.org/styles/dark",
                 .imagery = false,
@@ -190,7 +185,6 @@ inline constexpr std::array basemap_table{
     BasemapInfo{.basemap = Basemap::liberty,
                 .service = BasemapService::openfreemap,
                 .setting_value = "liberty",
-                .name = "Color",
                 .light_style = "https://tiles.openfreemap.org/styles/liberty",
                 .dark_style = "https://tiles.openfreemap.org/styles/liberty",
                 .imagery = false,
@@ -199,7 +193,6 @@ inline constexpr std::array basemap_table{
     BasemapInfo{.basemap = Basemap::mapbox,
                 .service = BasemapService::mapbox,
                 .setting_value = "mapbox",
-                .name = "Mapbox",
                 .light_style = "mapbox://styles/mapbox/light-v10",
                 .dark_style = "mapbox://styles/mapbox/dark-v10",
                 .imagery = false,
@@ -208,7 +201,6 @@ inline constexpr std::array basemap_table{
     BasemapInfo{.basemap = Basemap::mapbox_streets,
                 .service = BasemapService::mapbox,
                 .setting_value = "mapboxStreets",
-                .name = "Mapbox Streets",
                 .light_style = "mapbox://styles/mapbox/streets-v11",
                 .dark_style = "mapbox://styles/mapbox/streets-v11",
                 .imagery = false,
@@ -217,7 +209,6 @@ inline constexpr std::array basemap_table{
     BasemapInfo{.basemap = Basemap::mapbox_outdoors,
                 .service = BasemapService::mapbox,
                 .setting_value = "mapboxOutdoors",
-                .name = "Mapbox Outdoors",
                 .light_style = "mapbox://styles/mapbox/outdoors-v11",
                 .dark_style = "mapbox://styles/mapbox/outdoors-v11",
                 .imagery = false,
@@ -226,7 +217,6 @@ inline constexpr std::array basemap_table{
     BasemapInfo{.basemap = Basemap::mapbox_satellite,
                 .service = BasemapService::mapbox,
                 .setting_value = "mapboxSatellite",
-                .name = "Mapbox Satellite",
                 .light_style = "mapbox://styles/mapbox/satellite-v9",
                 .dark_style = "mapbox://styles/mapbox/satellite-v9",
                 .imagery = true,
@@ -235,7 +225,6 @@ inline constexpr std::array basemap_table{
     BasemapInfo{.basemap = Basemap::mapbox_satellite_streets,
                 .service = BasemapService::mapbox,
                 .setting_value = "mapboxSatelliteStreets",
-                .name = "Mapbox Satellite with labels",
                 .light_style = "mapbox://styles/mapbox/satellite-streets-v11",
                 .dark_style = "mapbox://styles/mapbox/satellite-streets-v11",
                 .imagery = true,
@@ -262,6 +251,119 @@ static_assert(static_cast<std::size_t>(std::ranges::count_if(every_basemap,
                                                              starts_service)) ==
                   every_basemap_service.size(),
               "each service's basemaps stand together");
+
+/// One row of the pickers of a map style, Settings' and the map's own: what
+/// the user chooses among. Two basemaps are one of them when they differ only
+/// in the labels over the same ground (decision 162).
+struct MapStyle {
+  /// What it looks like, not always its service's name for it (decision 149).
+  std::string_view name;
+  /// What it shows; without labels where it can have them.
+  Basemap basemap;
+  /// What it shows with labels, which a check box beside the pickers turns on
+  /// and off; none where there is nothing to turn.
+  std::optional<Basemap> labeled = std::nullopt;
+
+  /// Whether `shown` is this style, with or without labels.
+  [[nodiscard]] constexpr bool shows(Basemap shown) const noexcept {
+    return shown == basemap or shown == labeled;
+  }
+};
+
+/// The pickers' rows, in the basemaps' order.
+inline constexpr std::array map_styles{
+    MapStyle{.name = "Light", .basemap = Basemap::positron},
+    MapStyle{.name = "Dark", .basemap = Basemap::dark},
+    MapStyle{.name = "Color", .basemap = Basemap::liberty},
+    MapStyle{.name = "Mapbox", .basemap = Basemap::mapbox},
+    MapStyle{.name = "Mapbox Streets", .basemap = Basemap::mapbox_streets},
+    MapStyle{.name = "Mapbox Outdoors", .basemap = Basemap::mapbox_outdoors},
+    MapStyle{.name = "Mapbox Satellite",
+             .basemap = Basemap::mapbox_satellite,
+             .labeled = Basemap::mapbox_satellite_streets},
+};
+static_assert(std::ranges::all_of(every_basemap,
+                                  [](Basemap basemap) {
+                                    return std::ranges::count_if(
+                                               map_styles,
+                                               [basemap](const MapStyle& row) {
+                                                 return row.shows(basemap);
+                                               }) == 1;
+                                  }),
+              "each basemap is one row's");
+
+/// The row of map_styles that shows `basemap`.
+[[nodiscard]] constexpr std::size_t style_row(Basemap basemap) noexcept {
+  return static_cast<std::size_t>(
+      std::ranges::find_if(
+          map_styles,
+          [basemap](const MapStyle& row) { return row.shows(basemap); }) -
+      map_styles.begin());
+}
+
+/// The one row with labels to turn on and off.
+inline constexpr std::size_t satellite_row =
+    style_row(Basemap::mapbox_satellite);
+static_assert(std::ranges::count_if(map_styles,
+                                    [](const MapStyle& row) {
+                                      return row.labeled.has_value();
+                                    }) == 1 and
+              map_styles[satellite_row].labeled.has_value());
+
+/// The user's choice of a map style: one for both themes, or none, the
+/// theme's; and whether Satellite has labels, remembered while another style is
+/// chosen. On at first: place names help to find a station (decision 162).
+class BasemapChoice {
+ public:
+  constexpr BasemapChoice() noexcept = default;
+  /// `basemap`, or none. When it is a Satellite one, it says whether there are
+  /// labels, else `satellite_labels` does.
+  constexpr explicit BasemapChoice(std::optional<Basemap> basemap,
+                                   bool satellite_labels = true) noexcept
+      : satellite_labels_{satellite_labels} {
+    choose(basemap);
+  }
+
+  /// The basemap chosen, with or without its labels; none for the theme's.
+  [[nodiscard]] constexpr std::optional<Basemap> basemap() const noexcept {
+    return basemap_;
+  }
+  [[nodiscard]] constexpr bool satellite_labels() const noexcept {
+    return satellite_labels_;
+  }
+
+  constexpr void choose(std::optional<Basemap> basemap) noexcept {
+    basemap_ = basemap;
+    if (satellite_chosen()) {
+      satellite_labels_ = basemap == satellite.labeled;
+    }
+  }
+  /// A picker's row: Satellite comes with its labels, or without, as it last
+  /// had them.
+  constexpr void choose(const MapStyle& style) noexcept {
+    basemap_ = satellite_labels_ ? style.labeled.value_or(style.basemap)
+                                 : style.basemap;
+  }
+  constexpr void set_satellite_labels(bool on) noexcept {
+    satellite_labels_ = on;
+    if (satellite_chosen()) {
+      choose(satellite);
+    }
+  }
+
+  friend constexpr bool operator==(const BasemapChoice&,
+                                   const BasemapChoice&) = default;
+
+ private:
+  static constexpr const MapStyle& satellite = map_styles[satellite_row];
+
+  [[nodiscard]] constexpr bool satellite_chosen() const noexcept {
+    return basemap_ and satellite.shows(*basemap_);
+  }
+
+  std::optional<Basemap> basemap_;
+  bool satellite_labels_ = true;
+};
 
 /// The basemap's style in the theme: `dark` or light.
 [[nodiscard]] constexpr std::string_view style_of(Basemap basemap,

@@ -25,8 +25,6 @@ Item {
     required property MapPointer mapPointer
     // Whose press outside MapPointer is told of; null without.
     property StationsHere stationsHere: null
-    // Whether the pointer over the map hovers its stations.
-    property bool hovers: true
 
     // A popover or a menu was open as the press being delivered began, and
     // which: MapPointer.Press. Known only while it is delivered: a press that
@@ -64,7 +62,6 @@ Item {
         id: hover
 
         objectName: "mapHover"
-        enabled: area.hovers
         cursorShape: area.mapPointer.overStation ? Qt.PointingHandCursor : Qt.ArrowCursor
         onPointChanged: {
             if (hover.hovered)

@@ -35,15 +35,14 @@ struct StationChoice {
   friend bool operator==(const StationChoice&, const StationChoice&) = default;
 };
 
-/// A few stations to choose one of (decision 154): those that lie on each other
+/// A few stations to choose one of (decision 161): those that lie on each other
 /// on the map (StationsHere). Which of them is selected and which are compared
 /// follows the selection and the compare set. The roles, by QML's names:
-/// `name`, `source` and `layerColor` (Tokens.sourceStyle), `network` (its
-/// source's name), `detail` (the second line), `selected`, `mark` (a ChartColor
-/// with the letter of a compared one; without a letter otherwise), and
-/// `spokenName` and `spokenDetail` for screen readers. Registered for QML by ui
-/// as the uncreatable type `StationChoices`. GUI thread. Not final: QML's
-/// registration derives from it.
+/// `name`, `source` and `layerColor` (Tokens.sourceStyle), `detail` (the second
+/// line), `selected`, `mark` (a ChartColor with the letter of a compared one;
+/// without a letter otherwise), and `spokenName` and `spokenDetail` for screen
+/// readers. Registered for QML by ui as the uncreatable type `StationChoices`.
+/// GUI thread. Not final: QML's registration derives from it.
 class StationChoices : public QAbstractListModel {
   Q_OBJECT
   Q_PROPERTY(int count READ count NOTIFY rowsChanged FINAL)
@@ -55,7 +54,6 @@ class StationChoices : public QAbstractListModel {
     NameRole = Qt::UserRole + 1,
     SourceRole,
     LayerColorRole,
-    NetworkRole,
     DetailRole,
     SelectedRole,
     MarkRole,

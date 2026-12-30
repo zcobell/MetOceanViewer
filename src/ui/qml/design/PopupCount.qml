@@ -4,8 +4,7 @@
 import QtQml
 
 // A popup's place in OpenPopups: counted while `shown`, and no longer once it
-// is destroyed, shown or not. A popup that is no Popover, Menu or picker's
-// list has one too, if a press outside it closes it.
+// is destroyed, shown or not.
 //
 //     readonly property PopupCount openCount: PopupCount {
 //         shown: control.visible

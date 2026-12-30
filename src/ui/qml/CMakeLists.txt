@@ -50,7 +50,6 @@ qt_add_qml_module(
         ExportDialog.qml
         ExportFileDialog.qml
         FirstRunCard.qml
-        FlyOutDisc.qml
         FocusReturn.qml
         FormLabel.qml
         HelpMenu.qml
@@ -59,6 +58,7 @@ qt_add_qml_module(
         Main.qml
         MapAttribution.qml
         MapControls.qml
+        MapStyleMenu.qml
         MapLayout.qml
         MapPointerArea.qml
         MapStationLabel.qml
@@ -92,12 +92,10 @@ qt_add_qml_module(
         StatTile.qml
         StationChoiceList.qml
         StationDisc.qml
-        StationFlyOut.qml
         StationHeading.qml
         StationMap.qml
         StationMapStyle.qml
         StationShown.qml
-        StationTag.qml
         StationsHereView.qml
         ToastArea.qml
         TopRow.qml

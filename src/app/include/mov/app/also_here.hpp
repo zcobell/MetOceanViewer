@@ -18,7 +18,7 @@ class Selection;
 
 /// The other stations at the selected station's place on the ground
 /// (view::at_one_place), for Details' "Also here" (docs/gui-design.md §4.7,
-/// decision 154): of every catalog and project layer, the hidden ones too. By
+/// decision 161): of every catalog and project layer, the hidden ones too. By
 /// source, the projects' first and then as the map stacks them, and by name.
 /// Worked out again when the selection, a catalog or the project layers change.
 /// Registered for QML by ui as the uncreatable type `AlsoHere`. GUI thread. Not

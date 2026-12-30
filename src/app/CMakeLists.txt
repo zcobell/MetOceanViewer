@@ -70,7 +70,6 @@ mov_add_module(
         export_words.cpp
         drawn_stations.cpp
         first_run.cpp
-        fly_out_layout.cpp
         keychain_thread.cpp
         layer_color.cpp
         layer_words.cpp
@@ -90,7 +89,6 @@ mov_add_module(
         network_tree_list_model.cpp
         no_keychain.cpp
         notification_list_model.cpp
-        overlap_trial.cpp
         place_looks.cpp
         place_words.cpp
         project_layer.cpp
@@ -164,7 +162,6 @@ mov_add_module(
         include/mov/app/export.hpp
         include/mov/app/export_source.hpp
         include/mov/app/first_run.hpp
-        include/mov/app/fly_out_layout.hpp
         include/mov/app/geo_point.hpp
         include/mov/app/layer_color.hpp
         include/mov/app/map_camera.hpp
@@ -177,7 +174,6 @@ mov_add_module(
         include/mov/app/menu_list_model.hpp
         include/mov/app/network_tree_list_model.hpp
         include/mov/app/notification_list_model.hpp
-        include/mov/app/overlap_trial.hpp
         include/mov/app/layer_key.hpp
         include/mov/app/place_looks.hpp
         include/mov/app/project_layer_list_model.hpp

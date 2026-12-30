@@ -48,7 +48,7 @@ static_assert(
                                     const Appearance& appearance,
                                     const MapboxSetting& mapbox) {
   return view::resolve_basemap(
-      {.chosen = settings.current().preferences.basemap,
+      {.chosen = settings.current().preferences.basemap.basemap(),
        .dark = appearance.dark(),
        .access_token_usable = mapbox.usable().has_value()});
 }
@@ -128,7 +128,7 @@ MapSettings::MapSettings(const MapSettingsServices& services,
       shown_{resolve(services.settings, services.appearance, services.mapbox)},
       map_type_{static_cast<int>(
           view::map_type_index(shown_, services.appearance.dark()))},
-      chosen_{services.settings.current().preferences.basemap},
+      choice_{services.settings.current().preferences.basemap},
       mapbox_token_{mapboxToken()},
       tile_cache_dir_{qt_path(tile_cache_dir(cache_dir))},
       tile_cache_size_{QString::number(
@@ -163,10 +163,10 @@ void MapSettings::settle_basemap() {
   Q_EMIT basemapSettledChanged();
 }
 
-void MapSettings::choose(std::optional<view::Basemap> basemap) {
+void MapSettings::store(view::BasemapChoice choice) {
   const std::uint64_t before = generation_;
-  settings_->update([basemap](view::UserSettings& settings) {
-    settings.preferences.basemap = basemap;
+  settings_->update([choice](view::UserSettings& settings) {
+    settings.preferences.basemap = choice;
   });
   // The reason was told for an earlier pick: its toast stays for its whole
   // time again, or comes back if it has gone.
@@ -176,18 +176,32 @@ void MapSettings::choose(std::optional<view::Basemap> basemap) {
   }
 }
 
+void MapSettings::choose(std::optional<view::Basemap> basemap) {
+  view::BasemapChoice choice = settings_->current().preferences.basemap;
+  choice.choose(basemap);
+  store(choice);
+}
+
 void MapSettings::chooseIndex(int index) {
   if (index == -1) {
     choose(std::nullopt);
   } else if (index >= 0 and
-             static_cast<std::size_t>(index) < view::basemap_table.size()) {
-    choose(view::basemap_table[static_cast<std::size_t>(index)].basemap);
+             static_cast<std::size_t>(index) < view::map_styles.size()) {
+    view::BasemapChoice choice = settings_->current().preferences.basemap;
+    choice.choose(view::map_styles[static_cast<std::size_t>(index)]);
+    store(choice);
   }
 }
 
+void MapSettings::setSatelliteLabels(bool on) {
+  view::BasemapChoice choice = settings_->current().preferences.basemap;
+  choice.set_satellite_labels(on);
+  store(choice);
+}
+
 QStringList MapSettings::basemapNames() {
-  return to_list(view::basemap_table |
-                 std::views::transform([](const view::BasemapInfo& row) {
+  return to_list(view::map_styles |
+                 std::views::transform([](const view::MapStyle& row) {
                    return to_qstring(row.name);
                  }));
 }
@@ -196,12 +210,21 @@ QList<int> MapSettings::serviceRows() {
   return to_list(view::every_basemap |
                  std::views::filter(view::starts_service) |
                  std::views::transform([](view::Basemap basemap) {
-                   return static_cast<int>(basemap);
+                   return static_cast<int>(view::style_row(basemap));
                  }));
 }
 
+int MapSettings::satelliteRow() noexcept {
+  return static_cast<int>(view::satellite_row);
+}
+
 int MapSettings::chosenIndex() const noexcept {
-  return chosen_ ? static_cast<int>(*chosen_) : -1;
+  const auto chosen = choice_.basemap();
+  return chosen ? static_cast<int>(view::style_row(*chosen)) : -1;
+}
+
+bool MapSettings::satelliteLabels() const noexcept {
+  return choice_.satellite_labels();
 }
 
 QStringList MapSettings::styleUrls(Service service) {
@@ -249,7 +272,8 @@ QString MapSettings::attributionLogo() const {
 }
 
 bool MapSettings::fallback() const noexcept {
-  return chosen_ and *chosen_ != shown_;
+  const auto chosen = choice_.basemap();
+  return chosen and *chosen != shown_;
 }
 
 QString MapSettings::mapboxToken() const {
@@ -278,8 +302,8 @@ bool MapSettings::diskCache() const noexcept {
 }
 
 bool MapSettings::needs_token() const noexcept {
-  return chosen_ and
-         view::info(view::info(*chosen_).service).needs_access_token;
+  const auto chosen = choice_.basemap();
+  return chosen and view::info(view::info(*chosen).service).needs_access_token;
 }
 
 void MapSettings::load_token() {
@@ -332,10 +356,11 @@ Toast MapSettings::fallback_toast() {
 void MapSettings::on_inputs_changed() {
   const bool was_fallback = fallback();
   const bool needed_token = needs_token();
-  const std::optional<view::Basemap> chosen =
-      settings_->current().preferences.basemap;
-  const bool choice_changed = chosen != chosen_;
-  chosen_ = chosen;
+  const view::BasemapChoice choice = settings_->current().preferences.basemap;
+  const bool choice_changed = choice.basemap() != choice_.basemap();
+  const bool labels_changed =
+      choice.satellite_labels() != choice_.satellite_labels();
+  choice_ = choice;
   const view::Basemap shown = resolve(*settings_, *appearance_, *mapbox_);
   // A theme change moves a basemap that follows it to its other style.
   const int map_type =
@@ -348,6 +373,9 @@ void MapSettings::on_inputs_changed() {
   mapbox_token_ = token;
   if (choice_changed) {
     Q_EMIT choiceChanged();
+  }
+  if (labels_changed) {
+    Q_EMIT satelliteLabelsChanged();
   }
   if (shown_changed) {
     Q_EMIT basemapChanged();

@@ -475,8 +475,8 @@ FrameTimerSource (the chart's turns: §4.11)
 AppState     (composition only: owns the view-models, holds no logic)
   Appearance, NotificationListModel, StationLayers, ProjectLayerListModel, MapCamera,
   MapboxSetting, MapSettings, Selection, DisplaySetting, Query, MapScale, SelectionFetch,
-  Details, Compare, OverlapTrial, StationsHere, AlsoHere, MapPointer, MapMarks, Export,
-  QuitGuard, CatalogRefresher, CatalogStartup, FirstRun, Favorites, Recents, StationSearch,
+  Details, Compare, StationsHere, AlsoHere, MapPointer, MapMarks, Export, QuitGuard,
+  CatalogRefresher, CatalogStartup, FirstRun, Favorites, Recents, StationSearch,
   ReleaseCheck, SettingsPage, SidePanelState, UsgsKeySetting, AddData
 Compare      (composition only, owned by AppState)
   CompareSet, CompareData, CompareUndo, CompareChartFeed, ComparePanel, CompareAnnouncer
@@ -1140,7 +1140,7 @@ frame's `pinned` slot), `RangePopover`, `UnitsButton`; design `FieldButton`, `Me
   "All time zones…", which asks the Shell to open Settings at `units`.
 
 **`Details`** shows:
-- **Also here** (decision 154; the owner has yet to approve it): under the header, the other
+- **Also here** (decision 161): under the header, the other
   stations at this place on the ground (`view::at_one_place`), hidden types too. One is a button
   that selects it; more are listed as on the map (`AlsoHere`, `AlsoHereRow.qml`).
 - **Header:** provider and station type, name, id and position, a favorite star (an
@@ -1514,6 +1514,7 @@ members of `UserSettings`. Each key below is added by the work package that firs
 | `appearance/reduceMotion` | bool: nothing moves (D147, §6.7) | false | preference | user | G20 |
 | `appearance/translucentPanels` | Auto, On, Off | Auto | preference | user | G8 |
 | `map/basemap` | follow theme, or a basemap id | follow theme | preference | user | G7a |
+| `map/satelliteLabels` | bool: Satellite has labels (D162, §5.1) | true | preference | user | P6 |
 | `map/tileCacheMiB` | 64–2047 (D98) | 1024 | preference | user | G7a (G12 shows it) |
 | `defaults/units` | metric, english | metric | preference | user, applied at once (D120) | G10a, G18 |
 | `defaults/displayZone` | `System`, or a zone id (IANA, or a Qt offset id such as `UTC-05:00`) | the system zone | preference | user, applied at once (D120) | G10a, G18 |
@@ -1833,15 +1834,23 @@ KWallet, and a keychain that prompts.
     terms' readings (GPL, the Licensed Application, layers over the map), the v10 styles,
     the logo's source, the memory-only cache, a check at each start, and the probe outside
     `providers::Network`.
-  - **The styles offered (D148).** Each name is the same in the map's menu and in Settings:
+  - **The styles offered (D148, D162).** Each name is the same in the map's menu and in Settings:
 
     | Name | Style | `map/basemap` |
     |---|---|---|
     | Mapbox | `light-v10`, or `dark-v10` in the dark theme | `mapbox` |
     | Mapbox Streets | `streets-v11` | `mapboxStreets` |
     | Mapbox Outdoors | `outdoors-v11` | `mapboxOutdoors` |
-    | Mapbox Satellite | `satellite-v9`, imagery alone | `mapboxSatellite` |
-    | Mapbox Satellite with labels | `satellite-streets-v11` | `mapboxSatelliteStreets` |
+    | Mapbox Satellite, "Labels" off | `satellite-v9`, imagery alone | `mapboxSatellite` |
+    | Mapbox Satellite, "Labels" on | `satellite-streets-v11` | `mapboxSatelliteStreets` |
+
+    Satellite is one choice with a check box, "Labels" under it in the map's menu and "Labels on
+    satellite" under the picker in Settings, enabled while Satellite is picked. The box is on at
+    first, since place names help to find a station, and `map/satelliteLabels` remembers it while
+    another style is picked. `map/basemap` still names the real style, and where that is one of the
+    two, it decides: a file from before the box keeps its map. `view::map_styles` is what the
+    pickers list, `view::BasemapChoice` the pick and its labels. All else, such as the token, the
+    attribution and the cache, goes by the real style.
 
     The versions are those MapLibre Native's own Mapbox configuration lists
     (`TileServerOptions::MapboxConfiguration`); newer ones have not been tried.
@@ -2396,14 +2405,14 @@ disagree. The radii and the tolerance are provisional until GH2 tries them on re
 hardware; G7b's tests click and hover overlapping markers with them. Tests
 cover overlapping markers, the stacking order, ties and types not shown.
 
-**The stations here** (decision 154, a trial): `view::stations_here(layers, station, place, scale)`
+**The stations here** (decision 161): `view::stations_here(layers, station, place, scale)`
 gives `station` and every shown station (one whose ring later layers cover too) of whose marker less
 than 4 px (`here_tolerance`) shows beside its own, or the other way round: `distance < 4 px +
 |radius − radius|`. That one can neither be seen nor be aimed at. It does not matter where on the
-marker the pointer is. `view::parting_box` says whether zooming in parts them, `view::fly_out` where
-the discs of the fly-out stand, and `view::at_one_place` which stations share a place on the ground:
-within 100 m, or a CO-OPS gauge and NDBC's record of it within 3 km. Why there are three rules of
-"the same place" is told once, in `mov/view/same_place.hpp`.
+marker the pointer is. `view::parting_box` says whether zooming in parts them, and
+`view::at_one_place` which stations share a place on the ground: within 100 m, or a CO-OPS gauge and
+NDBC's record of it within 3 km. Why there are three rules of "the same place" is told once, in
+`mov/view/same_place.hpp`.
 
 ### 5.4 Camera and zoom
 
@@ -2508,26 +2517,21 @@ every change, so the first frame has a view (and counts) without a pan.
   overlay before the popup closes, and asks `OpenPopups`: each `Popover`, `Menu` and `PickerField`
   list counts itself there while it shows (a tooltip does not). The area then passes
   `MapPointer::Press::ClosedPopup` to `tapAt`.
-- **Stations on top of each other** (decision 154, a trial that the owner has yet to decide).
+- **Stations on top of each other** (decision 161).
   - **Taps** (`MapPointer::tapAt`). A tap selects the topmost station. When the selected station is
     already one of those here (§5.3), and there are two or more, the tap shows them and the
     selection stays. With Shift it does so once one of them is compared. A tap whose press has just
     closed them does nothing more (`Press::ClosedStations`), and the second tap of a double click
     never opens them. A tap on a compared station's letter means that station and never shows them.
-    With "Open it on: First click" every tap where two or more are here shows them
-    and selects none.
   - **The label** of the selected station says how many others are here: "+2". It is then a button
     that shows them, a Tab stop after the map. The label goes left of the marker where Details or
     the window's edge would cut it. A station on the selected one has no label of its own on hover.
   - `app::StationsHere` holds the open stations. It closes when the map moves, the selection
-    changes, or other stations are drawn there. `StationsHereView.qml` shows it as `OverlapTrial`
-    says.
-  - **List** (`StationChoiceList.qml`): a popover under the label, at most 8 rows. A row selects its
-    station in place; with Shift it adds the station to the comparison or takes it out, and the list
-    stays open. The last row zooms in, where that parts the stations.
-  - **Fly-out** (`StationFlyOut.qml`): the same clicks on discs round the point, over the dimmed
-    map. Up to five have their names beside them, more are in rings and named one at a time. Arrows
-    go round. Where the discs do not fit, the list opens instead.
+    changes, or other stations are drawn there. `StationsHereView.qml` shows it.
+  - **The list** (`StationChoiceList.qml`): a popover under the label, or above it where there is more
+    room, of at most 8 rows; more scroll. A row selects its station in place; with Shift it adds the
+    station to the comparison or takes it out, and the list stays open. The last row zooms in, where
+    that parts the stations.
   - The selected station's own marker is drawn over the others here, by layers that repeat the
     catalogs' over the selection's source (`selected-…`).
 - **Sprites** (`mov/ui/map/sprite_file.hpp`: `render_glyph`, `store_sprite`; the QML element
@@ -2584,12 +2588,17 @@ every change, so the first frame has a view (and counts) without a pan.
     `Tokens.mapControlsWidth` (`controlHeight` + 2 × `space1` = 42 px) wide, and sits
     `space2` above the attribution. The picker's button is a folded map, "Map style", as
     Settings › Map calls the same choice; the layers glyph it had before reads as data layers, and
-    "Basemap" is a word of the trade. It is a `Menu` that opens to the button's left: "Follow the
-    theme", then
+    "Basemap" is a word of the trade. A zoom button is disabled at the map's zoom limit.
+  - **The style menu** (`MapStyleMenu.qml`) opens to the button's left: "Follow the theme", then
     `MapSettings.basemapNames`, with a separator before each service's (`serviceRows`), checking
-    `chosenIndex` (−1 follows the theme) and choosing through `chooseIndex`. It scrolls where the
-    window is too low for its rows. A zoom button is disabled at the map's
-    zoom limit.
+    `chosenIndex` (−1 follows the theme) and choosing through `chooseIndex`; under Satellite, its
+    "Labels" (§5.1). It scrolls where the window is too low for its rows.
+  - **It stays open on a pick (D162),** alone among the app's menus: the map changes behind it, the
+    check mark moves, and one can try one style after the other. A press outside it, Esc and its
+    button close it. With the keys, Enter and Space pick and the focus stays on the row; Down goes
+    from Satellite to "Labels", enabled by the pick, not by its tiles. Qt's `Menu` closes on any
+    `MenuItem` triggered, so the rows are none: radio buttons and a check box, drawn as the other
+    menus' rows are. Qt's arrow keys go through them, from the row that has the focus.
   - **Scale bar.** `view::scale_bar` (`scale_bar.hpp`) takes the ground distance across the
     bar's room (144 px) and the units. Below 1 km (1 mi) it reads in m (ft), not in
     fractions of a km, and it shows no bar below 1 m (1 ft). `app::MapScale` keeps the
@@ -3374,7 +3383,6 @@ OutCubic half of the plot would be there after a fifth of the time.
 |---|---|---|
 | Data panel | the card grows from the tab, 200; the page fades in over the last 120 and slides 8 px | page 60, card 120 |
 | Menus, field lists, popovers | fade 120; 8 px away from the opener and scale .96 → 1 about the corner next to it, 200 | fade 120 |
-| Stations fanned out on the map (decision 154, a trial) | the discs move out from their point, 200 | none |
 | Submenu | the same, from its row's side | fade 120 |
 | Dialogs | scrim 200; fade 120, scale .96 → 1 about the center, 200 | fade 120 |
 | Expanded chart | the same, about its top right, where the Expand button is | fade 120 |

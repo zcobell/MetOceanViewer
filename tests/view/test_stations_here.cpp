@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Zach Cobell
 
 // view::stations_here and view::parting_box (docs/gui-design.md section 5.3,
-// decision 154): which markers lie on a station's, against brute force over
+// decision 161): which markers lie on a station's, against brute force over
 // random stations and on the shipped catalogs, and whether zooming in parts
 // them.
 
@@ -280,8 +280,7 @@ TEST_CASE("stations_here on the shipped catalogs", "[view][here]") {
   CHECK(here("8760721", 16.0) == Ids{"8760721"});
   // Dauphin Island: the two share a place exactly, at any zoom.
   CHECK(here("8735180", 16.0) == Ids{"8735180", "DILA1"});
-  // Tampa in the opening view (style zoom 4.1), and what the fly-out's
-  // drawings show there.
+  // Tampa, New Orleans and Fort Morgan in the opening view (style zoom 4.1).
   CHECK(here("8726674", 4.1).size() == 36);
   CHECK(here("8761927", 4.1).size() == 13);
   CHECK(here("8734383", 4.1).size() == 5);

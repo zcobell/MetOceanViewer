@@ -10,7 +10,7 @@
 #include "mov/view/station_ref.hpp"
 
 /// Which stations stand at one place on the ground (docs/gui-design.md
-/// section 4.7, decision 154).
+/// section 4.7, decision 161).
 ///
 /// There are three rules of "the same place", each for a question of its own:
 ///

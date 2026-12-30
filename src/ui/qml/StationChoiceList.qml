@@ -9,7 +9,7 @@ import MetOceanViewer.Design
 import "chart"
 
 // A popover with a few stations to choose one of (docs/gui-design.md §5.5,
-// decision 154), one row each: its disc, its name, what it is, its letter if it
+// decision 161), one row each: its disc, its name, what it is, its letter if it
 // is compared, and a check if it is the selected one. Under them, where
 // `zoomText` says so, a row that zooms the map in.
 //
