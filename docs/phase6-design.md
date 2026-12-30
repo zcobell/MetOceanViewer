@@ -622,7 +622,19 @@ line, in both themes. The CLI's `hwm-stats` and the application give equal numbe
 - **Cost.** Of 20,000 marks: 8.7 ms to sort them into classes and write their features, on the pool,
   as the layer comes and after each edit of its classes; 0.19 ms to join the map's source on the GUI
   thread; under 3 µs for a pick (`tests/view/bench_view.cpp`, hidden; release preset, dev container,
-  Xeon E5-2696 v4). GUICOSTS
+  Xeon E5-2696 v4). In the window (`tests/ui/bench_map_layers.cpp`, hidden; Release, Xvfb, Mesa's
+  software renderer):
+
+  | | GUI-thread call | first frame's sync, which blocks the GUI thread | seen after |
+  |---|---|---|---|
+  | layer added | 30.9 ms | 83.7 ms | 123 ms |
+  | classes changed | 4.7 ms | 68.3 ms | 101 ms |
+  | hidden | 1.7 ms | 3.7 ms | 19 ms |
+  | shown again | 6.5 ms | 8.8 ms | 21 ms |
+
+  After a change of the classes, one interval between frames was 308 ms. Panning at zoom 11 with the
+  20,000 marks shown takes 30.7 ms per frame (median; 33.5 ms at the 95th percentile), and 12.3 ms
+  without them.
 
 ---
 
