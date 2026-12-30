@@ -200,15 +200,16 @@ ImportedRow import_row(io::LegacyRow row) {
 ImportedSeries imported_series(std::span<const core::SeriesMeta> schema,
                                const core::SeriesSettings& settings,
                                const ImportedLayer& layer, bool is_run) {
-  core::SeriesSettings::Fields fields = settings.fields();
-  if (not is_run) {
-    // No reader gives a shift beyond the times of a file.
-    fields.later = layer.shift;
-  }
   const auto with = [&](core::SeriesSettings::Fields made) {
     return core::SeriesSettings::make(schema, std::move(made));
   };
-  const core::SeriesSettings later = with(fields).value_or(settings);
+  core::SeriesSettings::Fields shifted = settings.fields();
+  if (not is_run) {
+    // No reader gives a shift beyond the times of a file.
+    shifted.later = layer.shift;
+  }
+  const core::SeriesSettings later =
+      with(std::move(shifted)).value_or(settings);
   const std::vector<core::SeriesMeta> stated =
       core::stated_schema(schema, settings);
   const core::Calibration all = layer.calibration.value_or(core::Calibration{});
@@ -224,6 +225,7 @@ ImportedSeries imported_series(std::span<const core::SeriesMeta> schema,
   if (stated.size() > 1) {
     return {.settings = later, .lost = LostCalibration{.left = left}};
   }
+  core::SeriesSettings::Fields fields = later.fields();
   fields.columns.front().scale = left.scale();
   fields.columns.front().shift = shift_by(left.offset(), stated.front());
   auto made = with(std::move(fields));
