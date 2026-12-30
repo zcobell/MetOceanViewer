@@ -267,8 +267,9 @@ TEST_CASE("someone on a release is never told of a beta",
   }
   SECTION("a stored one that a 304 confirms") {
     view::UpdateRecord record = stored(48h, true);
-    mov::test::must(record.latest).version =
-        mov::test::must(mov::core::parse_version("5.1.0-beta.1"));
+    record.latest = view::KnownRelease{
+        .version = mov::test::must(mov::core::parse_version("5.1.0-beta.1")),
+        .url = page};
     Rig rig{[](const HttpRequest&) { return status(304); },
             with_record(record)};
     CHECK(rig.check.status() == ReleaseCheck::Status::Current);

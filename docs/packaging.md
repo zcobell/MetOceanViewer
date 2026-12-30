@@ -530,7 +530,11 @@ its `x86_64` file. GitHub shows the digest on the release page, or run
   it was not deployed.
 - **DMG.** CPack DragNDrop with an `/Applications` link, the background
   `dmg-background.png` (made from its SVG) and the icon positions of
-  `dmg-setup.applescript`, which runs through Finder.
+  `dmg-setup.applescript`, which runs through Finder. The background has the
+  window's text: "Drag MetOceanViewer to Applications", and below the icons
+  "macOS blocks the first start. Open it once, then: System Settings › Privacy
+  & Security › Open Anyway". It is drawn as outlines; the SVG has the words as
+  titles and says how to change them.
 - **Checks and signing** (`packaging/macos/sign.sh`). Before CPack makes the
   image (`CPACK_PRE_BUILD_SCRIPTS`), the script fails on a Mach-O file in the
   bundle that needs a newer macOS than the deployment target (`minos` of
@@ -786,7 +790,8 @@ Values repeated across files; change them together.
 | Install layout | `cmake/Packaging.cmake` (`MOV_INSTALL_*`, `MOV_APP_PROJ_DATA_DIR`); repeated in the layout table above, `installer.iss` (`{app}\bin`, `plugins`, `qml`), `appimage.cmake` (`usr/plugins/geoservices`, `usr/qml/MapLibre/Location`, `usr/share/...`) and `smoke-test.sh` (`bin/metoceanviewer.exe`, `MetOceanViewer.app`) |
 | The forms of a pre-release | `cmake/Version.cmake`, `mov::core::parse_version`, `TAG` in `tools/release.py` |
 | Command-line tool name `metocean-data` | the target (`src/cli/CMakeLists.txt`), `TOOLS` in `src/ui/CMakeLists.txt`, the AppRun hook (`apprun-hooks/mov-runtime.sh.in`), `smoke-test.sh`, the symbol artifacts and signing root in `package.yml`, `docs/cli.md` |
-| DMG window geometry | `packaging/macos/dmg-setup.applescript` (window bounds, icon positions) and `dmg-background.svg` (660 x 400, arrow between the icons) |
+| DMG window geometry | `packaging/macos/dmg-setup.applescript` (window bounds, icon positions) and `dmg-background.svg` (660 x 400, arrow between the icons, text clear of them and their names) |
+| How macOS opens the application the first time | `packaging/first-start.md`, the same text in `README.md` (`tools/test_release.py` compares them), and the text in `dmg-background.svg` |
 | Bare Ubuntu 22.04 package list | `package.yml` (smoke test) and the list under [Linux](#linux) |
 | `lukka/get-cmake` pin | `ci.yml` and `package.yml` |
 | Qt license texts | `packaging/licenses/qt/` follows `QT_VERSION` (`tools/fetch_qt_licenses.py`) |

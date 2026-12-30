@@ -120,9 +120,9 @@ tools/dev/run.sh cmake --build --preset dev-qt --target all_qmllint   # QML type
 
 # Packages (docs/packaging.md; macOS/Windows not yet run). The AppImage builds in the Ubuntu
 # 22.04 image (glibc 2.35 floor); the DMG and the Windows installer natively (package-macos,
-# package-windows) or in CI (.github/workflows/package.yml: tags v*, manual runs, packaging
-# PRs, weekly; signing gated on secrets in the `release` environment). Each package preset
-# builds RelWithDebInfo, runs ctest without the gui and live labels, then cpack.
+# package-windows) or in CI (.github/workflows/package.yml: only tags v* and manual runs). The
+# packages are not signed. Each package preset builds RelWithDebInfo, runs ctest without the gui
+# and live labels, then cpack.
 MOV_DEV_IMAGE=appimage tools/dev/run.sh cmake --workflow --preset package-linux
 tools/dev/run.sh packaging/smoke-test.sh build/package-linux/packages/<name>.AppImage
 #   runs metoceanviewer --self-test and --self-test=render from the package

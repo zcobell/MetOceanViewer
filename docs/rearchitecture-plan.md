@@ -1300,6 +1300,14 @@ style A). The mockups are not in the repository.
      formats and their schemas, building, packaging, and adding a network, each shortened, beside the
      README. Every plan, design, research note and decision goes before the merge into `master`
      (`docs/release-plan.md` §7).
+169. **A file of the user's own that has nothing for the run's time does not hold the pair (decided
+     2026-12-30, owner; amends 134).** The nearest station of the user's own files is still taken
+     first. If its data lie outside the run's time, the next nearest candidate is tried, as with a
+     network's gauge. A partner that the user chose by hand stays, and the panel says why nothing
+     is drawn.
+170. **The disk image's window tells how to open the application the first time (decided 2026-12-30,
+     owner).** "macOS blocks the first start. Open it once, then: System Settings › Privacy &
+     Security › Open Anyway", as outlines in the background picture.
 
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 
