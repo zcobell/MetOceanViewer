@@ -30,6 +30,7 @@
 #include "model_fixtures.hpp"
 #include "mov/app/add_data.hpp"
 #include "mov/app/display_setting.hpp"
+#include "mov/app/import_words.hpp"
 #include "mov/app/legacy_files.hpp"
 #include "mov/app/netcdf_queue.hpp"
 #include "mov/app/notification_list_model.hpp"
@@ -536,4 +537,24 @@ TEST_CASE("looking for the files of a session stops when it is told to",
   // A folder of that name is no file.
   CHECK(app::look_in(rig.dir.path(), wanted, {}) ==
         std::vector<app::FileInFolder>{{}, {}});
+}
+
+TEST_CASE("a session's texts are shown as one line that is not too long",
+          "[app][session_import]") {
+  using mov::app::import_words::layer_name;
+  CHECK(layer_name("Gauge") == QStringLiteral("Gauge"));
+  CHECK(layer_name(" two\nlines ") == QStringLiteral("two lines"));
+  CHECK(layer_name(" \n ").isEmpty());
+  CHECK(layer_name(std::string(200, 'a')).size() == 200);
+  const QString cut = layer_name(std::string(64UZ * 1024UZ, 'a'));
+  CHECK(cut.size() == 200);
+  CHECK(cut.endsWith(u'…'));
+  // No half of a character outside the first plane.
+  std::string clefs;
+  for (int i = 0; i < 101; ++i) {
+    clefs += "\U0001D11E";
+  }
+  const QString whole = layer_name(clefs);
+  CHECK(whole.size() == 199);
+  CHECK(whole.at(197).isLowSurrogate());
 }

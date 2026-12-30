@@ -41,8 +41,21 @@ namespace mov::app::import_words {
 
 namespace {
 
+/// `text` as one line of at most `length` characters: a session's texts may be
+/// 64 KiB long, and hold anything.
+[[nodiscard]] QString one_line(const std::string& text, qsizetype length) {
+  const QString line = to_qstring(text).simplified();
+  if (line.size() <= length) {
+    return line;
+  }
+  const bool splits = line[length - 2].isHighSurrogate();
+  return line.first(length - (splits ? 2 : 1)) + u'…';
+}
+constexpr qsizetype a_name = 200;  // as the Rename dialog takes
+constexpr qsizetype a_path = 1000;
+
 [[nodiscard]] QString quoted(const std::string& text) {
-  return QStringLiteral("“%1”").arg(to_qstring(text));
+  return QStringLiteral("“%1”").arg(one_line(text, a_name));
 }
 
 /// How a row of the session is called.
@@ -196,6 +209,8 @@ Report report(const FoundSession& session) {
   return out;
 }
 
+QString layer_name(const std::string& name) { return one_line(name, a_name); }
+
 QString runs_moved() {
   return QStringLiteral(
       "MetOceanViewer 4 drew ADCIRC runs in your computer's time zone. Here "
@@ -224,7 +239,7 @@ QString no_station_file(const QString& file,
               ? QStringLiteral("%1: its station file is on another computer. "
                                "MetOceanViewer has not looked there: %2")
               : QStringLiteral("%1: its station file was not found: %2"))
-      .arg(file, to_qstring(station_file.stored));
+      .arg(file, one_line(station_file.stored, a_path));
 }
 
 QString lost(const QLocale& locale, const QString& file,
@@ -258,8 +273,8 @@ QString lost(const QLocale& locale, const QString& file,
 }
 
 QString not_here(const io::LegacyPath& file) {
-  const QString stored =
-      QStringLiteral("The session has it at %1").arg(to_qstring(file.stored));
+  const QString stored = QStringLiteral("The session has it at %1")
+                             .arg(one_line(file.stored, a_path));
   const auto* const network = std::get_if<io::NetworkFile>(&file.location);
   if (network == nullptr) {
     return stored;

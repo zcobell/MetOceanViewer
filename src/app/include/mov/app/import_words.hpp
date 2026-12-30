@@ -9,6 +9,7 @@
 #include <chrono>
 #include <optional>
 #include <span>
+#include <string>
 
 #include "mov/app/legacy_files.hpp"
 #include "mov/core/meta.hpp"
@@ -29,6 +30,10 @@ struct Report {
   QStringList notes;
 };
 [[nodiscard]] Report report(const FoundSession& session);
+
+/// The name of the layer that a session calls `name`: one line, no longer than
+/// the user could make it. Empty for a blank one.
+[[nodiscard]] QString layer_name(const std::string& name);
 
 /// The note that runs moved, for a session with a run that was not shifted.
 [[nodiscard]] QString runs_moved();

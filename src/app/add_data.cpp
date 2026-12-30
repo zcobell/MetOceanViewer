@@ -1243,7 +1243,8 @@ void AddData::commit_in_order() {
     }
     const view::ImportedLayer looks =
         file->listed ? file->listed->layer : view::ImportedLayer{};
-    QString name = looks.name.empty() ? file->name : to_qstring(looks.name);
+    const QString given = import_words::layer_name(looks.name);
+    QString name = given.isEmpty() ? file->name : given;
     QString message = file->message;
     const std::size_t warnings = file->warnings;
     // The file ends first: the layer's signals find it added.
