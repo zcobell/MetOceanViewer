@@ -5,11 +5,8 @@
 
 #include <QObject>
 #include <QStringList>
-#include <cstdint>
-#include <optional>
 
 #include "mov/app/mark_breaks.hpp"
-#include "mov/core/hwm.hpp"
 #include "mov/view/add_form.hpp"
 
 namespace mov::app {
@@ -17,9 +14,9 @@ namespace mov::app {
 class SelectedFile;
 class SettingsStore;
 
-/// What Add data's pane asks of a file of high-water marks
-/// (docs/phase6-design.md §2.1): view::MarksForm, for QML. The limits are kept
-/// as they are typed; the form has the classes they make.
+/// What Add data's pane asks of a file of high-water marks: view::MarksForm,
+/// for QML. The form is the file's, with the limits as they are typed; this
+/// shows it, and hands back what the user changes.
 ///
 /// Registered for QML by ui as the uncreatable type `MarksOptions`. GUI thread.
 /// Not final: QML's registration derives from it.
@@ -56,27 +53,15 @@ class MarksOptions : public QObject {
   void changed();
 
  private:
-  /// What the limits were filled for.
-  struct Shown {
-    std::uint64_t file;
-    core::MarkUnit unit;
-    friend bool operator==(const Shown&, const Shown&) = default;
-  };
-
   [[nodiscard]] const view::MarksForm* form() const;
-  /// The classes of new layers whose file is in `unit`.
-  [[nodiscard]] core::ErrorClasses of_new_layers(core::MarkUnit unit) const;
-  /// Fills the limits if the file or its unit is another. Text that cannot be
-  /// right is not kept for a file that the user leaves: it has the classes of
-  /// new layers when they come back.
-  void show_limits();
-  /// Gives the file the classes that the limits have.
-  void keep_classes();
+  /// Another file is selected, or its form changed.
+  void show();
+  /// The user changed the limits.
+  void keep_limits();
 
   SelectedFile& selected_;
   const SettingsStore& settings_;
   MarkBreaks limits_;
-  std::optional<Shown> shown_;
 };
 
 }  // namespace mov::app

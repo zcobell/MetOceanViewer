@@ -23,6 +23,7 @@
 #include "mov/io/adcirc_netcdf.hpp"
 #include "mov/io/cf_time.hpp"
 #include "mov/view/add_data.hpp"
+#include "mov/view/class_limits.hpp"
 #include "mov/view/run_answers.hpp"
 #include "mov/view/run_form.hpp"
 #include "mov/view/settings.hpp"
@@ -115,18 +116,21 @@ using RunRead = decltype(RunPlan::read);
 
 }  // namespace
 
+MarksForm marks_form(core::MarkUnit unit, const MarkClassDefaults& classes) {
+  return {.limits = limits_of(classes.for_unit(unit), unit)};
+}
+
 MarksForm marks_form(core::UnitSystem units, const MarkClassDefaults& classes) {
-  const core::MarkUnit unit = units == core::UnitSystem::english
-                                  ? core::MarkUnit::foot
-                                  : core::MarkUnit::meter;
-  return {.unit = unit, .classes = classes.for_unit(unit)};
+  return marks_form(units == core::UnitSystem::english ? core::MarkUnit::foot
+                                                       : core::MarkUnit::meter,
+                    classes);
 }
 
 FormState state_of(const AddForm& form) {
   return std::visit(
       core::Overloaded{[](const MarksForm& marks) {
-                         return marks.classes ? FormState::complete
-                                              : FormState::wrong;
+                         return classes_of(marks.limits) ? FormState::complete
+                                                         : FormState::wrong;
                        },
                        [](const RunForm& run) { return state_of_run(run); }},
       form);
@@ -176,8 +180,9 @@ std::optional<LayerPlan> plan_of(const AddForm& form) {
   }
   return std::visit(
       core::Overloaded{[](const MarksForm& marks) -> std::optional<LayerPlan> {
-                         return MarksPlan{.unit = marks.unit,
-                                          .classes = marks.classes.value()};
+                         return MarksPlan{
+                             .unit = marks.limits.unit,
+                             .classes = classes_of(marks.limits).value()};
                        },
                        [](const RunForm& run) { return plan_of_run(run); }},
       form);

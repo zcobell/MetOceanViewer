@@ -8,7 +8,6 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
-#include <cstdint>
 #include <optional>
 #include <ranges>
 #include <utility>
@@ -22,7 +21,6 @@
 #include "mov/core/hwm.hpp"
 #include "mov/core/units.hpp"
 #include "mov/view/add_form.hpp"
-#include "mov/view/class_limits.hpp"
 #include "mov/view/settings.hpp"
 
 namespace mov::app {
@@ -37,11 +35,9 @@ MarksOptions::MarksOptions(SelectedFile& selected,
                            const SettingsStore& settings, QObject* parent)
     : QObject{parent}, selected_{selected}, settings_{settings} {
   QObject::connect(&selected_, &SelectedFile::changed, this,
-                   &MarksOptions::show_limits);
-  QObject::connect(&selected_, &SelectedFile::changed, this,
-                   &MarksOptions::changed);
+                   &MarksOptions::show);
   QObject::connect(&limits_, &MarkBreaks::edited, this,
-                   &MarksOptions::keep_classes);
+                   &MarksOptions::keep_limits);
 }
 
 MarksOptions::~MarksOptions() = default;
@@ -51,36 +47,15 @@ const view::MarksForm* MarksOptions::form() const {
   return asked != nullptr ? std::get_if<view::MarksForm>(asked) : nullptr;
 }
 
-core::ErrorClasses MarksOptions::of_new_layers(core::MarkUnit unit) const {
-  return settings_.current().preferences.mark_classes.for_unit(unit);
-}
-
-void MarksOptions::show_limits() {
+void MarksOptions::show() {
   const view::MarksForm* const now = form();
-  const std::optional<std::uint64_t> file = selected_.key();
-  if (now == nullptr or not file) {
-    shown_.reset();
-    limits_.show(std::nullopt);
-    return;
-  }
-  const Shown wanted{.file = *file, .unit = now->unit};
-  if (shown_ == wanted) {
-    return;
-  }
-  shown_ = wanted;
-  const bool lacks_classes = not now->classes;
-  limits_.show(view::limits_of(now->classes.value_or(of_new_layers(now->unit)),
-                               now->unit));
-  if (lacks_classes) {
-    keep_classes();
-  }
+  limits_.show(now == nullptr ? std::nullopt : std::optional{now->limits});
+  Q_EMIT changed();
 }
 
-void MarksOptions::keep_classes() {
-  if (const view::MarksForm* const now = form()) {
-    view::MarksForm next = *now;
-    next.classes = limits_.classes();
-    selected_.change_form(next);
+void MarksOptions::keep_limits() {
+  if (const auto& limits = limits_.limits()) {
+    selected_.change_form(view::MarksForm{.limits = *limits});
   }
 }
 
@@ -92,10 +67,10 @@ QStringList MarksOptions::unitNames() {
 
 int MarksOptions::unitIndex() const {
   const view::MarksForm* const now = form();
-  return now == nullptr
-             ? 0
-             : static_cast<int>(std::ranges::find(mark_units, now->unit) -
-                                mark_units.begin());
+  return now == nullptr ? 0
+                        : static_cast<int>(
+                              std::ranges::find(mark_units, now->limits.unit) -
+                              mark_units.begin());
 }
 
 void MarksOptions::chooseUnit(int row) {
@@ -105,9 +80,9 @@ void MarksOptions::chooseUnit(int row) {
     return;
   }
   const core::MarkUnit unit = mark_units[static_cast<std::size_t>(row)];
-  if (unit != now->unit) {
+  if (unit != now->limits.unit) {
     selected_.change_form(
-        view::MarksForm{.unit = unit, .classes = of_new_layers(unit)});
+        view::marks_form(unit, settings_.current().preferences.mark_classes));
   }
 }
 

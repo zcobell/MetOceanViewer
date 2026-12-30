@@ -27,6 +27,7 @@
 #include "mov/io/projection.hpp"
 #include "mov/test/must.hpp"
 #include "mov/view/add_form.hpp"
+#include "mov/view/class_limits.hpp"
 #include "mov/view/run_answers.hpp"
 #include "mov/view/run_form.hpp"
 #include "mov/view/settings.hpp"
@@ -39,11 +40,11 @@ TEST_CASE("marks are asked for in the unit the user reads heights in",
           "[view][add_form]") {
   const view::MarkClassDefaults none;
   const view::MarksForm metric = marks_form(core::UnitSystem::metric, none);
-  CHECK(metric.unit == core::MarkUnit::meter);
-  CHECK(metric.classes == core::ErrorClasses::meters_default());
+  CHECK(metric.limits == view::limits_of(core::ErrorClasses::meters_default(),
+                                         core::MarkUnit::meter));
   const view::MarksForm english = marks_form(core::UnitSystem::english, none);
-  CHECK(english.unit == core::MarkUnit::foot);
-  CHECK(english.classes == core::ErrorClasses::feet_default());
+  CHECK(english.limits == view::limits_of(core::ErrorClasses::feet_default(),
+                                          core::MarkUnit::foot));
 }
 
 TEST_CASE("marks start with the user's classes for new layers in their unit",
@@ -51,22 +52,24 @@ TEST_CASE("marks start with the user's classes for new layers in their unit",
   view::MarkClassDefaults kept;
   // Another set than the metres' own, for files in metres only.
   kept.set(core::MarkUnit::meter, core::ErrorClasses::feet_default());
-  CHECK(marks_form(core::UnitSystem::metric, kept).classes ==
+  CHECK(view::classes_of(marks_form(core::UnitSystem::metric, kept).limits) ==
         core::ErrorClasses::feet_default());
   kept.set(core::MarkUnit::foot, core::ErrorClasses::meters_default());
-  CHECK(marks_form(core::UnitSystem::english, kept).classes ==
+  CHECK(view::classes_of(marks_form(core::UnitSystem::english, kept).limits) ==
         core::ErrorClasses::meters_default());
 }
 
-TEST_CASE("a form of marks is complete with its classes", "[view][add_form]") {
-  view::MarksForm form{.unit = core::MarkUnit::foot,
-                       .classes = core::ErrorClasses::feet_default()};
+TEST_CASE("a form of marks is complete unless a limit cannot be right",
+          "[view][add_form]") {
+  view::MarksForm form =
+      marks_form(core::MarkUnit::foot, view::MarkClassDefaults{});
   CHECK(view::state_of(form) == view::FormState::complete);
   CHECK(view::plan_of(form) ==
         view::LayerPlan{
             view::MarksPlan{.unit = core::MarkUnit::foot,
                             .classes = core::ErrorClasses::feet_default()}});
-  form.classes.reset();
+  form.limits.limits[2] =
+      view::TypedLimit{.text = "low", .number = std::nullopt};
   CHECK(view::state_of(form) == view::FormState::wrong);
   CHECK_FALSE(view::plan_of(form));
 }

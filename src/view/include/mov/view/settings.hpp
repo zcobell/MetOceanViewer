@@ -393,8 +393,7 @@ static_assert(tile_cache_presets_mib.front() >= TileCacheMiB::min and
 [[nodiscard]] std::vector<TileCacheMiB> tile_cache_menu(TileCacheMiB current);
 
 /// The classes that a new layer of high-water marks starts with, one set for
-/// each unit a file may be in ("Use for new layers",
-/// docs/phase6-design.md section 4.1).
+/// each unit a file may be in ("Use for new layers").
 struct MarkClassDefaults {
   /// None: core::ErrorClasses' own for that unit.
   std::optional<core::ErrorClasses> meters;

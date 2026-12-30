@@ -877,12 +877,27 @@ TEST_CASE("the classes of a layer of marks can be given with its file",
     CHECK(rig.add.readyCount() == 1);
     rig.add.add(0);
     CHECK(rig.files()[0].status == AddStatus::needs_options);
-    // What cannot be right is not kept when the user goes on to another.
+    CHECK(rig.status_text(0) == QStringLiteral("Check the options"));
+    // The other is not wrong, and what is typed stays with its file.
     selected.choose(1);
     CHECK(selected.complete());
-    selected.choose(0);
+    CHECK(limits.problemAt() == -1);
     CHECK(limits.classes() == kept);
-    CHECK(rig.add.readyCount() == 2);
+    selected.choose(0);
+    CHECK(limits.texts().back() == QStringLiteral("high"));
+    CHECK(limits.problemAt() == 6);
+    // Nor is one added with the rest.
+    rig.add.addAll();
+    rig.drive();
+    CHECK(rig.projects.count() == 1);
+    CHECK(rig.files()[0].status == AddStatus::needs_options);
+    CHECK(limits.texts().back() == QStringLiteral("high"));
+  }
+  SECTION("to go through the files changes none of them") {
+    const auto before = rig.files()[0].form;
+    selected.choose(1);
+    selected.choose(0);
+    CHECK(rig.files()[0].form == before);
   }
   SECTION("Reset enters the app's own") {
     limits.reset();

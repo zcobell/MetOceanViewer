@@ -64,8 +64,8 @@ ColumnLayout {
             maximumLength: 40
             inputMethodHints: Qt.ImhFormattedNumbersOnly
             invalid: limit.wrong
+            errorText: limit.wrong ? fields.limits.problem : ""
             Accessible.name: fields.nameOf(limit.index)
-            Accessible.description: limit.wrong ? fields.limits.problem : ""
             onTextEdited: fields.limits.type(limit.index, input.text)
             onAccepted: fields.accepted()
 

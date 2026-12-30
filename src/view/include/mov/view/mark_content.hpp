@@ -11,7 +11,7 @@
 #include "mov/core/hwm.hpp"
 #include "mov/view/project_summary.hpp"
 
-/// A layer of high-water marks (docs/phase6-design.md section 4.2).
+/// What a layer of high-water marks is made of.
 namespace mov::view {
 
 /// What a file of marks holds. Immutable, so that a layer shares it.

@@ -20,6 +20,7 @@
 #include "mov/io/adcirc_ascii.hpp"
 #include "mov/io/adcirc_netcdf.hpp"
 #include "mov/io/file_type.hpp"
+#include "mov/view/class_limits.hpp"
 #include "mov/view/run_form.hpp"
 #include "mov/view/settings.hpp"
 
@@ -31,16 +32,16 @@ namespace mov::view {
 
 // ---- What is asked ----
 
-/// Of a file of high-water marks: the unit of its heights, and the classes that
-/// its layer starts with.
+/// Of a file of high-water marks: the unit of its heights, and the limits of
+/// the classes that its layer starts with, in that unit and as they are typed.
 struct MarksForm {
-  core::MarkUnit unit;
-  /// None while what is typed for them cannot be right.
-  std::optional<core::ErrorClasses> classes;
+  ClassLimits limits;
   friend bool operator==(const MarksForm&, const MarksForm&) = default;
 };
-/// The form as it is first shown: the unit the user reads heights in, and the
-/// classes of new layers in it.
+/// The form for heights in `unit`: the classes of new layers in it.
+[[nodiscard]] MarksForm marks_form(core::MarkUnit unit,
+                                   const MarkClassDefaults& classes);
+/// The form as it is first shown: in the unit the user reads heights in.
 [[nodiscard]] MarksForm marks_form(core::UnitSystem units,
                                    const MarkClassDefaults& classes);
 
