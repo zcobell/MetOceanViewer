@@ -75,6 +75,7 @@
 #include "mov/view/add_form.hpp"
 #include "mov/view/layer_color.hpp"
 #include "mov/view/layer_id.hpp"
+#include "mov/view/line_style.hpp"
 #include "mov/view/mark_content.hpp"
 #include "mov/view/palette.hpp"
 #include "mov/view/run_form.hpp"
@@ -179,7 +180,7 @@ static_assert(std::ranges::all_of(view::file_kind_table,
       .and_then([&](const core::SeriesSettings& settings) {
         return StationLayer::make(std::move(data), role,
                                   view::next_palette_slot({}),
-                                  settings.fields());
+                                  view::LineStyle::solid, settings.fields());
       })
       .transform(
           [](StationLayer layer) { return BuiltLayer{std::move(layer)}; })
