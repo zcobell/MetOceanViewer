@@ -105,7 +105,7 @@ void PairFetch::ask(std::optional<PairQuestion> question) {
     drop_on_pool(std::exchange(state_, NotAsked{}));
   }
   if (question_) {
-    begin();
+    begin(*question_);
   } else {
     Q_EMIT changed();
   }
@@ -115,7 +115,8 @@ void PairFetch::refresh() {
   if (not question_ or fetch_.loading()) {
     return;
   }
-  fetch(std::holds_alternative<PairHere>(state_) ? part_ : Part::first,
+  fetch(*question_,
+        std::holds_alternative<PairHere>(state_) ? part_ : Part::first,
         providers::CacheUse::renew);
 }
 
@@ -131,15 +132,16 @@ std::optional<FetchProgress> PairFetch::progress() const {
   return newer != nullptr ? std::optional{*newer} : std::nullopt;
 }
 
-std::optional<view::RequestState> PairFetch::request_for(Part part) const {
+std::optional<view::RequestState> PairFetch::request_for(
+    const PairQuestion& question, Part part) const {
   const std::optional<view::MemberChoice> choice =
-      part == Part::first ? std::optional{question_->choice.first}
-                          : question_->choice.if_none;
-  return choice.transform([this](const view::MemberChoice& asked) {
+      part == Part::first ? std::optional{question.choice.first}
+                          : question.choice.if_none;
+  return choice.transform([this, &question](const view::MemberChoice& asked) {
     const view::StationChoice station = view::station_choice(asked);
     const view::UsgsAnswer* const site = saved_->series_for(asked);
     return view::RequestState{
-        .range = core::Between{.range = question_->range},
+        .range = core::Between{.range = question.range},
         .station = site != nullptr
                        ? with_series(station, core::StationId{site->station},
                                      site->site, clock_->now())
@@ -147,31 +149,33 @@ std::optional<view::RequestState> PairFetch::request_for(Part part) const {
   });
 }
 
-void PairFetch::begin() {
+void PairFetch::begin(const PairQuestion& question) {
   // Both, before the network: a session that has the second had asked for the
   // first.
-  if (not give_saved(Part::first) and not give_saved(Part::if_none)) {
-    fetch(Part::first, providers::CacheUse::read);
+  if (not give_saved(question, Part::first) and
+      not give_saved(question, Part::if_none)) {
+    fetch(question, Part::first, providers::CacheUse::read);
   }
 }
 
-bool PairFetch::give_saved(Part part) {
-  const std::optional<view::RequestState> request = request_for(part);
+bool PairFetch::give_saved(const PairQuestion& question, Part part) {
+  const std::optional<view::RequestState> request = request_for(question, part);
   const auto asked = request.and_then(&view::question_of);
   SharedAnswer answer = asked ? saved_->find(*asked) : nullptr;
-  if (answer == nullptr or not has_series(answer, question_->wanted)) {
+  if (answer == nullptr or not has_series(answer, question.wanted)) {
     return false;
   }
   part_ = part;
   request_ = *request;
-  set(PairHere{.arrival = saved_arrival(
-                   std::move(answer), view::station_of(question_->choice.first),
-                   *request)});
+  set(PairHere{.arrival = saved_arrival(std::move(answer),
+                                        view::station_of(question.choice.first),
+                                        *request)});
   return true;
 }
 
-void PairFetch::fetch(Part part, providers::CacheUse cache) {
-  const std::optional<view::RequestState> request = request_for(part);
+void PairFetch::fetch(const PairQuestion& question, Part part,
+                      providers::CacheUse cache) {
+  const std::optional<view::RequestState> request = request_for(question, part);
   if (not request) {
     set(HasNone{});
     return;
@@ -193,12 +197,16 @@ void PairFetch::on_progress(const FetchProgress& progress) {
 }
 
 void PairFetch::on_outcome(const FetchOutcome& outcome) {
+  if (not question_) {
+    return;
+  }
+  const PairQuestion& question = *question_;
   std::visit(
       core::Overloaded{
-          [this](const Fetched& fetched) { on_fetched(fetched); },
-          [this](const Failed& failed) {
+          [&](const Fetched& fetched) { on_fetched(question, fetched); },
+          [&](const Failed& failed) {
             if (std::holds_alternative<fetch::NoData>(failed.failure.error)) {
-              on_nothing();
+              on_nothing(question);
             } else {
               end_without_data(failed);
             }
@@ -209,35 +217,37 @@ void PairFetch::on_outcome(const FetchOutcome& outcome) {
       outcome);
 }
 
-void PairFetch::on_fetched(const Fetched& fetched) {
+void PairFetch::on_fetched(const PairQuestion& question,
+                           const Fetched& fetched) {
   if (const auto asked = view::question_of(request_)) {
-    saved_->newer_came(*asked, question_->range);
+    saved_->newer_came(*asked, question.range);
   }
-  if (not has_series(fetched.shared(), question_->wanted)) {
-    on_nothing();
+  if (not has_series(fetched.shared(), question.wanted)) {
+    on_nothing(question);
     return;
   }
   set(PairHere{.arrival = {.raw = fetched.shared(),
-                           .station = view::station_of(question_->choice.first),
+                           .station = view::station_of(question.choice.first),
                            .asked = request_.range,
                            .request = request_,
-                           .requested = question_->range,
+                           .requested = question.range,
                            .fetched = fetched.arrived()}});
 }
 
 PairHere* PairFetch::here_already() {
   auto* const here = std::get_if<PairHere>(&state_);
-  return here != nullptr and here->arrival.requested == question_->range
+  return here != nullptr and question_ and
+                 here->arrival.requested == question_->range
              ? here
              : nullptr;
 }
 
-void PairFetch::on_nothing() {
+void PairFetch::on_nothing(const PairQuestion& question) {
   if (here_already() != nullptr) {
     end_without_data(
         Failed{.failure = {.error = fetch::NoData{}, .unit = std::nullopt}});
   } else if (part_ == Part::first) {
-    fetch(Part::if_none, cache_);
+    fetch(question, Part::if_none, cache_);
   } else {
     set(HasNone{});
   }

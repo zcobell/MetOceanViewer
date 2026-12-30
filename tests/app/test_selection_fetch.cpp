@@ -253,7 +253,10 @@ struct Rig {
   mov::app::SavedAnswers saved;
   mov::app::ProjectLayerListModel projects;
   mov::app::RunPairs pairs{projects, layers};
-  mov::app::Query query{selection, layers, pairs, saved, time, display};
+  mov::app::Query query{selection,
+                        {.layers = layers, .pairs = pairs, .saved = saved},
+                        time,
+                        display};
   std::unique_ptr<SelectionFetch> fetch = std::make_unique<SelectionFetch>(
       mov::app::SelectionFetchSources{
           .selection = selection, .query = query, .saved = saved},

@@ -65,12 +65,14 @@ struct NotRefreshed {
   std::variant<Unlisted, NotOffered, Failed, Stalled> why;
 };
 
-/// What Details shows: the station, what is asked of it, and the units and
-/// zone. Each must outlive what holds this.
+/// What Details shows: the station, what is asked of it, the units and zone,
+/// and what stands beside it. Each must outlive what holds this.
 struct DetailsSubject {
   const Selection& selection;
   const Query& query;
   const DisplaySetting& display;
+  /// Details' alone: it compares what that tells it.
+  ModelComparison& comparison;
 };
 
 /// The Details panel (docs/gui-design.md §4.7): the selected
@@ -234,11 +236,9 @@ class Details : public QObject {
   /// How often fetchAge is worded again while Ready.
   static constexpr std::chrono::seconds age_refresh{30};
 
-  /// Every argument must outlive the object. `comparison` is this object's
-  /// alone: it shows what this one tells it. `chart_timers` are the chart's
+  /// Every argument must outlive the object. `chart_timers` are the chart's
   /// (Chart), `timers` all the others.
-  Details(DetailsSubject subject, SelectionFetch& fetch,
-          ModelComparison& comparison, StationSources sources,
+  Details(DetailsSubject subject, SelectionFetch& fetch, StationSources sources,
           const Clock& clock, TimerSource& timers, TimerSource& chart_timers);
   Details(const Details&) = delete;
   Details& operator=(const Details&) = delete;
@@ -383,8 +383,8 @@ class Details : public QObject {
   void recompose();
   /// The series of `ready` that its runs' comparison is of, in its own color;
   /// nullopt for any station but a run's.
-  [[nodiscard]] std::optional<view::SeriesColor> compared_color(
-      const Ready& ready) const;
+  [[nodiscard]] static std::optional<view::SeriesColor> compared_color(
+      const Ready& ready);
   /// What its tiles have in place of that color: its layer's.
   [[nodiscard]] std::optional<Recolored> recolored(const Ready& ready) const;
   /// The last Ready and how the user left its chart, the lines beside it

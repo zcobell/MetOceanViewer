@@ -199,8 +199,7 @@ QString fetching_gauge_words(const QString& gauge, const QString& provider) {
 
 QString no_gauge_near_words(core::Length tolerance) {
   return QStringLiteral("No gauge within %1 m to compare with.")
-      .arg(
-          QLocale{}.toString(tolerance.as(core::LengthUnit::meter), 'f', 0));
+      .arg(QLocale{}.toString(tolerance.as(core::LengthUnit::meter), 'f', 0));
 }
 
 QString gauge_without_words(const QString& gauge) {

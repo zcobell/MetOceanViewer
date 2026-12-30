@@ -188,19 +188,21 @@ void ModelComparison::update() {
 }
 
 void ModelComparison::work_out() {
-  const auto* const own =
-      subject_ ? std::get_if<view::ProjectStationRef>(&subject_->station)
-               : nullptr;
-  pairing_ = own != nullptr
-                 ? view::pairing_of(pairs_->inputs(), *own, subject_->quantity)
-                 : std::nullopt;
+  pairing_ = subject_.and_then([this](const ComparisonSubject& subject) {
+    const auto* const own =
+        std::get_if<view::ProjectStationRef>(&subject.station);
+    return own != nullptr
+               ? view::pairing_of(pairs_->inputs(), *own, subject.quantity)
+               : std::nullopt;
+  });
   ask_gauge();
   take(wanted());
 }
 
 const view::ProjectStationRef* ModelComparison::paired_run() const {
-  return pairing_ ? std::get_if<view::ProjectStationRef>(&subject_->station)
-                  : nullptr;
+  return pairing_ and subject_
+             ? std::get_if<view::ProjectStationRef>(&subject_->station)
+             : nullptr;
 }
 
 void ModelComparison::ask_gauge() {
@@ -258,20 +260,20 @@ std::optional<ModelComparison::Beside> ModelComparison::of_gauge() const {
                                   .column = buoy != nullptr ? buoy->column
                                                             : std::nullopt}},
                 .asked = view::as_member(choice).transform(
-          [](const view::MemberChoice& asked) {
-            return view::saved_choice(asked);
-          }),
+                    [](const view::MemberChoice& asked) {
+                      return view::saved_choice(asked);
+                    }),
                 .series = nullptr};
 }
 
 std::vector<ModelComparison::Beside> ModelComparison::runs_beside(
-    const view::StationRef& observed) const {
+    const view::StationRef& observed, const core::QuantityId& quantity) const {
   // The shown run is on the chart already.
   const view::ProjectStationRef* const own = paired_run();
   const std::optional<view::LayerId> shown =
       own != nullptr ? std::optional{own->layer} : std::nullopt;
   const std::vector<view::RunBeside> runs =
-      view::runs_beside(pairs_->inputs(), observed, subject_->quantity);
+      view::runs_beside(pairs_->inputs(), observed, quantity);
   return core::filter_map(
       runs | std::views::filter([&shown](const view::RunBeside& run) {
         return run.layer != shown;
@@ -287,7 +289,7 @@ std::vector<ModelComparison::Beside> ModelComparison::wanted() const {
     return {};
   }
   if (not pairing_) {
-    return runs_beside(subject_->station);
+    return runs_beside(subject_->station, subject_->quantity);
   }
   const auto* const paired = std::get_if<view::Paired>(&*pairing_);
   if (paired == nullptr) {
@@ -297,7 +299,7 @@ std::vector<ModelComparison::Beside> ModelComparison::wanted() const {
       std::get_if<view::ProjectStationRef>(&paired->station);
   const std::optional<Beside> gauge =
       in_file != nullptr ? of_layer(*in_file, std::nullopt) : of_gauge();
-  std::vector<Beside> beside = runs_beside(paired->station);
+  std::vector<Beside> beside = runs_beside(paired->station, subject_->quantity);
   if (gauge) {
     beside.insert(beside.begin(), *gauge);
   }
@@ -422,7 +424,8 @@ std::vector<ChartSeries> ModelComparison::lines() const {
 // ---- The gauge's fetch ------------------------------------------------------
 
 std::optional<view::StationRef> ModelComparison::found_without() const {
-  if (not pairing_ or not std::holds_alternative<view::NoneNear>(*pairing_) or
+  if (not subject_ or not pairing_ or
+      not std::holds_alternative<view::NoneNear>(*pairing_) or
       pairs_->inputs().without.empty()) {
     return std::nullopt;
   }

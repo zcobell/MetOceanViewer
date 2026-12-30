@@ -14,6 +14,7 @@
 #include "chart_test_support.hpp"
 #include "mov/app/chart_content.hpp"
 #include "mov/app/zone_offsets.hpp"
+#include "mov/test/must.hpp"
 #include "mov/view/layer_color.hpp"
 #include "mov/view/palette.hpp"
 #include "mov/view/zone_offsets.hpp"
@@ -58,7 +59,7 @@ TEST_CASE("a run's line under another name is the same series",
   CHECK_FALSE(app::same_series(line, renamed));
 
   app::ChartSeries run = line;
-  run.color = view::LayerColor{*view::PaletteSlot::make(0)};
+  run.color = view::LayerColor{mov::test::must(view::PaletteSlot::make(0))};
   app::ChartSeries renamed_run = run;
   renamed_run.label = renamed.label;
   CHECK(app::same_series(run, renamed_run));
@@ -77,8 +78,9 @@ TEST_CASE("lines that look alike need not be drawn again",
   };
   CHECK(with([](app::ChartSeries&) {}));
   CHECK_FALSE(with([](app::ChartSeries& s) { s.label += u'x'; }));
-  CHECK_FALSE(with(
-      [](app::ChartSeries& s) { s.color = view::LayerColor{*view::PaletteSlot::make(1)}; }));
+  CHECK_FALSE(with([](app::ChartSeries& s) {
+    s.color = view::LayerColor{*view::PaletteSlot::make(1)};
+  }));
   CHECK_FALSE(with([](app::ChartSeries& s) {
     s.series = chart_series({.count = 4}, station("8729840")).series;
   }));

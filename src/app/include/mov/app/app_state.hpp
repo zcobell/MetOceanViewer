@@ -253,6 +253,14 @@ class AppState : public QObject {
             .answers = &saved_answers_};
   }
 
+  /// What a run is compared by.
+  [[nodiscard]] ModelComparison::Sources compared() noexcept {
+    return {.pairs = run_pairs_,
+            .layers = project_layers_,
+            .query = query_,
+            .saved = saved_answers_};
+  }
+
   /// The connections between the parts, once all stand.
   void connect_parts(const AppStateServices& services);
 

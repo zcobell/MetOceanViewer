@@ -84,14 +84,13 @@ void warn_no_such_row(const char* what) {
 
 }  // namespace
 
-Query::Query(const Selection& selection, const StationLayers& layers,
-             const RunPairs& pairs, const SavedAnswers& saved,
-             const Clock& clock, const DisplaySetting& display, QObject* parent)
+Query::Query(const Selection& selection, Sources sources, const Clock& clock,
+             const DisplaySetting& display, QObject* parent)
     : RangeField{clock, display, parent},
       selection_{&selection},
-      layers_{&layers},
-      pairs_{&pairs},
-      saved_{&saved} {
+      layers_{&sources.layers},
+      pairs_{&sources.pairs},
+      saved_{&sources.saved} {
   on_selection_changed();
   QObject::connect(selection_, &Selection::changed, this,
                    &Query::on_selection_changed);
@@ -148,12 +147,12 @@ view::StationChoice Query::beside_run(view::StationChoice start) const {
   }
   const auto range = core::range_at(request_.range, clock().now());
   const auto datum =
-      range ? view::datum_beside(
-                  pairs_->inputs(),
-                  view::CatalogRef<core::provider::Coops>{.id =
-                                                              coops->station()},
-                  *range)
-            : std::nullopt;
+      range
+          ? view::datum_beside(
+                pairs_->inputs(),
+                view::CatalogRef<core::provider::Coops>{.id = coops->station()},
+                *range)
+          : std::nullopt;
   if (not datum) {
     return start;
   }

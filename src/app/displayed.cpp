@@ -319,7 +319,7 @@ std::vector<SeriesInput> all_inputs(const RawSeries& raw) {
 
 bool has_series(const AnswerSource& answer, const core::QuantityId& quantity) {
   const auto is_it = [&quantity](const core::TimeSeries& series) {
-    return series.meta().quantity() == quantity and series.size() > 0;
+    return series.meta().quantity() == quantity and not series.empty();
   };
   return std::visit(
       core::Overloaded{

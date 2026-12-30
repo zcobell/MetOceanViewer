@@ -86,7 +86,7 @@ core::StationKey apart_from(std::span<const ExportStation> taken,
     // Of texts of a file, and not empty.
     return core::StationKey::make(std::move(text)).value();
   };
-  const core::StationKey of_layer =
+  core::StationKey of_layer =
       layer.empty() ? id : key(std::format("{}_{}", id.view(), layer.view()));
   if (is_free(of_layer)) {
     return of_layer;

@@ -140,7 +140,10 @@ struct Rig {
       : time{now},
         settings{settings_with(choice)},
         display{settings, zones, time},
-        query{selection, layers, pairs, saved, time, display} {}
+        query{selection,
+              {.layers = layers, .pairs = pairs, .saved = saved},
+              time,
+              display} {}
 
   mov::test::ManualTime time;
   mov::test::FakeZones zones{known_zones()};

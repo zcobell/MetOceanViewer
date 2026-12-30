@@ -133,7 +133,10 @@ struct Rig {
   mov::app::DisplaySetting display{settings, zones, time};
   mov::app::SavedAnswers saved;
   mov::app::RunPairs pairs{projects, layers};
-  mov::app::Query query{selection, layers, pairs, saved, time, display};
+  mov::app::Query query{selection,
+                        {.layers = layers, .pairs = pairs, .saved = saved},
+                        time,
+                        display};
   mov::app::SelectionFetch fetch{
       {.selection = selection, .query = query, .saved = saved},
       providers.refs(),
@@ -144,9 +147,11 @@ struct Rig {
       providers.refs(),
       time,
       time};
-  Details details{{.selection = selection, .query = query, .display = display},
+  Details details{{.selection = selection,
+                   .query = query,
+                   .display = display,
+                   .comparison = comparison},
                   fetch,
-                  comparison,
                   {.catalogs = layers, .projects = projects},
                   time,
                   time,

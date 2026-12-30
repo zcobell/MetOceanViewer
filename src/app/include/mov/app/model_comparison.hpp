@@ -160,7 +160,7 @@ class ModelComparison : public QObject {
   /// What is to stand beside the shown station, without its series.
   [[nodiscard]] std::vector<Beside> wanted() const;
   [[nodiscard]] std::vector<Beside> runs_beside(
-      const view::StationRef& observed) const;
+      const view::StationRef& observed, const core::QuantityId& quantity) const;
   [[nodiscard]] std::optional<Beside> of_layer(
       const view::ProjectStationRef& station,
       std::optional<view::LayerId> run) const;

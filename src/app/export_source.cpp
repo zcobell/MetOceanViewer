@@ -214,8 +214,8 @@ std::expected<view::StationSnapshot, NoSnapshot> station_snapshot(
           [stations](const auto& charted) {
             const auto& [s, shown] = charted;
             return export_station(stations, s.owner)
-                .transform([&](view::ExportStation station) {
-                  return view::ChartedSeries{.station = std::move(station),
+                .transform([&](const view::ExportStation& station) {
+                  return view::ChartedSeries{.station = station,
                                              .series = s.series,
                                              .shown = bool{shown}};
                 });

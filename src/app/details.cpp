@@ -85,14 +85,13 @@ namespace {
 }  // namespace
 
 Details::Details(DetailsSubject subject, SelectionFetch& fetch,
-                 ModelComparison& comparison, StationSources sources,
-                 const Clock& clock, TimerSource& timers,
-                 TimerSource& chart_timers)
+                 StationSources sources, const Clock& clock,
+                 TimerSource& timers, TimerSource& chart_timers)
     : selection_{&subject.selection},
       query_{&subject.query},
       display_{&subject.display},
       fetch_{&fetch},
-      comparison_{&comparison},
+      comparison_{&subject.comparison},
       sources_{sources},
       clock_{&clock},
       chart_{clock, chart_timers},
@@ -312,13 +311,13 @@ void Details::on_lines_changed() {
   if (comparing_) {
     return;
   }
-  if (not held_) {
+  std::optional<Ready> ready = std::exchange(held_, std::nullopt);
+  if (not ready) {
     recompose();
     return;
   }
-  Ready ready = *std::exchange(held_, std::nullopt);
-  if (is_current(ready.arrival, ready.inputs)) {
-    install(std::move(ready));
+  if (is_current(ready->arrival, ready->inputs)) {
+    install(*std::move(ready));
     return;
   }
   const DerivedSeries landed{.of = {.source = source_of(ready.arrival),
@@ -538,8 +537,7 @@ void Details::install(Ready ready) {
   Q_EMIT fetchAgeChanged();
 }
 
-std::optional<view::SeriesColor> Details::compared_color(
-    const Ready& ready) const {
+std::optional<view::SeriesColor> Details::compared_color(const Ready& ready) {
   const auto* const project = std::get_if<ProjectArrival>(&ready.arrival);
   const std::optional<ComparisonSubject> subject =
       project != nullptr and is_of_run(*project)

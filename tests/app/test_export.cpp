@@ -121,7 +121,7 @@ class DeafRead {
             [started = started_, released = released_](
                 const io::ReadContext&) -> std::expected<bool, io::Error> {
               *started = true;
-              while (not*released) {
+              while (not *released) {
                 std::this_thread::yield();
               }
               return true;

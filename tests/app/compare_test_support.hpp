@@ -108,7 +108,10 @@ struct CompareRig {
   mov::app::ProjectLayerListModel projects;
   mov::app::SavedAnswers saved;
   mov::app::RunPairs pairs{projects, layers};
-  mov::app::Query query{selection, layers, pairs, saved, time, display};
+  mov::app::Query query{selection,
+                        {.layers = layers, .pairs = pairs, .saved = saved},
+                        time,
+                        display};
   mov::app::CompareSet set{
       query, {.catalogs = layers, .projects = projects, .answers = &saved}};
 };

@@ -98,8 +98,7 @@ TEST_CASE("the series of a run are not measured, and take colors in turn",
           "[view][series_display]") {
   const auto level =
       at_mllw(series(core::Quantity::water_level, {0.5, 1.25, 0.75}));
-  const auto waves =
-      series(core::Quantity::wave_height, {1.0, 2.0, 3.0});
+  const auto waves = series(core::Quantity::wave_height, {1.0, 2.0, 3.0});
   const view::DisplayedSeries shown =
       view::display_series({{.series = level, .role = InputRole::model},
                             {.series = waves, .role = InputRole::model}},

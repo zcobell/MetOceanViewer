@@ -74,7 +74,10 @@ struct PointerRig {
   mov::app::DisplaySetting display{settings, zones, time};
   mov::app::SavedAnswers saved;
   mov::app::RunPairs pairs{projects, layers};
-  mov::app::Query query{selection, layers, pairs, saved, time, display};
+  mov::app::Query query{selection,
+                        {.layers = layers, .pairs = pairs, .saved = saved},
+                        time,
+                        display};
   mov::app::CompareSet compared{
       query, {.catalogs = layers, .projects = projects, .answers = &saved}};
   mov::app::StationsHere here{

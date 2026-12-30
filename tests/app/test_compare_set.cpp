@@ -584,7 +584,11 @@ TEST_CASE("a station added before the query has heard that it is selected",
                    [&] { on_selected(); });
   const mov::app::SavedAnswers saved;
   const mov::app::RunPairs pairs{projects, layers};
-  const mov::app::Query query{selection, layers, pairs, saved, time, display};
+  const mov::app::Query query{
+      selection,
+      {.layers = layers, .pairs = pairs, .saved = saved},
+      time,
+      display};
   CompareSet set{query, {.catalogs = layers, .projects = projects}};
 
   selection.select(pensacola());

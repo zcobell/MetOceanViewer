@@ -1366,7 +1366,7 @@ TEST_CASE("Screenshots of a run beside its gauge",
       mov::test::ui::gauge_time};
   mov::app::AppState& state = rig.state();
   mov::app::ProjectLayerListModel& projects = *state.projectLayers();
-  const mov::app::Details& details = *state.details();
+  mov::app::Details& details = *state.details();
   const auto add_run = [&projects](auto table, const char* name) {
     const mov::view::LayerId layer = mov::test::app::add_table(
         projects, std::move(table), QString::fromLatin1(name));

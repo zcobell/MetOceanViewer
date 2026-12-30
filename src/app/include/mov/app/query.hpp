@@ -90,11 +90,17 @@ class Query : public RangeField {
   Q_PROPERTY(QString goneNote READ goneNote NOTIFY choiceChanged FINAL)
 
  public:
-  /// Each reference must outlive the object. `pairs` tell which run a gauge
-  /// stands beside; `saved` are the open session's answers; `display` gives the
-  /// zone of the range's texts and days.
-  Query(const Selection& selection, const StationLayers& layers,
-        const RunPairs& pairs, const SavedAnswers& saved, const Clock& clock,
+  /// Where a station's first choice comes from. Each must outlive the object.
+  struct Sources {
+    const StationLayers& layers;
+    /// Which run a gauge stands beside.
+    const RunPairs& pairs;
+    /// The open session's answers.
+    const SavedAnswers& saved;
+  };
+  /// Each reference must outlive the object. `display` gives the zone of the
+  /// range's texts and days.
+  Query(const Selection& selection, Sources sources, const Clock& clock,
         const DisplaySetting& display, QObject* parent = nullptr);
   Query(const Query&) = delete;
   Query& operator=(const Query&) = delete;

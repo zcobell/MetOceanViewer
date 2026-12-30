@@ -96,20 +96,24 @@ class PairFetch : public QObject {
   /// Which part of ObservedChoice is asked for.
   enum class Part : std::uint8_t { first, if_none };
 
-  /// The request for `part` of the question; nullopt where it has none.
-  [[nodiscard]] std::optional<view::RequestState> request_for(Part part) const;
-  void begin();
+  // These take the question asked, question_ itself. None reads it after set(),
+  // whose slots can ask another.
+  /// The request for `part`; nullopt where the question has none.
+  [[nodiscard]] std::optional<view::RequestState> request_for(
+      const PairQuestion& question, Part part) const;
+  void begin(const PairQuestion& question);
   /// The session's answer for `part`, shown; false without one.
-  [[nodiscard]] bool give_saved(Part part);
-  void fetch(Part part, providers::CacheUse cache);
+  [[nodiscard]] bool give_saved(const PairQuestion& question, Part part);
+  void fetch(const PairQuestion& question, Part part,
+             providers::CacheUse cache);
   void on_progress(const FetchProgress& progress);
   void on_outcome(const FetchOutcome& outcome);
-  void on_fetched(const Fetched& fetched);
+  void on_fetched(const PairQuestion& question, const Fetched& fetched);
   /// The series shown where they are of the time that is asked for; null while
   /// they only stand in until those come.
   [[nodiscard]] PairHere* here_already();
   /// The gauge has nothing of the part asked for.
-  void on_nothing();
+  void on_nothing(const PairQuestion& question);
   void end_without_data(Unanswered why);
   void set(PairState state);
   [[nodiscard]] view::EditedRequest adopt(
