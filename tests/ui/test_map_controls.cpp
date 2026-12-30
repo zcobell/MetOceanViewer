@@ -186,9 +186,11 @@ TEST_CASE("The style menu lists the theme's and every style, Labels under its",
   // A first run follows the theme.
   CHECK(checked(*style_row(rig, "Follow the theme")));
   CHECK_FALSE(checked(*style_row(rig, "Color")));
-  CHECK(rig.harness.accessibility_tree().contains(
+  const QString tree = rig.harness.accessibility_tree();
+  INFO(tree.toStdString());
+  CHECK(tree.contains(
       QStringLiteral("RadioButton \"Mapbox Satellite\"\n"
-                     "    CheckBox \"Satellite labels\" disabled checked\n")));
+                     "    CheckBox \"Satellite labels\" checked disabled\n")));
 }
 
 TEST_CASE("The picker's button says what it opens, as Settings does",
@@ -304,7 +306,8 @@ TEST_CASE("Satellite and its labels, in one opening with the keys",
   }
   rig.harness.press_key(Qt::Key_Down);
   REQUIRE(labels->hasActiveFocus());
-  CHECK(focus_ring_shown(*labels));
+  // Around its box, not its row.
+  CHECK(item_in(*part(*labels, "indicator"), "focusRing")->isVisible());
   for (const ActivationKey& key : activation_keys) {
     INFO("key " << key.name);
     const bool on = settings.satelliteLabels();
@@ -318,6 +321,13 @@ TEST_CASE("Satellite and its labels, in one opening with the keys",
   rig.harness.press_key(Qt::Key_Escape);
   CHECK(wait_until_closed(*menu));
   CHECK(item_named(rig.harness, "basemapButton")->hasActiveFocus());
+
+  // Opened again, it starts at its first row.
+  open_from_keyboard(rig.harness, *item_named(rig.harness, "basemapButton"),
+                     *menu);
+  CHECK_FALSE(satellite->hasActiveFocus());
+  rig.harness.press_key(Qt::Key_Down);
+  CHECK(style_row(rig, "Follow the theme")->hasActiveFocus());
 }
 
 TEST_CASE("The arrow keys go on from the row the mouse is on",

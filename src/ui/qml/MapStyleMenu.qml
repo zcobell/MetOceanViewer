@@ -15,24 +15,43 @@ import MetOceanViewer.Design
 // Unlike the app's other menus it stays open on a pick, so that one can look at
 // one style after the other: the map changes behind it and the check mark
 // moves. A press outside it, Escape and its button close it. Qt's Menu closes on
-// a MenuRow, so its rows are none; the arrow keys go through them all the same,
-// and each row with the focus tells the menu where that is (follow).
+// a MenuRow, so its rows are none. For such rows Qt's arrow keys move only
+// currentIndex: the menu gives the row there the focus, and a row that has the
+// focus by other means tells the menu (follow).
 Menu {
     id: menu
 
     required property MapSettings mapSettings
 
+    // The row with the focus, null for none.
+    property Item focusedRow: null
+
     // `row` has the focus, by whatever way it came: the arrow keys go on from
     // there.
     function follow(row: Item) {
-        if (row.activeFocus)
-            menu.currentIndex = row.ObjectModel.index;
+        if (!row.activeFocus)
+            return;
+        menu.focusedRow = row;
+        menu.currentIndex = row.ObjectModel.index;
     }
     // As in the other menus, the mouse and the keys highlight one row between
     // them.
     function point(row: T.AbstractButton) {
         if (row.hovered)
             row.forceActiveFocus(Qt.OtherFocusReason);
+    }
+
+    onCurrentIndexChanged: {
+        // Null at -1, no row.
+        const row = menu.itemAt(menu.currentIndex);
+        if (row && row !== menu.focusedRow)
+            row.forceActiveFocus(Qt.TabFocusReason);
+    }
+    // Opened again, it starts with no row highlighted.
+    onClosed: {
+        if (menu.focusedRow)
+            menu.focusedRow.focus = false;
+        menu.focusedRow = null;
     }
 
     Component {
