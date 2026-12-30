@@ -886,20 +886,36 @@ TEST_CASE("a refresh in vain keeps the data and says why",
   CHECK(rig.details.notRefreshed().isEmpty());
 }
 
-TEST_CASE("Cancel ends a refresh whose data wait for their display",
-          "[app][details][refresh][saved_answers]") {
+namespace {
+
+/// A rig, and a second Details whose display of the data that come next waits
+/// for the pool's one thread from `hold = true` until pool.release(). The
+/// thread is taken in a slot that hears of the outcome before `details` does,
+/// and not sooner: the fetch needs the pool as well.
+struct HeldDisplay {
+  explicit HeldDisplay(mov::test::providers::FakeTransport::Script script)
+      : rig{std::move(script)} {}
+
+  [[nodiscard]] bool settle() {
+    return rig.settle() and
+           mov::test::drive_until(
+               [this] {
+                 return details.kind() != Details::Kind::Loading and
+                        not details.refreshing();
+               },
+               30s);
+  }
+
   GlobalPool pool{1};
-  Rig rig{answer};
-  // Told of an outcome before `details` is, whose display so finds the pool's
-  // one thread taken.
+  Rig rig;
   bool hold = false;
-  const QObject context;
-  QObject::connect(&rig.fetch, &mov::app::SelectionFetch::outcome, &context,
-                   [&] {
-                     if (std::exchange(hold, false)) {
-                       pool.hold(1);
-                     }
-                   });
+  QObject context;
+  QMetaObject::Connection first = QObject::connect(
+      &rig.fetch, &mov::app::SelectionFetch::outcome, &context, [this] {
+        if (std::exchange(hold, false)) {
+          pool.hold(1);
+        }
+      });
   Details details{
       {.selection = rig.selection, .query = rig.query, .display = rig.display},
       rig.fetch,
@@ -907,23 +923,23 @@ TEST_CASE("Cancel ends a refresh whose data wait for their display",
       rig.time,
       rig.time,
       rig.time};
-  const auto settle = [&] {
-    return rig.settle() and
-           mov::test::drive_until(
-               [&] {
-                 return details.kind() != Details::Kind::Loading and
-                        not details.refreshing();
-               },
-               30s);
-  };
+};
+
+}  // namespace
+
+TEST_CASE("Cancel ends a refresh whose data wait for their display",
+          "[app][details][refresh][saved_answers]") {
+  HeldDisplay held{answer};
+  Rig& rig = held.rig;
+  Details& details = held.details;
   rig.select(pensacola());
-  REQUIRE(settle());
+  REQUIRE(held.settle());
   const bool saved = GENERATE(false, true);
   CAPTURE(saved);
   if (saved) {
     rig.saved.replace({mov::test::app::kept_by(rig)});
     rig.time.advance(0ms);
-    REQUIRE(settle());
+    REQUIRE(held.settle());
   }
   const auto fetched = [&details] {
     return std::get<FetchedArrival>(std::get<Ready>(details.state()).arrival)
@@ -932,16 +948,17 @@ TEST_CASE("Cancel ends a refresh whose data wait for their display",
   const core::Time came = fetched();
 
   rig.time.advance(1h);
-  hold = true;
+  held.hold = true;
   details.refresh();
-  REQUIRE(mov::test::drive_until([&] { return pool.holding() == 1; }, 30s));
+  REQUIRE(
+      mov::test::drive_until([&] { return held.pool.holding() == 1; }, 30s));
   REQUIRE(not rig.fetch.loading());
   CHECK(details.refreshing());
   details.cancel();
   CHECK_FALSE(details.refreshing());
   CHECK(details.notRefreshed().isEmpty());
   CHECK(details.refreshNote().isEmpty());
-  pool.release();
+  held.pool.release();
   // The display of the newer ones is made before this one, and not shown.
   rig.display.chooseUnits(1);
   REQUIRE(mov::test::drive_until(
@@ -951,10 +968,30 @@ TEST_CASE("Cancel ends a refresh whose data wait for their display",
 
   // But they came: no saved answer follows them.
   rig.select(buoy());
-  REQUIRE(settle());
+  REQUIRE(held.settle());
   rig.select(pensacola());
-  REQUIRE(settle());
+  REQUIRE(held.settle());
   CHECK(fetched() == rig.time.now());
+}
+
+TEST_CASE("Cancel after the newer data are shown changes nothing",
+          "[app][details][refresh]") {
+  Rig rig{answer};
+  rig.select(pensacola());
+  REQUIRE(rig.settle());
+  rig.time.advance(1h);
+  rig.details.refresh();
+  REQUIRE(rig.settle());
+  const auto shown = std::get<Ready>(rig.details.state()).shown;
+  int told = 0;
+  QObject::connect(&rig.details, &Details::stateChanged, [&] { ++told; });
+  rig.details.cancel();
+  rig.time.advance(0ms);
+  CHECK(told == 0);
+  REQUIRE(rig.details.kind() == Details::Kind::Ready);
+  CHECK(std::get<Ready>(rig.details.state()).shown == shown);
+  CHECK(rig.details.fetchAge() == "Updated just now");
+  CHECK(rig.details.notRefreshed().isEmpty());
 }
 
 TEST_CASE("a refresh ends when another question can't be asked",
@@ -998,26 +1035,39 @@ TEST_CASE("a refresh ends when another question can't be asked",
 TEST_CASE("units changed during a refresh are of both displays",
           "[app][details][refresh]") {
   bool hang = false;
-  Rig rig{[&hang](const HttpRequest& r) {
+  HeldDisplay held{[&hang](const HttpRequest& r) {
     return hang ? FakeResponse{.when = Hang{}} : answer(r);
   }};
+  Rig& rig = held.rig;
+  Details& details = held.details;
   rig.select(pensacola());
-  REQUIRE(rig.settle());
+  REQUIRE(held.settle());
   hang = true;
-  rig.details.refresh();
+  details.refresh();
   rig.display.chooseUnits(1);
-  const auto unit = [&rig] { return rig.series_role(0, Role::UnitRole); };
+  const auto unit = [&details] {
+    const mov::app::SeriesListModel& series = *details.series();
+    return series.data(series.index(0), Role::UnitRole).toString();
+  };
   REQUIRE(mov::test::drive_until([&] { return unit() == "ft"; }, 10s));
-  CHECK(rig.details.refreshing());
+  CHECK(details.refreshing());
   // And once more while the newer ones are displayed.
-  QObject::connect(&rig.fetch, &mov::app::SelectionFetch::outcome,
-                   [&] { rig.display.chooseUnits(0); });
+  held.hold = true;
+  bool changed = false;
+  QObject::connect(&rig.fetch, &mov::app::SelectionFetch::outcome, &details,
+                   [&] {
+                     CHECK(details.refreshing());
+                     rig.display.chooseUnits(0);
+                     changed = true;
+                     held.pool.release();
+                   });
   REQUIRE(mov::test::drive_until(
       [&] {
         std::ignore = rig.fake.transport->complete_all(answer);
-        return not rig.details.refreshing();
+        return not details.refreshing();
       },
       30s));
+  CHECK(changed);
   CHECK(unit() == "m");
 }
 
