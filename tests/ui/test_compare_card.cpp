@@ -180,7 +180,7 @@ struct Rig {
         5s));
   }
   /// Places every item now: a layout does so only as the next frame is made.
-  void lay_out() { REQUIRE_FALSE(harness().window().grabWindow().isNull()); }
+  void lay_out() { REQUIRE(not harness().window().grabWindow().isNull()); }
   void press(Qt::Key key, Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
     harness().press_key(key, modifiers);
   }

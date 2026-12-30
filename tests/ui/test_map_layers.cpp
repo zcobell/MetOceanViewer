@@ -1409,8 +1409,7 @@ TEST_CASE("One map shows each of Mapbox's styles in turn",
                              mov::view::Basemap::mapbox_satellite_streets}) {
     INFO(mov::view::info(basemap).setting_value);
     const bool roads = basemap == mov::view::Basemap::mapbox_satellite_streets;
-    const QGeoCoordinate centre =
-        rig.map().property("center").value<QGeoCoordinate>();
+    const auto centre = rig.map().property("center").value<QGeoCoordinate>();
     settings.setSatelliteLabels(roads);
     CHECK(settings.shown() == basemap);
     CHECK(rig.map().property("center").value<QGeoCoordinate>() == centre);
@@ -2644,7 +2643,7 @@ TEST_CASE("Pilottown's two stations can both be picked on the map",
   // Left of where Details opens.
   const QPointF at{520, 400};
   rig.look_at(where, dot_zoom, at);
-  mov::app::Selection& selection = *rig.state().selection();
+  const mov::app::Selection& selection = *rig.state().selection();
   const mov::app::StationsHere& here = *rig.state().stationsHere();
   REQUIRE(rig.wait_for_frame(
       [&](const QImage& frame) {
