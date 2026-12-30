@@ -51,7 +51,7 @@ using mov::test::must;
 constexpr core::Time sep5 =
     std::chrono::sys_days{std::chrono::year{2004} / 9 / 5};
 
-[[nodiscard]] io::LegacyPath openable(std::string name) {
+[[nodiscard]] io::LegacyPath openable(const std::string& name) {
   return {.stored = name,
           .file_name = name,
           .location = io::OpenableFile{std::filesystem::path{"runs"} / name}};
@@ -249,20 +249,21 @@ TEST_CASE("hPa and mbar are one unit", "[view][legacy_import]") {
 }
 
 TEST_CASE("any other factor is the series' scale", "[view][legacy_import]") {
-  const auto keeps = [](const core::SeriesMeta& of, double scale) {
-    const auto got = imported({of}, drawn_with(scale, 0.25));
-    CHECK_FALSE(got.lost.has_value());
-    CHECK(first(got).scale == scale);
-    // As v4 drew it.
-    CHECK(core::adjusted_value(2.0, of, first(got)) == (2.0 * scale) + 0.25);
+  struct Case {
+    core::SeriesMeta of;
+    double scale;
   };
-  keeps(level, 1.05);
-  keeps(level, -1.0);
-  // One of the menu, but from another unit than the file's, or from nobody
-  // knows which.
-  keeps(level_in_feet, 3.28084);
-  keeps(unnamed, 3.28084);
-  keeps(level, 3.28);
+  const Case c = GENERATE(Case{level, 1.05}, Case{level, -1.0},
+                          // One of the menu, but from another unit than the
+                          // file's, or from nobody knows which.
+                          Case{level_in_feet, 3.28084}, Case{unnamed, 3.28084},
+                          Case{level, 3.28});
+  CAPTURE(c.scale);
+  const auto got = imported({c.of}, drawn_with(c.scale, 0.25));
+  CHECK_FALSE(got.lost.has_value());
+  CHECK(first(got).scale == c.scale);
+  // As v4 drew it.
+  CHECK(core::adjusted_value(2.0, c.of, first(got)) == (2.0 * c.scale) + 0.25);
 }
 
 TEST_CASE("v4's y shift moves the series", "[view][legacy_import]") {

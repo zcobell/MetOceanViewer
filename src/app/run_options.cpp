@@ -629,31 +629,38 @@ QString RunOptions::startProblem() const {
                    "This is no date and time. Write Sep 5, 2004 and 00:00.");
 }
 
-bool RunOptions::asksShift() const {
-  return active() and view::is_asked(*form(), RunQuestion::time_shift);
+const view::ImportedShift* RunOptions::asked_shift() const {
+  if (not active() or not view::is_asked(*form(), RunQuestion::time_shift)) {
+    return nullptr;
+  }
+  const auto& shift = form()->shift;
+  return shift ? &*shift : nullptr;
 }
+bool RunOptions::asksShift() const { return asked_shift() != nullptr; }
 QString RunOptions::shiftQuestion() const {
-  return asksShift()
-             ? import_words::shift_question(QLocale{}, form()->shift->by)
-             : QString{};
+  const view::ImportedShift* const shift = asked_shift();
+  return shift != nullptr ? import_words::shift_question(QLocale{}, shift->by)
+                          : QString{};
 }
 QStringList RunOptions::shiftNames() {
   return {QStringLiteral("Yes, it corrected the time zone"),
           QStringLiteral("No, it moved the run")};
 }
 QStringList RunOptions::shiftHints() const {
-  const auto start =
-      asksShift() ? view::start_of(*form()) : std::optional<core::Time>{};
+  const view::ImportedShift* const shift = asked_shift();
+  const auto start = shift != nullptr ? view::start_of(*form())
+                                      : std::optional<core::Time>{};
   if (not start) {
     return {QStringLiteral("The run is not shifted here."),
             QStringLiteral("The run is shifted here too.")};
   }
   return {QStringLiteral("The run starts on %1 UTC.").arg(time_text(*start)),
           QStringLiteral("The run starts on %1 UTC.")
-              .arg(time_text(*start + form()->shift->by))};
+              .arg(time_text(*start + shift->by))};
 }
 int RunOptions::shiftIndex() const {
-  const auto meant = asksShift() ? form()->shift->meant : std::nullopt;
+  const view::ImportedShift* const shift = asked_shift();
+  const auto meant = shift != nullptr ? shift->meant : std::nullopt;
   return meant ? index_in(shift_choices, *meant) : -1;
 }
 

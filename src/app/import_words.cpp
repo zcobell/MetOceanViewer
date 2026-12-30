@@ -44,7 +44,7 @@ namespace {
 /// `text` as one line of at most `length` characters: a session's texts may be
 /// 64 KiB long, and hold anything.
 [[nodiscard]] QString one_line(const std::string& text, qsizetype length) {
-  const QString line = to_qstring(text).simplified();
+  QString line = to_qstring(text).simplified();
   if (line.size() <= length) {
     return line;
   }
@@ -273,8 +273,8 @@ QString lost(const QLocale& locale, const QString& file,
 }
 
 QString not_here(const io::LegacyPath& file) {
-  const QString stored = QStringLiteral("The session has it at %1")
-                             .arg(one_line(file.stored, a_path));
+  QString stored = QStringLiteral("The session has it at %1")
+                       .arg(one_line(file.stored, a_path));
   const auto* const network = std::get_if<io::NetworkFile>(&file.location);
   if (network == nullptr) {
     return stored;

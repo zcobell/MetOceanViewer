@@ -172,6 +172,8 @@ class RunOptions : public QObject {
 
  private:
   [[nodiscard]] const view::RunForm* form() const;
+  /// The shift that is asked about, or null.
+  [[nodiscard]] const view::ImportedShift* asked_shift() const;
   [[nodiscard]] const view::AsciiRun* ascii_run() const;
   /// The last answer of where its stations are, which can be of an earlier
   /// question: null before the first.

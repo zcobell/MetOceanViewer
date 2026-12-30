@@ -121,12 +121,15 @@ struct MenuFactor {
 /// What `calibration` adds to a series of `meta`.
 [[nodiscard]] core::ColumnShift shift_by(double offset,
                                          const core::SeriesMeta& meta) {
-  if (core::is_height(meta)) {
-    // A height has a unit of length.
-    return core::Raise{.by = core::Length::in(
-                           offset, std::get<core::LengthUnit>(*meta.unit()))};
+  const std::optional<core::Unit>& unit = meta.unit();
+  // A height has a unit of length.
+  const auto* const length = unit and core::is_height(meta)
+                                 ? std::get_if<core::LengthUnit>(&*unit)
+                                 : nullptr;
+  if (length != nullptr) {
+    return core::Raise{.by = core::Length::in(offset, *length)};
   }
-  return core::PlainOffset{.by = offset, .unit = meta.unit()};
+  return core::PlainOffset{.by = offset, .unit = unit};
 }
 
 /// Whether the row is of a run, as far as the session says.

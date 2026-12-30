@@ -217,20 +217,22 @@ void AddData::on_looked_in(const std::vector<std::uint64_t>& keys,
   // A loop: two lists side by side, and a signal can change the files.
   for (std::size_t i = 0; i < keys.size(); ++i) {
     AddFile* const file = files_.find(keys[i]);
-    if (file == nullptr or not file->away()) {
+    if (file == nullptr or not file->away() or not file->listed) {
       continue;
     }
-    if (not found[i].path) {
+    const io::LegacyPath& stored = file->listed->file;
+    const auto& [path, station_file] = found[i];
+    if (not path) {
       file->message =
           QStringLiteral("%1\nIt is not in “%2” either.")
-              .arg(import_words::not_here(file->listed->file), name);
+              .arg(import_words::not_here(stored), name);
       files_.changed(keys[i]);
       continue;
     }
-    file->path = text_of(*found[i].path);
+    file->path = text_of(*path);
     file->message.clear();
-    if (file->seed and not file->seed->station_file) {
-      file->seed->station_file = found[i].station_file;
+    if (auto& seed = file->seed; seed and not seed->station_file) {
+      seed->station_file = station_file;
     }
     detect(keys[i]);
   }

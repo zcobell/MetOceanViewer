@@ -384,7 +384,8 @@ AnswerState state_of(const RunForm& form, RunQuestion question) {
     case RunQuestion::datum:
       return form.run.datum ? AnswerState::answered : AnswerState::missing;
     case RunQuestion::time_shift:
-      return form.shift->meant ? AnswerState::answered : AnswerState::missing;
+      return form.shift and form.shift->meant ? AnswerState::answered
+                                              : AnswerState::missing;
     case RunQuestion::cold_start:
       break;
   }

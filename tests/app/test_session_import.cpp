@@ -58,7 +58,6 @@ namespace {
 
 using namespace std::chrono_literals;
 using mov::app::AddData;
-using mov::app::FilePlace;
 using mov::app::NotificationListModel;
 using mov::app::StationLayer;
 using mov::test::ScratchDir;
@@ -518,7 +517,7 @@ TEST_CASE("the sessions of v4's own tests", "[app][add_data][session_import]") {
 
 TEST_CASE("looking for the files of a session stops when it is told to",
           "[app][session_import]") {
-  Rig rig;
+  const Rig rig;
   mov::test::ncgen::make_session_nc(rig.dir / "storm.mvs",
                                     plain({"data/gauges.imeds"}, of_imeds));
   const io::ReadContext stopped{.limits = {},
