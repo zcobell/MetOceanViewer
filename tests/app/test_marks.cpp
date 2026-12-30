@@ -16,7 +16,7 @@
 #include <QStringList>
 #include <QThreadPool>
 #include <algorithm>
-#include <atomic>
+#include <array>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <cstddef>
@@ -47,6 +47,7 @@
 #include "mov/app/station_layers.hpp"
 #include "mov/app/to_qstring.hpp"
 #include "mov/core/hwm.hpp"
+#include "mov/core/shared.hpp"
 #include "mov/core/unit_system.hpp"
 #include "mov/core/units.hpp"
 #include "mov/fetch/thrown.hpp"
@@ -119,31 +120,14 @@ void let_the_pool_answer() {
   REQUIRE(mov::test::drive_until([&come] { return come; }, 10s));
 }
 
-/// While one stands, wait_and_sort waits on the pool. Without it the pool may
-/// answer before apply() returns.
-class SortsHeld {
- public:
-  SortsHeld() { held_ = true; }
-  SortsHeld(const SortsHeld&) = delete;
-  SortsHeld& operator=(const SortsHeld&) = delete;
-  SortsHeld(SortsHeld&&) = delete;
-  SortsHeld& operator=(SortsHeld&&) = delete;
-  ~SortsHeld() { let_go(); }
-
-  static void let_go() {
-    held_ = false;
-    held_.notify_all();
-  }
-  [[nodiscard]] static mov::app::HwmSorted wait_and_sort(
-      const mov::app::HwmData& marks,
-      const core::ErrorClasses& classes) noexcept {
-    held_.wait(true);
-    return mov::app::sort_marks(marks, classes);
-  }
-
- private:
-  static inline std::atomic<bool> held_ = false;
-};
+/// `classes` with the highest limit at `top` meters.
+[[nodiscard]] core::ErrorClasses with_top(const core::ErrorClasses& classes,
+                                          double top) {
+  core::ErrorClasses::Breaks breaks{};
+  std::ranges::copy(classes.breaks(), breaks.begin());
+  breaks.back() = metres(top);
+  return core::ErrorClasses::make(breaks).value();
+}
 
 /// One layer of marks with the card and the form.
 struct Rig {
@@ -157,6 +141,12 @@ struct Rig {
   [[nodiscard]] const core::ErrorClasses& classes() const {
     return marks_of(*layers.find(id))->payload().classes();
   }
+  /// Its marks in `classes`, as the pool sorts them.
+  [[nodiscard]] core::Shared<view::HwmPayload> sorted(
+      const core::ErrorClasses& classes) const {
+    return mov::app::sort_marks(*marks_of(*layers.find(id))->data(), classes)
+        .value();
+  }
   /// Waits until the layer is shown in other classes than `before`.
   [[nodiscard]] bool reclassified(const core::ErrorClasses& before) const {
     return mov::test::drive_until([&] { return classes() != before; }, 10s);
@@ -169,8 +159,7 @@ struct Rig {
   mov::app::NotificationListModel toasts{time};
   mov::app::HwmCard card{layers, selection};
   mov::app::HwmWalk walk{layers, selection};
-  mov::app::HwmClassesForm form{layers, settings, toasts,
-                                &SortsHeld::wait_and_sort};
+  mov::app::HwmClassesForm form{layers, settings, toasts};
   view::LayerId id;
 };
 
@@ -616,39 +605,55 @@ TEST_CASE("classes are kept for new layers when asked, for their unit",
 TEST_CASE("the last classes asked for are the ones a layer gets",
           "[app][marks][classes]") {
   Rig rig;
-  const SortsHeld held;
-  const core::ErrorClasses before = rig.classes();
   for (const char* const top : {"2", "3", "4"}) {
     rig.form.open(LayerKey{rig.id});
     rig.form.limits()->type(6, QString::fromLatin1(top));
     REQUIRE(rig.form.apply());
   }
-  // The layer has them at once, for who keeps it, and is not yet shown in them.
+  // The layer has them at once, for who keeps it.
   const mov::app::HwmLayer& layer = *marks_of(*rig.layers.find(rig.id));
   CHECK(layer.classes().breaks().back() == metres(4));
+  let_the_pool_answer();
+  CHECK(rig.classes().breaks().back() == metres(4));
+}
+
+// The next two sort by hand: the pool may answer before apply() returns, or
+// long after, and these are about the time between.
+TEST_CASE("a layer is shown in the last classes it was given, however late",
+          "[app][marks][classes]") {
+  Rig rig;
+  const core::ErrorClasses before = rig.classes();
+  const std::array asked{with_top(before, 2), with_top(before, 3),
+                         with_top(before, 4)};
+  std::ranges::for_each(asked, [&rig](const core::ErrorClasses& classes) {
+    rig.layers.set_classes(rig.id, classes);
+  });
   CHECK(rig.classes() == before);
   // Opened meanwhile, the form has what was asked for.
   rig.form.open(LayerKey{rig.id});
   CHECK(rig.form.limits()->texts().back() == QStringLiteral("4"));
-  SortsHeld::let_go();
-  REQUIRE(rig.reclassified(before));
-  CHECK(rig.classes().breaks().back() == metres(4));
+  rig.layers.set_payload(rig.sorted(asked[1]));
+  CHECK(rig.classes() == before);
+  rig.layers.set_payload(rig.sorted(asked[2]));
+  CHECK(rig.classes() == asked[2]);
+  rig.layers.set_payload(rig.sorted(asked[0]));
+  CHECK(rig.classes() == asked[2]);
 }
 
 TEST_CASE("an edit taken back before it is shown leaves what is shown",
           "[app][marks][classes]") {
   Rig rig;
-  const SortsHeld held;
   const mov::app::HwmLayer before = *marks_of(*rig.layers.find(rig.id));
-  for (const char* const top : {"2", "1.5"}) {
-    rig.form.open(LayerKey{rig.id});
-    rig.form.limits()->type(6, QString::fromLatin1(top));
-    REQUIRE(rig.form.apply());
-  }
+  const core::ErrorClasses other = with_top(before.classes(), 2);
+  rig.layers.set_classes(rig.id, other);
   int shown = 0;
   QObject::connect(&rig.layers, &ProjectLayerListModel::layersChanged,
                    &rig.layers, [&shown] { ++shown; });
-  SortsHeld::let_go();
+  rig.form.open(LayerKey{rig.id});
+  rig.form.limits()->type(6, QStringLiteral("1.5"));
+  REQUIRE(rig.form.apply());
+  rig.layers.set_payload(rig.sorted(other));
+  // Nor was anything given to the pool.
   let_the_pool_answer();
   CHECK(shown == 0);
   CHECK(rig.classes() == before.classes());
