@@ -144,5 +144,5 @@ repos:
     name: release tags and the draft release (self-test)
     entry: python tools/test_release.py
     language: python
-    files: ^(tools/(release|test_release|source_archive)\.py|packaging/first-start\.md|CMakeLists\.txt)$
+    files: ^(tools/(release|test_release|source_archive)\.py|packaging/first-start\.md|README\.md|CMakeLists\.txt)$
     pass_filenames: false

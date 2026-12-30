@@ -32,11 +32,11 @@ them it is skipped with a notice and the packages are unsigned (see
 | What users read before the first start | `packaging/first-start.md` ([The first start](#the-first-start)) |
 | Identity (plan §6.19), install layout, install rules | `cmake/Packaging.cmake` |
 | The same values for the C++ code | `cmake/app_identity.hpp.in` → `mov/ui/app_identity.hpp` |
-| CPack configuration | `packaging/CMakeLists.txt`, `packaging/cpack-project-config.cmake` |
+| CPack configuration | `packaging/CMakeLists.txt`, `packaging/windows/installer.cmake` |
 | Qt deployment, macOS and Windows | `packaging/deploy-qt.cmake` (run at install time) |
 | AppImage | `packaging/linux/appimage.cmake`, `packaging/linux/apprun-hooks/` |
 | Info.plist, entitlements, DMG layout, signing | `packaging/macos/` |
-| VERSIONINFO, manifest, installer sections | `packaging/windows/` |
+| VERSIONINFO, manifest, installer sections, the mutex the installer looks for | `packaging/windows/` |
 | Icons, DMG background | `packaging/icons/`, `packaging/macos/dmg-background.png`, made by `tools/make_icons.py` |
 | Qt's license texts | `packaging/licenses/qt/`, fetched by `tools/fetch_qt_licenses.py` |
 | Fonts, their license texts | `src/ui/qml/design/fonts/` (resources of the binary; `SOURCES.txt` pins them), `packaging/licenses/fonts/`; the icon subset by `tools/subset_icons.py` |
@@ -49,7 +49,7 @@ them it is skipped with a notice and the packages are unsigned (see
 
 `project(VERSION)` is numbers only. A beta's packages also have a pre-release:
 the CMake cache variable `MOV_PRERELEASE`, empty by default, or `alpha.<n>`,
-`beta.<n>` or `rc.<n>` with n from 1. `cmake/Version.cmake` checks it and joins the
+`beta.<n>` or `rc.<n>` with n from 1, of at most 9 digits. `cmake/Version.cmake` checks it and joins the
 two to `MOV_VERSION` (`5.0.0-beta.1`). The package presets take it from the
 environment variable of the same name, in which the workflow puts what the tag
 says. So a beta is a tag, not a change of the source.
@@ -67,7 +67,8 @@ says. So a beta is a tag, not a change of the source.
 latest release, which is never a pre-release: someone on a beta is told of 5.0.0, but
 not of the next beta. No program reads the version that a session or an exported file
 names. The ctest `prerelease_version` checks the metadata files, and the smoke test
-that `metocean-data --version` prints the version in the package's name.
+that `metocean-data --version` prints the version in the package's name. The ctests
+`cli_version` and `package_version` hold the program and CPack to `MOV_VERSION`.
 
 ## Building packages locally
 
@@ -196,9 +197,11 @@ that hangs in a graphics driver does not reach its own 30 s:
   nothing new in `HKLM`, the shared Start menu or `PATH`. It checks the
   registry entries of `.movs`, that its open command is the installed
   executable, that `opengl32sw.dll` and the MSVC runtime's DLLs are beside
-  it, and that no `vc_redist` installer came along. Then it installs again
-  over a file of an older version, which must go, uninstalls, waits for the
-  uninstaller, and checks that the files, the entries and the Start menu
+  it, and that no `vc_redist` installer came along. While a `metocean-data`
+  runs, neither the installer nor the uninstaller may touch anything. A file
+  that was in the directory before the first install must survive it, and
+  must go when the installer runs again, as an upgrade does. Then it
+  uninstalls, and waits until the files, the entries and the Start menu
   entry are gone. It refuses to start where MetOceanViewer 5 is installed for
   the user, since it would remove it. A script cannot see a UAC prompt; the
   administrative mode in the log stands for it.
@@ -572,6 +575,7 @@ documentation; not yet run.*
   | What | Where |
   |---|---|
   | The program | `%LOCALAPPDATA%\Programs\MetOceanViewer` (`{userpf}`) |
+  | Desktop shortcut, if the user ticks it | their desktop (`{autodesktop}`) |
   | Start menu entry | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\MetOceanViewer` (`{group}`) |
   | `.movs` and its ProgID `MetOceanViewer.Session` | `HKCU\Software\Classes` (`installer.iss`) |
   | Uninstaller | `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall` |
@@ -581,7 +585,13 @@ documentation; not yet run.*
   does on Linux and macOS too) and checks it for this.
   A fixed `AppId` makes a new version replace
   the old one in place, and `[InstallDelete]` (`installer.iss`) clears
-  `bin`, `plugins` and `qml` first, so no file of the old version stays behind.
+  `bin`, `plugins`, `qml` and `share` first, so no file of the old version stays behind.
+  It does so only where our own uninstaller is registered for the directory: there is
+  no page that asks where to install, but `/DIR=` can name any directory.
+  Neither an upgrade nor an uninstall goes over a running program. The application and
+  `metocean-data` each hold a mutex while they run (`running_mutex.cpp`), which the
+  installer and the uninstaller look for (`AppMutex`): they ask the user to close the
+  program, and when run silently they stop.
   It requires Windows 10 build 19045 (22H2) and offers to start the
   application. A session file is passed to the application as an
   argument. The installer deletes the `.mvs` entry that test builds of v5 before Phase 6
@@ -763,8 +773,10 @@ Values repeated across files; change them together.
 
 | Value | Where |
 |---|---|
-| Application id `io.github.zcobell.metoceanviewer` | `cmake/Packaging.cmake` (`MOV_APP_ID`: Info.plist, manifest, `app_identity.hpp`, Inno `AppId`), the file names `packaging/linux/<id>.desktop` and `<id>.xml`, the `Icon=` line of the `.desktop` file and the `<icon>` of the MIME file |
+| Application id `io.github.zcobell.metoceanviewer` | `cmake/Packaging.cmake` (`MOV_APP_ID`: Info.plist, manifest, `app_identity.hpp`, Inno `AppId`), the uninstaller's registry key `<id>_is1` in `installer.iss` and `smoke-test.sh`, the file names `packaging/linux/<id>.desktop` and `<id>.xml`, the `Icon=` line of the `.desktop` file and the `<icon>` of the MIME file |
 | Session file type `.movs` | Info.plist (`UTExportedTypeDeclarations`, `<id>.session`), `packaging/windows/installer.iss` (ProgID `MetOceanViewer.Session`), `packaging/smoke-test.sh` (the registry entries it checks), `packaging/linux/<id>.xml` (`application/x-metoceanviewer-session`) and the `.desktop` `MimeType=` |
+| The mutex `MetOceanViewer.Running` | `packaging/windows/running_mutex.cpp`, `AppMutex` in `installer.cmake` (the ctest `windows_installer_script` compares them), `smoke-test.sh` |
+| The names of a release's files | `packaging/CMakeLists.txt`, `packaging/linux/appimage.cmake`, `tools/source_archive.py`, and `files_of` in `tools/release.py`, which refuses any other |
 | Install layout | `cmake/Packaging.cmake` (`MOV_INSTALL_*`, `MOV_APP_PROJ_DATA_DIR`); repeated in the layout table above, `installer.iss` (`{app}\bin`, `plugins`, `qml`), `appimage.cmake` (`usr/plugins/geoservices`, `usr/qml/MapLibre/Location`, `usr/share/...`) and `smoke-test.sh` (`bin/metoceanviewer.exe`, `MetOceanViewer.app`) |
 | The forms of a pre-release | `cmake/Version.cmake`, `mov::core::parse_version`, `TAG` in `tools/release.py` |
 | Command-line tool name `metocean-data` | the target (`src/cli/CMakeLists.txt`), `TOOLS` in `src/ui/CMakeLists.txt`, the AppRun hook (`apprun-hooks/mov-runtime.sh.in`), `smoke-test.sh`, the symbol artifacts and signing root in `package.yml`, `docs/cli.md` |
@@ -828,7 +840,7 @@ release archive and checks it and the files taken from it against
 ## The first start
 
 The packages are not signed (plan §6.165), so macOS and Windows warn. What users need to
-know is in `packaging/first-start.md`: the release job puts it at the head of the draft's
+know is in `packaging/first-start.md`: the `release` job puts it at the head of the draft's
 notes, and the README has the same text (`tools/test_release.py` compares them). Each
 paragraph is one line, because GitHub shows a line break in release notes as one. A
 release published by hand before its files came keeps the notes its author wrote.
@@ -847,9 +859,12 @@ release published by hand before its files came keeps the notes its author wrote
   `-executable`, its signature, its `qt.conf` lookup) and in the Windows
   tree (windeployqt with a second binary, the installer and uninstaller).
   Of the Windows installer, its script was compiled with Inno Setup 6.7.4
-  under Wine around a tree of empty files, and that installer passed the
-  checks of `packaging/smoke-test.sh` there but for the programs' own
-  (2026-12-29). Windows itself has not seen it: that it shows no UAC prompt,
+  under Wine around `metocean-data` as the `dev-msvc-xwin` preset builds it
+  (also under the application's name), and that installer passed
+  `packaging/smoke-test.sh` there but for the programs' own checks
+  (2026-12-30): it kept off a running `metocean-data`, and so did the
+  uninstaller. That they keep off the running application follows only from
+  the mutex's name in its executable. Windows itself has not seen it: that it shows no UAC prompt,
   and the self-tests from the installed tree, the first beta has to show. Try
   it once from an account that is not an administrator.
   The MapLibre.Location QML module (G7a) is in that set: the first

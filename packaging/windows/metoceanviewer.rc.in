@@ -3,7 +3,8 @@
 
 // Windows resources of metoceanviewer.exe: the icon (the first icon resource
 // is the one Explorer shows) and the version information. Configured by
-// mov_set_app_metadata() (cmake/Packaging.cmake) from project(VERSION).
+// mov_set_app_metadata() (cmake/Packaging.cmake): the numbers from
+// project(VERSION), the texts from MOV_VERSION, which has a beta's suffix too.
 
 #include <winver.h>
 
