@@ -561,8 +561,12 @@ GaugeStatus ModelComparison::drawn_status(
 
 std::optional<view::StationRef> ModelComparison::nearest_of_another_time()
     const {
+  const view::ProjectStationRef* const run = paired_run();
+  if (not subject_ or run == nullptr) {
+    return std::nullopt;
+  }
   const std::vector<view::Nearby> near =
-      view::within_reach(pairs_->inputs(), *paired_run(), subject_->quantity);
+      view::within_reach(pairs_->inputs(), *run, subject_->quantity);
   return near.empty() ? std::nullopt : std::optional{near.front().station};
 }
 
