@@ -301,8 +301,8 @@ TEST_CASE("The shell's accessibility tree", "[ui][shell]") {
           "    Button \"Dismiss\"\n");
 }
 
-// Decision 104: the Data panel is a drawer. Decision 164: it is the Data card,
-// unfolded, whose button stays as the panel's header.
+// The Data panel is a drawer: the Data card, unfolded, whose button stays as
+// the panel's header.
 TEST_CASE("The drawer opens from the Data button and closes",
           "[ui][shell][drawer]") {
   const ScratchDir dir;

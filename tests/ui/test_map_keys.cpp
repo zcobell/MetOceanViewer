@@ -415,7 +415,7 @@ void resize(KeysRig& rig, QSize size) {
 
 }  // namespace
 
-// Decision 163, the owner's: opening Data or Details never moves, hides or
+// Opening Data or Details never moves, hides or
 // covers one of the map's buttons, in any window.
 TEST_CASE("The map's buttons stay whatever opens", "[map-keys]") {
   mov::test::require_maplibre_provider();

@@ -781,7 +781,7 @@ class PictureRig {
 
 }  // namespace
 
-// Saves the open Data panel for review (docs/gui-design.md §6.6, decision 164),
+// Saves the open Data panel for review,
 // each light and dark, at 1280 x 800 and in the smallest window (-small):
 // - data-panel-*.png: every network's types on but the tide predictions;
 // - data-panel-project-*.png: with a project layer, and a network whose

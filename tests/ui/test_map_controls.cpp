@@ -367,7 +367,7 @@ TEST_CASE("Reset and the zoom buttons ask the map", "[ui][map_controls]") {
   CHECK(rig.counter("zoomIns") == 2);
 }
 
-// Decision 163, as drawn: 16 px from the left, 42 px high, a line between the
+// 16 px from the left, 42 px high, a line between the
 // styles and what moves the map.
 TEST_CASE("The controls are one row, in order", "[ui][map_controls]") {
   const ScratchDir dir;

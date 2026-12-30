@@ -4,7 +4,7 @@
 import QtQuick
 import MetOceanViewer.Design
 
-// Who gets which part of the window (docs/chart-design.md §7.1): where the
+// Who gets which part of the window: where the
 // map's controls stand and what ends above them, how tall the Details card may
 // be, where the toasts stand, and the part of the map left free, where a flight
 // puts a station. The Shell makes one and gives it the sizes; the Shell and
@@ -13,7 +13,7 @@ import MetOceanViewer.Design
 // too.
 //
 // The controls have the window's bottom left corner to themselves, whatever is
-// open (decision 163): their place depends on the window's height alone.
+// open: their place depends on the window's height alone.
 QtObject {
     id: layout
 

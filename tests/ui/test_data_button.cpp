@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
-// The drawer's button (src/ui/qml/DataButton.qml; docs/gui-design.md §6.6,
-// decision 164) alone: an icon over its caption, or the panel's header, one
-// button in both, with the count of project layers. What it opens is in
-// test_shell.cpp, its way between the two in test_motion.cpp.
+// The drawer's button (src/ui/qml/DataButton.qml) alone: an icon over its
+// caption, or the panel's header, one button in both, with the count of project
+// layers. What it opens is in test_shell.cpp, its way between the two in
+// test_motion.cpp.
 
 #include <QByteArray>
 #include <QObject>

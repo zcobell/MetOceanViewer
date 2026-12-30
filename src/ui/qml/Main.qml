@@ -294,8 +294,7 @@ Basic.ApplicationWindow {
         }
     }
 
-    // The map's controls (§5.6), over the shell: at the bottom left for good
-    // (decision 163).
+    // The map's controls, over the shell: at the bottom left for good.
     MapControls {
         id: mapControls
 

@@ -1448,7 +1448,7 @@ TEST_CASE("One map shows each of Mapbox's styles in turn",
   CHECK(mapbox.requests().size() == asked);
 }
 
-// docs/gui-design.md §5.1: the longest attribution, in the least window, with
+// The longest attribution, in the least window, with
 // the scale bar beside it, under Data and Details or not.
 TEST_CASE("The satellite styles' attribution fits the least window",
           "[map-layers][mapbox-styles]") {
@@ -3207,8 +3207,8 @@ TEST_CASE("Screenshots of the main window with markers",
                              .toStdString());
 }
 
-// Saves, for review, the whole window round the map's controls (decisions 163
-// and 164), as place-<size>-<what is open>-<light|dark>.png, at 1280 x 800 and
+// Saves, for review, the whole window round the map's controls, as
+// place-<size>-<what is open>-<light|dark>.png, at 1280 x 800 and
 // 960 x 600: nothing, Data, Pensacola's Details, both, both with the style
 // menu, and both with Compare of five stations; and in the least window toasts
 // beside Details. On OpenFreeMap's basemaps (network), so hidden.

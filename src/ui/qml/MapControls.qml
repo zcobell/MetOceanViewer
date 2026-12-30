@@ -4,12 +4,12 @@
 import QtQuick
 import MetOceanViewer.Design
 
-// The map's controls (docs/gui-design.md §5.6): a row at the window's bottom
-// left that never moves or hides (decision 163), whatever is open. From left to
-// right: the picker of the map's style, Reset view, Zoom in and Zoom out.
-// Main.qml does what they ask, as the map's keys do; the picker sets the basemap
-// itself (MapStyleMenu). The card is Tokens.mapControlsHeight high, above which
-// the open drawer and the toasts end (MapLayout).
+// The map's controls: a row at the window's bottom left that never moves or
+// hides, whatever is open, so that the hand finds them. From left to right: the
+// picker of the map's style, Reset view, Zoom in and Zoom out. Main.qml does
+// what they ask, as the map's keys do; the picker sets the basemap itself
+// (MapStyleMenu). The card is Tokens.mapControlsHeight high, above which the
+// open drawer and the toasts end (MapLayout).
 Card {
     id: controls
 

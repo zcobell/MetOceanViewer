@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
-// MapLayout (src/ui/qml/MapLayout.qml; docs/chart-design.md §7.1): the
+// MapLayout (src/ui/qml/MapLayout.qml): the
 // numbers of the map between the drawer and the Details card. That the map's
 // controls stay, how tall the card is, where a toast is centered, and the part
 // of the map left free. The real items by it: test_shell.cpp, and on a map
@@ -99,7 +99,7 @@ class LayoutRig {
 
 }  // namespace
 
-// Decision 163: 16 px from the window's bottom, 42 px high, and 8 px of map
+// 16 px from the window's bottom, 42 px high, and 8 px of map
 // between them and what ends above them.
 TEST_CASE("The controls' place depends on the window's height alone",
           "[ui][map_layout]") {

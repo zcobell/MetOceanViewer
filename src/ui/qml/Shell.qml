@@ -15,7 +15,7 @@ import MetOceanViewer.Design
 // - Top row: the brand card with its menu, the station search with its
 //   panel of results, favorites and recents, and the theme, help (a menu,
 //   decision 101) and settings buttons (TopRow).
-// - Left: the drawer (decisions 104 and 164), one card that grows from the Data
+// - Left: the drawer, one card that grows from the Data
 //   button (DataButton) into the Data panel (SidePanel), whose header that button
 //   then is. Open, it runs down to the map's controls, so nothing in it moves
 //   with its content. The button opens and closes it; the panel's hide button and
@@ -30,7 +30,7 @@ import MetOceanViewer.Design
 //   The units line of the chart opens a quick menu of units and zones; its "All
 //   time zones…" opens Settings at Units & time.
 // - Bottom left: the map's controls, which Main.qml puts over the shell. The
-//   open drawer and the toasts end above them (MapLayout, decision 163).
+//   open drawer and the toasts end above them (MapLayout).
 // - Bottom center: the toasts (ToastArea), each capped to the room MapLayout
 //   gives them (decision 100): beside Details while it is open; and above them
 //   the first-run card (FirstRunCard) until it is dismissed; Help's "Show

@@ -5,12 +5,12 @@ import QtQuick
 import QtQuick.Templates as T
 import MetOceanViewer.Design
 
-// The button that opens and closes the drawer (docs/gui-design.md §6.6, decision
-// 164). Closed, it is all the drawer shows: an icon over its caption. Open, the
-// same button is the panel's header: the icon filled, with the title beside it.
-// On the way it goes with the drawer's `motion`. It is there in both, so it never
-// loses the focus, and it keeps its name; its description says whether the panel
-// is open, and what the badge at its icon counts, the project layers.
+// The button that opens and closes the drawer. Closed, it is all the drawer
+// shows: an icon over its caption. Open, the same button is the panel's header:
+// the icon filled, with the title beside it. On the way it goes with the
+// drawer's `motion`. It is there in both, so it never loses the focus, and it
+// keeps its name; its description says whether the panel is open, and what the
+// badge at its icon counts, the project layers.
 T.AbstractButton {
     id: control
 

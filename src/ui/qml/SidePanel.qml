@@ -6,14 +6,14 @@ import QtQuick.Layouts
 import QtQuick.Templates as T
 import MetOceanViewer.Design
 
-// The drawer's panel (docs/gui-design.md §6.6, decisions 104 and 164), drawn on
-// the drawer's card (Shell.qml), so it has no surface of its own: at its top the
-// room for the DataButton, which is its header, and beside it a button that hides
-// the panel; under them the page, the item declared inside it (a default content
-// slot), which scrolls where it is taller than the panel, with a scroll
-// indicator, and follows the keyboard's focus; and pinned at the foot, outside
-// the scroller, the `footer`. A line over that shows while the page goes on under
-// it. A pane to screen readers, named by its `title`.
+// The drawer's panel, drawn on the drawer's card (Shell.qml), so it has no
+// surface of its own: at its top the room for the DataButton, which is its
+// header, and beside it a button that hides the panel; under them the page, the
+// item declared inside it (a default content slot), which scrolls where it is
+// taller than the panel, with a scroll indicator, and follows the keyboard's
+// focus; and pinned at the foot, outside the scroller, the `footer`. A line
+// over that shows while the page goes on under it. A pane to screen readers,
+// named by its `title`.
 T.Pane {
     id: panel
 
