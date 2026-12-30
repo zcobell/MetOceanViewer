@@ -1799,9 +1799,10 @@ TEST_CASE("A click on a marker selects its station and rings it",
               dot_zoom);
   selection.select(mov::view::StationRef{*selected},
                    mov::app::Selection::Reveal::fly_to);
-  // It lands in the middle of the map Details leaves free.
+  // It lands in the middle of the map between the Data button's card, which
+  // ends at 80 px, and Details.
   const QPointF middle = rig.free_map().center();
-  CHECK(middle.x() < details->x() / 2 + 40);
+  CHECK(middle.x() == (80 + details->x()) / 2);
   CHECK(mov::test::drive_until(
       [&] {
         const QPointF off = rig.scene_of(buoy) - middle;

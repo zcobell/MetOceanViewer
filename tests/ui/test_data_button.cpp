@@ -51,13 +51,14 @@ struct ButtonRig {
   ButtonRig() {
     static_cast<void>(require_loaded(harness.load_source(button_in_window)));
     REQUIRE(harness.show());
+    button = item_named(harness, "dataButton");
   }
   void set(const char* name, const QVariant& value) {
     REQUIRE(harness.root().setProperty(name, value));
   }
 
   QuickHarness harness;
-  QQuickItem* button = item_named(harness, "dataButton");
+  QQuickItem* button = nullptr;
 };
 
 }  // namespace

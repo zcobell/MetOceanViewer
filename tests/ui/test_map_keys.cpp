@@ -355,7 +355,9 @@ constexpr std::array map_buttons{"basemapButton", "resetViewButton",
                                  "zoomInButton", "zoomOutButton"};
 
 /// Where the map's buttons are in the window, and what the window shows there:
-/// nothing that is drawn over one leaves its picture as it was.
+/// nothing that is drawn over one leaves its picture as it was. The outermost
+/// 4 px are left out: a square corner reaches past the card's round one, to the
+/// map.
 struct ButtonsSeen {
   std::array<QRectF, map_buttons.size()> places;
   std::array<QImage, map_buttons.size()> pictures;
@@ -371,7 +373,8 @@ struct ButtonsSeen {
                            return mov::test::scene_rect(rig.item(name));
                          });
   std::ranges::transform(
-      seen.places, seen.pictures.begin(), [&](const QRectF& at) {
+      seen.places, seen.pictures.begin(), [&](const QRectF& place) {
+        const QRectF at = place.marginsRemoved({4, 4, 4, 4});
         return window.copy(
             QRectF{at.topLeft() * ratio, at.size() * ratio}.toAlignedRect());
       });

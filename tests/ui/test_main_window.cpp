@@ -167,10 +167,11 @@ void wait_for_map(const QQuickWindow& window) {
       [map] { return map->property("mapReady").toBool(); }, 30s));
 }
 
-// A pixel of the map area: the top bar and the attribution sit at the edges.
+// A pixel of the map: between the top bar and a first start's welcome card,
+// which reaches up to the window's middle.
 QColor map_area_pixel(QQuickWindow& window) {
   const QImage image = window.grabWindow();
-  return image.pixelColor(image.width() / 2, image.height() / 2);
+  return image.pixelColor(image.width() / 2, image.height() / 4);
 }
 
 // How long the frames must have stood still for a picture.

@@ -134,14 +134,16 @@ class MapCheck {
 
   /// Whether a frame shows the color now. MapLibre draws it on its first
   /// frames after the map is ready, and a later re-render may blank it again
-  /// (tests/ui/test_main_window.cpp), so any frame showing it will do.
+  /// (tests/ui/test_main_window.cpp), so any frame showing it will do. It looks
+  /// between the top bar and a first start's welcome card, which reaches up to
+  /// the window's middle.
   [[nodiscard]] Outcome outcome() const {
     const QImage frame = window_ ? window_->grabWindow() : QImage{};
     const QColor seen = frame.isNull() ? QColor{}
                                        : frame.pixelColor(frame.width() / 2,
-                                                          frame.height() / 2);
+                                                          frame.height() / 4);
     if (seen.isValid() and same_colour(seen, render_colour)) {
-      return seen.name().toStdString() + " at the map's center";
+      return seen.name().toStdString() + " on the map";
     }
     return std::unexpected{
         "no frame showed " + render_colour.name().toStdString() + " (last " +
