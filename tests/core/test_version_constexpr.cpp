@@ -50,6 +50,9 @@ TEST_CASE("parse_version rejects anything else", "[core][version]") {
   STATIC_REQUIRE(parse_version("-5.0.0") == std::nullopt);
   STATIC_REQUIRE(parse_version("5.0.0 ") == std::nullopt);
   STATIC_REQUIRE(parse_version("1234567890.0.0") == std::nullopt);
+  STATIC_REQUIRE(parse_version("05.0.0") == std::nullopt);
+  STATIC_REQUIRE(parse_version("5.00.0") == std::nullopt);
+  STATIC_REQUIRE(parse_version("5.0.01") == std::nullopt);
 }
 
 TEST_CASE("a pre-release is numbered from 1, in at most 9 digits",
@@ -107,4 +110,22 @@ TEST_CASE("versions are ordered as SemVer orders them", "[core][version]") {
   STATIC_REQUIRE(version_of("5.0.0") > version_of("5.0.0-beta.1"));
   STATIC_REQUIRE((version_of("5.0.0-beta.1") <=> version_of("5.0.0-beta.1")) ==
                  std::strong_ordering::equal);
+}
+
+TEST_CASE("an update is newer, and a pre-release only for who runs one",
+          "[core][version]") {
+  STATIC_REQUIRE(version_of("5.0.1").is_update_for(version_of("5.0.0")));
+  STATIC_REQUIRE_FALSE(version_of("5.0.0").is_update_for(version_of("5.0.0")));
+  STATIC_REQUIRE_FALSE(version_of("4.5.1").is_update_for(version_of("5.0.0")));
+  // Someone on a release is told of releases only.
+  STATIC_REQUIRE_FALSE(
+      version_of("5.1.0-rc.1").is_update_for(version_of("5.0.0")));
+  // Someone on a beta: of the release, and of a newer beta.
+  STATIC_REQUIRE(version_of("5.0.0").is_update_for(version_of("5.0.0-beta.1")));
+  STATIC_REQUIRE(
+      version_of("5.0.0-beta.2").is_update_for(version_of("5.0.0-beta.1")));
+  STATIC_REQUIRE_FALSE(
+      version_of("5.0.0-beta.1").is_update_for(version_of("5.0.0-beta.1")));
+  STATIC_REQUIRE_FALSE(
+      version_of("5.0.0-alpha.9").is_update_for(version_of("5.0.0-beta.1")));
 }

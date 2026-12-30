@@ -316,6 +316,16 @@ add_test(
         -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/version/run.cmake"
 )
 
+# The packages are named by the same version (packaging/, with the Qt layers).
+if(MOV_ENABLE_QT)
+    add_test(
+        NAME package_version
+        COMMAND
+            ${CMAKE_COMMAND} "-DCPACK_CONFIG=${PROJECT_BINARY_DIR}/CPackConfig.cmake" "-DVERSION=${MOV_VERSION}" -P
+            "${CMAKE_CURRENT_SOURCE_DIR}/cmake/version/package.cmake"
+    )
+endif()
+
 # The Windows installer is the user's alone. CPack writes its
 # script on any system; the stand-in for Inno Setup is a shell script.
 if(UNIX)

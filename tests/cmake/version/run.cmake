@@ -5,7 +5,9 @@
 #
 # cmake/Version.cmake must join a pre-release to the version, refuse what is
 # none, and leave numbers alone where a file takes only numbers: Info.plist's
-# keys and the binary fields of the Windows VERSIONINFO and manifest.
+# keys and the binary fields of the Windows VERSIONINFO and manifest. The
+# package presets must take the pre-release from the environment, where the
+# release workflow puts it, and every other build must have none.
 
 include("${MOV_REPO}/cmake/Version.cmake")
 
@@ -59,6 +61,7 @@ foreach(
     beta.0
     beta.01
     beta.1.2
+    beta.1234567890
     Beta.1
     -beta.1
     dev.1
@@ -79,6 +82,28 @@ foreach(
         list(APPEND failures "accepted, or refused for another reason: '${refused}'")
     endif()
 endforeach()
+
+# presets: "<name> <its MOV_PRERELEASE>" of each configure preset that sets one.
+file(READ "${MOV_REPO}/CMakePresets.json" json)
+string(JSON count LENGTH "${json}" configurePresets)
+math(EXPR last "${count} - 1")
+set(presets "")
+foreach(index RANGE ${last})
+    string(JSON name GET "${json}" configurePresets ${index} name)
+    string(JSON value ERROR_VARIABLE none GET "${json}" configurePresets ${index} cacheVariables MOV_PRERELEASE)
+    if(NOT none)
+        list(APPEND presets "${name} ${value}")
+    endif()
+endforeach()
+set(expected
+    "base "
+    "package-linux \$env{MOV_PRERELEASE}"
+    "package-macos \$env{MOV_PRERELEASE}"
+    "package-windows \$env{MOV_PRERELEASE}"
+)
+if(NOT presets STREQUAL expected)
+    list(APPEND failures "MOV_PRERELEASE in CMakePresets.json: '${presets}', not '${expected}'")
+endif()
 
 if(failures)
     list(JOIN failures "\n" report)

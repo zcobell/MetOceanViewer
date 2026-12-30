@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
-// libFuzzer target: parse_version must never crash, and whatever it accepts
-// must survive a format/parse round trip, and a pre-release must come before
-// its release.
+// libFuzzer target: parse_version must never crash, to_string must write what
+// it accepts as it was, and a pre-release must come before its release.
 
 #include <cstddef>
 #include <cstdint>
@@ -22,7 +21,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data,
   if (not parsed) {
     return 0;
   }
-  if (mov::core::parse_version(mov::core::to_string(*parsed)) != parsed) {
+  if (mov::core::to_string(*parsed) != text) {
     std::abort();
   }
   auto release = *parsed;
