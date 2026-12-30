@@ -53,7 +53,7 @@ struct ButtonRig {
     REQUIRE(harness.show());
     button = item_named(harness, "dataButton");
   }
-  void set(const char* name, const QVariant& value) {
+  void set(const char* name, const QVariant& value) const {
     REQUIRE(harness.root().setProperty(name, value));
   }
 
@@ -126,7 +126,7 @@ TEST_CASE("The Data button is an icon over a caption, then a title beside it",
 
 TEST_CASE("The Data button counts the project layers, open and closed",
           "[ui][data_button]") {
-  ButtonRig rig;
+  const ButtonRig rig;
   const QQuickItem* const badge = item_in(*rig.button, "badge");
   CHECK_FALSE(badge->isVisible());
   CHECK(accessible_description(*rig.button) == QStringLiteral("collapsed"));

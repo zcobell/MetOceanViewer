@@ -365,7 +365,7 @@ struct ButtonsSeen {
 
 [[nodiscard]] ButtonsSeen see_buttons(KeysRig& rig) {
   const QImage window = rig.window().grabWindow();
-  REQUIRE_FALSE(window.isNull());
+  REQUIRE(not window.isNull());
   const double ratio = rig.window().devicePixelRatio();
   ButtonsSeen seen;
   std::ranges::transform(map_buttons, seen.places.begin(),
@@ -534,7 +534,7 @@ TEST_CASE("The style menu over Data and beside Details, in the least window",
   resize(rig, {960, 600});
   rig.state().sidePanel()->setOpen(true);
   rig.state().selection()->select(coops("8518750"));
-  QObject* const menu =
+  auto* const menu =
       rig.window().findChild<QObject*>(QStringLiteral("basemapMenu"));
   REQUIRE(menu != nullptr);
   rig.pointer().click(centre_of(rig.item("basemapButton")));

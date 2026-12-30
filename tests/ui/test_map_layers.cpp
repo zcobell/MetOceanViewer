@@ -1400,8 +1400,7 @@ TEST_CASE("One map shows each of Mapbox's styles in turn",
                              mov::view::Basemap::mapbox_satellite_streets}) {
     INFO(mov::view::info(basemap).setting_value);
     const bool roads = basemap == mov::view::Basemap::mapbox_satellite_streets;
-    const QGeoCoordinate centre =
-        rig.map().property("center").value<QGeoCoordinate>();
+    const auto centre = rig.map().property("center").value<QGeoCoordinate>();
     settings.setSatelliteLabels(roads);
     CHECK(settings.shown() == basemap);
     CHECK(rig.map().property("center").value<QGeoCoordinate>() == centre);
@@ -2641,7 +2640,7 @@ TEST_CASE("Pilottown's two stations can both be picked on the map",
   // Left of where Details opens.
   const QPointF at{520, 400};
   rig.look_at(where, dot_zoom, at);
-  mov::app::Selection& selection = *rig.state().selection();
+  const mov::app::Selection& selection = *rig.state().selection();
   const mov::app::StationsHere& here = *rig.state().stationsHere();
   REQUIRE(rig.wait_for_frame(
       [&](const QImage& frame) {
@@ -2836,7 +2835,7 @@ TEST_CASE("A project's stations are drawn in its palette color",
     released->store(false);
     return rig.root().netcdf().read([released](const mov::io::ReadContext& ctx)
                                         -> std::expected<bool, mov::io::Error> {
-      while (not*released and not ctx.stop.stop_requested()) {
+      while (not *released and not ctx.stop.stop_requested()) {
         std::this_thread::yield();
       }
       return true;
@@ -2879,7 +2878,7 @@ TEST_CASE("A project's stations are drawn in its palette color",
   for (int i = 0; i < pool.maxThreadCount(); ++i) {
     holds.push_back(QtConcurrent::run(&pool, [released, held] {
       held->fetch_add(1);
-      while (not*released) {
+      while (not *released) {
         std::this_thread::yield();
       }
     }));
