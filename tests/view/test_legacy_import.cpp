@@ -83,17 +83,17 @@ const core::SeriesMeta level_in_feet =
     meta(core::Quantity::water_level, core::LengthUnit::foot);
 const core::SeriesMeta unnamed = meta(core::GenericQuantity::value());
 
-[[nodiscard]] view::ImportedLayer drawn_with(double scale, double offset) {
+[[nodiscard]] view::LegacyDrawing drawn_with(double scale, double offset) {
   return {.calibration = must(
               core::Calibration::make({.scale = scale, .offset = offset}))};
 }
 
-/// The layer of a file with the series `schema` that v4 drew as `layer` says.
+/// The layer of a file with the series `schema` that v4 drew as `drawn` says.
 [[nodiscard]] view::ImportedSeries imported(
     const std::vector<core::SeriesMeta>& schema,
-    const view::ImportedLayer& layer, bool is_run = false) {
+    const view::LegacyDrawing& drawn, bool is_run = false) {
   return view::imported_series(schema, core::SeriesSettings::as_read(schema),
-                               layer, is_run);
+                               drawn, is_run);
 }
 /// The first series' settings.
 [[nodiscard]] core::ColumnSettings first(const view::ImportedSeries& series) {
@@ -131,15 +131,14 @@ TEST_CASE("a row fills in what a run is asked", "[view][legacy_import]") {
   CHECK(got.seed.station_file ==
         std::optional{std::filesystem::path{"runs"} / "elev_stat.151"});
   CHECK(got.seed.shift == std::optional{std::chrono::milliseconds{-5h}});
-  CHECK(got.layer ==
-        view::ImportedLayer{
-            .name = "Ike",
-            .color = view::OwnColor{.red = 1, .green = 2, .blue = 3},
-            .line = view::LineStyle::long_dashes,
-            .shown = false,
-            .shift = -5h,
-            .kind = row.kind,
-            .start = sep5 + 6h});
+  CHECK(
+      got.looks ==
+      view::LayerLooks{.name = "Ike",
+                       .color = view::OwnColor{.red = 1, .green = 2, .blue = 3},
+                       .line = view::LineStyle::long_dashes,
+                       .shown = false});
+  CHECK(got.drawn == view::LegacyDrawing{.shift = -5h});
+  CHECK(got.claims == view::LegacyClaims{.kind = row.kind, .start = sep5 + 6h});
 }
 
 TEST_CASE("a row that says nothing asks for nothing special",
@@ -148,7 +147,9 @@ TEST_CASE("a row that says nothing asks for nothing special",
   row.kind.reset();
   const view::ImportedRow got = view::import_row(row);
   CHECK(got.seed == view::RunSeed{});
-  CHECK(got.layer == view::ImportedLayer{.name = "Ike"});
+  CHECK(got.looks == view::LayerLooks{.name = "Ike"});
+  CHECK(got.drawn == view::LegacyDrawing{});
+  CHECK(got.claims == view::LegacyClaims{});
   // A shift by nothing is no question.
   row.time_shift = 0ms;
   CHECK_FALSE(view::import_row(row).seed.shift.has_value());
@@ -159,9 +160,9 @@ TEST_CASE("the moment that a row was added is no start of a run",
   io::LegacyRow row = row_of(io::LegacyFileKind::adcirc_netcdf);
   const auto start = [&row] {
     const view::ImportedRow got = view::import_row(row);
-    CHECK(got.layer.start.has_value() !=
+    CHECK(got.claims.start.has_value() !=
           got.seed.answers.start.value.date.empty());
-    return got.layer.start;
+    return got.claims.start;
   };
   row.cold_start = sep5;
   CHECK(start() == sep5);
@@ -266,6 +267,26 @@ TEST_CASE("any other factor is the series' scale", "[view][legacy_import]") {
   CHECK(core::adjusted_value(2.0, c.of, first(got)) == (2.0 * c.scale) + 0.25);
 }
 
+TEST_CASE("a factor that is nearly one of the menu is told, and stays",
+          "[view][legacy_import]") {
+  using enum core::LengthUnit;
+  const double typed = GENERATE(3.281, 3.2808, 3.28);
+  CAPTURE(typed);
+  const auto got = imported({level}, drawn_with(typed, 0.0));
+  CHECK(first(got).scale == typed);
+  CHECK(must(got.near_menu) ==
+        view::NearMenuFactor{.kept = typed, .from = meter, .to = foot});
+  // From another unit than the file's, or from nobody knows which.
+  CHECK_FALSE(
+      imported({level_in_feet}, drawn_with(typed, 0.0)).near_menu.has_value());
+  CHECK_FALSE(
+      imported({unnamed}, drawn_with(typed, 0.0)).near_menu.has_value());
+  // One of the menu is no factor any more, and these are others.
+  const double other = GENERATE(3.28084, 1.05, 3.2, 1.0);
+  CAPTURE(other);
+  CHECK_FALSE(imported({level}, drawn_with(other, 0.0)).near_menu.has_value());
+}
+
 TEST_CASE("v4's y shift moves the series", "[view][legacy_import]") {
   const auto raised = imported({level}, drawn_with(1.0, 0.5));
   CHECK(first(raised) ==
@@ -328,11 +349,11 @@ TEST_CASE("a factor that the series cannot have is lost",
 
 TEST_CASE("the time shift is of the layer, but for a run",
           "[view][legacy_import]") {
-  const view::ImportedLayer later{.shift = 6h};
+  const view::LegacyDrawing later{.shift = 6h};
   CHECK(imported({level}, later).settings.later() == 6h);
   CHECK(imported({level}, later, true).settings.later() == 0h);
   // Also of a file whose factor is lost.
-  view::ImportedLayer nothing = drawn_with(0.0, 0.0);
+  view::LegacyDrawing nothing = drawn_with(0.0, 0.0);
   nothing.shift = 6h;
   CHECK(imported({level}, nothing).settings.later() == 6h);
 }
@@ -340,11 +361,10 @@ TEST_CASE("the time shift is of the layer, but for a run",
 TEST_CASE("the dates of a session are whole days", "[view][legacy_import]") {
   // The versions of v4 ended the last day at its start or just before its end.
   const auto last = GENERATE(0s, 23h + 59min + 59s);
-  const auto range = view::range_of(
+  const auto range = view::days_of(
       {.first = sep5 + 0h, .last = sep5 + std::chrono::days{2} + last});
-  CHECK(range ==
-        core::QueryRange{core::Between{
-            core::TimeRange::make(sep5, sep5 + std::chrono::days{3}).value()}});
+  CHECK((range ==
+         core::TimeRange::make(sep5, sep5 + std::chrono::days{3}).value()));
 }
 
 // The session that v4's own tests read.
@@ -356,23 +376,24 @@ TEST_CASE("the layers of a real session", "[view][legacy_import]") {
       io::read_legacy_session(mov::test::fixture("io/session/" + file), {});
   REQUIRE(read.has_value());
   REQUIRE(read->value.rows.size() == 2);
-  const auto layer_of = [&](std::size_t k) {
+  const auto row_at = [&](std::size_t k) {
     REQUIRE(read->value.rows[k].has_value());
-    return view::import_row(*read->value.rows[k]).layer;
+    return view::import_row(*read->value.rows[k]);
   };
-  const view::ImportedLayer mllw = layer_of(0);
-  CHECK(mllw.name == "MLLW");
-  CHECK(mllw.shift == 6h);
-  CHECK(must(mllw.calibration) ==
+  const view::ImportedRow mllw = row_at(0);
+  CHECK(mllw.looks.name == "MLLW");
+  CHECK(mllw.drawn.shift == 6h);
+  CHECK(must(mllw.drawn.calibration) ==
         must(core::Calibration::make({.scale = 3.28084, .offset = 2.0})));
-  const view::ImportedLayer msl = layer_of(1);
-  CHECK(msl.name == "MSL");
-  CHECK(msl.shift == 5h);
+  const view::ImportedRow msl = row_at(1);
+  CHECK(msl.looks.name == "MSL");
+  CHECK(msl.drawn.shift == 5h);
 
   // Of water levels in metres: metres raised by 2 ft, as v4 drew them in feet.
-  const auto metres = imported({level}, mllw);
+  const auto metres = imported({level}, mllw.drawn);
   CHECK_FALSE(first(metres).scale.has_value());
   CHECK_THAT(core::adjusted_value(1.0, level, first(metres)) / 0.3048,
              WithinRel(3.28084 + 2.0, 1e-6));
-  CHECK(core::adjusted_value(1.0, level, first(imported({level}, msl))) == 4.0);
+  CHECK(core::adjusted_value(1.0, level, first(imported({level}, msl.drawn))) ==
+        4.0);
 }

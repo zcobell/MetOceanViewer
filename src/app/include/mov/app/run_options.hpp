@@ -31,7 +31,8 @@ struct AddFile;
 /// common, so what the user enters for one goes to the others that ask, unless
 /// `share` is off; `shareText` and `shareValues` say to which, and what. Never
 /// the station file (view::with_answers_of), and never to a file that says it
-/// itself or that came with its answers (AddFile::seed).
+/// itself or whose session does (AddFile::seed): of such a file the others get
+/// what the user added, as the datum, which MetOceanViewer 4 did not know.
 ///
 /// Registered for QML by ui as the uncreatable type `RunOptions`. GUI thread.
 /// Not final: QML's registration derives from it.

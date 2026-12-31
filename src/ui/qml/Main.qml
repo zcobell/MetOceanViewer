@@ -383,7 +383,7 @@ Basic.ApplicationWindow {
         objectName: "legacySessionChooser"
         title: qsTr("Import MetOceanViewer 4 session")
         fileMode: Dialogs.FileDialog.OpenFile
-        nameFilters: window.appState.addData.sessionNameFilters
+        nameFilters: window.appState.addData.legacySessionNameFilters
         onAccepted: window.appState.addData.addFiles([legacySessionChooser.selectedFile])
     }
 

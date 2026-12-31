@@ -5,6 +5,7 @@
 
 #include <QObject>
 #include <QString>
+#include <QtCore/QtTypes>
 #include <cstdint>
 #include <optional>
 
@@ -32,6 +33,9 @@ class SelectedFile : public QObject {
   Q_OBJECT
   /// Its row of the list; -1 when the list is empty.
   Q_PROPERTY(int row READ row NOTIFY changed FINAL)
+  /// Names it (AddFile::key), for what is asked of this file and no other; 0
+  /// when the list is empty.
+  Q_PROPERTY(quint64 fileKey READ fileKey NOTIFY changed FINAL)
   Q_PROPERTY(QString name READ name NOTIFY changed FINAL)
   /// As the list has them: AddFileListModel's roles of the same names.
   Q_PROPERTY(QString kind READ kind NOTIFY changed FINAL)
@@ -67,6 +71,7 @@ class SelectedFile : public QObject {
   [[nodiscard]] std::optional<std::uint64_t> key() const noexcept {
     return key_;
   }
+  [[nodiscard]] quint64 fileKey() const noexcept { return key_.value_or(0); }
   [[nodiscard]] int row() const;
   [[nodiscard]] QString name() const;
   [[nodiscard]] QString kind() const;

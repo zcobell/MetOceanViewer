@@ -223,7 +223,8 @@ AppState::AppState(AppStateServices services)
                                 .timers = services.timer_source,
                                 .clock = services.clock,
                                 .display = display_setting_,
-                                .settings = services.settings_store}} {
+                                .settings = services.settings_store,
+                                .range = query_}} {
   connect_parts(services);
 }
 
@@ -239,8 +240,6 @@ void AppState::connect_parts(const AppStateServices& services) {
   tell_units(display_setting_, project_layers_);
   tell_time_charted(details_, query_);
   count_in_view(map_camera_, station_layers_);
-  QObject::connect(&add_data_, &AddData::rangeImported, &query_,
-                   &RangeField::choose_imported);
 }
 
 }  // namespace mov::app

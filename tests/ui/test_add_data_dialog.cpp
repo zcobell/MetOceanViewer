@@ -38,6 +38,7 @@
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/quick_harness.hpp"
 #include "mov/test/scratch_dir.hpp"
+#include "mov/view/add_data.hpp"
 #include "save_frame.hpp"
 #include "shell_rig.hpp"
 
@@ -142,8 +143,6 @@ TEST_CASE("A file of marks is added from its pane", "[ui][add_data]") {
   CHECK(rig.text("paneKind") == QStringLiteral("High-water marks"));
   CHECK(rig.item("hwmFields").isVisible());
   CHECK_FALSE(rig.item("paneStatus").isVisible());
-  // One file: there is no other to add with it.
-  CHECK_FALSE(rig.item("addAllButton").isVisible());
   CHECK(rig.text("doneButton") == QStringLiteral("Close"));
   // Everything is inside the window.
   for (const char* const name : {"addButton", "addMoreButton", "hwmUnit"}) {
@@ -159,7 +158,7 @@ TEST_CASE("A file of marks is added from its pane", "[ui][add_data]") {
   CHECK(rig.shell.state().projectLayers()->count() == 2);
   // Nothing is asked any more: Done, and the pane says how it went.
   CHECK(rig.text("doneButton") == QStringLiteral("Done"));
-  CHECK_FALSE(rig.item("addButton").isVisible());
+  CHECK_FALSE(rig.item("addButton").isEnabled());
   CHECK_FALSE(rig.item("hwmFields").isVisible());
   CHECK(rig.text("paneStatus") == QStringLiteral("Added, with a warning"));
   CHECK(rig.item("message").isVisible());
@@ -481,7 +480,80 @@ struct SessionRig : DialogRig {
   }
 };
 
+/// The Shell with `session` dropped on it, which lies in a folder with nothing
+/// else.
+struct FarRig : DialogRig {
+  explicit FarRig(const ncgen::SessionNc& session)
+      : DialogRig{{}, ShellWindow::usual, Open::later} {
+    ncgen::make_session_nc(dir / "storm.mvs", session);
+    add().addFiles({url_of(dir / "storm.mvs")});
+    settle();
+    REQUIRE(wait_until_opened(dialog()));
+  }
+};
+
 }  // namespace
+
+TEST_CASE("A double click opens one file of another computer",
+          "[ui][add_data][session_import]") {
+  FarRig rig{
+      {.files = {"//one.invalid/runs/a.imeds", "//two.invalid/runs/b.imeds"},
+       .names = {"A", "B"},
+       .colors = {"#0a64ff", "#d02020"},
+       .kinds = {4, 4},
+       .cold_starts = std::vector<std::string>(2, "2004-09-05 06:00:00"),
+       .station_files = {"", ""},
+       .x_shifts = {0, 0},
+       .y_shifts = {0, 0},
+       .multipliers = {1, 1},
+       .shown = {1, 1},
+       .epsg = {4326, 4326},
+       .dflow_variables = {"", ""},
+       .layers = {1, 1},
+       .line_styles = {1, 1}}};
+  QuickHarness& harness = rig.harness();
+  // The pane chose the first by itself.
+  REQUIRE(rig.add().selected()->row() == 1);
+  const QQuickItem& open = rig.item("openAnyway");
+  REQUIRE(open.isVisible());
+  click_as_shown(harness, rig.item("paneTitle"));  // drawn, and nothing pressed
+  harness.double_click(open);
+  CHECK(rig.add().selected()->row() == 1);
+  const auto& files = rig.add().files()->files();
+  CHECK(files[2].status == mov::view::AddStatus::elsewhere);
+  rig.settle();
+  CHECK(files[2].status == mov::view::AddStatus::elsewhere);
+  // Nobody answered: the pane says so, and both offers are there still.
+  CHECK(open.isVisible());
+  CHECK(rig.item("lookInFolder").isVisible());
+}
+
+TEST_CASE("A double click on Add adds one file, and closes nothing",
+          "[ui][add_data]") {
+  const bool another = GENERATE(false, true);
+  CAPTURE(another);
+  DialogRig rig{{marks}};
+  QuickHarness& harness = rig.harness();
+  if (another) {
+    rig.add().addFiles({fixture_url(more_marks)});
+    rig.settle();
+    rig.add().selected()->choose(0);
+  }
+  click_as_shown(harness, *container_item(rig.item("hwmUnit"), 0));
+  const QQuickItem& button = rig.item("addButton");
+  const double at = button.mapToScene({0, 0}).x();
+  REQUIRE(button.isEnabled());
+  click_as_shown(harness, rig.item("paneTitle"));
+  harness.double_click(button);
+  rig.settle();
+  CHECK(is_open(rig.dialog()));
+  CHECK(rig.shell.state().projectLayers()->count() == 1);
+  // The buttons are where they were.
+  click_as_shown(harness, rig.item("paneTitle"));
+  CHECK(button.isVisible());
+  CHECK(rig.item("addAllButton").isVisible());
+  CHECK(button.mapToScene({0, 0}).x() == at);
+}
 
 TEST_CASE("The shift of an imported run is asked by keys",
           "[ui][add_data][session_import]") {
@@ -489,7 +561,7 @@ TEST_CASE("The shift of an imported run is asked by keys",
   SessionRig rig{size};
   QuickHarness& harness = rig.harness();
   // The run needs options, so the pane has it.
-  CHECK(rig.text("paneTitle") == QStringLiteral("fort.61"));
+  CHECK(rig.text("paneTitle") == QStringLiteral("Ivan (fort.61)"));
   QQuickItem& list = rig.item("shiftChoice");
   REQUIRE(list.isVisible());
   CHECK(rig.text("shiftQuestion")

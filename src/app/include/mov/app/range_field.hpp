@@ -117,11 +117,12 @@ class RangeField : public QObject {
   /// is the range already. Nothing changes unless accepted.
   Q_INVOKABLE mov::app::RangeField::RangeOutcome setCustomRange(qint64 startMs,
                                                                 qint64 endMs);
-  /// The range that a session of MetOceanViewer 4 showed, as if the user had
-  /// chosen it.
-  void choose_imported(const core::TimeRange& range) {
-    choose(core::Between{range});
-  }
+  /// The days `range` that a session of MetOceanViewer 4 showed, as if the user
+  /// had chosen them. Why not, for days that nobody could choose or that are
+  /// more than a year (view::imported_range_problem): nothing changes then.
+  /// nullopt when they are the range.
+  [[nodiscard]] std::optional<QString> choose_imported(
+      const core::TimeRange& range);
   /// Each preset's span at the clock's now, in rangeNames' order (Custom
   /// has none): "Dec 21, 21:12 – now"; of the one shown with the instants of a
   /// session, those: "Sep 28, 03:00 – Oct 1, 03:00".

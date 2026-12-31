@@ -18,12 +18,12 @@ namespace mov::view {
 namespace {
 
 [[nodiscard]] bool is_of_stations(const FileKindInfo& kind) {
-  return kind.route != AddRoute::import_session;
+  return kind.route != AddRoute::import_legacy_session;
 }
 
 }  // namespace
 
-std::vector<std::string> session_name_filters() {
+std::vector<std::string> legacy_session_name_filters() {
   return {std::format("MetOceanViewer 4 sessions ({})",
                       file_kind(io::FileType::legacy_session).patterns),
           "All files (*)"};
@@ -44,7 +44,7 @@ std::vector<std::string> add_name_filters() {
   std::string station_files = "Station files (";
   core::append_joined(station_files, patterns, " ");
   station_files += ')';
-  std::vector<std::string> filters = session_name_filters();
+  std::vector<std::string> filters = legacy_session_name_filters();
   filters.insert(filters.begin(), std::move(station_files));
   return filters;
 }

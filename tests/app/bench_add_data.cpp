@@ -29,10 +29,18 @@
 #include <format>
 #include <fstream>
 #include <optional>
+#include <string>
+#include <utility>
+#include <vector>
 
+#include "fake_range.hpp"
+#include "legacy_session_fixtures.hpp"
 #include "mov/app/add_data.hpp"
 #include "mov/app/display_setting.hpp"
 #include "mov/app/displayed.hpp"
+#include "mov/app/import_report.hpp"
+#include "mov/app/import_words.hpp"
+#include "mov/app/legacy_files.hpp"
 #include "mov/app/netcdf_queue.hpp"
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/project_layer_list_model.hpp"
@@ -136,13 +144,15 @@ TEST_CASE("Add data: a 50-file drop beside a Details display",
   const mov::test::FakeZones zones{{"UTC"}};
   mov::app::SettingsStore settings{mov::view::UserSettings{}};
   const mov::app::DisplaySetting display{settings, zones, time};
+  mov::test::app::FakeRange range{time, display};
   mov::app::AddData add{{.queue = queue,
                          .projects = projects,
                          .toasts = toasts,
                          .timers = timers,
                          .clock = time,
                          .display = display,
-                         .settings = settings}};
+                         .settings = settings,
+                         .range = range}};
 
   // The layer the selection is of.
   add.addFiles({urls.front()});
@@ -191,13 +201,15 @@ TEST_CASE("Add data: a key typed in one of 100 files of a run",
   const mov::test::FakeZones zones{{"UTC"}};
   mov::app::SettingsStore settings{mov::view::UserSettings{}};
   const mov::app::DisplaySetting display{settings, zones, time};
+  mov::test::app::FakeRange range{time, display};
   mov::app::AddData add{{.queue = queue,
                          .projects = projects,
                          .toasts = toasts,
                          .timers = time,
                          .clock = time,
                          .display = display,
-                         .settings = settings}};
+                         .settings = settings,
+                         .range = range}};
   mov::app::RunOptions& run = *add.run();
   add.addFiles(urls);
   REQUIRE(
@@ -229,4 +241,95 @@ TEST_CASE("Add data: a key typed in one of 100 files of a run",
       "a key with {} files of a run: median {:.2f} ms, longest {:.2f} ms, {} "
       "changes for {} keys",
       run_files, spent[spent.size() / 2], spent.back(), changes, keys.size()));
+}
+
+TEST_CASE("Add data: a session of MetOceanViewer 4 with 10,000 rows",
+          "[.][benchmark][add_data]") {
+  constexpr std::size_t rows = 10'000;
+  const mov::test::ScratchDir dir;
+  // Every row has a fault of its own, and no file is there.
+  const auto of_rows = [](auto value) { return std::vector(rows, value); };
+  mov::test::ncgen::SessionNc session;
+  session.files.clear();
+  for (std::size_t row = 0; row < rows; ++row) {
+    session.files.push_back(std::format("gone/{}/fort.61", row));
+  }
+  session.names = of_rows(std::string{"Run"});
+  session.colors = of_rows(std::string{"no color"});
+  session.kinds = of_rows(4.0);
+  session.cold_starts = of_rows(std::string{"no start"});
+  session.station_files = of_rows(std::string{});
+  session.x_shifts = of_rows(0.0);
+  session.y_shifts = of_rows(0.0);
+  session.multipliers = of_rows(1.0);
+  session.shown = of_rows(1.0);
+  session.epsg = of_rows(4326.0);
+  session.dflow_variables = of_rows(std::string{});
+  session.layers = of_rows(1.0);
+  session.line_styles = of_rows(1.0);
+  mov::test::ncgen::make_session_nc(dir / "large.mvs", session);
+
+  const auto reading = Clock::now();
+  const auto found = mov::app::find_legacy_session(dir / "large.mvs", {});
+  const auto read = Clock::now() - reading;
+  REQUIRE(found.has_value());
+  const auto telling = Clock::now();
+  const mov::app::ImportReport report = mov::app::import_words::report(*found);
+  const auto told = Clock::now() - telling;
+  CHECK(report.warning_count() >= 2 * rows);
+
+  mov::test::ManualTime time{mov::core::Time{}};
+  mov::app::NetcdfQueue queue;
+  mov::app::ProjectLayerListModel projects;
+  mov::app::NotificationListModel toasts{time};
+  const mov::test::FakeZones zones{{"UTC"}};
+  mov::app::SettingsStore settings{mov::view::UserSettings{}};
+  const mov::app::DisplaySetting display{settings, zones, time};
+  mov::test::app::FakeRange range{time, display};
+  mov::app::AddData add{{.queue = queue,
+                         .projects = projects,
+                         .toasts = toasts,
+                         .timers = time,
+                         .clock = time,
+                         .display = display,
+                         .settings = settings,
+                         .range = range}};
+  // As the dialog does.
+  int counted = 0;
+  QObject::connect(&add, &mov::app::AddData::filesChanged, &add, [&] {
+    counted += add.pendingCount() + add.askingCount() + add.readyCount() +
+               add.addedCount() + add.problemCount();
+  });
+  // The longest time that this thread does not answer.
+  auto last = Clock::now();
+  auto longest = Clock::duration::zero();
+  const auto turn = [&] {
+    longest = std::max(longest, Clock::now() - last);
+    last = Clock::now();
+  };
+  add.addFiles({QUrl::fromLocalFile(
+      QString::fromStdU16String((dir / "large.mvs").u16string()))});
+  REQUIRE(mov::test::drive_until(
+      [&] {
+        turn();
+        return add.pendingCount() == 0;
+      },
+      600s));
+  turn();
+  REQUIRE(add.files()->files().size() == rows + 1);
+  const auto listed = std::exchange(longest, Clock::duration::zero());
+  add.lookInFolder(
+      QUrl::fromLocalFile(QString::fromStdString(dir.path().string())));
+  REQUIRE(mov::test::drive_until(
+      [&] {
+        turn();
+        return add.pendingCount() == 0;
+      },
+      600s));
+  turn();
+  WARN(std::format(
+      "a session of {} rows: read and looked for {:.0f} ms, its report {:.0f} "
+      "ms, both on a worker; the longest turn of the GUI thread {:.0f} ms as "
+      "the files are listed, {:.0f} ms as they are looked for in a folder",
+      rows, ms(read), ms(told), ms(listed), ms(longest)));
 }

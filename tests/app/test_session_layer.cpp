@@ -108,17 +108,6 @@ using mov::test::must;
   }
   std::unreachable();
 }
-[[nodiscard]] view::LineStyle from_file(io::LineStyle line) {
-  switch (line) {
-    case io::LineStyle::solid:
-      return view::LineStyle::solid;
-    case io::LineStyle::long_dashes:
-      return view::LineStyle::long_dashes;
-    case io::LineStyle::dotted:
-      return view::LineStyle::dotted;
-  }
-  std::unreachable();
-}
 
 /// `layer`, which is one of stations. The application does not keep the name
 /// of its file apart from the layer's own: `source` is that.
@@ -149,7 +138,7 @@ using mov::test::must;
   // The session's settings are made for its table: they fit.
   auto layer = app::StationLayer::make(
       *std::move(content), from_file(stations.role), from_file(stations.color),
-      from_file(stations.line), stations.settings.fields());
+      view::line_style_of(stations.line), stations.settings.fields());
   REQUIRE(layer.has_value());
   const std::string_view name = saved.name.view();
   return {.id = id,

@@ -30,6 +30,7 @@
 #include <variant>
 #include <vector>
 
+#include "fake_range.hpp"
 #include "model_fixtures.hpp"
 #include "mov/app/add_data.hpp"
 #include "mov/app/clock.hpp"
@@ -130,10 +131,11 @@ struct Spinner {
 /// The units the user reads: metric until a test sets others.
 struct Display {
   explicit Display(const mov::app::Clock& clock)
-      : setting{settings, zones, clock} {}
+      : setting{settings, zones, clock}, range{clock, setting} {}
   mov::test::FakeZones zones{{"UTC"}};
   mov::app::SettingsStore settings{mov::view::UserSettings{}};
   mov::app::DisplaySetting setting;
+  mov::test::app::FakeRange range;
 };
 
 struct Rig {
@@ -149,7 +151,8 @@ struct Rig {
                .timers = time,
                .clock = time,
                .display = display.setting,
-               .settings = display.settings}};
+               .settings = display.settings,
+               .range = display.range}};
 
   [[nodiscard]] const std::vector<mov::app::AddFile>& files() {
     return add.files()->files();
@@ -396,7 +399,7 @@ TEST_CASE("destroying Add data with files under way stops them",
   mov::app::NetcdfQueue queue;
   mov::app::ProjectLayerListModel projects;
   mov::app::NotificationListModel toasts{time};
-  const Display display{time};
+  Display display{time};
   const Spinner spinner;
   const auto holding = queue.read(spinner.reader());
   REQUIRE(mov::test::drive_until([&] { return spinner.started->load(); }, 30s));
@@ -407,7 +410,8 @@ TEST_CASE("destroying Add data with files under way stops them",
                  .timers = time,
                  .clock = time,
                  .display = display.setting,
-                 .settings = display.settings}};
+                 .settings = display.settings,
+                 .range = display.range}};
     add.addFiles({fixture_url("io/imeds/msl_small.imeds")});
   }
   *spinner.released = true;
@@ -554,7 +558,7 @@ TEST_CASE("destroying Add data with a read or a build in flight",
   mov::app::NetcdfQueue queue;
   mov::app::ProjectLayerListModel projects;
   mov::app::NotificationListModel toasts{time};
-  const Display display{time};
+  Display display{time};
   SECTION("a read") {
     GlobalPool pool{2};
     pool.hold(2);
@@ -566,7 +570,8 @@ TEST_CASE("destroying Add data with a read or a build in flight",
                    .timers = time,
                    .clock = time,
                    .display = display.setting,
-                   .settings = display.settings}};
+                   .settings = display.settings,
+                   .range = display.range}};
       add.addFiles({fixture_url("io/imeds/msl_small.imeds")});
       REQUIRE(mov::test::drive_until(
           [&] { return add.files()->files()[0].status == AddStatus::reading; },
@@ -582,7 +587,8 @@ TEST_CASE("destroying Add data with a read or a build in flight",
                    .timers = time,
                    .clock = time,
                    .display = display.setting,
-                   .settings = display.settings}};
+                   .settings = display.settings,
+                   .range = display.range}};
       QObject::connect(&add, &AddData::filesChanged, &add, [&] {
         if (pool.holding() == 0 and not add.files()->files().empty() and
             add.files()->files()[0].status == AddStatus::reading) {
@@ -744,7 +750,7 @@ TEST_CASE("the file chooser's filters come from the kinds table",
                                    "*.dat *.61 *.62 *.71 *.72 *.91 *.csv)"),
                     QStringLiteral("MetOceanViewer 4 sessions (*.mvs)"),
                     QStringLiteral("All files (*)")});
-  CHECK(AddData::sessionNameFilters() ==
+  CHECK(AddData::legacySessionNameFilters() ==
         QStringList{QStringLiteral("MetOceanViewer 4 sessions (*.mvs)"),
                     QStringLiteral("All files (*)")});
 }

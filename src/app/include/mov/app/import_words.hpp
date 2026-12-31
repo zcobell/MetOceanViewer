@@ -5,12 +5,12 @@
 
 #include <QLocale>
 #include <QString>
-#include <QStringList>
 #include <chrono>
 #include <optional>
 #include <span>
 #include <string>
 
+#include "mov/app/import_report.hpp"
 #include "mov/app/legacy_files.hpp"
 #include "mov/core/meta.hpp"
 #include "mov/core/time.hpp"
@@ -22,14 +22,16 @@
 /// The import of a session of MetOceanViewer 4 in words, a line each.
 namespace mov::app::import_words {
 
-/// What a session has that the layers of its files will not, or not as it was.
-struct Report {
-  /// What the user has to see: something of a layer is lost.
-  QStringList warnings;
-  /// What is so for nearly every session. It opens no dialog.
-  QStringList notes;
-};
-[[nodiscard]] Report report(const FoundSession& session);
+/// What can be told of `session` before its files are looked at.
+[[nodiscard]] ImportReport report(const FoundLegacySession& session);
+
+/// How a file of a session is called wherever it is told of, for a session
+/// often names several files alike: "Ivan (fort.61)", or its name alone when
+/// the session has no other for it.
+[[nodiscard]] QString file_name(const std::string& name,
+                                const io::LegacyPath& file);
+/// The file's own name, as one line.
+[[nodiscard]] QString own_name(const io::LegacyPath& file);
 
 /// The name of the layer that a session calls `name`: one line, no longer than
 /// the user could make it. Empty for a blank one.
@@ -55,8 +57,22 @@ struct Report {
                            std::span<const core::SeriesMeta> schema,
                            const view::LostCalibration& calibration);
 
+/// `file` keeps a factor that may have been typed to change the unit.
+[[nodiscard]] QString near_factor(const QLocale& locale, const QString& file,
+                                  const view::NearMenuFactor& factor);
+
+/// The days that the session showed are the range now, or why not.
+[[nodiscard]] QString range_is(core::TimeRange days);
+[[nodiscard]] QString range_stays(core::TimeRange days, const QString& why);
+
 /// Where the session has a file that is not here, for the file's row.
 [[nodiscard]] QString not_here(const io::LegacyPath& file);
+/// The same of one that is not in the folder `folder` either.
+[[nodiscard]] QString not_there(const io::LegacyPath& file,
+                                const QString& folder);
+/// The same of one that could not be opened, and why.
+[[nodiscard]] QString not_opened(const io::LegacyPath& file,
+                                 const QString& why);
 
 /// "This run is shifted by −5 h. …": what is asked of a run
 /// (view::ImportedShift).

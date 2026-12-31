@@ -16,7 +16,6 @@
 #include <vector>
 
 #include "mov/core/meta.hpp"
-#include "mov/core/provider/query.hpp"
 #include "mov/core/series_ops.hpp"
 #include "mov/core/series_settings.hpp"
 #include "mov/core/time.hpp"
@@ -25,8 +24,8 @@
 #include "mov/io/file_type.hpp"
 #include "mov/io/legacy_path.hpp"
 #include "mov/io/legacy_session.hpp"
-#include "mov/io/line_style.hpp"
 #include "mov/view/layer_color.hpp"
+#include "mov/view/layer_looks.hpp"
 #include "mov/view/line_style.hpp"
 #include "mov/view/run_answers.hpp"
 #include "mov/view/run_form.hpp"
@@ -92,6 +91,22 @@ struct MenuFactor {
   return to and to->scale == 1.0 and to->offset == 0.0;
 }
 
+/// Whether `factor`, which is_stored_as says is none of the menu's, is so near
+/// to one for `unit` that it may have been typed for it: 3.281 for 3.28084.
+[[nodiscard]] std::optional<NearMenuFactor> near_menu_factor(
+    double factor, const std::optional<core::Unit>& unit) {
+  constexpr double near = 1e-3;
+  const auto& factors = menu_factors();
+  const auto found = std::ranges::find_if(factors, [&](const MenuFactor& menu) {
+    return unit and same_unit(*unit, menu.from) and
+           std::abs(factor - menu.factor) <= near * menu.factor;
+  });
+  return found == factors.end()
+             ? std::nullopt
+             : std::optional{NearMenuFactor{
+                   .kept = factor, .from = found->from, .to = found->to}};
+}
+
 /// `calibration` of a series in `unit`: without its factor when that is one of
 /// v4's menu for the unit, and then with the offset in `unit` too.
 [[nodiscard]] core::Calibration without_menu_factor(
@@ -118,7 +133,7 @@ struct MenuFactor {
       .value_or(calibration);
 }
 
-/// What `calibration` adds to a series of `meta`.
+/// The shift by `offset` of a series of `meta`, in its own unit.
 [[nodiscard]] core::ColumnShift shift_by(double offset,
                                          const core::SeriesMeta& meta) {
   const std::optional<core::Unit>& unit = meta.unit();
@@ -136,18 +151,6 @@ struct MenuFactor {
 [[nodiscard]] bool can_be_run(const std::optional<io::LegacyKindHint>& kind) {
   return not kind or kind->allows(io::FileType::adcirc_ascii) or
          kind->allows(io::FileType::adcirc_netcdf);
-}
-
-[[nodiscard]] LineStyle line_of(io::LineStyle style) {
-  switch (style) {
-    case io::LineStyle::long_dashes:
-      return LineStyle::long_dashes;
-    case io::LineStyle::dotted:
-      return LineStyle::dotted;
-    case io::LineStyle::solid:
-      break;
-  }
-  return LineStyle::solid;
 }
 
 }  // namespace
@@ -181,38 +184,36 @@ ImportedRow import_row(io::LegacyRow row) {
   return {.file = std::move(row.file),
           .station_file = std::move(row.station_file),
           .seed = std::move(seed),
-          .layer = {.name = std::move(row.name),
+          .looks = {.name = std::move(row.name),
                     .color = row.color.transform([](io::LegacyColor color) {
-                      return OwnColor{.red = color.red,
-                                      .green = color.green,
-                                      .blue = color.blue};
+                      return LayerColor{OwnColor{.red = color.red,
+                                                 .green = color.green,
+                                                 .blue = color.blue}};
                     }),
-                    .line = row.line_style.transform(line_of).value_or(
-                        LineStyle::solid),
-                    .shown = row.shown,
-                    .calibration = row.calibration,
-                    .shift = shift,
-                    .kind = row.kind,
-                    .start = start},
+                    .line = row.line_style.transform(line_style_of)
+                                .value_or(LineStyle::solid),
+                    .shown = row.shown},
+          .drawn = {.calibration = row.calibration, .shift = shift},
+          .claims = {.kind = row.kind, .start = start},
           .unusable = std::move(row.unusable)};
 }
 
 ImportedSeries imported_series(std::span<const core::SeriesMeta> schema,
                                const core::SeriesSettings& settings,
-                               const ImportedLayer& layer, bool is_run) {
+                               const LegacyDrawing& drawn, bool is_run) {
   const auto with = [&](core::SeriesSettings::Fields made) {
     return core::SeriesSettings::make(schema, std::move(made));
   };
   core::SeriesSettings::Fields shifted = settings.fields();
   if (not is_run) {
     // No reader gives a shift beyond the times of a file.
-    shifted.later = layer.shift;
+    shifted.later = drawn.shift;
   }
   const core::SeriesSettings later =
       with(std::move(shifted)).value_or(settings);
   const std::vector<core::SeriesMeta> stated =
       core::stated_schema(schema, settings);
-  const core::Calibration all = layer.calibration.value_or(core::Calibration{});
+  const core::Calibration all = drawn.calibration.value_or(core::Calibration{});
   const auto left_of = [&](const core::SeriesMeta& meta) {
     return without_menu_factor(all, meta.unit());
   };
@@ -233,17 +234,17 @@ ImportedSeries imported_series(std::span<const core::SeriesMeta> schema,
     return {.settings = later,
             .lost = LostCalibration{.left = left, .fault = made.error().fault}};
   }
-  return {.settings = *std::move(made)};
+  return {.settings = *std::move(made),
+          .near_menu = near_menu_factor(left.scale(), stated.front().unit())};
 }
 
-core::QueryRange range_of(const io::LegacyDateRange& dates) {
+core::TimeRange days_of(const io::LegacyDateRange& dates) {
   using std::chrono::days;
   using std::chrono::floor;
   // The last day is not before the first, so its end is after it.
-  return core::Between{
-      .range = core::TimeRange::make(floor<days>(dates.first),
-                                     floor<days>(dates.last) + days{1})
-                   .value()};
+  return core::TimeRange::make(floor<days>(dates.first),
+                               floor<days>(dates.last) + days{1})
+      .value();
 }
 
 }  // namespace mov::view

@@ -42,7 +42,7 @@ enum class AddRoute : std::uint8_t {
   inspect_text,
   /// Read on the netCDF queue: a session of MetOceanViewer 4, each of whose
   /// files is then a file of the list of its own.
-  import_session,
+  import_legacy_session,
   /// A kind of ours that Add data does not take yet: listed as arriving in a
   /// later version, with the row's reason.
   later,
@@ -54,7 +54,8 @@ enum class AddRoute : std::uint8_t {
 [[nodiscard]] constexpr bool reads_at_once(AddRoute route) noexcept {
   return route == AddRoute::read_netcdf or route == AddRoute::read_text;
 }
-/// Whether a file on this route becomes project layers.
+/// Whether project layers come of a file on this route: of itself, or of the
+/// files that it names.
 [[nodiscard]] constexpr bool is_read(AddRoute route) noexcept {
   return route != AddRoute::later and route != AddRoute::unreadable;
 }
@@ -121,7 +122,7 @@ inline constexpr std::array file_kind_table{
                  .reason = "This version can't open sessions yet.",
                  .patterns = {}},
     FileKindInfo{.type = io::FileType::legacy_session,
-                 .route = AddRoute::import_session,
+                 .route = AddRoute::import_legacy_session,
                  .label = "MetOceanViewer 4 session",
                  .reason = {},
                  .patterns = "*.mvs"},
@@ -160,7 +161,7 @@ static_assert(std::ranges::all_of(file_kind_table, [](const FileKindInfo& k) {
 /// file, as detection goes by content.
 [[nodiscard]] std::vector<std::string> add_name_filters();
 /// Those of a chooser for such a session alone.
-[[nodiscard]] std::vector<std::string> session_name_filters();
+[[nodiscard]] std::vector<std::string> legacy_session_name_filters();
 
 /// The kind's row.
 [[nodiscard]] constexpr const FileKindInfo& file_kind(
@@ -169,7 +170,7 @@ static_assert(std::ranges::all_of(file_kind_table, [](const FileKindInfo& k) {
 }
 
 /// Where a file of Add data's list is (docs/gui-design.md section 4.9).
-/// The first three are pending: queued, then running (detection and
+/// The first four are pending: queued, then running (detection and
 /// inspection; the read and the layer's build), then one of the others. A
 /// file that needs options goes back to queued once the user adds it.
 enum class AddStatus : std::uint8_t {
@@ -180,12 +181,16 @@ enum class AddStatus : std::uint8_t {
   detecting,
   /// Being read and made into a layer.
   reading,
+  /// A session names it, and it is being looked for in the folder that the user
+  /// said.
+  looking,
   /// It waits for the user, who says in the pane what the file does not
   /// (AddForm). No work of it is under way, and no other file waits for it.
   needs_options,
   /// Added as a project layer.
   added,
-  /// A session whose files are in the list now (AddRoute::import_session).
+  /// A session whose files are in the list now
+  /// (AddRoute::import_legacy_session).
   imported,
   /// It is not where the session that names it says.
   missing,
@@ -205,7 +210,7 @@ enum class AddStatus : std::uint8_t {
 /// Whether a file in `status` still has work under way.
 [[nodiscard]] constexpr bool pending(AddStatus status) noexcept {
   return status == AddStatus::queued or status == AddStatus::detecting or
-         status == AddStatus::reading;
+         status == AddStatus::reading or status == AddStatus::looking;
 }
 
 /// Where a file ended, or is: its status and how many warnings its read

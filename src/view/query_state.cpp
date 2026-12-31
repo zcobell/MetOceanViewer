@@ -437,6 +437,22 @@ std::expected<core::Between, CustomRangeError> custom_range(
   return core::Between{.range = *range};
 }
 
+std::optional<std::variant<RangeTooLong, DayProblem>> imported_range_problem(
+    std::chrono::sys_days first, std::chrono::sys_days last,
+    const DayLimits& limits) {
+  using Problem = std::variant<RangeTooLong, DayProblem>;
+  if (last - first >= max_imported_range) {
+    return Problem{RangeTooLong{}};
+  }
+  const auto problem_on = [&limits](std::chrono::sys_days day) {
+    return day_problem(day, limits).transform([](DayProblem problem) {
+      return Problem{problem};
+    });
+  };
+  const auto at_first = problem_on(first);
+  return at_first ? at_first : problem_on(last);
+}
+
 EditedRequest edited_request(const RequestState& request, core::Time now) {
   return std::visit(
       core::Overloaded{

@@ -28,7 +28,7 @@
 #include "mov/app/add_data.hpp"
 #include "mov/app/clock.hpp"
 #include "mov/app/import_words.hpp"
-#include "mov/app/listed.hpp"
+#include "mov/app/joined_words.hpp"
 #include "mov/app/place_words.hpp"
 #include "mov/app/run_words.hpp"
 #include "mov/app/selected_file.hpp"
@@ -304,25 +304,19 @@ void RunOptions::hand_over(const RunForm& form) {
   if (selected == nullptr) {
     return;
   }
-  if (selected->seed) {
-    selected_.change_form(form);  // it gives nothing
-    return;
-  }
   sharing_.entered(form);
   const view::RunAnswers given = view::given_in(form);
   files_.update_each([&, key = selected->key](AddFile& file) {
     if (file.key == key) {
       file.form = form;
-    } else if (const RunForm* const asked = run_asked(file);
-               asked != nullptr and not file.seed) {
+    } else if (const RunForm* const asked = run_asked(file); asked != nullptr) {
       file.form = view::with_answers_of(*asked, given);
     }
   });
 }
 
 void RunOptions::added(const AddFile& file) {
-  if (const RunForm* const run = run_asked(file);
-      run != nullptr and not file.seed) {
+  if (const RunForm* const run = run_asked(file); run != nullptr) {
     sharing_.added(*run);
   }
 }
@@ -689,8 +683,7 @@ int RunOptions::shiftIndex() const {
 
 bool RunOptions::is_other(const AddFile& file) const {
   const AddFile* const selected = selected_.file();
-  return selected != nullptr and not selected->seed and
-         file.key != selected->key and not file.seed and
+  return selected != nullptr and file.key != selected->key and
          run_asked(file) != nullptr;
 }
 
@@ -730,7 +723,7 @@ QString RunOptions::shareText() const {
     return {};
   }
   const QString what = QStringLiteral("the %1").arg(
-      listed(to_list(parts | std::views::transform(&part_name))));
+      joined_words(to_list(parts | std::views::transform(&part_name))));
   const std::vector<const AddFile*> files = others();
   return files.size() == 1
              ? QStringLiteral("Use %1 for %2 too")

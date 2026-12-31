@@ -28,6 +28,7 @@
 #include <variant>
 #include <vector>
 
+#include "fake_range.hpp"
 #include "model_fixtures.hpp"
 #include "mov/app/add_data.hpp"
 #include "mov/app/display_setting.hpp"
@@ -94,13 +95,15 @@ struct Rig {
   mov::test::FakeZones zones{{"UTC"}};
   mov::app::SettingsStore settings{mov::view::UserSettings{}};
   mov::app::DisplaySetting display{settings, zones, time};
+  mov::test::app::FakeRange range{time, display};
   AddData add{{.queue = queue,
                .projects = projects,
                .toasts = toasts,
                .timers = time,
                .clock = time,
                .display = display,
-               .settings = settings}};
+               .settings = settings,
+               .range = range}};
   RunOptions& run = *add.run();
 
   void drop(const QList<QUrl>& urls) {
@@ -1065,7 +1068,7 @@ TEST_CASE("a file that came with its answers is read with them",
     CHECK(rig.stated(0).datum == core::VerticalDatum::msl);
     CHECK(rig.first_time(0) == sep5 + 6h + 10min);
   }
-  SECTION("and neither takes nor gives any") {
+  SECTION("and shares what it did not know, but nothing that it knew") {
     mov::view::RunSeed undated = seed();
     undated.answers.start = {};
     rig.add.add_files(
@@ -1073,14 +1076,15 @@ TEST_CASE("a file that came with its answers is read with them",
     rig.drive();
     REQUIRE(rig.add.askingCount() == 2);
     rig.add.selected()->choose(1);
-    CHECK_FALSE(rig.run.offersShare());
+    CHECK(rig.run.offersShare());
+    CHECK(rig.run.stationFile().isEmpty());
     rig.run.setStartDate(QStringLiteral("Sep 6, 2004"));
     rig.add.selected()->choose(0);
-    CHECK_FALSE(rig.run.offersShare());
-    CHECK(rig.run.startDate().isEmpty());
-    rig.run.setStartDate(QStringLiteral("Sep 7, 2004"));
-    CHECK(rig.add.selected()->complete());
-    rig.add.selected()->choose(1);
     CHECK(rig.run.startDate() == QStringLiteral("Sep 6, 2004"));
+    CHECK(rig.add.selected()->complete());
+    rig.run.setStartDate(QStringLiteral("Sep 7, 2004"));
+    rig.add.selected()->choose(1);
+    CHECK(rig.run.startDate() == QStringLiteral("Sep 7, 2004"));
+    CHECK_FALSE(rig.add.selected()->complete());
   }
 }

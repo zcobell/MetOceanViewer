@@ -32,7 +32,8 @@ namespace {
 
 /// It ended in a way that the user should see.
 [[nodiscard]] bool needs_the_user(const AddFile& file) {
-  return view::needs_dialog({.status = file.status, .warnings = file.warnings});
+  return view::needs_dialog(
+      {.status = file.status, .warnings = file.warning_count()});
 }
 
 constexpr int every_row = std::numeric_limits<int>::max();

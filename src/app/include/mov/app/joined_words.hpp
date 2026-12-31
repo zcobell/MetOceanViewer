@@ -9,7 +9,7 @@
 namespace mov::app {
 
 /// "a", "a and b", "a, b and c".
-[[nodiscard]] inline QString listed(const QStringList& words) {
+[[nodiscard]] inline QString joined_words(const QStringList& words) {
   return words.size() < 2
              ? words.join(QString{})
              : QStringLiteral("%1 and %2")

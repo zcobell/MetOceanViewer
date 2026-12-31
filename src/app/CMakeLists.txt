@@ -78,6 +78,7 @@ mov_add_module(
         export_words.cpp
         drawn_stations.cpp
         first_run.cpp
+        import_report.cpp
         import_words.cpp
         keychain_thread.cpp
         layer_color.cpp

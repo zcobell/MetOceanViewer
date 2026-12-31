@@ -24,6 +24,7 @@
 #include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <ranges>
@@ -46,6 +47,7 @@
 #include "mov/app/place_looks.hpp"
 #include "mov/app/project_layer.hpp"
 #include "mov/app/project_layer_list_model.hpp"
+#include "mov/app/range_field.hpp"
 #include "mov/app/read_error.hpp"
 #include "mov/app/run_options.hpp"
 #include "mov/app/selected_file.hpp"
@@ -80,10 +82,9 @@
 #include "mov/view/add_data.hpp"
 #include "mov/view/add_form.hpp"
 #include "mov/view/hwm_content.hpp"
-#include "mov/view/layer_color.hpp"
 #include "mov/view/layer_id.hpp"
+#include "mov/view/layer_looks.hpp"
 #include "mov/view/legacy_import.hpp"
-#include "mov/view/line_style.hpp"
 #include "mov/view/palette.hpp"
 #include "mov/view/run_form.hpp"
 #include "mov/view/station_settings.hpp"
@@ -175,46 +176,28 @@ static_assert(std::ranges::all_of(view::file_kind_table,
                        : QStringLiteral("Reading…");
 }
 
-/// A layer, and what a session did to its values that it does not have.
-struct MadeLayer {
-  StationLayer layer;
-  std::optional<view::LostCalibration> lost;
-};
-
-/// The layer of `data`, read as `plan` says and with the looks that a session
-/// gave it, `imported`: a run is a model, with what the user stated. Without a
-/// color of the session's it still has none of its own. An error is why the
-/// statement does not fit the file.
-[[nodiscard]] std::expected<MadeLayer, QString> layer_of(
-    std::shared_ptr<const StationContent> data, const view::LayerPlan& plan,
-    const view::ImportedLayer& imported) {
-  const bool is_run = std::holds_alternative<view::RunPlan>(plan);
-  const std::span<const core::SeriesMeta> schema = data->table->schema();
-  return view::settings_of(plan, schema)
-      .transform([&](const core::SeriesSettings& settings) {
-        return view::imported_series(schema, settings, imported, is_run);
-      })
-      .and_then([&](const view::ImportedSeries& series) {
-        const view::LayerColor color =
-            imported.color ? view::LayerColor{*imported.color}
-                           : view::LayerColor{view::next_palette_slot({})};
-        return StationLayer::make(std::move(data),
-                                  is_run ? view::LayerRole::model
-                                         : view::LayerRole::observations,
-                                  color, imported.line,
-                                  series.settings.fields())
-            .transform([&](StationLayer layer) {
-              return MadeLayer{.layer = std::move(layer), .lost = series.lost};
-            });
-      })
-      .transform_error([](const core::SettingsError& error) {
-        return layer_words::fault(error.fault);
-      });
+/// The layer of `data`: a run is a model. An error is why the settings do not
+/// fit the file.
+[[nodiscard]] std::expected<StationLayer, core::SettingsError> layer_of(
+    std::shared_ptr<const StationContent> data, bool is_run,
+    const core::SeriesSettings& settings, const view::LayerLooks& looks) {
+  return StationLayer::make(
+      std::move(data),
+      is_run ? view::LayerRole::model : view::LayerRole::observations,
+      looks.color.value_or(view::next_palette_slot({})), looks.line,
+      settings.fields());
 }
 
-/// Whether `layer` came with a color of its own, a session's.
-[[nodiscard]] bool has_own_color(const StationLayer& layer) {
-  return std::holds_alternative<view::OwnColor>(layer.set().color);
+/// How the layer of `file` looks: as the session has it that names the file.
+[[nodiscard]] view::LayerLooks looks_of(const AddFile& file) {
+  return file.from_session ? file.from_session->looks : view::LayerLooks{};
+}
+
+/// The name of the file itself, for a layer of marks.
+[[nodiscard]] std::string own_name(const AddFile& file) {
+  return (file.from_session ? import_words::own_name(file.from_session->file)
+                            : file.name)
+      .toStdString();
 }
 
 /// A session that a file still under way is of.
@@ -222,7 +205,8 @@ struct MadeLayer {
                               const std::vector<AddFile>& files) {
   return session.status == AddStatus::imported and
          std::ranges::any_of(files, [&](const AddFile& file) {
-           return file.listed and file.listed->session == session.key and
+           return file.from_session and
+                  file.from_session->session == session.key and
                   view::pending(file.status);
          });
 }
@@ -281,6 +265,18 @@ struct MadeLayer {
              : QStringLiteral("Not found");
 }
 
+/// The status line of a file that is looked for.
+[[nodiscard]] QString looking_text(const AddFile& file) {
+  return QStringLiteral("Looking in “%1”…")
+      .arg(file.from_session ? file.from_session->looked_in : QString{});
+}
+
+/// The status line of a file that asks something.
+[[nodiscard]] QString options_text(const AddFile& file) {
+  return is_wrong(file) or file.held ? QStringLiteral("Check the options")
+                                     : QStringLiteral("Needs options");
+}
+
 /// The status line of a file whose stage waits for its turn.
 [[nodiscard]] QString waiting_text(const AddFile& file,
                                    const QString& blocker) {
@@ -299,13 +295,14 @@ struct MadeLayer {
     case AddStatus::detecting:
     case AddStatus::reading:
       return running_text(file);
+    case AddStatus::looking:
+      return looking_text(file);
     case AddStatus::needs_options:
-      return is_wrong(file) or file.held ? QStringLiteral("Check the options")
-                                         : QStringLiteral("Needs options");
+      return options_text(file);
     case AddStatus::added:
       return warned_text(QStringLiteral("Added"), file.warnings);
     case AddStatus::imported:
-      return warned_text(QStringLiteral("Imported"), file.warnings);
+      return warned_text(QStringLiteral("Imported"), file.warning_count());
     case AddStatus::missing:
     case AddStatus::elsewhere:
       return away_text(file);
@@ -319,13 +316,6 @@ struct MadeLayer {
       break;
   }
   return QStringLiteral("Cancelled");
-}
-
-/// A message's sentences on one line.
-[[nodiscard]] QString one_line(const Message& message) {
-  QStringList parts{message.title, message.body};
-  parts.removeAll(QString{});
-  return parts.join(QLatin1Char(' '));
 }
 
 /// The warnings as a line each.
@@ -367,18 +357,49 @@ struct MadeLayer {
       .origin = std::nullopt};
 }
 
-/// The toast of a dialog that closed over the files `dropped`, which waited for
-/// the user.
-[[nodiscard]] Toast dropped_toast(const QStringList& dropped) {
+/// The files of `files` in `status`, by name.
+[[nodiscard]] QStringList names_in(const std::vector<AddFile>& files,
+                                   AddStatus status) {
+  return to_list(files | std::views::filter([status](const AddFile& file) {
+                   return file.status == status;
+                 }) |
+                 std::views::transform(&AddFile::name));
+}
+
+/// The toast of a dialog that closes over files that waited for the user;
+/// nullopt when none did.
+[[nodiscard]] std::optional<Toast> dropped_toast(
+    const std::vector<AddFile>& files) {
+  const QStringList asking = names_in(files, AddStatus::needs_options);
+  const QStringList missing = names_in(files, AddStatus::missing);
+  const QStringList elsewhere = names_in(files, AddStatus::elsewhere);
+  const qsizetype count = asking.size() + missing.size() + elsewhere.size();
+  if (count == 0) {
+    return std::nullopt;
+  }
+  QStringList why;
+  if (not asking.isEmpty()) {
+    why << QStringLiteral("%1 still needed options.").arg(names_text(asking));
+  }
+  if (not missing.isEmpty()) {
+    why << (missing.size() == 1 ? QStringLiteral("%1 was not found.")
+                                : QStringLiteral("%1 were not found."))
+               .arg(names_text(missing));
+  }
+  if (not elsewhere.isEmpty()) {
+    why << (elsewhere.size() == 1
+                ? QStringLiteral("%1 is on another computer.")
+                : QStringLiteral("%1 are on another computer."))
+               .arg(names_text(elsewhere));
+  }
   return Toast{
       .kind = Toast::Kind::info,
-      .message = {.title = dropped.size() == 1
-                               ? QStringLiteral("1 file was not added")
-                               : QStringLiteral("%1 files were not added")
-                                     .arg(dropped.size()),
-                  .body = QStringLiteral("%1 still needed options.")
-                              .arg(names_text(dropped)),
-                  .details = {}},
+      .message =
+          {.title = count == 1
+                        ? QStringLiteral("1 file was not added")
+                        : QStringLiteral("%1 files were not added").arg(count),
+           .body = why.join(QLatin1Char{' '}),
+           .details = {}},
       .origin = std::nullopt};
 }
 
@@ -422,16 +443,17 @@ QVariant AddFileListModel::data(const QModelIndex& index, int role) const {
     case StatusTextRole:
       return status_text(file, queue_blocker_);
     case MessageRole:
-      return file.message;
+      return file.told();
     case PendingRole:
       return view::pending(file.status);
     case RunningRole:
       return file.status == AddStatus::detecting or
-             file.status == AddStatus::reading;
+             file.status == AddStatus::reading or
+             file.status == AddStatus::looking;
     case WrongRole:
       return is_wrong(file);
     case HasWarningsRole:
-      return file.warnings > 0;
+      return file.warning_count() > 0;
     default:
       return {};
   }
@@ -467,10 +489,13 @@ std::optional<int> AddFileListModel::row_of(std::uint64_t key) const noexcept {
   return static_cast<int>(found - files_.begin());
 }
 
-void AddFileListModel::append(AddFile file) {
-  const int row = static_cast<int>(files_.size());
-  beginInsertRows({}, row, row);
-  files_.push_back(std::move(file));
+void AddFileListModel::append(std::vector<AddFile> files) {
+  if (files.empty()) {
+    return;
+  }
+  const int row = rowCount({});
+  beginInsertRows({}, row, row + static_cast<int>(files.size()) - 1);
+  std::ranges::move(files, std::back_inserter(files_));
   endInsertRows();
 }
 
@@ -504,6 +529,7 @@ static_assert(mirrors<AddFileListModel::Status::Queued, AddStatus::queued>);
 static_assert(
     mirrors<AddFileListModel::Status::Detecting, AddStatus::detecting>);
 static_assert(mirrors<AddFileListModel::Status::Reading, AddStatus::reading>);
+static_assert(mirrors<AddFileListModel::Status::Looking, AddStatus::looking>);
 static_assert(
     mirrors<AddFileListModel::Status::NeedsOptions, AddStatus::needs_options>);
 static_assert(mirrors<AddFileListModel::Status::Added, AddStatus::added>);
@@ -531,6 +557,7 @@ AddData::AddData(const AddDataServices& services, QObject* parent)
       timers_{services.timers},
       display_{services.display},
       settings_{services.settings},
+      range_{services.range},
       looks_{files_, services.queue, services.timers},
       selected_{files_},
       marks_{selected_, services.settings},
@@ -578,8 +605,8 @@ QStringList AddData::nameFilters() {
   return to_list(view::add_name_filters() | std::views::transform(to_qstring));
 }
 
-QStringList AddData::sessionNameFilters() {
-  return to_list(view::session_name_filters() |
+QStringList AddData::legacySessionNameFilters() {
+  return to_list(view::legacy_session_name_filters() |
                  std::views::transform(to_qstring));
 }
 
@@ -602,15 +629,11 @@ struct Start {
 /// A file that a session names was looked for already, on a worker. It is not
 /// looked at here: it can be on another computer.
 [[nodiscard]] Start start_of(const NewFile& file) {
-  if (file.listed) {
-    const io::LegacyPath& listed = file.listed->file;
-    const bool here = file.listed->place == FilePlace::here;
-    return {.name = QString::fromStdU16String(listed.file_name.u16string()),
-            .status = here ? AddStatus::queued
-                      : file.listed->place == FilePlace::elsewhere
-                          ? AddStatus::elsewhere
-                          : AddStatus::missing,
-            .message = here ? QString{} : import_words::not_here(listed)};
+  if (const auto& entry = file.from_session) {
+    const auto away = away_status(entry->place);
+    return {.name = import_words::file_name(entry->looks.name, entry->file),
+            .status = away.value_or(AddStatus::queued),
+            .message = away ? import_words::not_here(entry->file) : QString{}};
   }
   const QFileInfo info{file.path};
   const bool folder = info.isDir();
@@ -623,12 +646,10 @@ struct Start {
 }  // namespace
 
 void AddData::add_files(const std::vector<NewFile>& files) {
-  std::vector<std::uint64_t> to_detect;
-  for (const NewFile& file : files) {
-    const std::uint64_t key = next_key_++;
+  const auto listed = [this](const NewFile& file) {
     const Start start = start_of(file);
-    files_.append(AddFile{
-        .key = key,
+    return AddFile{
+        .key = next_key_++,
         .name = start.name,
         .path = file.path,
         .status = start.status,
@@ -640,18 +661,21 @@ void AddData::add_files(const std::vector<NewFile>& files) {
         // Reserved now: the layers join in the order the files came.
         .layer = projects_.reserve_id(),
         .seed = file.seed,
-        .listed = file.listed,
-    });
-    if (start.status == AddStatus::queued) {
-      to_detect.push_back(key);
-    }
-  }
-  if (files.empty()) {
+        .from_session = file.from_session,
+    };
+  };
+  std::vector<AddFile> added =
+      core::to_vector(files | std::views::transform(listed));
+  if (added.empty()) {
     return;
   }
-  for (const std::uint64_t key : to_detect) {
-    detect(key);
-  }
+  const auto to_detect =
+      core::to_vector(added | std::views::filter([](const AddFile& file) {
+                        return file.status == AddStatus::queued;
+                      }) |
+                      std::views::transform(&AddFile::key));
+  files_.append(std::move(added));
+  std::ranges::for_each(to_detect, [this](std::uint64_t key) { detect(key); });
   if (not dialog_open_ and not to_detect.empty()) {
     start_batch();
   }
@@ -726,6 +750,7 @@ void AddData::cancel(int row) {
          file.asked and dialog_open_ ? AddStatus::needs_options
                                      : AddStatus::cancelled,
          QString{});
+  stop_idle_look();
 }
 
 void AddData::act(ActionId id, RequestGeneration generation) {
@@ -749,11 +774,7 @@ void AddData::closeDialog() {
   if (not dialog_open_) {
     return;
   }
-  const QStringList dropped =
-      to_list(files_.files() | std::views::filter([](const AddFile& file) {
-                return file.status == AddStatus::needs_options;
-              }) |
-              std::views::transform(&AddFile::name));
+  const std::optional<Toast> dropped = dropped_toast(files_.files());
   // First, so that a file that the pane moves on to is not seen.
   set_dialog_open(false);
   // The files that ended go; those under way go on, as a batch. So does the
@@ -765,17 +786,16 @@ void AddData::closeDialog() {
   });
   files_.update_each([](AddFile& file) {
     file.silent = true;
-    if (file.status == AddStatus::imported) {
-      file.message.clear();
-      file.warnings = 0;
+    if (file.imported) {
+      file.imported->report.seen();
     }
   });
   run_.closed();
   if (pendingCount() > 0) {
     start_batch();
   }
-  if (not dropped.isEmpty()) {
-    toasts_.post(dropped_toast(dropped));
+  if (dropped) {
+    toasts_.post(*dropped);
   }
 }
 
@@ -804,7 +824,7 @@ int AddData::problemCount() const {
       std::ranges::count_if(files_.files(), [](const AddFile& file) {
         return file.status != AddStatus::needs_options and
                view::needs_dialog(
-                   {.status = file.status, .warnings = file.warnings});
+                   {.status = file.status, .warnings = file.warning_count()});
       }));
 }
 
@@ -902,8 +922,8 @@ void AddData::on_detected(std::uint64_t key,
     case view::AddRoute::inspect_text:
       inspect(key, info.route);
       return;
-    case view::AddRoute::import_session:
-      import_session(key);
+    case view::AddRoute::import_legacy_session:
+      import_legacy_session(key);
       return;
     case view::AddRoute::later:
       finish(key, AddStatus::later, to_qstring(info.reason));
@@ -914,8 +934,8 @@ void AddData::on_detected(std::uint64_t key,
   finish(key, AddStatus::unreadable, to_qstring(info.reason));
 }
 
-void AddData::import_session(std::uint64_t key) {
-  if (files_.find(key)->listed) {
+void AddData::import_legacy_session(std::uint64_t key) {
+  if (files_.find(key)->from_session) {
     // It could name itself.
     finish(key, AddStatus::unreadable,
            QStringLiteral("A session that another one names isn't imported."));
@@ -925,10 +945,15 @@ void AddData::import_session(std::uint64_t key) {
       key,
       queue_.look(
           [path = path_of(*files_.find(key))](const io::ReadContext& ctx) {
-            return find_session(path, ctx);
+            return find_legacy_session(path, ctx).transform(
+                [](FoundLegacySession found) {
+                  ImportReport report = import_words::report(found);
+                  return ReadSession{.found = std::move(found),
+                                     .report = std::move(report)};
+                });
           }),
-      AddStatus::reading, [this, key](QueuedRead<FoundSession> found) {
-        on_session(key, std::move(found));
+      AddStatus::reading, [this, key](QueuedRead<ReadSession> read) {
+        on_legacy_session(key, std::move(read));
       });
 }
 
@@ -1027,7 +1052,7 @@ void AddData::on_inspected(std::uint64_t key, QueuedRead<view::RunForm> found) {
   }
   const auto plan = view::plan_of(view::AddForm{*found});
   if (not plan or view::asks(*found)) {
-    ask(key, file.seed ? *std::move(found) : run_.shared_with(*found));
+    ask(key, run_.shared_with(*found));
     return;
   }
   files_.find(key)->form = *std::move(found);
@@ -1152,7 +1177,7 @@ void AddData::on_read(std::uint64_t key, const view::LayerPlan& plan,
           [&](HwmRead marks) {
             build(
                 key, plan,
-                [id = file->layer, name = file->name.toStdString(),
+                [id = file->layer, name = own_name(*file),
                  marks = std::move(marks)]() mutable noexcept {
                   return HwmLayer::make(id,
                                         {.file = std::move(name),
@@ -1202,21 +1227,29 @@ void AddData::build(std::uint64_t key, const view::LayerPlan& plan, Make make,
 void AddData::on_stations(std::uint64_t key, const view::LayerPlan& plan,
                           std::shared_ptr<const StationContent> stations) {
   const AddFile& file = *files_.find(key);
-  const std::shared_ptr<const StationContent> data = stations;
-  auto made =
-      layer_of(std::move(stations), plan,
-               file.listed ? file.listed->layer : view::ImportedLayer{});
+  const std::shared_ptr<const core::StationTable> table = stations->table;
+  const std::span<const core::SeriesMeta> schema = table->schema();
+  const bool is_run = std::holds_alternative<view::RunPlan>(plan);
+  const auto as_imported = [&](const core::SeriesSettings& settings) {
+    if (not file.from_session) {
+      return settings;
+    }
+    const view::ImportedSeries series = view::imported_series(
+        schema, settings, file.from_session->drawn, is_run);
+    tell_series(key, series, schema);
+    return series.settings;
+  };
+  auto made = view::settings_of(plan, schema)
+                  .transform(as_imported)
+                  .and_then([&](const core::SeriesSettings& settings) {
+                    return layer_of(std::move(stations), is_run, settings,
+                                    looks_of(*files_.find(key)));
+                  });
   if (not made) {
-    finish(key, AddStatus::unreadable, std::move(made).error());
+    finish(key, AddStatus::unreadable, layer_words::fault(made.error().fault));
     return;
   }
-  if (made->lost) {
-    tell_session(key,
-                 import_words::lost(QLocale{}, file.name, data->table->schema(),
-                                    *made->lost),
-                 Told::warning);
-  }
-  on_built(key, std::move(made->layer));
+  on_built(key, *std::move(made));
 }
 
 void AddData::on_built(std::uint64_t key, BuiltLayer built) {
@@ -1241,8 +1274,7 @@ void AddData::commit_in_order() {
     if (not built) {
       return;  // the first file under way is not built yet
     }
-    const view::ImportedLayer looks =
-        file->listed ? file->listed->layer : view::ImportedLayer{};
+    const view::LayerLooks looks = looks_of(*file);
     const QString given = import_words::layer_name(looks.name);
     QString name = given.isEmpty() ? file->name : given;
     QString message = file->message;
@@ -1251,7 +1283,7 @@ void AddData::commit_in_order() {
     end(key, AddStatus::added, std::move(message), warnings);
     std::visit(
         core::Overloaded{[&](StationLayer stations) {
-                           if (not has_own_color(stations)) {
+                           if (not looks.color) {
                              stations.set_color(projects_.next_color());
                            }
                            projects_.add(std::move(name), std::move(stations));
@@ -1261,6 +1293,7 @@ void AddData::commit_in_order() {
                          }},
         *std::move(built));
     projects_.setShown(projects_.count() - 1, looks.shown);
+    take_days(key);
   }
 }
 
@@ -1362,6 +1395,16 @@ void AddData::end(std::uint64_t key, view::AddStatus status, QString message,
   file->message = std::move(message);
   file->warnings = warnings;
   file->status = status;
+  // A session's file that is not here is where it was, with the reason: the
+  // user can look elsewhere, or try again. Not without the dialog, which it
+  // would open against the Cancel in the toast.
+  const bool not_read = status == AddStatus::unreadable or
+                        (status == AddStatus::cancelled and dialog_open_);
+  if (not_read and file->from_session) {
+    if (const auto away = away_status(file->from_session->place)) {
+      put_back(*file, *away);
+    }
+  }
   files_.changed(key);
 }
 
@@ -1410,12 +1453,12 @@ void AddData::settle_batch() {
   if (dialog_open_) {
     return;
   }
-  const auto batch =
-      core::to_vector(files_.files() | std::views::filter(&AddFile::silent) |
-                      std::views::transform([](const AddFile& file) {
-                        return view::AddOutcome{.status = file.status,
-                                                .warnings = file.warnings};
-                      }));
+  const auto batch = core::to_vector(
+      files_.files() | std::views::filter(&AddFile::silent) |
+      std::views::transform([](const AddFile& file) {
+        return view::AddOutcome{.status = file.status,
+                                .warnings = file.warning_count()};
+      }));
   if (std::ranges::any_of(batch, view::needs_dialog)) {
     set_dialog_open(true);
     return;
@@ -1438,12 +1481,12 @@ void AddData::end_batch() {
               std::views::transform(&AddFile::name));
   const QStringList notes =
       to_list(files_.files() | std::views::filter([](const AddFile& file) {
-                return file.silent and file.status == AddStatus::imported and
-                       not file.message.isEmpty();
+                return file.silent and file.imported;
               }) |
               std::views::transform([](const AddFile& file) {
-                return QString{file.message}.replace(u'\n', u' ');
-              }));
+                return file.imported->report.notes();
+              }) |
+              std::views::join);
   files_.remove_if([](const AddFile& file) { return file.silent; });
   progress_timer_->stop();
   const bool shown = std::exchange(progress_shown_, false);

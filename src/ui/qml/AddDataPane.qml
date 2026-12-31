@@ -108,7 +108,9 @@ FocusScroller {
                 objectName: "openAnyway"
                 visible: pane.file.elsewhere
                 text: qsTr("Open it")
-                onClicked: pane.addData.openAnyway(pane.file.row)
+                onClicked: pane.addData.openAnyway(pane.file.fileKey)
+                // The second press of a double click agrees to nothing.
+                onDoubleClicked: {}
             }
         }
     }

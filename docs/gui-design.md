@@ -1366,14 +1366,16 @@ left, 52 px a row, and the pane of the selected file at the right.
   `RunFields.qml`), or how the file went, or, while it is under way, a bar. It scrolls where the window
   is low; the footer stays.
 - **Add** takes the file in the pane, **Add all** every one whose options are complete, but for those
-  with something in them that the user should see first (`docs/phase6-design.md` §2.7); it shows
-  only where another file waits. After Add the pane goes on to the next file that asks, and the focus
-  stays on Add, or goes to Done when nothing is left. Nothing in the dialog moves by itself.
+  with something in them that the user should see first (`docs/phase6-design.md` §2.7). Both buttons are
+  always there, and off while there is nothing for them, so that none comes to be where another was
+  pressed; a double click on Add adds one file. After Add the pane goes on to the next file that asks, and
+  the focus stays on Add, or goes to Done when nothing is left. Nothing in the dialog moves by itself.
 - The date of a run's start is a `CalendarField` (§6.4). `RunOptions` reads the day in it and writes the
   one chosen as "Sep 5, 2004", all in UTC. No day is off: a run may start before 1970 or after today.
 - What is wrong with an answer stands under its field with a mark, not only in color; the field has it
   as its description, and it is announced when it comes.
-- Closing drops the files that still need options, and a toast says how many were not added.
+- Closing drops the files that still need options and those of a session that are not here, and a toast
+  says how many were not added, and why.
 
 **As built (G13, P8).**
 - `view::file_kind_table` (`mov/view/add_data.hpp`) is the table above: one row per

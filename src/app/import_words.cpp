@@ -16,17 +16,20 @@
 #include <span>
 #include <string>
 #include <variant>
+#include <vector>
 
+#include "mov/app/import_report.hpp"
+#include "mov/app/joined_words.hpp"
 #include "mov/app/layer_words.hpp"
 #include "mov/app/legacy_files.hpp"
-#include "mov/app/listed.hpp"
 #include "mov/app/range_field.hpp"
 #include "mov/app/to_list.hpp"
 #include "mov/app/to_qstring.hpp"
 #include "mov/core/meta.hpp"
-#include "mov/core/provider/query.hpp"
 #include "mov/core/series_settings.hpp"
 #include "mov/core/time.hpp"
+#include "mov/core/to_vector.hpp"
+#include "mov/core/units.hpp"
 #include "mov/core/vector_columns.hpp"
 #include "mov/fetch/describe.hpp"
 #include "mov/io/file_type.hpp"
@@ -41,24 +44,50 @@ namespace mov::app::import_words {
 
 namespace {
 
-/// `text` as one line of at most `length` characters: a session's texts may be
-/// 64 KiB long, and hold anything.
-[[nodiscard]] QString one_line(const std::string& text, qsizetype length) {
-  QString line = to_qstring(text).simplified();
-  if (line.size() <= length) {
-    return line;
-  }
-  const bool splits = line[length - 2].isHighSurrogate();
-  return line.first(length - (splits ? 2 : 1)) + u'…';
+/// `text` as one line that has nothing in it which cannot be seen: a session's
+/// texts can hold anything. A `\\` stays one, for v4's paths are full of them.
+[[nodiscard]] QString one_line(const std::string& text) {
+  const QStringList parts = to_qstring(text).simplified().split(u'\\');
+  return to_list(parts | std::views::transform([](const QString& part) {
+                   return to_qstring(fetch::printable(part.toStdString()));
+                 }))
+      .join(u'\\');
+}
+
+/// The first `length` characters of `line`, or fewer: not half of one that
+/// UTF-16 has in two.
+[[nodiscard]] QString start_of(const QString& line, qsizetype length) {
+  return line.first(
+      length > 0 and line[length - 1].isHighSurrogate() ? length - 1 : length);
+}
+[[nodiscard]] QString end_of(const QString& line, qsizetype length) {
+  return line.last(length > 0 and line[line.size() - length].isLowSurrogate()
+                       ? length - 1
+                       : length);
+}
+/// `line` in at most `length` characters: without its end, or its middle.
+[[nodiscard]] QString cut(const QString& line, qsizetype length) {
+  return line.size() <= length ? line : start_of(line, length - 1) + u'…';
+}
+[[nodiscard]] QString cut_inside(const QString& line, qsizetype length) {
+  return line.size() <= length ? line
+                               : start_of(line, length / 2) + u'…' +
+                                     end_of(line, (length - 1) / 2);
 }
 constexpr qsizetype a_name = 200;  // as the Rename dialog takes
-constexpr qsizetype a_path = 1000;
+/// It ends in the file's name. That of a server ends in whose it is, and the
+/// longest that can be asked for has 253.
+constexpr qsizetype a_path = 300;
 
-[[nodiscard]] QString quoted(const std::string& text) {
-  return QStringLiteral("“%1”").arg(one_line(text, a_name));
+[[nodiscard]] QString path_text(const io::LegacyPath& file) {
+  return cut_inside(one_line(file.stored), a_path);
 }
 
-/// How a row of the session is called.
+[[nodiscard]] QString quoted(const std::string& text) {
+  return QStringLiteral("“%1”").arg(cut(one_line(text), a_name));
+}
+
+/// How a row without a file is called.
 [[nodiscard]] QString row_name(const std::string& name) {
   return name.empty() ? QStringLiteral("A series without a name")
                       : quoted(name);
@@ -115,40 +144,49 @@ constexpr qsizetype a_path = 1000;
 
 using Row = std::expected<FoundRow, io::RowFault>;
 
-/// Whether no row has `setting` because the session's variable for it cannot be
-/// read, which its warnings say once for all.
-[[nodiscard]] bool lost_in_all(const FoundSession& session,
-                               io::LegacySetting setting) {
-  return std::ranges::contains(session.warnings,
-                               io::WarningCode::skipped_variable,
-                               &io::Warning::code) and
-         std::ranges::all_of(session.rows, [&](const Row& row) {
-           return not row or
-                  std::ranges::contains(
-                      row->row.unusable,
-                      io::UnusableSetting{.setting = setting, .found = {}});
-         });
+/// The settings that no row has because the session's variables for them cannot
+/// be read, which its warnings say once for all.
+[[nodiscard]] std::vector<io::LegacySetting> lost_in_all(
+    const FoundLegacySession& session) {
+  const auto first = std::ranges::find_if(session.rows, &Row::has_value);
+  if (first == session.rows.end() or
+      not std::ranges::contains(session.warnings,
+                                io::WarningCode::skipped_variable,
+                                &io::Warning::code)) {
+    return {};
+  }
+  return core::to_vector(
+      (*first)->row.unusable |
+      std::views::filter([&](const io::UnusableSetting& unusable) {
+        return unusable.found.empty() and
+               std::ranges::all_of(session.rows, [&](const Row& row) {
+                 return not row or
+                        std::ranges::contains(row->row.unusable, unusable);
+               });
+      }) |
+      std::views::transform(&io::UnusableSetting::setting));
 }
 
-void add_rows(QStringList& lines, const FoundSession& session) {
+void warn_of_rows(ImportReport& report, const FoundLegacySession& session) {
+  const std::vector<io::LegacySetting> in_all = lost_in_all(session);
   // Loops: a row has no line, or several.
   for (const Row& row : session.rows) {
     if (not row) {
-      lines << fault_line(row.error());
+      report.warn(fault_line(row.error()));
       continue;
     }
     for (const io::UnusableSetting& unusable : row->row.unusable) {
       const QString what = setting_name(unusable.setting);
-      if (what.isEmpty() or
-          (unusable.found.empty() and lost_in_all(session, unusable.setting))) {
+      if (what.isEmpty() or (unusable.found.empty() and
+                             std::ranges::contains(in_all, unusable.setting))) {
         continue;
       }
-      lines << (unusable.found.empty()
-                    ? QStringLiteral("%1: its %2 can't be read.")
-                          .arg(row_name(row->row.layer.name), what)
-                    : QStringLiteral("%1: its %2 can't be read (%3).")
-                          .arg(row_name(row->row.layer.name), what,
-                               quoted(unusable.found)));
+      const QString name = file_name(row->row.looks.name, row->row.file);
+      report.warn(
+          unusable.found.empty()
+              ? QStringLiteral("%1: its %2 can't be read.").arg(name, what)
+              : QStringLiteral("%1: its %2 can't be read (%3).")
+                    .arg(name, what, quoted(unusable.found)));
     }
   }
 }
@@ -172,7 +210,7 @@ void add_rows(QStringList& lines, const FoundSession& session) {
   }
   return parts.isEmpty() ? QString{}
                          : QStringLiteral("Not taken over: the plot's %1.")
-                               .arg(listed(parts));
+                               .arg(joined_words(parts));
 }
 
 [[nodiscard]] QString kind_name(io::FileType kind) {
@@ -181,35 +219,56 @@ void add_rows(QStringList& lines, const FoundSession& session) {
 
 }  // namespace
 
-Report report(const FoundSession& session) {
-  Report out{
-      .warnings = to_list(session.warnings |
-                          std::views::transform([](const io::Warning& warning) {
-                            return to_qstring(fetch::describe(warning));
-                          })),
-      .notes = {}};
-  add_rows(out.warnings, session);
+ImportReport report(const FoundLegacySession& session) {
+  ImportReport out;
+  std::ranges::for_each(session.warnings, [&out](const io::Warning& warning) {
+    out.warn(to_qstring(fetch::describe(warning)));
+  });
+  warn_of_rows(out, session);
   if (session.rows.empty()) {
-    out.warnings << QStringLiteral("The session names no files.");
+    out.warn(QStringLiteral("The session names no files."));
   }
   if (not session.dates) {
-    out.warnings
-        << (session.dates.error().found.empty()
-                ? QStringLiteral("The dates that it showed can't be read.")
-                : QStringLiteral("The dates that it showed can't be read (%1).")
-                      .arg(quoted(session.dates.error().found)));
-  } else if (const auto& dates = *session.dates) {
-    const core::QueryRange range = view::range_of(*dates);
-    out.notes << QStringLiteral("The range is now %1, as in the session.")
-                     .arg(days_text(std::get<core::Between>(range).range,
-                                    QTimeZone::utc(), Years::named));
+    const std::string& found = session.dates.error().found;
+    out.warn(
+        found.empty()
+            ? QStringLiteral("The dates that it showed can't be read.")
+            : QStringLiteral("The dates that it showed can't be read (%1).")
+                  .arg(quoted(found)));
   }
-  out.notes << plot_line(session.not_imported);
-  out.notes.removeAll(QString{});
+  if (const QString plot = plot_line(session.not_imported);
+      not plot.isEmpty()) {
+    out.note(plot);
+  }
   return out;
 }
 
-QString layer_name(const std::string& name) { return one_line(name, a_name); }
+QString layer_name(const std::string& name) {
+  return cut(one_line(name), a_name);
+}
+
+QString own_name(const io::LegacyPath& file) {
+  const std::u8string name = file.file_name.u8string();
+  return cut_inside(one_line({name.begin(), name.end()}), a_name);
+}
+
+QString file_name(const std::string& name, const io::LegacyPath& file) {
+  const QString own = own_name(file);
+  const QString given = layer_name(name);
+  return given.isEmpty() or given == own
+             ? own
+             : QStringLiteral("%1 (%2)").arg(given, own);
+}
+
+QString range_is(core::TimeRange days) {
+  return QStringLiteral("The range is now %1, as in the session.")
+      .arg(days_text(days, QTimeZone::utc(), Years::named));
+}
+
+QString range_stays(core::TimeRange days, const QString& why) {
+  return QStringLiteral("The range is not changed. The session showed %1. %2.")
+      .arg(days_text(days, QTimeZone::utc(), Years::named), why);
+}
 
 QString runs_moved() {
   return QStringLiteral(
@@ -239,7 +298,7 @@ QString no_station_file(const QString& file,
               ? QStringLiteral("%1: its station file is on another computer. "
                                "MetOceanViewer has not looked there: %2")
               : QStringLiteral("%1: its station file was not found: %2"))
-      .arg(file, one_line(station_file.stored, a_path));
+      .arg(file, path_text(station_file));
 }
 
 QString lost(const QLocale& locale, const QString& file,
@@ -269,21 +328,43 @@ QString lost(const QLocale& locale, const QString& file,
                      "Here the speed is computed from its two components.");
   };
   return QStringLiteral("%1: not taken over: %2. %3")
-      .arg(file, listed(parts), because());
+      .arg(file, joined_words(parts), because());
+}
+
+QString near_factor(const QLocale& locale, const QString& file,
+                    const view::NearMenuFactor& factor) {
+  return QStringLiteral(
+             "%1: the factor %2 is kept. It is nearly the one from %3 to %4. "
+             "If "
+             "it was there to change the unit, remove it under Shift: the "
+             "display units do that here.")
+      .arg(file, layer_words::factor(locale, {.scale = factor.kept}),
+           to_qstring(core::symbol(factor.from)),
+           to_qstring(core::symbol(factor.to)));
 }
 
 QString not_here(const io::LegacyPath& file) {
-  QString stored = QStringLiteral("The session has it at %1")
-                       .arg(one_line(file.stored, a_path));
+  QString stored =
+      QStringLiteral("The session has it at %1").arg(path_text(file));
   const auto* const network = std::get_if<io::NetworkFile>(&file.location);
   if (network == nullptr) {
     return stored;
   }
   return QStringLiteral(
-             "%1\nMetOceanViewer has not looked there: opening a file on "
-             "another computer can send your login to it. Open it only if you "
-             "know the computer %2.")
-      .arg(stored, quoted(network->server));
+             "%1\nOpening a file on another computer can send your login to "
+             "it, so MetOceanViewer asks first. Open it only if you know the "
+             "computer “%2”.")
+      .arg(stored, cut_inside(one_line(network->server), a_path));
+}
+
+QString not_there(const io::LegacyPath& file, const QString& folder) {
+  return QStringLiteral("%1\nIt is not in “%2” either.")
+      .arg(not_here(file), folder);
+}
+
+QString not_opened(const io::LegacyPath& file, const QString& why) {
+  return why.isEmpty() ? not_here(file)
+                       : QStringLiteral("%1\n%2").arg(why, not_here(file));
 }
 
 QString shift_question(const QLocale& locale, std::chrono::milliseconds by) {
