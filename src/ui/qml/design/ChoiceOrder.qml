@@ -9,12 +9,11 @@ import QtQuick
 // ChoiceBar and ChoiceList, which have no base in common. For this module's own
 // files, though Qt lets no singleton be internal.
 QtObject {
-    // The enabled member of `group` that is `step` (-1 or 1) on from its current
-    // one, wrapping around; -1 for none. `group` has count, currentIndex and
-    // itemAt(index).
-    function next(group: var, step: int): int {
+    // The enabled member of `group` that is `step` (-1 or 1) on from the one at
+    // `from`, wrapping around; -1 for none. `group` has count and itemAt(index).
+    function next(group: var, from: int, step: int): int {
         for (let offset = 1; offset < group.count; ++offset) {
-            const index = (group.currentIndex + step * offset + group.count) % group.count;
+            const index = (from + step * offset + group.count) % group.count;
             if (group.itemAt(index)?.enabled)
                 return index;
         }

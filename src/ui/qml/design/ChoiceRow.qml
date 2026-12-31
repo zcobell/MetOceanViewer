@@ -12,7 +12,7 @@ import QtQuick.Templates as T
 // say why: the icon and the text are dimmed, the caption stays readable.
 // Screen readers hear the caption as the row's description.
 //
-// Only the current row is a tab stop; the others take focus from a click, and
+// Only the list's `stop` is a tab stop; the others take focus from a click, and
 // from the list's arrow keys.
 T.AbstractButton {
     id: control
@@ -38,7 +38,7 @@ T.AbstractButton {
     horizontalPadding: Tokens.space3
     verticalPadding: Tokens.space2
     spacing: Tokens.space3
-    focusPolicy: control.current || control.activeFocus ? Qt.StrongFocus : Qt.ClickFocus
+    focusPolicy: (control.list !== null && control.place === control.list.stop) || control.activeFocus ? Qt.StrongFocus : Qt.ClickFocus
 
     checkable: true
     checked: control.current
