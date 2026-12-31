@@ -43,6 +43,10 @@ QtObject {
 
     // The active focus moved to `focused`.
     function moved(focused: Item) {
+        // Another application is in front: nothing has the active focus, but
+        // none was lost. It comes back with the window.
+        if (!focused && !keeper.area.Window.active)
+            return;
         if (focused && ItemTree.encloses(keeper.area, focused)) {
             keeper.focusInArea = true;
             keeper.holder = focused;
