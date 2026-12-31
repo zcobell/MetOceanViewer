@@ -381,12 +381,13 @@ metocean-data stations build --provider P -o FILE|- [--partial] [--timeout SECON
   `no_data` warning says so (exit 3).
 - The types column lists a station's type tokens in the order of the table, separated by
   commas: `noaa_coops.water_level,noaa_coops.met`. CSV quotes it when there are several
-  (RFC 4180). The JSON has no
-  types: they follow from each station's capabilities, and the catalog format has no
-  member for them. No catalog that v5 builds has a station of no type (decision 91). A
-  `--catalog` written elsewhere may hold one (say, a CO-OPS station whose only offer is
-  high and low tide predictions): `list` leaves it out, as it has none of the given types,
-  and `show` prints its types as `(none)`.
+  (RFC 4180). A name that begins with `=`, `+`, `-` or `@` has a `'` before it in a CSV,
+  so that no spreadsheet takes it for a formula. The JSON has no types: they follow from
+  each station's capabilities, and the catalog format has no member for them. No catalog
+  that v5 builds has a station of no type (decision 91). A `--catalog` written elsewhere
+  may hold one (say, a CO-OPS station whose only offer is high and low tide predictions):
+  `list` leaves it out, as it has none of the given types, and `show` prints its types as
+  `(none)`.
 - `show` prints one station: its name, location and record, its types, and what it offers (CO-OPS:
   the `fetch coops` products it serves at its default datum and the datums it serves, STND only at a
   station with an observed series; USGS: its series; NDBC: owner, program and platform).

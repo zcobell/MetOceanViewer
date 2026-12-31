@@ -26,6 +26,7 @@
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/to_vector.hpp"
+#include "mov/io/csv_cell.hpp"
 #include "mov/io/error.hpp"
 #include "mov/io/station_catalog.hpp"
 
@@ -37,30 +38,14 @@ using core::provider::Coops;
 using core::provider::Ndbc;
 using core::provider::Usgs;
 
-/// A CSV field (RFC 4180): quoted when it holds a comma, quote, CR or LF.
-std::string csv_field(std::string_view text) {
-  if (text.find_first_of(",\"\r\n") == std::string_view::npos) {
-    return std::string{text};
-  }
-  std::string out{"\""};
-  for (const char c : text) {
-    out += c;
-    if (c == '"') {
-      out += '"';
-    }
-  }
-  out += '"';
-  return out;
-}
-
 constexpr std::string_view csv_header = "id,name,latitude,longitude,types\n";
 
 template <io::CatalogProvider P>
 std::string csv_row(const io::CatalogEntry<P>& e) {
   return std::format(
-      "{},{},{:.6f},{:.6f},{}\n", csv_field(e.station.id.value()),
-      csv_field(printable(e.station.name.view())), e.station.location.lat(),
-      e.station.location.lon(), csv_field(types_text(e)));
+      "{},{},{:.6f},{:.6f},{}\n", io::csv_text(e.station.id.value()),
+      io::csv_text(printable(e.station.name.view())), e.station.location.lat(),
+      e.station.location.lon(), io::csv_text(types_text(e)));
 }
 
 /// The widest of the texts' sizes, and at least `least`.
