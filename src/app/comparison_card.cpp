@@ -4,6 +4,7 @@
 #include "mov/app/comparison_card.hpp"
 
 #include <QFuture>
+#include <QLatin1Char>
 #include <QLocale>
 #include <QObject>
 #include <QString>
@@ -13,7 +14,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
-#include <iterator>
 #include <optional>
 #include <ranges>
 #include <span>
@@ -23,12 +23,12 @@
 
 #include "mov/app/chart.hpp"
 #include "mov/app/chart_content.hpp"
-#include "mov/app/chart_words.hpp"
 #include "mov/app/comparison_models.hpp"
 #include "mov/app/comparison_reason.hpp"
 #include "mov/app/comparison_words.hpp"
 #include "mov/app/data_state.hpp"
 #include "mov/app/details.hpp"
+#include "mov/app/display_task.hpp"
 #include "mov/app/displayed.hpp"
 #include "mov/app/model_comparison.hpp"
 #include "mov/app/pair_picker.hpp"
@@ -58,13 +58,12 @@ namespace mov::app {
 
 namespace {
 
-constexpr int table_decimals = 2;
 constexpr int measure_decimals = 3;
 
 [[nodiscard]] const view::ProjectStationRef* run_of(
-    const ComparisonSubject& shown,
+    const ComparisonSubject& subject,
     const std::optional<view::Pairing>& pairing) {
-  return pairing ? std::get_if<view::ProjectStationRef>(&shown.station)
+  return pairing ? std::get_if<view::ProjectStationRef>(&subject.station)
                  : nullptr;
 }
 
@@ -74,23 +73,18 @@ constexpr int measure_decimals = 3;
              : QString{};
 }
 
-/// A tile of the gauge's highest value observed or predicted: of the air
-/// pressure the lowest. nullopt for any other tile.
-[[nodiscard]] std::optional<QString> label_of_highest(view::TileKind kind,
-                                                      view::SeriesRole role,
-                                                      bool lowest) {
-  const bool is_highest =
-      kind == view::TileKind::peak_observed or
-      kind == (lowest ? view::TileKind::lowest : view::TileKind::highest);
-  if (kind == view::TileKind::peak_predicted or
-      (is_highest and role == view::SeriesRole::predicted)) {
-    return QStringLiteral("Predicted");
+void put(RunRow& row, const comparison_words::MeasureTexts& texts) {
+  row.count = texts.count;
+  row.bias = texts.bias;
+  row.rmse = texts.rmse;
+  row.r_squared = texts.r_squared;
+  row.peak_known = texts.peak.has_value();
+  if (texts.peak) {
+    row.peak = texts.peak->height;
+    row.peak_timing = texts.peak->timing;
+  } else {
+    row.peak = texts.peak.error();
   }
-  if (not is_highest) {
-    return std::nullopt;
-  }
-  return lowest ? QStringLiteral("Lowest observed")
-                : QStringLiteral("Highest observed");
 }
 
 /// A measure of "All measures" that is a number without a unit.
@@ -98,6 +92,8 @@ struct Ratio {
   QString name;
   QString meaning;
   std::optional<double> core::Skill::* value;
+  /// It is defined for few quantities: no row of dashes.
+  bool only_where_known;
 };
 
 [[nodiscard]] std::vector<Ratio> ratios() {
@@ -105,16 +101,20 @@ struct Ratio {
       {.name = QStringLiteral("R²"),
        .meaning = QStringLiteral("Squared correlation, 1 is best; not the "
                                  "R² of high-water marks"),
-       .value = &core::Skill::r_squared},
+       .value = &core::Skill::r_squared,
+       .only_where_known = false},
       {.name = QStringLiteral("Willmott index"),
        .meaning = QStringLiteral("Agreement from 0 to 1"),
-       .value = &core::Skill::willmott},
+       .value = &core::Skill::willmott,
+       .only_where_known = false},
       {.name = QStringLiteral("Nash–Sutcliffe"),
        .meaning = QStringLiteral("1 is best; below 0, the average does better"),
-       .value = &core::Skill::nash_sutcliffe},
+       .value = &core::Skill::nash_sutcliffe,
+       .only_where_known = false},
       {.name = QStringLiteral("Scatter index"),
        .meaning = QStringLiteral("RMSE over the average observed"),
-       .value = &core::Skill::scatter_index}};
+       .value = &core::Skill::scatter_index,
+       .only_where_known = true}};
 }
 
 /// What a row of "All measures" has for a run.
@@ -128,28 +128,29 @@ struct MeasureText {
   return {.text = std::move(text), .known = true};
 }
 
-[[nodiscard]] bool peak_known(const view::Compared& run) {
-  return std::holds_alternative<core::PeakDifference>(run.peak);
-}
+/// A run's column of "All measures".
+struct Column {
+  /// Never null.
+  const view::Compared* run;
+  comparison_words::MeasureTexts texts;
+};
 
 [[nodiscard]] MeasureRow measure_row(
-    QString name, QString meaning,
-    std::span<const std::optional<view::Compared>> runs,
-    const std::function<MeasureText(std::size_t, const view::Compared&)>& say) {
-  MeasureRow row{.name = std::move(name),
-                 .meaning = std::move(meaning),
-                 .values = {},
-                 .known = {}};
-  std::ranges::for_each(
-      std::views::iota(std::size_t{0}, runs.size()), [&](std::size_t i) {
-        const MeasureText text =
-            runs[i]
-                .transform([&](const view::Compared& c) { return say(i, c); })
-                .value_or(MeasureText{});
-        row.values.push_back(text.text);
-        row.known.push_back(text.known);
-      });
-  return row;
+    QString name, QString meaning, std::span<const std::optional<Column>> runs,
+    const std::function<MeasureText(const Column&)>& say) {
+  const auto said = core::to_vector(
+      runs | std::views::transform([&say](const std::optional<Column>& run) {
+        return run.transform(say).value_or(MeasureText{});
+      }));
+  return {.name = std::move(name),
+          .meaning = std::move(meaning),
+          .values = to_list(said | std::views::transform(&MeasureText::text)),
+          .known = to_list(said | std::views::transform(&MeasureText::known))};
+}
+
+/// "both runs", "all runs".
+[[nodiscard]] QString all_of(std::size_t runs) {
+  return runs == 2 ? QStringLiteral("both runs") : QStringLiteral("all runs");
 }
 
 }  // namespace
@@ -184,7 +185,7 @@ ComparisonCard::ComparisonCard(Sources sources, const Clock& clock,
     update();
   });
   QObject::connect(chart, &Chart::visibilityChanged, this,
-                   &ComparisonCard::show);
+                   &ComparisonCard::tell);
   QObject::connect(chart, &Chart::viewportChanged, this, [this] {
     if (of_window_) {
       settled_->start(settle_time);
@@ -208,24 +209,22 @@ std::optional<ComparisonSubject> ComparisonCard::comparable() const {
 }
 
 std::optional<ComparisonCard::Table> ComparisonCard::table_of(
-    const ComparisonSubject& shown) const {
-  Table table{.gauge = shown.station,
+    const ComparisonSubject& subject) const {
+  Table table{.gauge = subject.station,
+              .gauge_is_shown = true,
               .series = nullptr,
-              .quantity = shown.quantity,
+              .quantity = subject.quantity,
               .runs = {}};
   const std::vector<Beside>& beside = comparison_->beside();
   const auto& pairing = comparison_->pairing();
-  if (const auto* const run = run_of(shown, pairing)) {
+  if (const auto* const run = run_of(subject, pairing)) {
     const auto* const paired =
         pairing ? std::get_if<view::Paired>(&*pairing) : nullptr;
-    const GaugeStatus& status = comparison_->gauge();
-    const bool stands = std::holds_alternative<GaugeShown>(status) or
-                        std::holds_alternative<GaugeAwaited>(status) or
-                        std::holds_alternative<GaugeInMemory>(status);
-    if (paired == nullptr or not stands) {
+    if (paired == nullptr or not comparison_->gauge_stands()) {
       return std::nullopt;
     }
     table.gauge = paired->station;
+    table.gauge_is_shown = false;
     const auto gauge =
         std::ranges::find_if(beside, [paired](const Beside& other) {
           return station_of(other) == paired->station;
@@ -253,43 +252,18 @@ std::optional<ComparisonCard::Table> ComparisonCard::table_of(
   return table.runs.empty() ? std::nullopt : std::optional{std::move(table)};
 }
 
-Reason ComparisonCard::reason_without_gauge(
-    const ComparisonSubject& shown) const {
-  const auto& run = *run_of(shown, comparison_->pairing());
-  const auto told = [this](WayOut way) {
-    return Reason{.text = details_->comparisonNote(),
-                  .way_out = std::move(way)};
-  };
-  return std::visit(
-      core::Overloaded{
-          [&](const NothingToCompare&) {
-            return Reason{.text = QStringLiteral(
-                              "This station is compared with no gauge."),
-                          .way_out = ChoosePair{}};
-          },
-          [&](const NoGaugeNear&) {
-            return no_gauge_near(pairs_->inputs(), run, shown.quantity,
-                                 stations_);
-          },
-          [&](const ChosenGaugeGone&) { return told(ChoosePair{}); },
-          [&](const GaugeWithoutData&) { return told(ChoosePair{}); },
-          [&](const GaugeOfAnotherTime&) { return told(ChoosePair{}); },
-          [&](const GaugeUnanswered&) { return told(TryAgain{}); },
-          [&](const auto&) { return told({}); }},
-      comparison_->gauge());
-}
-
 std::optional<Reason> ComparisonCard::reason_without_table(
-    const ComparisonSubject& shown) const {
-  if (run_of(shown, comparison_->pairing()) != nullptr) {
-    return reason_without_gauge(shown);
+    const ComparisonSubject& subject) const {
+  if (const auto* const run = run_of(subject, comparison_->pairing())) {
+    return reason_without_gauge(comparison_->gauge(), *run, subject.quantity,
+                                pairs_->inputs(), stations_);
   }
-  return other_quantity(pairs_->inputs(), shown.station,
+  return other_quantity(pairs_->inputs(), subject.station,
                         details_->seriesTitle());
 }
 
 std::vector<PairPicker::Run> ComparisonCard::runs_to_pair(
-    const std::optional<ComparisonSubject>& shown) const {
+    const std::optional<ComparisonSubject>& subject) const {
   const auto named = [this](const view::ProjectStationRef& station) {
     return PairPicker::Run{.station = station,
                            .name = layer_name(station.layer)};
@@ -299,7 +273,7 @@ std::vector<PairPicker::Run> ComparisonCard::runs_to_pair(
                            std::views::transform(named));
   }
   const auto* const run =
-      shown ? run_of(*shown, comparison_->pairing()) : nullptr;
+      subject ? run_of(*subject, comparison_->pairing()) : nullptr;
   return run != nullptr ? std::vector{named(*run)}
                         : std::vector<PairPicker::Run>{};
 }
@@ -321,43 +295,49 @@ void ComparisonCard::update() {
 }
 
 void ComparisonCard::work_out() {
-  const std::optional<ComparisonSubject> shown = comparable();
-  table_ = shown.and_then(
+  const std::optional<ComparisonSubject> compared = comparable();
+  table_ = compared.and_then(
       [this](const ComparisonSubject& subject) { return table_of(subject); });
-  reason_ = shown and not table_ ? reason_without_table(*shown) : std::nullopt;
-  picker_.set_runs(runs_to_pair(shown),
-                   shown.transform([](const ComparisonSubject& subject) {
+  reason_ =
+      compared and not table_ ? reason_without_table(*compared) : std::nullopt;
+  if (table_ and looked_at_ != table_->gauge) {
+    looked_at_ = table_->gauge;
+    same_times_ = false;
+  }
+  picker_.set_runs(runs_to_pair(compared),
+                   compared.transform([](const ComparisonSubject& subject) {
                      return subject.quantity;
                    }));
   const Ready* const now = ready();
   const std::optional<Key> key =
       now != nullptr ? std::optional{key_now(*now)} : std::nullopt;
-  if (shown_ and shown_->of != key) {
-    shown_.reset();
+  // The whole time of a station without runs is Details' to know.
+  const bool wanted = table_ or window_;
+  if (numbers_ and (not wanted or numbers_->of != key)) {
+    drop_on_pool(std::exchange(numbers_, std::nullopt));
   }
   if (const auto subject = subject_now(); key and subject) {
     ask(*key, *subject);
   } else {
     ++asked_;
-    under_way_.reset();
+    if (under_way_) {
+      drop_on_pool(std::exchange(under_way_, std::nullopt));
+    }
   }
-  show();
+  tell();
 }
 
 ComparisonCard::Key ComparisonCard::key_now(const Ready& shown) const {
-  Key key{.shown = station_of(shown.arrival),
-          .gauge = std::nullopt,
-          .quantity = core::Quantity::water_level,
-          .runs = {}};
-  if (table_) {
-    key.gauge = table_->gauge;
-    key.quantity = table_->quantity;
-    key.runs = core::to_vector(table_->runs |
-                               std::views::transform([](const Run& run) {
-                                 return std::pair{run.station, run.against};
-                               }));
-  }
-  return key;
+  return {.shown = station_of(shown.arrival),
+          .compared = table_.transform([](const Table& table) {
+            return Key::AtGauge{
+                .gauge = table.gauge,
+                .quantity = table.quantity,
+                .runs = core::to_vector(
+                    table.runs | std::views::transform([](const Run& run) {
+                      return std::pair{run.station, run.against};
+                    }))};
+          })};
 }
 
 std::optional<StatisticsSubject> ComparisonCard::subject_now() const {
@@ -367,25 +347,29 @@ std::optional<StatisticsSubject> ComparisonCard::subject_now() const {
   const bool all_here =
       not table_ or (table_->series != nullptr and
                      std::ranges::all_of(table_->runs, &Run::made));
-  // The whole time's tiles are Details'.
   if (now == nullptr or not within or not all_here or
       (not table_ and not window_)) {
     return std::nullopt;
   }
-  StatisticsSubject subject{.shown = now->shown->shared(),
-                            .gauge = nullptr,
-                            .quantity = core::Quantity::water_level,
-                            .runs = {},
-                            .within = *within};
-  if (table_) {
-    subject.gauge = table_->series;
-    subject.quantity = table_->quantity;
-    subject.runs = core::to_vector(
-        table_->runs | std::views::transform([](const Run& run) {
-          return ComparedSeries{.run = run.series, .against = run.against};
-        }));
-  }
-  return subject;
+  return StatisticsSubject{
+      .shown = now->shown->shared(),
+      .compared = table_.transform([](const Table& table) {
+        return StatisticsSubject::AtGauge{
+            .gauge = table.series,
+            .quantity = table.quantity,
+            .runs = core::to_vector(
+                table.runs | std::views::transform([](const Run& run) {
+                  return ComparedSeries{.run = run.series,
+                                        .against = run.against};
+                }))};
+      }),
+      .within = *within,
+      .is_window = window_.has_value()};
+}
+
+bool ComparisonCard::is_settled() const {
+  const std::optional<StatisticsSubject> wanted = subject_now();
+  return wanted ? numbers_ and numbers_->subject == *wanted : not table_;
 }
 
 void ComparisonCard::ask(const Key& of, const StatisticsSubject& subject) {
@@ -393,21 +377,28 @@ void ComparisonCard::ask(const Key& of, const StatisticsSubject& subject) {
     return;
   }
   const std::uint64_t number = ++asked_;
-  if (shown_ and shown_->subject == subject) {
-    under_way_.reset();
+  if (under_way_) {
+    drop_on_pool(std::exchange(under_way_, std::nullopt));
+  }
+  if (numbers_ and numbers_->subject == subject) {
     return;
   }
   under_way_ = subject;
   statistics_on_pool(subject).then(
-      this, [this, number, of, subject](QFuture<StatisticsResult> made) {
-        StatisticsResult result = providers::take_finished(made);
+      this,
+      [this, number,
+       made_of = Numbers{.of = of, .subject = subject, .result = Statistics{}}](
+          QFuture<StatisticsResult> made) mutable {
+        made_of.result = providers::take_finished(made);
         if (number != asked_) {
-          return;  // others are wanted by now
+          drop_on_pool(std::move(made_of));  // others are wanted by now
+          return;
         }
         under_way_.reset();
-        shown_ =
-            Shown{.of = of, .subject = subject, .result = std::move(result)};
-        show();
+        if (auto before = std::exchange(numbers_, std::move(made_of))) {
+          drop_on_pool(std::move(before));
+        }
+        tell();
       });
 }
 
@@ -425,15 +416,11 @@ void ComparisonCard::setOfWindow(bool window) {
   }
   take_window();
   update();
-  Q_EMIT changed();
 }
 
 void ComparisonCard::setSameTimes(bool same) {
-  if (std::exchange(same_times_, same) == same) {
-    return;
-  }
-  show();
-  Q_EMIT changed();
+  same_times_ = same;
+  tell();
 }
 
 const ComparisonCard::Table& ComparisonCard::table() const {
@@ -441,21 +428,38 @@ const ComparisonCard::Table& ComparisonCard::table() const {
   return *table_;
 }
 
-const ComparisonCard::Shown& ComparisonCard::numbers() const {
-  assert(shown_.has_value());
-  return *shown_;
+const ComparisonCard::Numbers& ComparisonCard::numbers() const {
+  assert(numbers_.has_value());
+  return *numbers_;
 }
 
 std::span<const view::Comparison> ComparisonCard::comparisons() const {
-  if (not table_ or not shown_ or not shown_->result) {
+  if (not table_ or not numbers_ or not numbers_->result) {
     return {};
   }
-  return same_times_ ? shown_->result->at_same_times : shown_->result->each;
+  return same_times_ ? numbers_->result->at_same_times : numbers_->result->each;
+}
+
+std::ptrdiff_t ComparisonCard::measured_runs() const {
+  if (not table_ or not numbers_ or not numbers_->result) {
+    return 0;
+  }
+  return std::ranges::count_if(
+      numbers_->result->each,
+      [](const view::Comparison& run) { return run.has_value(); });
+}
+
+bool ComparisonCard::of_a_window() const {
+  return numbers_ and numbers_->subject.is_window;
 }
 
 const view::ShownSeries* ComparisonCard::observed_by(std::size_t run) const {
-  const StatisticsSubject& subject = numbers().subject;
-  return view::observed_series(*subject.gauge, subject.runs[run].against);
+  return numbers()
+      .subject.compared
+      .transform([run](const StatisticsSubject::AtGauge& at) {
+        return view::observed_series(*at.gauge, at.runs[run].against);
+      })
+      .value_or(nullptr);
 }
 
 // ---- What is said -----------------------------------------------------------
@@ -480,47 +484,32 @@ int ComparisonCard::line_of(const Run& run) const {
   return line != series.end() ? static_cast<int>(line - series.begin()) : -1;
 }
 
-void ComparisonCard::put_measures(RunRow& row, std::size_t run,
-                                  const view::Compared& compared) const {
-  const QLocale locale;
-  const core::Skill& skill = compared.skill;
-  const view::LabelNotation notation = observed_by(run)->notation();
-  const comparison_words::PeakText peak =
-      comparison_words::peak(locale, compared, notation);
-  row.count =
-      locale.toString(static_cast<qlonglong>(compared.matched.values().size()));
-  row.bias = comparison_words::signed_quantity(locale, skill.bias, notation,
-                                               skill.unit);
-  row.rmse = chart_words::quantity(locale, skill.rmse, notation, skill.unit);
-  row.r_squared =
-      comparison_words::ratio(locale, skill.r_squared, table_decimals);
-  row.peak = peak.height;
-  row.peak_timing = peak.timing;
-  row.peak_known = peak_known(compared);
+comparison_words::MeasureTexts ComparisonCard::texts_of(
+    std::size_t run, const view::Compared& compared) const {
+  return comparison_words::measures(QLocale{}, compared,
+                                    observed_by(run)->notation());
 }
 
 Reason ComparisonCard::reason_of_row(std::size_t run,
                                      const view::NotCompared& why) const {
   const Run& of = table().runs[run];
-  const StatisticsSubject& subject = numbers().subject;
   const auto datum_of = [](const view::ShownSeries* series) {
     return series != nullptr ? series->series().meta().datum() : std::nullopt;
   };
-  const auto& modeled = subject.runs[run].run;
-  return reason_of(
-      why,
-      {.run = of.station,
-       .gauge = table().gauge,
-       .against = of.against,
-       .gauge_is_shown = station_of(ready()->arrival) == table().gauge,
-       .within = subject.within},
-      {.run = layer_name(of.station.layer),
-       .gauge = facts_of(stations_, table().gauge).name,
-       .run_datum = modeled != nullptr ? datum_of(view::modeled_series(
-                                             *modeled, table().quantity))
-                                       : std::nullopt,
-       .gauge_datum = datum_of(observed_by(run))},
-      pairs_->inputs(), times());
+  const view::ShownSeries* const modeled =
+      of.series != nullptr ? view::modeled_series(*of.series, table().quantity)
+                           : nullptr;
+  return reason_of(why,
+                   {.run = of.station,
+                    .gauge = table().gauge,
+                    .against = of.against,
+                    .gauge_is_shown = table().gauge_is_shown,
+                    .within = numbers().subject.within},
+                   {.run = layer_name(of.station.layer),
+                    .gauge = facts_of(stations_, table().gauge).name,
+                    .run_datum = datum_of(modeled),
+                    .gauge_datum = datum_of(observed_by(run))},
+                   pairs_->inputs(), times());
 }
 
 std::pair<RunRow, WayOut> ComparisonCard::row_of(std::size_t run) const {
@@ -538,17 +527,17 @@ std::pair<RunRow, WayOut> ComparisonCard::row_of(std::size_t run) const {
           line >= 0 and
           details_->chart()->visibility()[static_cast<std::size_t>(line)],
       .against = against_text(of.against)};
-  if (not shown_) {
+  if (not numbers_) {
     row.waiting = true;
     return {std::move(row), WayOut{}};
   }
   if (not numbers().result) {
-    row.reason = QStringLiteral("There was too little memory for the numbers.");
+    row.reason = comparison_words::no_measures(numbers().result.error());
     return {std::move(row), WayOut{}};
   }
   const view::Comparison& compared = comparisons()[run];
   if (compared) {
-    put_measures(row, run, *compared);
+    put(row, texts_of(run, *compared));
     return {std::move(row), WayOut{}};
   }
   Reason why = reason_of_row(run, compared.error());
@@ -558,78 +547,68 @@ std::pair<RunRow, WayOut> ComparisonCard::row_of(std::size_t run) const {
 }
 
 std::vector<MeasureRow> ComparisonCard::measure_rows() const {
-  const auto runs = core::to_vector(
-      comparisons() | std::views::transform([](const view::Comparison& run) {
-        return run ? std::optional{*run} : std::nullopt;
-      }));
-  if (runs.empty()) {
+  const std::span<const view::Comparison> all = comparisons();
+  if (all.empty()) {
     return {};
   }
+  const auto runs = core::to_vector(
+      std::views::iota(std::size_t{0}, all.size()) |
+      std::views::transform([&](std::size_t run) {
+        const view::Comparison& compared = all[run];
+        return compared
+                   ? std::optional{Column{.run = &*compared,
+                                          .texts = texts_of(run, *compared)}}
+                   : std::nullopt;
+      }));
   const QLocale locale;
-  const auto notation = [this](std::size_t run) {
-    return observed_by(run)->notation();
-  };
-  const auto peak = [&](std::size_t run, const view::Compared& c) {
-    return comparison_words::peak(locale, c, notation(run));
-  };
   std::vector<MeasureRow> rows{
       measure_row(
           QStringLiteral("Matched times"),
           QStringLiteral("Observations with a model value at their time"), runs,
-          [&](std::size_t, const view::Compared& c) {
-            return measured(locale.toString(
-                static_cast<qlonglong>(c.matched.values().size())));
-          }),
+          [](const Column& c) { return measured(c.texts.count); }),
       measure_row(QStringLiteral("Bias"),
                   QStringLiteral("Average of model − observed"), runs,
-                  [&](std::size_t run, const view::Compared& c) {
-                    return measured(comparison_words::signed_quantity(
-                        locale, c.skill.bias, notation(run), c.skill.unit));
-                  }),
+                  [](const Column& c) { return measured(c.texts.bias); }),
       measure_row(QStringLiteral("RMSE"),
                   QStringLiteral("Typical size of the error"), runs,
-                  [&](std::size_t run, const view::Compared& c) {
-                    return measured(chart_words::quantity(
-                        locale, c.skill.rmse, notation(run), c.skill.unit));
-                  })};
+                  [](const Column& c) { return measured(c.texts.rmse); })};
   std::ranges::for_each(ratios(), [&](const Ratio& ratio) {
     MeasureRow row =
-        measure_row(ratio.name, ratio.meaning, runs,
-                    [&](std::size_t, const view::Compared& c) {
-                      return (c.skill.*ratio.value)
-                          .transform([&](double value) {
-                            return measured(comparison_words::ratio(
-                                locale, value, measure_decimals));
-                          })
-                          .value_or(MeasureText{});
-                    });
-    // The scatter index is defined for few quantities: no row of dashes.
-    if (ratio.value != &core::Skill::scatter_index or
-        row.known.contains(true)) {
+        measure_row(ratio.name, ratio.meaning, runs, [&](const Column& c) {
+          return (c.run->skill.*ratio.value)
+              .transform([&](double value) {
+                return measured(
+                    comparison_words::ratio(locale, value, measure_decimals));
+              })
+              .value_or(MeasureText{});
+        });
+    if (not ratio.only_where_known or row.known.contains(true)) {
       rows.push_back(std::move(row));
     }
   });
+  const auto of_peak = [](QString comparison_words::PeakNumbers::* part) {
+    return [part](const Column& c) {
+      return c.texts.peak
+                 ? measured((*c.texts.peak).*part)
+                 : MeasureText{.text = c.texts.peak.error(), .known = false};
+    };
+  };
   const bool lowest = core::peak_is_lowest(table().quantity);
-  rows.push_back(measure_row(
-      QStringLiteral("Peak height"),
-      lowest ? QStringLiteral("Lowest model − lowest observed")
-             : QStringLiteral("Highest model − highest observed"),
-      runs, [&](std::size_t run, const view::Compared& c) {
-        return MeasureText{.text = peak(run, c).height, .known = peak_known(c)};
-      }));
-  rows.push_back(measure_row(
-      QStringLiteral("Peak time"),
-      QStringLiteral("Within 6 hours of the observed peak"), runs,
-      [&](std::size_t run, const view::Compared& c) {
-        const comparison_words::PeakText said = peak(run, c);
-        return peak_known(c) ? measured(said.timing)
-                             : MeasureText{.text = said.height, .known = false};
-      }));
+  rows.push_back(
+      measure_row(QStringLiteral("Peak height"),
+                  lowest ? QStringLiteral("Lowest model − lowest observed")
+                         : QStringLiteral("Highest model − highest observed"),
+                  runs, of_peak(&comparison_words::PeakNumbers::height)));
+  rows.push_back(
+      measure_row(QStringLiteral("Peak time"),
+                  QStringLiteral("Within %1 of the observed peak")
+                      .arg(comparison_words::duration(core::peak_reach)),
+                  runs, of_peak(&comparison_words::PeakNumbers::timing)));
   rows.push_back(measure_row(
       QStringLiteral("Time compared"), QStringLiteral("Where both have values"),
-      runs, [&](std::size_t, const view::Compared& c) {
-        return measured(comparison_words::days(view::time_compared(c), times(),
-                                               Years::left_out));
+      runs, [&](const Column& c) {
+        return measured(comparison_words::days(view::time_compared(*c.run),
+                                               times(), Years::left_out));
       }));
   return rows;
 }
@@ -638,14 +617,15 @@ std::vector<StatText> ComparisonCard::highest_texts() const {
   if (comparisons().empty()) {
     return {};
   }
-  const std::vector<view::ShownSeries>& series =
-      numbers().subject.gauge->series;
-  const bool lowest = core::peak_is_lowest(table().quantity);
+  const auto& compared = numbers().subject.compared;
+  assert(compared.has_value());
+  const std::vector<view::ShownSeries>& series = compared->gauge->series;
   const comparison_words::Times in = times();
   return core::filter_map(
       numbers().result->gauge_tiles,
       [&](const view::StatTile& tile) -> std::optional<StatText> {
-        return label_of_highest(tile.kind, series[tile.series].role(), lowest)
+        return comparison_words::label_of_highest(
+                   tile.kind, series[tile.series].role(), table().quantity)
             .transform([&](const QString& label) {
               StatText text =
                   stat_texts(std::span{&tile, 1}, series, in.zone, in.now)
@@ -678,12 +658,29 @@ QString ComparisonCard::note_text() const {
       core::peak_is_lowest(table().quantity), times());
 }
 
-QString ComparisonCard::window_text(const core::TimeRange& window) const {
+QString ComparisonCard::range_text(const core::TimeRange& range) const {
   const comparison_words::Times in = times();
   const QLocale locale;
   return QStringLiteral("%1 – %2").arg(
-      time_text(locale, window.begin(), in.zone, in.now),
-      time_text(locale, window.end(), in.zone, in.now));
+      time_text(locale, range.begin(), in.zone, in.now),
+      time_text(locale, range.end(), in.zone, in.now));
+}
+
+QString ComparisonCard::time_text_now() const {
+  const bool together = same_times_ and measured_runs() > 1;
+  const QString times = together ? QStringLiteral("at the times that %1 have")
+                                       .arg(all_of(table().runs.size()))
+                                 : QString{};
+  if (not of_a_window()) {
+    return together ? times.sliced(0, 1).toUpper() + times.sliced(1) : times;
+  }
+  if (not table_ and not numbers().result) {
+    // The tiles are of the whole time then.
+    return comparison_words::no_measures(numbers().result.error());
+  }
+  const QString window = QStringLiteral("In the window: %1")
+                             .arg(range_text(numbers().subject.within));
+  return together ? QStringLiteral("%1, %2").arg(window, times) : window;
 }
 
 QString ComparisonCard::subtitle_text() const {
@@ -695,18 +692,19 @@ QString ComparisonCard::subtitle_text() const {
     if (const view::ShownSeries* const observed = observed_by(0)) {
       parts << to_qstring(view::unit_line(observed->series().meta()));
     }
-    parts << (window_ ? window_text(*window_)
-                      : days_text(numbers().subject.within,
-                                  display_->time_zone(), Years::named));
+    parts << (of_a_window() ? range_text(numbers().subject.within)
+                            : days_text(numbers().subject.within,
+                                        display_->time_zone(), Years::named));
   }
   return parts.join(QStringLiteral(" · "));
 }
 
 ComparisonCard::Said ComparisonCard::said_now() const {
-  Said said{.table = table_.has_value()};
-  if (window_) {
-    said.window = window_text(*window_);
-  }
+  Said said{.table = table_.has_value(),
+            .time = time_text_now(),
+            .window_tiles = of_a_window() and numbers().result.has_value(),
+            .of_window = of_window_,
+            .same_times = same_times_};
   if (reason_) {
     said.reason = reason_->text;
     said.way_out = button_text(reason_->way_out, stations_);
@@ -732,14 +730,14 @@ ComparisonCard::Said ComparisonCard::said_now() const {
   said.gauge = facts_of(stations_, table().gauge).name;
   said.note = note_text();
   said.subtitle = subtitle_text();
-  said.several_measured =
-      std::ranges::count_if(comparisons(), [](const view::Comparison& run) {
-        return run.has_value();
-      }) > 1;
+  if (measured_runs() > 1) {
+    said.same_times_text =
+        QStringLiteral("Same times for %1").arg(all_of(table().runs.size()));
+  }
   return said;
 }
 
-void ComparisonCard::show() {
+void ComparisonCard::tell() {
   std::vector<RunRow> rows;
   std::vector<WayOut> ways;
   std::ranges::for_each(
@@ -753,23 +751,23 @@ void ComparisonCard::show() {
   Said said = said_now();
   QStringList details =
       to_list(highest | std::views::transform([](const StatText& tile) {
-                return QStringLiteral("%1 %2 %3.")
-                    .arg(tile.label, tile.value, tile.when);
+                return in_a_line(tile) + QLatin1Char('.');
               }));
   details << said.note;
   details.removeAll(QString{});
   said.details = details.join(QLatin1Char(' '));
-  std::vector<StatText> tiles;
-  if (window_ and shown_ and numbers().result) {
+  // Before tiles() is told to be them; after that nobody sees them.
+  if (said.window_tiles) {
     const comparison_words::Times in = times();
-    tiles = stat_texts(numbers().result->tiles, numbers().subject.shown->series,
-                       in.zone, in.now);
+    window_tiles_.set(
+        stat_texts(numbers().result->tiles, numbers().subject.shown->series,
+                   in.zone, in.now),
+        details_->stats_recolored());
   }
   ways_ = std::move(ways);
   runs_.set(std::move(rows));
   measures_.set(measure_rows());
   highest_.set(std::move(highest));
-  window_tiles_.set(std::move(tiles));
   if (said != said_) {
     said_ = std::move(said);
     Q_EMIT changed();
@@ -792,14 +790,13 @@ void ComparisonCard::take(const WayOut& way) {
       core::Overloaded{
           [](std::monostate) {},
           [this](const PairNearest& nearest) {
-            const std::optional<ComparisonSubject> shown = comparable();
+            const std::optional<ComparisonSubject> subject = comparable();
             const auto* const run =
-                shown ? run_of(*shown, comparison_->pairing()) : nullptr;
+                subject ? run_of(*subject, comparison_->pairing()) : nullptr;
             if (run != nullptr) {
               pairs_->pair_with(*run, nearest.station);
             }
           },
-          [this](ChoosePair) { Q_EMIT pairsRequested(); },
           [this](StateUnits state) { Q_EMIT unitsRequested(state.layer); },
           [this](ShiftRun shift) { Q_EMIT shiftRequested(shift.layer); },
           [this](ShowOnDatum on) { query_->show_on(on.datum); },

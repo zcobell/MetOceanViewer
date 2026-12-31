@@ -13,8 +13,6 @@ ColumnLayout {
     id: statistics
 
     required property ComparisonCard card
-    // The tiles of the whole time (Details::stats).
-    required property StatListModel tiles
 
     // "All measures" is wanted.
     signal measuresRequested
@@ -41,10 +39,11 @@ ColumnLayout {
     }
 
     Line {
-        objectName: "statisticsWindow"
+        objectName: "statisticsTime"
         visible: text !== ""
-        text: statistics.card.windowText
+        text: statistics.card.timeText
         color: Tokens.textSecondary
+        wrapMode: Text.Wrap
     }
 
     // Many runs scroll.
@@ -52,7 +51,7 @@ ColumnLayout {
         id: scroller
 
         Layout.fillWidth: true
-        Layout.preferredHeight: Math.min(implicitHeight, 240)
+        Layout.preferredHeight: Math.min(implicitHeight, Tokens.statisticsMaxHeight)
         Layout.margins: -scroller.room
 
         Repeater {
@@ -63,13 +62,8 @@ ColumnLayout {
 
                 required property int index
                 required property string name
-                required property bool waiting
-                required property string bias
-                required property string rmse
-                required property string rSquared
-                required property string peak
-                required property string peakTiming
-                required property string reason
+                required property string summary
+                required property string peakSummary
                 required property string sentence
 
                 objectName: `statisticsRun${run.index}`
@@ -86,14 +80,15 @@ ColumnLayout {
                 }
                 Line {
                     objectName: "statisticsMeasures"
-                    text: run.waiting ? "…" : run.reason !== "" ? run.reason : qsTr("Bias %1 · RMSE %2 · R² %3").arg(run.bias).arg(run.rmse).arg(run.rSquared)
+                    text: run.summary
                     color: Tokens.textSecondary
                     wrapMode: Text.Wrap
                     Accessible.ignored: true
                 }
                 Line {
-                    visible: !run.waiting && run.reason === ""
-                    text: qsTr("Peak %1").arg([run.peak, run.peakTiming].filter(part => part !== "").join(", "))
+                    objectName: "statisticsPeak"
+                    visible: text !== ""
+                    text: run.peakSummary
                     color: Tokens.textSecondary
                     wrapMode: Text.Wrap
                     Accessible.ignored: true
@@ -102,33 +97,41 @@ ColumnLayout {
         }
 
         Repeater {
-            model: statistics.card.hasRuns ? null : statistics.card.windowText !== "" ? statistics.card.windowTiles : statistics.tiles
+            model: statistics.card.hasRuns ? null : statistics.card.tiles
 
             delegate: RowLayout {
                 id: tile
 
+                required property int index
                 required property string label
                 required property string value
                 required property string when
+                required property string line
 
+                objectName: `statisticsTile${tile.index}`
                 Layout.fillWidth: true
                 Layout.bottomMargin: Tokens.space1
                 spacing: Tokens.space2
+                Accessible.role: Accessible.StaticText
+                Accessible.name: tile.line
 
                 Line {
                     text: tile.label
                     color: Tokens.textSecondary
+                    Accessible.ignored: true
                 }
                 NumberLabel {
                     text: tile.value
                     font.pixelSize: Tokens.labelSize
                     font.weight: Tokens.weightSemiBold
+                    Accessible.ignored: true
                 }
                 NumberLabel {
                     visible: text !== ""
                     text: tile.when
                     color: Tokens.textTertiary
                     font.pixelSize: Tokens.captionSize
+                    Accessible.ignored: true
                 }
             }
         }

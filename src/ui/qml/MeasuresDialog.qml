@@ -48,10 +48,10 @@ DialogFrame {
             id: table
 
             // Narrower where many runs share the room.
-            readonly property int columnWidth: Math.max(96, Math.min(144, 440 / Math.max(1, dialog.card.runs.count)))
+            readonly property int columnWidth: Math.max(Tokens.measuresRunMinWidth, Math.min(Tokens.measuresRunMaxWidth, Tokens.measuresRunsWidth / Math.max(1, dialog.card.runs.count)))
 
             Layout.fillWidth: true
-            Layout.preferredWidth: Math.max(700, 260 + dialog.card.runs.count * table.columnWidth)
+            Layout.preferredWidth: Math.max(Tokens.measuresMinWidth, Tokens.measuresNameWidth + dialog.card.runs.count * table.columnWidth)
             spacing: 0
 
             RowLayout {
@@ -180,8 +180,8 @@ DialogFrame {
 
                 objectName: "sameTimes"
                 Layout.topMargin: Tokens.space3
-                visible: dialog.card.sameTimesOffered
-                text: dialog.card.runs.count === 2 ? qsTr("Same times for both runs") : qsTr("Same times for all runs")
+                visible: text !== ""
+                text: dialog.card.sameTimesText
                 onToggled: dialog.card.sameTimes = same.checked
 
                 // Not a plain binding, which a click would break.

@@ -12,6 +12,8 @@
 #include <vector>
 
 #include "mov/app/comparison_words.hpp"
+#include "mov/app/details_words.hpp"
+#include "mov/app/model_comparison.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/station_facts.hpp"
 #include "mov/app/to_qstring.hpp"
@@ -119,39 +121,11 @@ namespace {
   std::unreachable();  // the switch is total
 }
 
-}  // namespace
-
-QString button_text(const WayOut& way, StationSources stations) {
-  return std::visit(
-      core::Overloaded{
-          [](std::monostate) { return QString{}; },
-          [](const PairNearest&) { return QStringLiteral("Pair with it"); },
-          [](ChoosePair) { return QStringLiteral("Choose a gauge…"); },
-          [](StateUnits) { return QStringLiteral("State it…"); },
-          [&stations](ShiftRun shift) {
-            const ProjectLayer* const layer =
-                stations.projects.find(shift.layer);
-            return layer != nullptr
-                       ? QStringLiteral("Shift %1…").arg(layer->name)
-                       : QString{};
-          },
-          [](ShowOnDatum on) {
-            return QStringLiteral("Show the gauge on %1")
-                .arg(to_qstring(
-                    core::to_string(core::coops::to_vertical(on.datum))));
-          },
-          [](const ShowCompared& show) {
-            return QStringLiteral("Show %1").arg(name_of(show.what));
-          },
-          [](const ShowTime&) { return QStringLiteral("Show that time"); },
-          [](TryAgain) { return QStringLiteral("Try again"); }},
-      way);
-}
-
-Reason no_gauge_near(const view::PairingInputs& inputs,
-                     const view::ProjectStationRef& run,
-                     const core::QuantityId& quantity,
-                     StationSources stations) {
+/// None within the tolerance, and the nearest one farther away.
+[[nodiscard]] Reason no_gauge_near(const view::PairingInputs& inputs,
+                                   const view::ProjectStationRef& run,
+                                   const core::QuantityId& quantity,
+                                   StationSources stations) {
   const QLocale locale;
   const QString none =
       QStringLiteral("No gauge within %1.")
@@ -179,6 +153,86 @@ Reason no_gauge_near(const view::PairingInputs& inputs,
                              comparison_words::days_listed(locale, then.days))};
           }},
       nearest->as);
+}
+
+}  // namespace
+
+QString button_text(const WayOut& way, StationSources stations) {
+  return std::visit(
+      core::Overloaded{
+          [](std::monostate) { return QString{}; },
+          [](const PairNearest&) { return QStringLiteral("Pair with it"); },
+          [](StateUnits) { return QStringLiteral("State it…"); },
+          [&stations](ShiftRun shift) {
+            const ProjectLayer* const layer =
+                stations.projects.find(shift.layer);
+            return layer != nullptr
+                       ? QStringLiteral("Shift %1…").arg(layer->name)
+                       : QString{};
+          },
+          [](ShowOnDatum on) {
+            return QStringLiteral("Show the gauge on %1")
+                .arg(to_qstring(
+                    core::to_string(core::coops::to_vertical(on.datum))));
+          },
+          [](const ShowCompared& show) {
+            return QStringLiteral("Show %1").arg(name_of(show.what));
+          },
+          [](const ShowTime&) { return QStringLiteral("Show that time"); },
+          [](TryAgain) { return QStringLiteral("Try again"); }},
+      way);
+}
+
+Reason reason_without_gauge(const GaugeStatus& status,
+                            const view::ProjectStationRef& run,
+                            const core::QuantityId& quantity,
+                            const view::PairingInputs& inputs,
+                            StationSources stations) {
+  const auto name = [&stations](const view::StationRef& gauge) {
+    return facts_of(stations, gauge).name;
+  };
+  return std::visit(
+      core::Overloaded{
+          [](const NothingToCompare&) {
+            return Reason{.text = QStringLiteral(
+                              "This station is compared with no gauge.")};
+          },
+          [](const GaugeShown&) { return Reason{}; },
+          [](const GaugeInMemory&) { return Reason{}; },
+          [](const ListsAwaited&) {
+            return Reason{.text = waiting_for_lists_words()};
+          },
+          [&](const NoGaugeNear&) {
+            return no_gauge_near(inputs, run, quantity, stations);
+          },
+          [](const ChosenGaugeGone& gone) {
+            return Reason{.text = pair_gone_words(gone.why)};
+          },
+          [&](const GaugeAwaited& gauge) {
+            return Reason{.text = fetching_gauge_words(
+                              name(gauge.station),
+                              facts_of(stations, gauge.station).label)};
+          },
+          [&](const GaugeWithoutData& gauge) {
+            return Reason{.text = gauge_without_words(name(gauge.station))};
+          },
+          [&](const GaugeUnanswered& gauge) {
+            const StationFacts facts = facts_of(stations, gauge.station);
+            return Reason{
+                .text = gauge_failed_words(
+                    facts.name, unanswered_words(gauge.why, facts.label,
+                                                 view::Published::at_once)
+                                    .title),
+                .way_out = TryAgain{}};
+          },
+          [&](const GaugeOfAnotherTime& gauge) {
+            return Reason{.text =
+                              gauge_of_another_time_words(name(gauge.station))};
+          },
+          [&](const GaugeNotDrawn& gauge) {
+            return Reason{.text = gauge_not_drawn_words(name(gauge.station))};
+          }},
+      status);
 }
 
 std::optional<Reason> other_quantity(const view::PairingInputs& inputs,

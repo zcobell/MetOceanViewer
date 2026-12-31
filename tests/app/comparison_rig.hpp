@@ -26,6 +26,7 @@
 #include "mov/app/comparison_models.hpp"
 #include "mov/app/pair_picker.hpp"
 #include "mov/app/query.hpp"
+#include "mov/app/series_list_model.hpp"
 #include "mov/core/datum.hpp"
 #include "mov/core/meta.hpp"
 #include "mov/core/quantity.hpp"
@@ -53,6 +54,27 @@ using mov::app::RunRow;
   return mov::test::providers::is_coops(r)
              ? mov::test::providers::coops_answer_until(r, test_now())
              : answer(r);
+}
+
+/// CO-OPS that observed storm_level in every hour of five_days, whatever is
+/// asked, and predicts as answer_every_hour.
+[[nodiscard]] inline FakeResponse storm_of_five_days(const HttpRequest& r) {
+  if (not asks_for(r, "water_level")) {
+    return answer_every_hour(r);
+  }
+  QStringList rows;
+  std::ranges::transform(
+      std::views::iota(0, 121), std::back_inserter(rows), [](int hour) {
+        return QStringLiteral(
+                   R"({"t":"2020-09-%1 %2:00","v":"%3","s":"0","f":"0,0,0,0","q":"v"})")
+            .arg(14 + (hour / 24))
+            .arg(hour % 24, 2, 10, QLatin1Char('0'))
+            .arg(storm_level(hour), 0, 'f', 3);
+      });
+  return mov::test::providers::json(
+      QStringLiteral(R"({"metadata":{"id":"8729840"},"data":[%1]})")
+          .arg(rows.join(QLatin1Char(',')))
+          .toUtf8());
 }
 
 /// Hourly winds of five_days from CO-OPS, whatever is asked.
@@ -124,6 +146,16 @@ struct CardRig : RunRig {
     const auto row = std::ranges::find(all, name, &MeasureRow::name);
     REQUIRE(row != all.end());
     return row->values.at(column);
+  }
+  /// What the tiles shown say.
+  [[nodiscard]] QStringList tiles() {
+    const mov::app::StatListModel& model = *card.tiles();
+    QStringList all;
+    for (int row = 0; row < model.rowCount({}); ++row) {
+      all << model.data(model.index(row), mov::app::StatListModel::LineRole)
+                 .toString();
+    }
+    return all;
   }
   /// A label of the pair's list.
   [[nodiscard]] QStringList choices(int role = PairPicker::LabelRole) {

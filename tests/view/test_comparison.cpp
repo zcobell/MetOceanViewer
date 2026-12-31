@@ -201,7 +201,8 @@ TEST_CASE("Why a run has no measures", "[view][comparison]") {
               .covers = {.first = t0 + 48h, .last = t0 + 50h}}});
   }
   SECTION("It has no sample at all") {
-    CHECK(why(hourly({})) == NotCompared{core::TooFewTimes{.matched = 0}});
+    CHECK(why(hourly({})) ==
+          NotCompared{view::NoSeries{.of = view::NoSeries::Of::run}});
   }
   SECTION("Its values are too far apart") {
     // The second one is after the gauge's last: one time alone is matched.
@@ -252,6 +253,57 @@ TEST_CASE("Two shown stations are compared by what each has",
   CHECK(compared(water_level, wind) ==
         std::unexpected{
             NotCompared{view::NoSeries{.of = view::NoSeries::Of::run}}});
+}
+
+TEST_CASE("A run beside the predicted tide has its measures",
+          "[view][comparison]") {
+  std::vector<view::SeriesInput> inputs;
+  inputs.push_back(input(hourly({9.0, 9.0, 9.0}), InputRole::observed));
+  inputs.push_back(input(
+      hourly({0.0, 0.5, 0.0}, {.quantity = Quantity::water_level_prediction}),
+      InputRole::predicted));
+  const view::DisplayedSeries gauge =
+      view::display_series(std::move(inputs), core::UnitSystem::metric);
+  std::vector<view::SeriesInput> modeled;
+  modeled.push_back(input(hourly({0.25, 0.75, 0.25}), InputRole::model));
+  const view::DisplayedSeries run =
+      view::display_series(std::move(modeled), core::UnitSystem::metric);
+
+  const view::Comparison row =
+      view::compare_shown({.gauge = gauge,
+                           .against = view::PredictedTide{},
+                           .run = run,
+                           .quantity = Quantity::water_level},
+                          whole_day);
+  REQUIRE(row.has_value());
+  CHECK(row->skill.bias == 0.25);
+  CHECK(row->matched.values().size() == 3);
+}
+
+TEST_CASE("A gauge that is dry about its peak did not observe it",
+          "[view][comparison]") {
+  std::vector<core::Sample> samples{core::finite_or_missing(0.0),
+                                    core::finite_or_missing(1.0),
+                                    core::Dry{},
+                                    core::Dry{},
+                                    core::finite_or_missing(1.0),
+                                    core::finite_or_missing(0.0)};
+  const core::TimeSeries gauge =
+      must(must(core::TimeSeries::make(
+                    {t0, t0 + 1h, t0 + 2h, t0 + 3h, t0 + 4h, t0 + 5h},
+                    std::move(samples),
+                    core::SeriesMeta::make({.quantity = Quantity::water_level,
+                                            .unit = core::LengthUnit::meter})))
+               .assume_datum(VerticalDatum::navd88));
+  const view::Comparison row =
+      view::compare(gauge, hourly({0.0, 1.0, 3.0, 2.0, 1.0, 0.0}), whole_day);
+  REQUIRE(row.has_value());
+  // Dry is no value: it is not matched, and hides the peak.
+  CHECK(row->matched.values().size() == 4);
+  CHECK(row->skill.bias == 0.0);
+  const auto* const withheld = std::get_if<core::PeakWithheld>(&row->peak);
+  REQUIRE(withheld != nullptr);
+  CHECK(std::holds_alternative<core::NotObserved>(*withheld));
 }
 
 TEST_CASE("Runs at the same times", "[view][comparison]") {

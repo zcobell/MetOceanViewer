@@ -93,7 +93,6 @@ Item {
         x: 600
         width: 240
         card: scene.card
-        tiles: scene.details.stats
         onMeasuresRequested: measures.open()
     }
     MeasuresDialog {
@@ -317,7 +316,9 @@ TEST_CASE("The pair is changed in the list under its button",
   SECTION("none") {
     screen.harness.click(*part("pairGauge1"));
     CHECK_FALSE(rig.card.hasRuns());
-    CHECK(rig.card.wayOut() == QStringLiteral("Choose a gauge…"));
+    CHECK(rig.card.pairText() == QStringLiteral("Choose a gauge"));
+    screen.frame();
+    CHECK_FALSE(screen.shows("comparisonWayOut"));
   }
   SECTION("against the predicted tide") {
     screen.harness.click(*part("pairAgainstTide"));
@@ -338,9 +339,12 @@ TEST_CASE("The pair is changed in the list under its button",
     type("2500");
     CHECK(rig.card.pairs()->tolerance() == 2500);
     CHECK(popover.property("visible").toBool());
-    type("0");
-    CHECK(rig.card.pairs()->tolerance() == 2500);
-    CHECK(field->property("text").toString() == QStringLiteral("2500"));
+    for (const char* none : {"0", "1e3", "12.5", "0x10"}) {
+      CAPTURE(none);
+      type(none);
+      CHECK(rig.card.pairs()->tolerance() == 2500);
+      CHECK(field->property("text").toString() == QStringLiteral("2500"));
+    }
   }
 }
 
@@ -374,6 +378,7 @@ TEST_CASE("All measures of the runs", "[ui][details][comparison]") {
   SECTION("at the same times") {
     const QString own = rig.rows()[0].count;
     screen.frame();
+    CHECK_FALSE(screen.shows("comparisonTime"));
     QQuickItem* const same = part("sameTimes");
     REQUIRE(same->isVisible());
     CHECK(same->property("text").toString() ==
@@ -384,6 +389,10 @@ TEST_CASE("All measures of the runs", "[ui][details][comparison]") {
     CHECK(rig.rows()[0].count != own);
     CHECK(rig.rows()[0].count == rig.rows()[1].count);
     CHECK(same->property("checked").toBool());
+    // The table says so while the dialog is closed too.
+    screen.frame();
+    CHECK(screen.text("comparisonTime") ==
+          QStringLiteral("At the times that both runs have"));
   }
   SECTION("Done closes it") {
     screen.harness.click(*part("doneButton"));
@@ -396,6 +405,36 @@ TEST_CASE("All measures of the runs", "[ui][details][comparison]") {
   }
 }
 
+TEST_CASE("What is read of a run's measures", "[ui][details][comparison]") {
+  CardRig rig{mov::test::app::answer_every_hour};
+  rig.projects.remove(0);
+  static_cast<void>(add_run(rig.projects,
+                            mov::test::app::run_of_level([](double hours) {
+                              return (0.1 * hours) + 0.5;
+                            }),
+                            QStringLiteral("Above")));
+  Screen screen{rig};
+  rig.select_gauge();
+  REQUIRE(rig.has_rows(1));
+  screen.frame();
+  CHECK(screen.text("statisticsMeasures") ==
+        QStringLiteral("Bias +0.5 m · RMSE 0.5 m · R² 1.00"));
+  CHECK(screen.text("statisticsPeak") ==
+        QStringLiteral("Peak highest at the end"));
+
+  screen.harness.click(*item_named(screen.harness, "allMeasures"));
+  QObject& dialog = *mov::test::popup_named(screen.harness, "measuresDialog");
+  REQUIRE(mov::test::wait_until_opened(dialog));
+  screen.frame();
+  const auto name = [&dialog](const char* row) {
+    return mov::test::accessible_name(*mov::test::item_in(
+        *mov::test::part(dialog, "contentItem")->parentItem(), row));
+  };
+  CHECK(name("measure0") == QStringLiteral("Matched times: 120"));
+  CHECK(name("measure1") == QStringLiteral("Bias: +0.5 m"));
+  CHECK(name("measure2") == QStringLiteral("RMSE: 0.5 m"));
+}
+
 TEST_CASE("The statistics beside the expanded chart are of the time chosen",
           "[ui][details][comparison]") {
   CardRig rig{mov::test::app::answer_every_hour};
@@ -405,7 +444,8 @@ TEST_CASE("The statistics beside the expanded chart are of the time chosen",
   REQUIRE(rig.settle());
   screen.frame();
   CHECK_FALSE(screen.shows("comparisonBlock"));
-  CHECK_FALSE(screen.shows("statisticsWindow"));
+  CHECK_FALSE(screen.shows("statisticsTime"));
+  CHECK_FALSE(screen.shows("detailsStatsTime"));
   CHECK_FALSE(screen.shows("statisticsMeasuresLink"));
 
   auto& control = *item_named(screen.harness, "statisticsOf");
@@ -416,10 +456,16 @@ TEST_CASE("The statistics beside the expanded chart are of the time chosen",
   rig.time.advance(ComparisonCard::settle_time);
   REQUIRE(rig.until([&rig] { return rig.card.is_settled(); }));
   screen.frame();
-  CHECK(screen.shows("statisticsWindow"));
-  CHECK(screen.text("statisticsWindow") == rig.card.windowText());
-  // Details has the same tiles.
+  const QString window = QStringLiteral(
+      "In the window: Sep 15, 2020, 21:00 – Sep 17, 2020, 03:00");
+  CHECK(screen.shows("statisticsTime"));
+  CHECK(screen.text("statisticsTime") == window);
+  CHECK(mov::test::accessible_name(
+            *item_named(screen.harness, "statisticsTile0")) == rig.tiles()[0]);
+  CHECK(rig.tiles()[0].contains(QStringLiteral("7.4 m")));
+  // Details has the same tiles, and says of what they are.
   CHECK(screen.shows("detailsStats"));
+  CHECK(screen.text("detailsStatsTime") == window);
   screen.harness.click(*mov::test::container_item(control, 0));
   CHECK_FALSE(rig.card.ofWindow());
 }

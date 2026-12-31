@@ -414,14 +414,14 @@ When there is nothing to compare, the run's row says why, with the way out:
 | Case | Text and action |
 |---|---|
 | no station within the tolerance | "No gauge within 100 m. The nearest is 1.2 km away." Pair with it |
-| the pair chosen by hand is gone | "Its gauge's file was removed." Choose another… |
+| the pair chosen by hand is gone | "Its gauge's file was removed." The pair's button, "Choose a gauge" |
 | the run's datum is not stated | "Run A's datum is not stated." State it… |
 | the gauge does not offer that datum | "This gauge has no NAVD88." Shift Run A… |
 | the gauge is shown on another datum | "The gauge is on MLLW, Run A on NAVD88." Show the gauge on NAVD88 |
 | the gauge knows only its own zero | "This gauge gives heights above its own zero, not above a common datum." (D135) |
 | the gauge is shown for another quantity | "This is the wind speed." Show the water level |
 | the run is at another time | "Run A covers 8 to 18 Sep 2004." Show that time |
-| under 2 matched times | "No common times", or "Run A has no value for 3 h there; an hour is the most we fill in" |
+| under 2 matched times | "Fewer than two common times", or "Run A has no value for 3 h there; 1 h is the most we fill in" |
 
 ### 3.2 Measures (D130)
 
@@ -686,7 +686,7 @@ the measure is Observed again.
 - The title, the tiles, the count in the footer and what Compare takes over are the selected
   station's. For a run's station the footer names the gauge and the age of its data ("From Fine mesh ·
   Pensacola (NOAA CO-OPS) updated 3 min ago"), and Refresh and Cancel are the gauge's. Refresh asks
-  also a gauge that had no data. `Details::comparisonNote` words `GaugeStatus`.
+  also a gauge that had no data. `reason_without_gauge` words `GaugeStatus`.
 - A station of the user's own files is a partner by the rule only with a value of the quantity at the
   run's time (D169). Its times are looked at first, then its values, which are in memory. One that has
   data of other times alone is `NotThen` in `within_reach`, after all that can be partners.
@@ -708,7 +708,8 @@ the measure is Observed again.
 - `view::compare` (`comparison.hpp`) makes the measures and the peak of one run at one gauge, or says why
   not (`NotCompared`). `compare_shown` takes the two stations' shown series, so the numbers are in the
   units and on the datum of the lines. `core::common_times` and `at_times` give "Same times": the peaks
-  stay each run's own, as a peak needs no common times.
+  stay each run's own, as a peak needs no common times. The switch is of one comparison: with another
+  gauge it is off again. While it is on, the table in Details says so.
 - `ComparisonCard`, in `app`, follows `Details` and `ModelComparison` and has all that the block, the
   dialog and the expanded chart say. The statistics are made on the pool (`statistics_on_pool`), once for
   each `StatisticsSubject`. While newer ones are on their way the old numbers stay if they are of the
@@ -720,11 +721,14 @@ the measure is Observed again.
   the user's own choice, and "None". Beside a gauge with several runs it first asks for which run. The
   choice of what the rule would take is no choice of the user's: the pair follows the rule again.
 - A session has the settings' tolerance until the user has another one in the list (1 to 10,000 m).
+  `PairChoices::tolerance` is that own one, and nullopt while the session follows the settings: a saved
+  session without one goes on following them.
 - A gauge opens on what the runs beside it have, where they do not have its default: a run of winds has
   it open on its wind speed. A choice of the user's for that station goes first.
 - "Statistics for" stands under the legend of the expanded chart, and has the numbers there too, since
-  the chart covers the table. The window is taken 300 ms after its last move. Details then says that its
-  numbers are of the window. It is not kept for the next start.
+  the chart covers the table. The window is taken 300 ms after its last move. `ComparisonCard` keeps this
+  time for a station without runs too: `tiles` are the ones to show, and `timeText` says what the numbers
+  on the screen are of, which can be those of the window before. It is not kept for the next start.
 - The short form of the block has its ⓘ in the heading, not beside a value: one for all runs. Where the
   table and the chart still do not fit, the first plot is as high as what is left, 64 px or more
   (`chartLowHeight`). Where not even that fits, it keeps its height and the card scrolls.

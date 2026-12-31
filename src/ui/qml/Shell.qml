@@ -655,7 +655,6 @@ Item {
         exportOffered: shell.exportOffered
         onExportRequested: shell.openExport()
         comparison: shell.comparePanel.comparing ? null : shell.appState.comparisonCard
-        stats: shell.appState.details.stats
         onMeasuresRequested: measuresDialog.open()
         // After this signal's other slots: what opened it is hidden or disabled
         // by then, and closing sees that it cannot have the focus back.
@@ -726,9 +725,6 @@ Item {
         }
         function onShiftRequested(layer: layerKey) {
             Qt.callLater(shell.actOnLayer, ProjectMenu.Shift, layer);
-        }
-        function onPairsRequested() {
-            Qt.callLater(detailsPanel.openPairs);
         }
     }
 

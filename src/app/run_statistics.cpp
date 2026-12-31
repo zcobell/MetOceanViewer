@@ -24,25 +24,26 @@ Statistics statistics_of(const StatisticsSubject& subject) {
       .at_same_times = {},
       .tiles = view::tiles_of(subject.shown->series, subject.within),
       .gauge_tiles = {}};
-  if (subject.gauge == nullptr) {
+  if (not subject.compared) {
     return made;
   }
+  const StatisticsSubject::AtGauge& at = *subject.compared;
   made.each = core::to_vector(
-      subject.runs |
+      at.runs |
       std::views::transform(
-          [&subject](const ComparedSeries& s) -> view::Comparison {
+          [&at, &subject](const ComparedSeries& s) -> view::Comparison {
             if (s.run == nullptr) {
               return std::unexpected{view::NotCompared{
                   view::NoSeries{.of = view::NoSeries::Of::run}}};
             }
-            return view::compare_shown({.gauge = *subject.gauge,
+            return view::compare_shown({.gauge = *at.gauge,
                                         .against = s.against,
                                         .run = *s.run,
-                                        .quantity = subject.quantity},
+                                        .quantity = at.quantity},
                                        subject.within);
           }));
   made.at_same_times = view::at_same_times(made.each);
-  made.gauge_tiles = view::tiles_of(subject.gauge->series, subject.within);
+  made.gauge_tiles = view::tiles_of(at.gauge->series, subject.within);
   return made;
 }
 

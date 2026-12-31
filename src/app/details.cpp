@@ -779,24 +779,13 @@ std::optional<Message> Details::message_of(const DetailsState& state,
                 .body = QStringLiteral("This station's data are not fetched."),
                 .details = {}};
           },
-          [](const Unlisted& u) -> std::optional<Message> {
-            return unlisted_words(u.station.reason);
-          },
-          [&provider](const NotOffered& n) -> std::optional<Message> {
-            return not_offered_words(n.problem, provider);
-          },
-          [&](const Failed& f) -> std::optional<Message> {
-            return failure_words(f.failure, provider, published);
-          },
-          [&provider](const Stalled&) -> std::optional<Message> {
-            return stalled_words(provider);
-          },
-          [](const Cancelled&) -> std::optional<Message> {
-            return Message{.title = QStringLiteral("Download stopped."),
-                           .body = QStringLiteral("Retry to fetch the data."),
-                           .details = {}};
-          },
-          [](const auto&) -> std::optional<Message> { return std::nullopt; }},
+          [&]<class S>(const S& ended) -> std::optional<Message> {
+            if constexpr (std::is_constructible_v<Unanswered, const S&>) {
+              return unanswered_words(ended, provider, published);
+            } else {
+              return std::nullopt;
+            }
+          }},
       state);
 }
 
@@ -878,46 +867,6 @@ QString Details::observedNote() const {
                                                &view::ShownSeries::role);
   return predicted and past and not observed ? not_yet_verified_words()
                                              : QString{};
-}
-
-QString Details::comparisonNote() const {
-  if (ready() == nullptr) {
-    return {};
-  }
-  const auto name = [this](const view::StationRef& station) {
-    return facts_of(sources_, station).name;
-  };
-  return std::visit(
-      core::Overloaded{
-          [](const NothingToCompare&) { return QString{}; },
-          [](const GaugeShown&) { return QString{}; },
-          // Too short to say.
-          [](const GaugeInMemory&) { return QString{}; },
-          [](const ListsAwaited&) { return waiting_for_lists_words(); },
-          [](const NoGaugeNear& none) {
-            return no_gauge_near_words(none.within);
-          },
-          [](const ChosenGaugeGone& gone) { return pair_gone_words(gone.why); },
-          [this](const GaugeAwaited& gauge) {
-            const StationFacts facts = facts_of(sources_, gauge.station);
-            return fetching_gauge_words(facts.name, facts.label);
-          },
-          [&](const GaugeWithoutData& gauge) {
-            return gauge_without_words(name(gauge.station));
-          },
-          [this](const GaugeUnanswered& gauge) {
-            const StationFacts facts = facts_of(sources_, gauge.station);
-            const auto why = message_of(as_state(gauge.why), facts.label,
-                                        view::Published::at_once);
-            return gauge_failed_words(facts.name, why ? why->title : QString{});
-          },
-          [&](const GaugeOfAnotherTime& gauge) {
-            return gauge_of_another_time_words(name(gauge.station));
-          },
-          [&](const GaugeNotDrawn& gauge) {
-            return gauge_not_drawn_words(name(gauge.station));
-          }},
-      comparison_->gauge());
 }
 
 QString Details::age_of(const FetchedArrival& arrival) const {

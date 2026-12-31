@@ -96,6 +96,8 @@ class StatListModel : public QAbstractListModel {
     /// The ChartColor of the series it is of; QML's role name is
     /// `seriesColor`.
     ColorRole,
+    /// All of it in one text (in_a_line).
+    LineRole,
   };
 
   explicit StatListModel(QObject* parent = nullptr);

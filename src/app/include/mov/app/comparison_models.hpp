@@ -73,6 +73,11 @@ class RunRowListModel : public QAbstractListModel {
     WayOutRole,
     /// The row in one sentence, for a screen reader.
     SentenceRole,
+    /// Its measures in a line where the table has no room, or what stands in
+    /// their place: "Bias +0.03 m · RMSE 0.07 m · R² 0.99".
+    SummaryRole,
+    /// "Peak −0.21 m, 38 min late"; empty without measures.
+    PeakSummaryRole,
   };
 
   explicit RunRowListModel(QObject* parent = nullptr);

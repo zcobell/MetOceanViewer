@@ -8,6 +8,7 @@
 #include <variant>
 
 #include "mov/app/comparison_words.hpp"
+#include "mov/app/model_comparison.hpp"
 #include "mov/app/station_facts.hpp"
 #include "mov/core/datum.hpp"
 #include "mov/core/provider/coops.hpp"
@@ -25,8 +26,6 @@ namespace mov::app {
 struct PairNearest {
   view::StationRef station;
 };
-/// Opens the list of stations to pair with.
-struct ChoosePair {};
 /// Opens the dialog that states what a layer's file leaves out.
 struct StateUnits {
   view::LayerId layer;
@@ -47,9 +46,8 @@ struct ShowTime {
 /// Asks the gauge's network again.
 struct TryAgain {};
 /// What the button beside a reason does; monostate: there is none.
-using WayOut =
-    std::variant<std::monostate, PairNearest, ChoosePair, StateUnits, ShiftRun,
-                 ShowOnDatum, ShowCompared, ShowTime, TryAgain>;
+using WayOut = std::variant<std::monostate, PairNearest, StateUnits, ShiftRun,
+                            ShowOnDatum, ShowCompared, ShowTime, TryAgain>;
 
 struct Reason {
   QString text;
@@ -59,12 +57,15 @@ struct Reason {
 /// What the button says; empty for none.
 [[nodiscard]] QString button_text(const WayOut& way, StationSources stations);
 
-/// A run's station that has no gauge within the tolerance, and the nearest one
-/// farther away.
-[[nodiscard]] Reason no_gauge_near(const view::PairingInputs& inputs,
-                                   const view::ProjectStationRef& run,
-                                   const core::QuantityId& quantity,
-                                   StationSources stations);
+/// Why the run's station `run`, compared for `quantity`, stands without its
+/// gauge (ModelComparison::gauge); empty where the gauge is there, or its line
+/// is being made, which is too short to tell. Where none is near it names the
+/// nearest.
+[[nodiscard]] Reason reason_without_gauge(const GaugeStatus& status,
+                                          const view::ProjectStationRef& run,
+                                          const core::QuantityId& quantity,
+                                          const view::PairingInputs& inputs,
+                                          StationSources stations);
 
 /// The network's station `gauge` is shown with something that no run beside it
 /// has, and one has another quantity; nullopt where none has.

@@ -44,7 +44,7 @@ struct RunAtOtherTime {
                                    const RunAtOtherTime&) = default;
 };
 /// The gauge has no series of what the run is compared with, or the run none of
-/// the quantity.
+/// the quantity, or one without a sample.
 struct NoSeries {
   enum class Of : std::uint8_t { gauge, run };
   Of of;

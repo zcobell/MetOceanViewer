@@ -33,6 +33,7 @@
 #include "mov/view/layer_id.hpp"
 #include "mov/view/network_table.hpp"
 #include "mov/view/observed_choice.hpp"
+#include "mov/view/pairing_tolerance.hpp"
 #include "mov/view/project_payload.hpp"
 #include "mov/view/station_ref.hpp"
 #include "mov/view/station_settings.hpp"
@@ -65,9 +66,9 @@
 /// first station. The order of PairingInputs::layers decides no pair.
 namespace mov::view {
 
-/// How far a gauge may stand from a run's station (decision 71).
+/// How far a gauge may stand from a run's station.
 inline constexpr core::Length default_pairing_tolerance =
-    core::Length::in(100.0, core::LengthUnit::meter);
+    PairingTolerance::standard().length();
 
 // ---- What pairing depends on ------------------------------------------------
 
@@ -306,6 +307,11 @@ using Pairing =
 /// not have the quantity leaves it to the rule: a gage height site says nothing
 /// of the wind. One that has it, at other times, stays the user's.
 [[nodiscard]] std::optional<Pairing> pairing_of(
+    const PairingInputs& inputs, const ProjectStationRef& run,
+    const core::QuantityId& quantity);
+
+/// pairing_of as it would be, had the user chosen nothing for this station.
+[[nodiscard]] std::optional<Pairing> pairing_by_rule(
     const PairingInputs& inputs, const ProjectStationRef& run,
     const core::QuantityId& quantity);
 

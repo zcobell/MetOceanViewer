@@ -1630,7 +1630,7 @@ TEST_CASE("Screenshots of the model comparison", "[screenshot][run_window]") {
   state.comparisonCard()->setOfWindow(true);
   state.details()->chart()->zoomAt(0.3, 0.4);
   REQUIRE(mov::test::drive_until(
-      [&state] { return not state.comparisonCard()->windowText().isEmpty(); },
+      [&state] { return not state.comparisonCard()->timeText().isEmpty(); },
       5s));
   REQUIRE(wait_for_lines(state, 5));
   shoot_both(rig, "comparison-window");

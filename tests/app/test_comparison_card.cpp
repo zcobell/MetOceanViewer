@@ -14,6 +14,7 @@
 #include <chrono>
 #include <cstddef>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <utility>
 #include <variant>
@@ -33,6 +34,7 @@
 #include "mov/core/meta.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/skill.hpp"
+#include "mov/core/station_table.hpp"
 #include "mov/core/unit_system.hpp"
 #include "mov/core/units.hpp"
 #include "mov/test/must.hpp"
@@ -219,12 +221,15 @@ TEST_CASE("why there is no table, and what helps", "[app][comparison]") {
           QStringList{QStringLiteral("Pensacola"), QStringLiteral("None")});
     rig.card.pairs()->choose(1);
     CHECK_FALSE(rig.card.hasRuns());
-    CHECK(rig.card.wayOut() == QStringLiteral("Choose a gauge…"));
-    int wanted = 0;
-    QObject::connect(&rig.card, &ComparisonCard::pairsRequested, &rig.card,
-                     [&wanted] { ++wanted; });
+    CHECK(rig.card.reason() ==
+          QStringLiteral("This station is compared with no gauge."));
+    // The list's own button is the way to another one.
+    CHECK(rig.card.pairText() == QStringLiteral("Choose a gauge"));
+    CHECK(rig.card.wayOut().isEmpty());
+    CHECK(rig.pairs.choices().manual.size() == 1);
     rig.card.takeWayOut(-1);
-    CHECK(wanted == 1);
+    rig.card.takeWayOut(7);
+    CHECK_FALSE(rig.card.hasRuns());
     rig.card.pairs()->choose(0);
     REQUIRE(rig.has_rows(1));
     // It follows what is near again, and is no choice of the user's.
@@ -374,12 +379,16 @@ TEST_CASE("runs of different times at the times that all have",
   mov::test::app::shift(rig.projects, late, 0.0, 48h);
   rig.select_gauge();
   REQUIRE(rig.has_rows(2));
-  REQUIRE(rig.card.sameTimesOffered());
+  REQUIRE(rig.card.sameTimesText() ==
+          QStringLiteral("Same times for both runs"));
+  CHECK(rig.card.timeText().isEmpty());
   const QString own = rig.rows()[0].count;
   const QString peak = rig.rows()[0].peak;
   CHECK(own != rig.rows()[1].count);
   rig.card.setSameTimes(true);
   CHECK(rig.rows()[0].count == rig.rows()[1].count);
+  CHECK(rig.card.timeText() ==
+        QStringLiteral("At the times that both runs have"));
   // A peak needs no common times.
   CHECK(rig.rows()[0].peak == peak);
   rig.card.setSameTimes(false);
@@ -410,11 +419,13 @@ TEST_CASE("the pair is changed in its list", "[app][comparison]") {
     CHECK(rig.rows()[0].reason.isEmpty());
   }
   SECTION("the tolerance of this session") {
-    picker.setTolerance(5000);
-    CHECK(rig.pairs.choices().tolerance ==
-          core::Length::in(5000.0, core::LengthUnit::meter));
-    picker.setTolerance(0);
-    CHECK(picker.tolerance() == 5000);
+    picker.typeTolerance(QStringLiteral(" 5000 "));
+    CHECK(rig.pairs.choices().tolerance == view::PairingTolerance::make(5000));
+    for (const char* none : {"", "0", "10001", "1e3", "12.5", "0x10", "far"}) {
+      CAPTURE(none);
+      picker.typeTolerance(QString::fromLatin1(none));
+      CHECK(picker.tolerance() == 5000);
+    }
     // The user chose it, so another default changes nothing here.
     rig.pairs.set_default_tolerance(must(view::PairingTolerance::make(300)));
     CHECK(picker.tolerance() == 5000);
@@ -430,32 +441,235 @@ TEST_CASE("the statistics of the window", "[app][comparison]") {
   rig.select_gauge();
   REQUIRE(rig.has_rows(1));
   const QString whole = rig.rows()[0].count;
+  const QStringList whole_tiles = rig.tiles();
+  CHECK(whole == QStringLiteral("120"));
   mov::app::Chart& chart = *rig.details.chart();
 
   rig.card.setOfWindow(true);
   // The whole time is shown: the numbers are of that.
-  CHECK(rig.card.windowText().isEmpty());
+  CHECK(rig.card.timeText().isEmpty());
   chart.zoomAt(0.5, 0.25);
-  chart.panBy(0.5);
   CHECK(rig.rows()[0].count == whole);  // not before the window is still
   rig.time.advance(ComparisonCard::settle_time);
-  CHECK_FALSE(rig.card.windowText().isEmpty());
-  CHECK(rig.card.subtitle().endsWith(rig.card.windowText()));
-  REQUIRE(rig.until(
-      [&] { return rig.card.is_settled() and rig.rows()[0].count != whole; }));
-  CHECK(rig.card.windowTiles()->rowCount({}) > 0);
+  REQUIRE(rig.until([&rig] { return rig.card.is_settled(); }));
+  // From hour 45 up to hour 75, and the level is 0.1 m an hour.
+  CHECK(rig.rows()[0].count == QStringLiteral("30"));
+  CHECK(rig.card.timeText() ==
+        QStringLiteral(
+            "In the window: Sep 15, 2020, 21:00 – Sep 17, 2020, 03:00"));
+  CHECK(rig.card.subtitle().endsWith(
+      QStringLiteral(" · Sep 15, 2020, 21:00 – Sep 17, 2020, 03:00")));
+  CHECK(std::ranges::contains(
+      rig.tiles(), QStringLiteral("Peak observed 7.4 m Sep 17, 2020, 02:00")));
 
   SECTION("and of the whole time again") {
     rig.card.setOfWindow(false);
-    CHECK(rig.card.windowText().isEmpty());
-    CHECK(rig.card.windowTiles()->rowCount({}) == 0);
-    REQUIRE(rig.until([&] { return rig.rows()[0].count == whole; }));
+    REQUIRE(rig.until([&rig] { return rig.card.is_settled(); }));
+    CHECK(rig.rows()[0].count == whole);
+    CHECK(rig.card.timeText().isEmpty());
+    CHECK(rig.tiles() == whole_tiles);
   }
   SECTION("a station without runs has its tiles of the window") {
     rig.projects.remove(0);
-    REQUIRE(rig.until([&rig] {
-      return not rig.card.hasRuns() and
-             rig.card.windowTiles()->rowCount({}) > 0 and rig.card.is_settled();
-    }));
+    REQUIRE(rig.until(
+        [&rig] { return not rig.card.hasRuns() and rig.card.is_settled(); }));
+    CHECK(rig.card.timeText().startsWith(QStringLiteral("In the window: ")));
+    CHECK(rig.tiles() != whole_tiles);
   }
+}
+
+TEST_CASE("a run that is a constant above its gauge", "[app][comparison]") {
+  CardRig rig{mov::test::app::answer_every_hour};
+  rig.projects.remove(0);
+  static_cast<void>(add_run(rig.projects,
+                            mov::test::app::run_of_level([](double hours) {
+                              return (0.1 * hours) + 0.5;
+                            }),
+                            QStringLiteral("Above")));
+  rig.select_gauge();
+  REQUIRE(rig.has_rows(1));
+  const RunRow& row = rig.rows()[0];
+  CHECK(row.count == QStringLiteral("120"));
+  CHECK(row.bias == QStringLiteral("+0.5 m"));
+  CHECK(row.rmse == QStringLiteral("0.5 m"));
+  CHECK(row.r_squared == QStringLiteral("1.00"));
+  // It rises to the end.
+  CHECK(row.peak == QStringLiteral("highest at the end"));
+  CHECK_FALSE(row.peak_known);
+  const auto said = [&rig](const char* name) {
+    return rig.measure(QString::fromUtf8(name), 0);
+  };
+  CHECK(said("Matched times") == QStringLiteral("120"));
+  CHECK(said("Bias") == QStringLiteral("+0.5 m"));
+  CHECK(said("RMSE") == QStringLiteral("0.5 m"));
+  CHECK(said("R²") == QStringLiteral("1.000"));
+  CHECK(said("Nash–Sutcliffe") == QStringLiteral("0.979"));
+
+  SECTION("against the predicted tide, which rises as the gauge does") {
+    rig.card.pairs()->setAgainstTide(true);
+    REQUIRE(rig.until([&rig] {
+      return rig.card.hasRuns() and rig.card.is_settled() and
+             not rig.rows()[0].against.isEmpty();
+    }));
+    CHECK(rig.rows()[0].bias == QStringLiteral("+0.5 m"));
+    CHECK(rig.card.details().contains(QStringLiteral("Predicted ")));
+  }
+}
+
+TEST_CASE("a peak that both have", "[app][comparison]") {
+  CardRig rig{mov::test::app::storm_of_five_days};
+  rig.projects.remove(0);
+  static_cast<void>(add_run(rig.projects, run_of_five_days(2.0, -0.2),
+                            QStringLiteral("Late and low")));
+  rig.select_gauge();
+  REQUIRE(rig.has_rows(1));
+  const RunRow& row = rig.rows()[0];
+  CHECK(row.peak == QStringLiteral("\u22120.200 m"));
+  CHECK(row.peak_timing == QStringLiteral("2 h late"));
+  CHECK(row.peak_known);
+  CHECK(rig.measure(QStringLiteral("Peak height"), 0) == row.peak);
+  CHECK(rig.measure(QStringLiteral("Peak time"), 0) == row.peak_timing);
+  CHECK(rig.card.note().isEmpty());
+  const mov::app::RunRowListModel& runs = *rig.card.runs();
+  const auto text = [&runs](int role) {
+    return runs.data(runs.index(0), role).toString();
+  };
+  CHECK(text(mov::app::RunRowListModel::PeakSummaryRole) ==
+        QStringLiteral("Peak \u22120.200 m, 2 h late"));
+  CHECK(text(mov::app::RunRowListModel::SummaryRole) ==
+        QStringLiteral("Bias %1 · RMSE %2 · R² %3")
+            .arg(row.bias, row.rmse, row.r_squared));
+  CHECK(text(mov::app::RunRowListModel::SentenceRole)
+            .contains(QStringLiteral("2 h late")));
+}
+
+TEST_CASE("two runs without common times do not lock the same times in",
+          "[app][comparison]") {
+  CardRig rig{mov::test::app::answer_every_hour};
+  const view::LayerId late =
+      add_run(rig.projects, run_of_five_days(), QStringLiteral("Late"));
+  mov::test::app::shift(rig.projects, late, 0.0, 24h * 6);
+  // The gauge over the times of both.
+  rig.select(pensacola());
+  const auto range = mov::test::app::five_days();
+  REQUIRE(rig.query.setCustomRange(
+              range.begin().time_since_epoch().count(),
+              (range.end() + 24h * 6).time_since_epoch().count()) ==
+          mov::app::Query::RangeOutcome::Accepted);
+  rig.time.advance(0ms);
+  REQUIRE(rig.has_rows(2));
+  REQUIRE(rig.rows()[1].reason.isEmpty());
+  REQUIRE_FALSE(rig.card.sameTimesText().isEmpty());
+  const QString own = rig.rows()[0].count;
+
+  rig.card.setSameTimes(true);
+  CHECK_FALSE(rig.rows()[0].reason.isEmpty());
+  CHECK_FALSE(rig.card.sameTimesText().isEmpty());
+  rig.card.setSameTimes(false);
+  CHECK(rig.rows()[0].count == own);
+}
+
+TEST_CASE("the same times are of one comparison", "[app][comparison]") {
+  CardRig rig{mov::test::app::answer_every_hour};
+  static_cast<void>(add_run(rig.projects, run_of_five_days(2.0, 0.2),
+                            QStringLiteral("Coarse mesh")));
+  rig.select_gauge();
+  REQUIRE(rig.has_rows(2));
+  rig.card.setSameTimes(true);
+  // The units are others, the comparison is not.
+  rig.settings.update([](view::UserSettings& s) {
+    s.preferences.display.units = core::UnitSystem::english;
+  });
+  REQUIRE(rig.has_rows(2));
+  CHECK(rig.card.sameTimes());
+
+  const core::StationTable table = *mov::test::app::run_of_five_days(
+      0.0, 0.0, {.name = "Bayou", .lat = 30.4144, .lon = -87.2112});
+  const auto shared = std::make_shared<const core::StationTable>(table);
+  const view::LayerId own = mov::test::app::add_table(
+      rig.projects, shared, QStringLiteral("Own gauge"));
+  static_cast<void>(add_run(rig.projects, shared, QStringLiteral("Bayou A")));
+  static_cast<void>(add_run(rig.projects, shared, QStringLiteral("Bayou B")));
+  rig.select(station_of_run(own));
+  REQUIRE(rig.has_rows(2));
+  CHECK_FALSE(rig.card.sameTimes());
+}
+
+TEST_CASE("numbers never stand under another time than theirs",
+          "[app][comparison]") {
+  CardRig rig{mov::test::app::answer_every_hour};
+  mov::app::Chart& chart = *rig.details.chart();
+  SECTION("beside runs") {
+    rig.select_gauge();
+    REQUIRE(rig.has_rows(1));
+    const QString whole = rig.rows()[0].count;
+    const QStringList tiles = rig.tiles();
+    rig.card.setOfWindow(true);
+    chart.zoomAt(0.5, 0.25);
+    rig.time.advance(ComparisonCard::settle_time);
+    // The pool may have answered already, or not.
+    CHECK(rig.card.timeText().isEmpty() == (rig.rows()[0].count == whole));
+    CHECK(rig.card.timeText().isEmpty() == (rig.tiles() == tiles));
+    REQUIRE(rig.until([&rig] { return rig.card.is_settled(); }));
+    CHECK(rig.rows()[0].count != whole);
+    CHECK_FALSE(rig.card.timeText().isEmpty());
+  }
+  SECTION("of a station without runs") {
+    rig.projects.remove(0);
+    rig.select_gauge();
+    REQUIRE(rig.settle());
+    const QStringList tiles = rig.tiles();
+    rig.card.setOfWindow(true);
+    chart.zoomAt(0.5, 0.25);
+    rig.time.advance(ComparisonCard::settle_time);
+    const auto agree = [&rig, &tiles] {
+      return rig.card.timeText().isEmpty() == (rig.tiles() == tiles);
+    };
+    CHECK(agree());
+    REQUIRE(rig.until([&rig] { return rig.card.is_settled(); }));
+    const QString first = rig.card.timeText();
+    REQUIRE_FALSE(first.isEmpty());
+    CHECK(agree());
+
+    // The whole time, and then another window.
+    rig.card.setOfWindow(false);
+    CHECK(rig.card.timeText().isEmpty());
+    CHECK(agree());
+    chart.panBy(0.5);
+    rig.card.setOfWindow(true);
+    CHECK(rig.card.timeText() != first);
+    CHECK(agree());
+    REQUIRE(rig.until([&rig] { return rig.card.is_settled(); }));
+    CHECK(rig.card.timeText() != first);
+  }
+}
+
+TEST_CASE("the numbers are not settled while the gauge is awaited",
+          "[app][comparison]") {
+  CardRig rig{[](const HttpRequest& r) {
+    auto response = answer(r);
+    response.when = mov::test::providers::Hang{};
+    return response;
+  }};
+  rig.select(station_of_run(rig.run));
+  REQUIRE(rig.until([&rig] { return rig.card.hasRuns(); }));
+  CHECK_FALSE(rig.card.is_settled());
+}
+
+TEST_CASE("the pair's list tells of a change alone", "[app][comparison]") {
+  CardRig rig;
+  rig.select(station_of_run(rig.run));
+  REQUIRE(rig.has_rows(1));
+  PairPicker& picker = *rig.card.pairs();
+  int told = 0;
+  QObject::connect(&picker, &PairPicker::changed, &picker, [&told] { ++told; });
+  rig.details.series()->setVisible(0, false);
+  rig.details.chart()->zoomAt(0.5, 0.25);
+  rig.projects.setLineStyle(0, 1);
+  CHECK(told == 0);
+  picker.typeTolerance(QStringLiteral("250"));
+  CHECK(told == 1);
+  rig.projects.rename(mov::app::LayerKey{rig.run}, QStringLiteral("Best"));
+  CHECK(told == 2);
+  CHECK(picker.runNames() == QStringList{QStringLiteral("Best")});
 }

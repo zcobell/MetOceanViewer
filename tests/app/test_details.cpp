@@ -1197,7 +1197,7 @@ TEST_CASE("the series' rows: visibility by row", "[app][details]") {
   CHECK_FALSE(series.data(series.index(0), Qt::DisplayRole).isValid());
   CHECK(series.roleNames().size() == 6);
   CHECK(series.roleNames().value(Role::PatternRole) == "linePattern");
-  CHECK(rig.details.stats()->roleNames().size() == 4);
+  CHECK(rig.details.stats()->roleNames().size() == 5);
   const mov::app::StatListModel& stats = *rig.details.stats();
   CHECK(stats.data(stats.index(0), mov::app::StatListModel::LabelRole) ==
         QStringLiteral("Peak observed"));

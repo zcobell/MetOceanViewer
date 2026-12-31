@@ -18,6 +18,7 @@
 
 #include "mov/app/to_list.hpp"
 #include "mov/app/to_qstring.hpp"
+#include "mov/app/typed_number.hpp"
 #include "mov/view/basemap.hpp"
 
 namespace mov::app {
@@ -84,15 +85,12 @@ int SettingsPage::pairingTolerance() const {
   return preferences().pairing_tolerance.meters();
 }
 
-void SettingsPage::setPairingTolerance(int meters) {
-  const auto tolerance = view::PairingTolerance::make(meters);
-  if (not tolerance) {
-    qWarning("settings: no tolerance of %d m; nothing changed", meters);
-    return;
+void SettingsPage::typePairingTolerance(const QString& meters) {
+  if (const auto tolerance = typed_tolerance(meters)) {
+    settings_->update([to = *tolerance](view::UserSettings& s) {
+      s.preferences.pairing_tolerance = to;
+    });
   }
-  settings_->update([to = *tolerance](view::UserSettings& s) {
-    s.preferences.pairing_tolerance = to;
-  });
 }
 
 void SettingsPage::chooseBasemap(int row) {

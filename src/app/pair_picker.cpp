@@ -10,7 +10,6 @@
 #include <QStringList>
 #include <QVariant>
 #include <algorithm>
-#include <cmath>
 #include <cstddef>
 #include <iterator>
 #include <optional>
@@ -20,15 +19,15 @@
 
 #include "mov/app/comparison_words.hpp"
 #include "mov/app/list_row.hpp"
+#include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/run_pairs.hpp"
 #include "mov/app/station_facts.hpp"
 #include "mov/app/to_qstring.hpp"
+#include "mov/app/typed_number.hpp"
 #include "mov/core/datum.hpp"
 #include "mov/core/quantity.hpp"
-#include "mov/core/units.hpp"
 #include "mov/view/observed_choice.hpp"
 #include "mov/view/pairing.hpp"
-#include "mov/view/settings.hpp"
 #include "mov/view/station_ref.hpp"
 
 namespace mov::app {
@@ -51,12 +50,20 @@ namespace {
 
 PairPicker::PairPicker(RunPairs& pairs, StationSources stations,
                        QObject* parent)
-    : QAbstractListModel{parent}, pairs_{&pairs}, sources_{stations} {}
+    : QAbstractListModel{parent}, pairs_{&pairs}, sources_{stations} {
+  QObject::connect(pairs_, &RunPairs::changed, this, &PairPicker::refresh);
+  QObject::connect(&sources_.projects, &ProjectLayerListModel::layersChanged,
+                   this, &PairPicker::refresh);
+  refresh();
+}
 
 PairPicker::~PairPicker() = default;
 
 void PairPicker::set_runs(std::vector<Run> runs,
                           std::optional<core::QuantityId> quantity) {
+  if (runs == runs_ and quantity == quantity_) {
+    return;
+  }
   runs_ = std::move(runs);
   quantity_ = std::move(quantity);
   const bool stays =
@@ -79,7 +86,19 @@ void PairPicker::refresh() {
     rows_ = std::move(rows);
     Q_EMIT dataChanged(index(0), index(static_cast<int>(rows_.size()) - 1));
   }
-  Q_EMIT changed();
+  if (Told now = told_now(); told_ != now) {
+    told_ = std::move(now);
+    Q_EMIT changed();
+  }
+}
+
+PairPicker::Told PairPicker::told_now() const {
+  return {.runs = runs_,
+          .run = chosen_,
+          .chosen = chosen(),
+          .tolerance = tolerance(),
+          .tide_offered = tideOffered(),
+          .against_tide = againstTide()};
 }
 
 const PairPicker::Run* PairPicker::chosen_run() const {
@@ -160,10 +179,9 @@ void PairPicker::choose(int row) {
   const view::ProjectStationRef station = run->station;
   const std::optional<view::StationRef> with =
       rows_[static_cast<std::size_t>(row)].station;
-  view::PairingInputs unchosen = pairs_->inputs();
-  unchosen.manual.erase(station);
   if (with and
-      is_partner(view::pairing_of(unchosen, station, *quantity_), *with)) {
+      is_partner(view::pairing_by_rule(pairs_->inputs(), station, *quantity_),
+                 *with)) {
     pairs_->pair_by_rule(station);
   } else {
     pairs_->pair_with(station, with);
@@ -195,19 +213,13 @@ int PairPicker::chosen() const noexcept {
   return row != rows_.end() ? static_cast<int>(row - rows_.begin()) : -1;
 }
 
-int PairPicker::tolerance() const {
-  return static_cast<int>(
-      std::lround(pairs_->inputs().tolerance.as(core::LengthUnit::meter)));
-}
+int PairPicker::tolerance() const { return pairs_->tolerance().meters(); }
 
-void PairPicker::setTolerance(int meters) {
-  if (const auto tolerance = view::PairingTolerance::make(meters)) {
+void PairPicker::typeTolerance(const QString& meters) {
+  if (const auto tolerance = typed_tolerance(meters)) {
     pairs_->set_tolerance(*tolerance);
   }
 }
-
-int PairPicker::minTolerance() noexcept { return view::PairingTolerance::min; }
-int PairPicker::maxTolerance() noexcept { return view::PairingTolerance::max; }
 
 bool PairPicker::tideOffered() const {
   return quantity_ == core::QuantityId{core::Quantity::water_level} and
@@ -243,13 +255,18 @@ QVariant PairPicker::data(const QModelIndex& index, int role) const {
       return row.detail;
     case ChosenRole:
       return row.chosen;
+    case NoneRole:
+      return not row.station.has_value();
     default:
       return {};
   }
 }
 
 QHash<int, QByteArray> PairPicker::roleNames() const {
-  return {{LabelRole, "label"}, {DetailRole, "detail"}, {ChosenRole, "chosen"}};
+  return {{LabelRole, "label"},
+          {DetailRole, "detail"},
+          {ChosenRole, "chosen"},
+          {NoneRole, "none"}};
 }
 
 }  // namespace mov::app

@@ -7,15 +7,19 @@
 #include <QString>
 #include <QTimeZone>
 #include <chrono>
+#include <expected>
 #include <optional>
 #include <span>
 
 #include "mov/app/range_field.hpp"
 #include "mov/core/datum.hpp"
+#include "mov/core/quantity.hpp"
 #include "mov/core/skill.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/units.hpp"
+#include "mov/fetch/thrown.hpp"
 #include "mov/view/comparison.hpp"
+#include "mov/view/series_display.hpp"
 #include "mov/view/value_axis.hpp"
 
 /// The words of the comparison of runs with a gauge: the numbers of its table,
@@ -51,15 +55,42 @@ struct Times {
 [[nodiscard]] QString distance(const QLocale& locale, core::Length length);
 
 /// The model's peak against the observed one.
-struct PeakText {
-  /// "−0.21 m"; why there is none otherwise, "not observed".
+struct PeakNumbers {
+  /// "−0.21 m".
   QString height;
-  /// "1 h 30 min late", "within 30 min"; empty where there is none.
+  /// "1 h 30 min late", "within 30 min".
   QString timing;
-  friend bool operator==(const PeakText&, const PeakText&) = default;
+  friend bool operator==(const PeakNumbers&, const PeakNumbers&) = default;
 };
+/// Those, or why there are none: "not observed".
+using PeakText = std::expected<PeakNumbers, QString>;
 [[nodiscard]] PeakText peak(const QLocale& locale, const view::Compared& run,
                             view::LabelNotation notation);
+
+/// A run's measures, wherever they are read.
+struct MeasureTexts {
+  /// "1,017".
+  QString count;
+  QString bias;
+  QString rmse;
+  /// With two decimals, for a table with little room.
+  QString r_squared;
+  PeakText peak;
+  friend bool operator==(const MeasureTexts&, const MeasureTexts&) = default;
+};
+/// `notation` is that of the observed values.
+[[nodiscard]] MeasureTexts measures(const QLocale& locale,
+                                    const view::Compared& run,
+                                    view::LabelNotation notation);
+/// Why no run has measures: what stopped the work on them.
+[[nodiscard]] QString no_measures(fetch::Thrown why);
+
+/// What a tile of the gauge's highest value is called beside runs, "Highest
+/// observed" or "Predicted": of `quantity` it can be the lowest one
+/// (core::peak_is_lowest). nullopt for any other tile.
+[[nodiscard]] std::optional<QString> label_of_highest(
+    view::TileKind kind, view::SeriesRole role,
+    const core::QuantityId& quantity);
 
 /// Who is compared, for a sentence about why they are not.
 struct Who {
@@ -68,7 +99,7 @@ struct Who {
   std::optional<core::VerticalDatum> run_datum;
   std::optional<core::VerticalDatum> gauge_datum;
 };
-/// Why a run has no measures: "Fine mesh does not say its datum.".
+/// Why a run has no measures: "The datum of Fine mesh is not stated.".
 [[nodiscard]] QString not_compared(const view::NotCompared& why, const Who& who,
                                    const Times& times);
 

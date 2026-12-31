@@ -7,6 +7,7 @@
 #include <QObject>
 #include <QString>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -49,12 +50,14 @@ namespace mov::app {
 /// what the user asks of it: another pair, another datum, another time. What it
 /// says is worked out anew whenever one of them changes, and the numbers on the
 /// pool, once for each StatisticsSubject. While newer ones are on their way
-/// those shown stay if they are of the same stations; else the rows wait, in
-/// the places that they will have.
+/// those shown stay if they are of the same stations, and every text beside
+/// them says what they are of; else the rows wait, in the places that they will
+/// have.
 ///
-/// The statistics are of the chart's whole time, or of the window shown
-/// (`ofWindow`), then once it has been still for settle_time. The tiles of the
-/// station (`windowTiles`) follow with them.
+/// It also keeps the time that the statistics in Details are of, for a station
+/// without runs too: the chart's whole time, or the window shown (`ofWindow`),
+/// then once it has been still for settle_time. `tiles` are the shown station's
+/// in that time.
 ///
 /// Registered for QML by ui as the uncreatable type `ComparisonCard`. GUI
 /// thread. Not final: QML's registration derives from it.
@@ -87,21 +90,22 @@ class ComparisonCard : public QObject {
   Q_PROPERTY(QString subtitle READ subtitle NOTIFY changed FINAL)
   /// The gauge's name.
   Q_PROPERTY(QString gaugeName READ gaugeName NOTIFY changed FINAL)
-  /// Each run is measured at the times that all of them have.
+  /// Each run is measured at the times that all of them have. A look at the
+  /// comparison with one gauge: with another it is off again.
   Q_PROPERTY(
       bool sameTimes READ sameTimes WRITE setSameTimes NOTIFY changed FINAL)
-  /// Two runs at least have measures: else sameTimes changes nothing.
-  Q_PROPERTY(bool sameTimesOffered READ sameTimesOffered NOTIFY changed FINAL)
+  /// The switch's name, "Same times for both runs"; empty where fewer than two
+  /// runs have measures of their own, since it changes nothing then.
+  Q_PROPERTY(QString sameTimesText READ sameTimesText NOTIFY changed FINAL)
 
   // The time.
   Q_PROPERTY(bool ofWindow READ ofWindow WRITE setOfWindow NOTIFY changed FINAL)
-  /// The window that the statistics are of, "Sep 15, 06:00 – 18:00"; empty for
-  /// the whole time.
-  Q_PROPERTY(QString windowText READ windowText NOTIFY changed FINAL)
-  /// The shown station's tiles in that window; none for the whole time, whose
-  /// tiles are Details::stats.
-  Q_PROPERTY(
-      mov::app::StatListModel* windowTiles READ windowTiles CONSTANT FINAL)
+  /// What the numbers on the screen are of, where that is not all that there
+  /// is: "In the window: Sep 15, 06:00 – 18:00", "At the times that both runs
+  /// have".
+  Q_PROPERTY(QString timeText READ timeText NOTIFY changed FINAL)
+  /// The shown station's tiles, of the window where timeText says so.
+  Q_PROPERTY(mov::app::StatListModel* tiles READ tiles NOTIFY changed FINAL)
 
   Q_PROPERTY(mov::app::PairPicker* pairs READ pairs CONSTANT FINAL)
 
@@ -146,17 +150,17 @@ class ComparisonCard : public QObject {
   [[nodiscard]] QString gaugeName() const { return said_.gauge; }
   [[nodiscard]] bool sameTimes() const noexcept { return same_times_; }
   void setSameTimes(bool same);
-  [[nodiscard]] bool sameTimesOffered() const noexcept {
-    return said_.several_measured;
-  }
+  [[nodiscard]] QString sameTimesText() const { return said_.same_times_text; }
   [[nodiscard]] bool ofWindow() const noexcept { return of_window_; }
   void setOfWindow(bool window);
-  [[nodiscard]] QString windowText() const { return said_.window; }
-  [[nodiscard]] StatListModel* windowTiles() noexcept { return &window_tiles_; }
+  [[nodiscard]] QString timeText() const { return said_.time; }
+  [[nodiscard]] StatListModel* tiles() noexcept {
+    return said_.window_tiles ? &window_tiles_ : details_->stats();
+  }
   [[nodiscard]] PairPicker* pairs() noexcept { return &picker_; }
 
-  /// The numbers are of what is shown now: for tests.
-  [[nodiscard]] bool is_settled() const noexcept { return not under_way_; }
+  /// The numbers on the screen are those of what is compared now: for tests.
+  [[nodiscard]] bool is_settled() const;
 
  Q_SIGNALS:
   void changed();
@@ -164,8 +168,6 @@ class ComparisonCard : public QObject {
   /// one that shifts it.
   void unitsRequested(mov::app::LayerKey layer);
   void shiftRequested(mov::app::LayerKey layer);
-  /// The list of stations to pair with is wanted.
-  void pairsRequested();
 
  private:
   /// A run of the table.
@@ -180,6 +182,8 @@ class ComparisonCard : public QObject {
   /// Who stands in the table: a gauge, and the runs beside it.
   struct Table {
     view::StationRef gauge;
+    /// It is the station that is shown; else a run's is.
+    bool gauge_is_shown;
     /// Null while they are on their way.
     std::shared_ptr<const view::DisplayedSeries> series;
     core::QuantityId quantity;
@@ -188,14 +192,19 @@ class ComparisonCard : public QObject {
   /// Whose statistics they are: those of the same stations stay on the screen
   /// while newer ones are made.
   struct Key {
+    struct AtGauge {
+      view::StationRef gauge;
+      core::QuantityId quantity;
+      std::vector<std::pair<view::ProjectStationRef, view::ComparedWith>> runs;
+      friend bool operator==(const AtGauge&, const AtGauge&) = default;
+    };
     view::StationRef shown;
-    std::optional<view::StationRef> gauge;
-    core::QuantityId quantity;
-    std::vector<std::pair<view::ProjectStationRef, view::ComparedWith>> runs;
+    /// nullopt without a table.
+    std::optional<AtGauge> compared;
     friend bool operator==(const Key&, const Key&) = default;
   };
   /// The numbers on the screen.
-  struct Shown {
+  struct Numbers {
     Key of;
     StatisticsSubject subject;
     StatisticsResult result;
@@ -211,8 +220,11 @@ class ComparisonCard : public QObject {
     QString details{};
     QString subtitle{};
     QString gauge{};
-    QString window{};
-    bool several_measured = false;
+    QString time{};
+    bool window_tiles = false;
+    bool of_window = false;
+    bool same_times = false;
+    QString same_times_text{};
     friend bool operator==(const Said&, const Said&) = default;
   };
 
@@ -220,7 +232,7 @@ class ComparisonCard : public QObject {
   void update();
   void work_out();
   /// Puts what is known on the models, and tells of it.
-  void show();
+  void tell();
   /// Asks the pool for the statistics of `subject`, unless they are here or on
   /// their way.
   void ask(const Key& of, const StatisticsSubject& subject);
@@ -233,27 +245,26 @@ class ComparisonCard : public QObject {
   /// there is nothing to compare.
   [[nodiscard]] std::optional<ComparisonSubject> comparable() const;
   [[nodiscard]] std::optional<Table> table_of(
-      const ComparisonSubject& shown) const;
+      const ComparisonSubject& subject) const;
   [[nodiscard]] std::optional<Reason> reason_without_table(
-      const ComparisonSubject& shown) const;
-  [[nodiscard]] Reason reason_without_gauge(
-      const ComparisonSubject& shown) const;
+      const ComparisonSubject& subject) const;
   /// What the statistics are of; nullopt while that is not here, and where none
   /// are asked for.
   [[nodiscard]] std::optional<StatisticsSubject> subject_now() const;
   [[nodiscard]] Key key_now(const Ready& shown) const;
   /// The runs whose pair can be changed here.
   [[nodiscard]] std::vector<PairPicker::Run> runs_to_pair(
-      const std::optional<ComparisonSubject>& shown) const;
+      const std::optional<ComparisonSubject>& subject) const;
 
   // Of the table, which is there; so are the numbers where they are asked for.
   [[nodiscard]] const Table& table() const;
-  [[nodiscard]] const Shown& numbers() const;
+  [[nodiscard]] const Numbers& numbers() const;
   [[nodiscard]] Said said_now() const;
   /// The row of `run`, and what its button does.
   [[nodiscard]] std::pair<RunRow, WayOut> row_of(std::size_t run) const;
-  void put_measures(RunRow& row, std::size_t run,
-                    const view::Compared& compared) const;
+  /// What is said of `run`, whose measures `compared` are.
+  [[nodiscard]] comparison_words::MeasureTexts texts_of(
+      std::size_t run, const view::Compared& compared) const;
   [[nodiscard]] Reason reason_of_row(std::size_t run,
                                      const view::NotCompared& why) const;
   /// The place of its line on the chart; -1 without one.
@@ -263,9 +274,14 @@ class ComparisonCard : public QObject {
   [[nodiscard]] std::span<const view::Comparison> comparisons() const;
   /// The gauge's series that `run` is compared with, as the numbers have it.
   [[nodiscard]] const view::ShownSeries* observed_by(std::size_t run) const;
+  /// How many runs have measures at their own times.
+  [[nodiscard]] std::ptrdiff_t measured_runs() const;
+  /// The numbers are here, and of a window.
+  [[nodiscard]] bool of_a_window() const;
   [[nodiscard]] std::vector<StatText> highest_texts() const;
   [[nodiscard]] QString note_text() const;
-  [[nodiscard]] QString window_text(const core::TimeRange& window) const;
+  [[nodiscard]] QString range_text(const core::TimeRange& range) const;
+  [[nodiscard]] QString time_text_now() const;
   [[nodiscard]] QString subtitle_text() const;
   [[nodiscard]] QString layer_name(view::LayerId layer) const;
   [[nodiscard]] comparison_words::Times times() const;
@@ -282,13 +298,15 @@ class ComparisonCard : public QObject {
   std::optional<Reason> reason_;
   /// What the buttons of the rows do.
   std::vector<WayOut> ways_;
-  std::optional<Shown> shown_;
+  std::optional<Numbers> numbers_;
   /// What the task on the pool is about, and its number: a later one replaces
   /// it.
   std::optional<StatisticsSubject> under_way_;
   std::uint64_t asked_ = 0;
 
   bool same_times_ = false;
+  /// The gauge that same_times_ was chosen for.
+  std::optional<view::StationRef> looked_at_;
   bool of_window_ = false;
   /// The window that the statistics are of; nullopt for the whole time.
   std::optional<core::TimeRange> window_;

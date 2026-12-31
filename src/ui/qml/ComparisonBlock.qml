@@ -30,25 +30,16 @@ Rectangle {
     // The line `index` of the chart is to be shown or hidden.
     signal lineToggled(int index, bool shown)
 
-    // Opens the list of gauges, as its button does.
-    function openPairs() {
-        if (pairButton.visible)
-            pairs.open();
-    }
-
     implicitHeight: block.low ? block.lowHeight : block.wholeHeight
     radius: Tokens.radiusMedium
     color: Tokens.surfaceSunken
     Accessible.role: Accessible.Grouping
     Accessible.name: qsTr("Model comparison")
 
-    // The columns of the table after the runs' names.
-    readonly property list<int> widths: [44, 66, 62, 42, 112]
-
     component Head: TextLabel {
         required property int column
 
-        Layout.preferredWidth: block.widths[column]
+        Layout.preferredWidth: Tokens.comparisonColumns[column]
         horizontalAlignment: Text.AlignRight
         color: Tokens.textSecondary
         font.pixelSize: Tokens.captionSize
@@ -56,7 +47,7 @@ Rectangle {
     component Value: NumberLabel {
         required property int column
 
-        Layout.preferredWidth: block.widths[column]
+        Layout.preferredWidth: Tokens.comparisonColumns[column]
         horizontalAlignment: Text.AlignRight
         font.pixelSize: Tokens.labelSize
         // The row says them all.
@@ -148,7 +139,7 @@ Rectangle {
                 text: run.rSquared
             }
             ColumnLayout {
-                Layout.preferredWidth: block.widths[4]
+                Layout.preferredWidth: Tokens.comparisonColumns[4]
                 visible: run.reason === ""
                 spacing: 0
 
@@ -169,7 +160,7 @@ Rectangle {
 
             TextLabel {
                 objectName: "runReason"
-                Layout.preferredWidth: block.widths.reduce((sum, width) => sum + width, 0)
+                Layout.preferredWidth: Tokens.comparisonColumns.reduce((sum, width) => sum + width, 0)
                 visible: run.reason !== ""
                 text: run.reason
                 color: Tokens.textSecondary
@@ -261,10 +252,10 @@ Rectangle {
         }
 
         TextLabel {
-            objectName: "comparisonWindow"
+            objectName: "comparisonTime"
             Layout.fillWidth: true
             visible: text !== "" && block.card.hasRuns
-            text: block.card.windowText === "" ? "" : qsTr("In the window: %1").arg(block.card.windowText)
+            text: block.card.timeText
             color: Tokens.textSecondary
             font.pixelSize: Tokens.captionSize
         }
@@ -349,9 +340,7 @@ Rectangle {
             delegate: Row {
                 id: value
 
-                required property string label
-                required property string value
-                required property string when
+                required property string line
                 required property chartColor seriesColor
 
                 spacing: Tokens.space1
@@ -365,7 +354,7 @@ Rectangle {
                     color: Tokens.seriesColor(value.seriesColor)
                 }
                 NumberLabel {
-                    text: qsTr("%1 %2 %3").arg(value.label).arg(value.value).arg(value.when)
+                    text: value.line
                     color: Tokens.textSecondary
                     font.pixelSize: Tokens.captionSize
                 }

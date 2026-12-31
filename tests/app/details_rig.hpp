@@ -12,10 +12,13 @@
 #include <QStringList>
 #include <chrono>
 #include <cstddef>
+#include <optional>
 #include <string_view>
 #include <utility>
+#include <variant>
 
 #include "catalog_test_support.hpp"
+#include "mov/app/comparison_reason.hpp"
 #include "mov/app/details.hpp"
 #include "mov/app/display_setting.hpp"
 #include "mov/app/displayed.hpp"
@@ -95,6 +98,25 @@ struct DetailsRig {
               .toString());
     }
     return values;
+  }
+
+  /// Why no gauge's line is beside the run's station that is shown; empty
+  /// where one is, and where none is to be.
+  [[nodiscard]] QString note() const {
+    const auto* const shown = std::get_if<mov::app::Ready>(&details.state());
+    const auto subject = shown != nullptr ? mov::app::comparison_subject(
+                                                shown->arrival, *shown->shown)
+                                          : std::nullopt;
+    const auto* const at =
+        subject and comparison.pairing()
+            ? std::get_if<view::ProjectStationRef>(&subject->station)
+            : nullptr;
+    return at != nullptr
+               ? mov::app::reason_without_gauge(
+                     comparison.gauge(), *at, subject->quantity, pairs.inputs(),
+                     {.catalogs = layers, .projects = projects})
+                     .text
+               : QString{};
   }
 
   mov::test::ManualTime time;

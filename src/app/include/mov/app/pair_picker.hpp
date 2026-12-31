@@ -27,6 +27,9 @@ namespace mov::app {
 /// Beside a gauge there can be several runs: the choice is of the one that
 /// `run` names. RunPairs keeps what is chosen.
 ///
+/// It follows RunPairs and the names of the layers by itself; its owner tells
+/// it the runs alone.
+///
 /// Registered for QML by ui as the uncreatable type `PairPicker`. GUI thread.
 /// Not final: QML's registration derives from it.
 class PairPicker : public QAbstractListModel {
@@ -36,10 +39,7 @@ class PairPicker : public QAbstractListModel {
   /// The row of what it is compared with; -1 where that is not in the list.
   Q_PROPERTY(int chosen READ chosen NOTIFY changed FINAL)
   /// In whole meters.
-  Q_PROPERTY(
-      int tolerance READ tolerance WRITE setTolerance NOTIFY changed FINAL)
-  Q_PROPERTY(int minTolerance READ minTolerance CONSTANT FINAL)
-  Q_PROPERTY(int maxTolerance READ maxTolerance CONSTANT FINAL)
+  Q_PROPERTY(int tolerance READ tolerance NOTIFY changed FINAL)
   /// The run has a water level, which the tide can be compared with.
   Q_PROPERTY(bool tideOffered READ tideOffered NOTIFY changed FINAL)
   Q_PROPERTY(bool againstTide READ againstTide WRITE setAgainstTide NOTIFY
@@ -52,6 +52,8 @@ class PairPicker : public QAbstractListModel {
     /// "43 m · NOAA CO-OPS · has NAVD88".
     DetailRole,
     ChosenRole,
+    /// It is "None".
+    NoneRole,
   };
 
   /// A run's station that can be paired, and its layer's name.
@@ -74,22 +76,20 @@ class PairPicker : public QAbstractListModel {
   /// among them.
   void set_runs(std::vector<Run> runs,
                 std::optional<core::QuantityId> quantity);
-  /// Reads the pairs again, and the stations' names.
-  void refresh();
 
   /// Compares the run with the station of `row`, or with none. The station that
   /// it would have by itself is no choice of the user's any more, but follows
   /// what is near.
   Q_INVOKABLE void choose(int row);
+  /// Gives this session the tolerance that the user typed; what is none changes
+  /// nothing.
+  Q_INVOKABLE void typeTolerance(const QString& meters);
 
   [[nodiscard]] QStringList runNames() const;
   [[nodiscard]] int run() const noexcept;
   void setRun(int run);
   [[nodiscard]] int chosen() const noexcept;
   [[nodiscard]] int tolerance() const;
-  void setTolerance(int meters);
-  [[nodiscard]] static int minTolerance() noexcept;
-  [[nodiscard]] static int maxTolerance() noexcept;
   [[nodiscard]] bool tideOffered() const;
   [[nodiscard]] bool againstTide() const;
   void setAgainstTide(bool tide);
@@ -100,6 +100,7 @@ class PairPicker : public QAbstractListModel {
   [[nodiscard]] QHash<int, QByteArray> roleNames() const override;
 
  Q_SIGNALS:
+  /// The rows' choice or a property is another one.
   void changed();
 
  private:
@@ -111,6 +112,20 @@ class PairPicker : public QAbstractListModel {
     bool chosen = false;
     friend bool operator==(const Row&, const Row&) = default;
   };
+  /// What changed() tells of.
+  struct Told {
+    std::vector<Run> runs;
+    std::optional<view::ProjectStationRef> run;
+    int chosen;
+    int tolerance;
+    bool tide_offered;
+    bool against_tide;
+    friend bool operator==(const Told&, const Told&) = default;
+  };
+
+  /// Reads the pairs again, and the stations' names.
+  void refresh();
+  [[nodiscard]] Told told_now() const;
   [[nodiscard]] const Run* chosen_run() const;
   /// The stations to choose from, before "None".
   [[nodiscard]] std::vector<view::Nearby> stations(
@@ -125,6 +140,7 @@ class PairPicker : public QAbstractListModel {
   std::optional<core::QuantityId> quantity_;
   std::optional<view::ProjectStationRef> chosen_;
   std::vector<Row> rows_;
+  std::optional<Told> told_;
 };
 
 }  // namespace mov::app

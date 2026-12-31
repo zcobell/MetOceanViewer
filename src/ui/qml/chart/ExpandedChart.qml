@@ -40,7 +40,6 @@ DialogFrame {
     // The statistics of Details, whose time can be the window's here; null shows
     // none.
     property ComparisonCard comparison: null
-    property StatListModel stats: null
 
     // The export button was pressed.
     signal exportRequested
@@ -157,10 +156,9 @@ DialogFrame {
             anchors.leftMargin: Tokens.space4
             width: Tokens.legendWidth - 2 * Tokens.space4
             height: statistics.active ? statistics.implicitHeight : 0
-            active: dialog.comparison !== null && dialog.stats !== null
+            active: dialog.comparison !== null
             sourceComponent: StatisticsSection {
                 card: dialog.comparison
-                tiles: dialog.stats
                 onMeasuresRequested: dialog.measuresRequested()
             }
         }

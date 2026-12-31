@@ -54,7 +54,7 @@ template <class Is>
 [[nodiscard]] NotCompared nothing_in(const core::TimeSeries& modeled) {
   const std::span<const core::Time> times = modeled.times();
   return times.empty()
-             ? NotCompared{core::TooFewTimes{.matched = 0}}
+             ? NotCompared{NoSeries{.of = NoSeries::Of::run}}
              : NotCompared{RunAtOtherTime{
                    .covers = {.first = times.front(), .last = times.back()}}};
 }

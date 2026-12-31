@@ -9,17 +9,25 @@
 #include <array>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
+#include <initializer_list>
 #include <optional>
+#include <utility>
 #include <vector>
 
 #include "mov/app/comparison_words.hpp"
 #include "mov/core/datum.hpp"
+#include "mov/core/meta.hpp"
 #include "mov/core/pair_moments.hpp"
+#include "mov/core/quantity.hpp"
+#include "mov/core/sample.hpp"
 #include "mov/core/skill.hpp"
 #include "mov/core/time.hpp"
+#include "mov/core/timeseries.hpp"
 #include "mov/core/units.hpp"
+#include "mov/fetch/thrown.hpp"
 #include "mov/test/must.hpp"
 #include "mov/view/comparison.hpp"
+#include "mov/view/series_display.hpp"
 #include "mov/view/time_span.hpp"
 #include "mov/view/value_axis.hpp"
 
@@ -137,10 +145,10 @@ TEST_CASE("why a run has no measures", "[app][comparison_words]") {
             .covers = {.first = sep16 - 192h, .last = sep16 + 48h}}) ==
         QStringLiteral("Fine mesh covers Sep 8 – 18, 2004."));
   CHECK(say(core::StepTooLong{.step = 3h}) ==
-        QStringLiteral("Fine mesh has no value for 3 h there; an hour is the "
+        QStringLiteral("Fine mesh has no value for 3 h there; 1 h is the "
                        "most we fill in."));
   CHECK(say(core::TooFewTimes{.matched = 1}) ==
-        QStringLiteral("No common times."));
+        QStringLiteral("Fewer than two common times."));
   CHECK_FALSE(say(core::NonFiniteMoments{}).isEmpty());
 }
 
@@ -188,4 +196,109 @@ TEST_CASE("nothing is said of a peak that needs no word",
   peak.beyond_reach = core::Extreme{.value = 2.5, .time = sep16 + 288h};
   CHECK(of() ==
         QStringLiteral("The highest value of A is 2.50 m, Sep 28, 00:00."));
+}
+
+TEST_CASE("a peak is told by its height and its time, or why it is not",
+          "[app][comparison_words]") {
+  const auto hourly = [](std::initializer_list<double> values) {
+    std::vector<core::Time> times;
+    std::vector<core::Sample> samples;
+    for (const double value : values) {
+      times.push_back(sep16 + std::chrono::hours{times.size()});
+      samples.push_back(core::finite_or_missing(value));
+    }
+    return must(
+        must(core::TimeSeries::make(
+                 std::move(times), std::move(samples),
+                 core::SeriesMeta::make(
+                     {.quantity = core::Quantity::water_level, .unit = meter})))
+            .assume_datum(core::VerticalDatum::navd88));
+  };
+  // Measured over nine hours; what is said of the peak is what `peak` says.
+  view::Compared run = must(view::compare(
+      hourly({0, 1, 2, 3, 4, 3, 2, 1, 0}), hourly({0, 1, 2, 3, 4, 3, 2, 1, 0}),
+      must(core::TimeRange::make(sep16, sep16 + 24h))));
+  const auto said = [&run](core::PeakResult peak) {
+    run.peak = std::move(peak);
+    return words::peak(us, run, cm);
+  };
+  const auto difference = [&said](double modeled,
+                                  std::chrono::milliseconds later) {
+    const core::Time at = sep16 + 4h;
+    return said(core::PeakDifference{
+        .unit = meter,
+        .observed = {.value = 2.0, .first = at, .last = at},
+        .modeled = {.value = modeled, .first = at + later, .last = at + later},
+        .step = 30min,
+        .beyond_reach = std::nullopt});
+  };
+  const auto told = [](const char* height, const char* timing) {
+    return words::PeakText{
+        words::PeakNumbers{.height = QString::fromUtf8(height),
+                           .timing = QString::fromUtf8(timing)}};
+  };
+  CHECK(difference(1.79, 90min) == told("\u22120.21 m", "1 h 30 min late"));
+  CHECK(difference(2.5, -60min) == told("+0.50 m", "1 h early"));
+  CHECK(difference(2.0, 10min) == told("0.00 m", "within 30 min"));
+
+  const auto why = [&said](const core::PeakWithheld& withheld) {
+    const words::PeakText text = said(withheld);
+    REQUIRE_FALSE(text.has_value());
+    return text.error();
+  };
+  const core::Extreme first{.value = 1.0, .time = sep16};
+  const core::Extreme last{.value = 1.0, .time = sep16 + 8h};
+  CHECK(why(core::NotObserved{.gap = {}, .modeled = first}) ==
+        QStringLiteral("not observed"));
+  CHECK(why(core::NotModeled{.gap = {}, .observed = first}) ==
+        QStringLiteral("not modeled"));
+  CHECK(why(core::AtEdge{.observed = first, .modeled = first}) ==
+        QStringLiteral("highest at the start"));
+  CHECK(why(core::AtEdge{.observed = last, .modeled = first}) ==
+        QStringLiteral("highest at the end"));
+  CHECK(why(core::NoPeakNearby{.observed = first, .modeled = last}) ==
+        QStringLiteral("no peak within 6 h"));
+
+  // The line under the table has the time of the observed one.
+  const auto noted = [](core::PeakWithheld withheld) {
+    return note({{.run = QStringLiteral("A"),
+                  .peak = std::move(withheld),
+                  .unit = meter}});
+  };
+  CHECK(noted(core::AtEdge{.observed = first, .modeled = last}) ==
+        QStringLiteral("The observations are highest at an end of the time "
+                       "compared, Sep 16, 00:00."));
+  CHECK(noted(core::NotModeled{.gap = {}, .observed = first}) ==
+        QStringLiteral("A has no value around the highest observation, Sep 16, "
+                       "00:00."));
+  CHECK(noted(core::NoPeakNearby{.observed = first, .modeled = last}) ==
+        QStringLiteral("Within 6 h of the highest observation, Sep 16, 00:00, "
+                       "A has no peak."));
+}
+
+TEST_CASE("why there are no numbers at all", "[app][comparison_words]") {
+  using mov::fetch::Thrown;
+  CHECK(words::no_measures(Thrown::out_of_memory)
+            .contains(QStringLiteral("memory")));
+  CHECK_FALSE(
+      words::no_measures(Thrown::other).contains(QStringLiteral("memory")));
+}
+
+TEST_CASE("the gauge's highest value beside runs", "[app][comparison_words]") {
+  using view::SeriesRole;
+  using view::TileKind;
+  const core::QuantityId level{core::Quantity::water_level};
+  const core::QuantityId pressure{core::Quantity::air_pressure};
+  CHECK(words::label_of_highest(TileKind::peak_observed, SeriesRole::observed,
+                                level) == QStringLiteral("Highest observed"));
+  CHECK(words::label_of_highest(TileKind::peak_predicted, SeriesRole::predicted,
+                                level) == QStringLiteral("Predicted"));
+  CHECK(words::label_of_highest(TileKind::highest, SeriesRole::predicted,
+                                level) == QStringLiteral("Predicted"));
+  CHECK(words::label_of_highest(TileKind::lowest, SeriesRole::other,
+                                pressure) == QStringLiteral("Lowest observed"));
+  CHECK(words::label_of_highest(TileKind::highest, SeriesRole::other,
+                                pressure) == std::nullopt);
+  CHECK(words::label_of_highest(TileKind::lowest, SeriesRole::other, level) ==
+        std::nullopt);
 }
