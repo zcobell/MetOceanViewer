@@ -66,8 +66,8 @@ using ColumnShift = std::variant<Raise, Rebase, PlainOffset>;
 /// The settings of one of a layer's columns.
 struct ColumnSettings {
   ColumnStatement stated{};
-  /// Every value is multiplied by it, before the shift: the factor that a
-  /// session of MetOceanViewer 4 had for the series.
+  /// Every value is multiplied by it, before the shift. The unit stays, so it
+  /// is no conversion: heights of 2 m with 1.05 are 2.1 m.
   std::optional<double> scale{};
   std::optional<ColumnShift> shift{};
   friend bool operator==(const ColumnSettings&,
@@ -129,7 +129,8 @@ struct SettingsError {
   friend bool operator==(const SettingsError&, const SettingsError&) = default;
 };
 
-/// Whether `fault` is of a shift, and not of what is stated or of a scale.
+/// Whether `fault` is of a shift, and not of what is stated. not_finite is one,
+/// though a scale can have it too.
 [[nodiscard]] bool is_of_shift(SettingsFault fault) noexcept;
 
 /// What a file says of one thing of a series.

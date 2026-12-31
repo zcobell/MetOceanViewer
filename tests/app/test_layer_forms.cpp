@@ -150,7 +150,13 @@ TEST_CASE("a raise is entered, told and applied", "[app][layer_forms]") {
     CHECK(rig.shift.laterUnit() == in_minutes);
   }
   SECTION("and removed") {
+    CHECK(rig.shift.shiftEntered());
     rig.shift.removeShift();
+    // Of the entries only, as the factor is.
+    CHECK_FALSE(rig.shift.shiftEntered());
+    CHECK(rig.column(level).shift.has_value());
+    CHECK(rig.shift.problem().isEmpty());
+    REQUIRE(rig.shift.apply());
     CHECK_FALSE(rig.column(level).shift.has_value());
     CHECK(rig.settings().later() == 0ms);
     CHECK_FALSE(rig.shift.shifted());
@@ -181,9 +187,23 @@ TEST_CASE("a factor is told, and removed by itself", "[app][layer_forms]") {
                        "1.82 m to 4.14 m."));
   SECTION("the shift goes without it") {
     rig.shift.removeShift();
+    REQUIRE(rig.shift.apply());
     CHECK_FALSE(rig.column(level).shift.has_value());
     CHECK(rig.column(level).scale == 2.0);
     CHECK_FALSE(rig.shift.shifted());
+  }
+  SECTION("both go, in either order") {
+    const bool factor_first = GENERATE(false, true);
+    if (factor_first) {
+      rig.shift.removeFactor();
+      rig.shift.removeShift();
+    } else {
+      rig.shift.removeShift();
+      rig.shift.removeFactor();
+    }
+    REQUIRE(rig.shift.apply());
+    CHECK_FALSE(rig.column(level).shift.has_value());
+    CHECK_FALSE(rig.column(level).scale.has_value());
   }
   SECTION("it goes without the shift") {
     rig.shift.removeFactor();

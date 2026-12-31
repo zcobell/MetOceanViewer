@@ -183,17 +183,11 @@ void ShiftForm::removeFactor() {
 }
 
 void ShiftForm::removeShift() {
-  const StationLayer* const edited = stations();
-  if (edited == nullptr) {
-    return;
+  if (shiftEntered()) {
+    std::ranges::for_each(drafts_, &Draft::unshift);
+    later_ = {};
+    Q_EMIT changed();
   }
-  core::SeriesSettings::Fields fields = edited->set().series.fields();
-  fields.later = {};
-  std::ranges::for_each(fields.columns, [](core::ColumnSettings& column) {
-    column.shift.reset();
-  });
-  // Without a shift nothing of it can be wrong.
-  layers_.set_series(edited->id(), std::move(fields)).value();
 }
 
 // ---- The entries ----
@@ -491,6 +485,11 @@ bool ShiftForm::shifted() const {
                               [](const core::ColumnSettings& column) {
                                 return column.shift.has_value();
                               }));
+}
+
+bool ShiftForm::shiftEntered() const {
+  return not later_.amount.isEmpty() or
+         std::ranges::any_of(drafts_, &Draft::is_shifted);
 }
 
 }  // namespace mov::app
