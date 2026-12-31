@@ -73,6 +73,7 @@
 #include "mov/view/basemap.hpp"
 #include "mov/view/station_ref.hpp"
 #include "station_rig.hpp"
+#include "window_activation.hpp"
 
 using namespace std::chrono_literals;
 
@@ -677,6 +678,45 @@ TEST_CASE("Closing Details with a click gives the map its focus without a ring",
   REQUIRE(not rig.map_view().hasActiveFocus());
   rig.map_view().forceActiveFocus(Qt::TabFocusReason);
   CHECK(rig.item("mapFocusRing").isVisible());
+}
+
+// The owner's macOS report: after a click on the map, going to another
+// application and back drew its focus ring around the whole window.
+TEST_CASE("The focus and its ring are as they were when the user comes back",
+          "[map-keys]") {
+  mov::test::require_maplibre_provider();
+  const mov::test::ScratchDir dir;
+  KeysRig rig{dir.path()};
+  mov::test::return_to_application(rig.window());
+  rig.pointer().click(rig.map_view().mapToScene(rig.middle()));
+  REQUIRE(rig.map_view().hasActiveFocus());
+  mov::test::leave_application(rig.window());
+  mov::test::return_to_application(rig.window());
+  CHECK(rig.map_view().hasActiveFocus());
+  CHECK(not rig.item("mapFocusRing").isVisible());
+
+  rig.item("searchField").forceActiveFocus(Qt::TabFocusReason);
+  rig.map_view().forceActiveFocus(Qt::TabFocusReason);
+  REQUIRE(rig.item("mapFocusRing").isVisible());
+  mov::test::leave_application(rig.window());
+  mov::test::return_to_application(rig.window());
+  CHECK(rig.map_view().hasActiveFocus());
+  CHECK(rig.item("mapFocusRing").isVisible());
+
+  // A focus in Details stays there: it was not lost.
+  const auto battery =
+      mov::core::StationId<mov::core::provider::Coops>::make("8518750");
+  REQUIRE(battery.has_value());
+  rig.state().selection()->select(
+      mov::view::CatalogRef<mov::core::provider::Coops>{.id = *battery});
+  const QQuickItem& frame = rig.item("detailsFrame");
+  REQUIRE(mov::test::drive_until([&] { return frame.isVisible(); }, 5s));
+  QQuickItem& close = rig.item("detailsCloseButton");
+  close.forceActiveFocus(Qt::TabFocusReason);
+  REQUIRE(close.hasActiveFocus());
+  mov::test::leave_application(rig.window());
+  mov::test::return_to_application(rig.window());
+  CHECK(close.hasActiveFocus());
 }
 
 // Decision 145, the owner's report from their Mac: only Details' close button

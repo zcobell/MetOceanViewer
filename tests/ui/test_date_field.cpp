@@ -37,7 +37,7 @@ const QByteArray two_fields = R"(
   }
 )";
 
-QQuickItem* outline(const QQuickItem& field) {
+QQuickItem* field_outline(const QQuickItem& field) {
   return item_in(field, "dateFieldOutline");
 }
 
@@ -75,16 +75,16 @@ TEST_CASE("A DateField's outlines: the calendar's field, a wrong time",
   QuickHarness harness;
   static_cast<void>(load_controls(harness, two_fields));
   QQuickItem* const from = item_named(harness, "from");
-  CHECK_FALSE(outline(*from)->isVisible());
+  CHECK_FALSE(field_outline(*from)->isVisible());
   for (const bool dark : {false, true}) {
     INFO((dark ? "dark" : "light"));
     set_token_input(harness, "dark", dark);
     REQUIRE(from->setProperty("selected", true));
-    CHECK(outline(*from)->isVisible());
-    CHECK(border_of(*outline(*from))->property("color").value<QColor>() ==
+    CHECK(field_outline(*from)->isVisible());
+    CHECK(border_of(*field_outline(*from))->property("color").value<QColor>() ==
           token_color(harness, "accent"));
     REQUIRE(from->setProperty("invalid", true));
-    CHECK_FALSE(outline(*from)->isVisible());
+    CHECK_FALSE(field_outline(*from)->isVisible());
     CHECK(border_of(*item_in(*from, "fieldBackground"))
               ->property("color")
               .value<QColor>() == token_color(harness, "danger"));
@@ -92,7 +92,7 @@ TEST_CASE("A DateField's outlines: the calendar's field, a wrong time",
           QStringLiteral("Not a date and time"));
     REQUIRE(from->setProperty("invalid", false));
     REQUIRE(from->setProperty("selected", false));
-    CHECK_FALSE(outline(*from)->isVisible());
+    CHECK_FALSE(field_outline(*from)->isVisible());
   }
 }
 

@@ -69,7 +69,7 @@ const std::vector<Spelling>& design_table() {
        "F",
        TemperatureUnit::fahrenheit},
       {"F", TemperatureUnit::fahrenheit},
-      {"Pa", PressureUnit::pascal},
+      {"Pa", PressureUnit::newton_per_square_meter},
       {"hPa", PressureUnit::hectopascal},
       {"mb", PressureUnit::millibar},
       {"mbar", PressureUnit::millibar},
@@ -111,7 +111,7 @@ std::vector<Unit> all_units() {
       SpeedUnit::knot,
       SpeedUnit::mile_per_hour,
       SpeedUnit::kilometer_per_hour,
-      PressureUnit::pascal,
+      PressureUnit::newton_per_square_meter,
       PressureUnit::hectopascal,
       PressureUnit::millibar,
       PressureUnit::meter_of_water,
@@ -338,7 +338,8 @@ TEST_CASE("conversion between families is an error",
   // A temperature is not convertible to a length, nor to an unknown unit.
   CHECK_FALSE(conversion(Unit{TemperatureUnit::celsius}, length).has_value());
   CHECK_FALSE(conversion(length, Unit{TemperatureUnit::celsius}).has_value());
-  CHECK_FALSE(conversion(Unit{PressureUnit::pascal}, Unit{LengthUnit::meter})
+  CHECK_FALSE(conversion(Unit{PressureUnit::newton_per_square_meter},
+                         Unit{LengthUnit::meter})
                   .has_value());
 }
 

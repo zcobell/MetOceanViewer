@@ -16,8 +16,8 @@
 
 namespace mov::io::detail {
 
-// file_handle.hpp stays out of here: it brings windows.h, whose macros (pascal,
-// for one) break the headers after it.
+// file_handle.hpp stays out of here: it brings windows.h, whose macros (near
+// and far, for two) break the headers after it.
 class FileHandle;
 
 /// A regular file, open for reading. Its size and its kind are asked of the

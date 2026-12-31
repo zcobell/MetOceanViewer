@@ -33,7 +33,9 @@ enum class SpeedUnit : std::uint8_t {
   kilometer_per_hour
 };
 enum class PressureUnit : std::uint8_t {
-  pascal,
+  /// The pascal, a name that windows.h and Apple's MacTypes.h have as a macro:
+  /// it would break this header wherever one of them comes first.
+  newton_per_square_meter,
   hectopascal,
   millibar,
   meter_of_water

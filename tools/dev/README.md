@@ -168,6 +168,31 @@ projects with `clang-cl` and no cross toolchain. The full `ctest` run is therefo
 example on a directory Wine does not protect), not a statement about those tests on
 Windows.
 
+## Compile check of the Qt sources for macOS and Windows
+
+`dev-libcxx` and `dev-msvc-xwin` leave out what uses Qt. `tools/check_platform_compile.py`
+compiles those sources and tests, without output, over the compile commands of a built
+`dev-qt` tree (its generated headers are needed):
+
+```sh
+tools/dev/run.sh tools/check_platform_compile.py --as macos -p build/dev-qt
+# Windows: with the headers of Qt for Windows, installed once.
+aqt install-qt windows desktop 6.11.3 win64_msvc2022_64 -m qtlocation qtpositioning qttasktree -O <dir>
+MOV_DEV_IMAGE=msvc MOV_DOCKER_ARGS="-v <dir>:<dir>:ro" tools/dev/run.sh \
+    tools/check_platform_compile.py --as windows --qt <dir>/6.11.3/msvc2022_64 -p build/dev-qt
+```
+
+- `--as macos`: Clang and libc++, each file after the names that Apple's `<MacTypes.h>` puts into
+  the global namespace (`pascal`, `outline`, ...; `tools/dev/apple/MacTypes.h`).
+- `--as windows`: `clang-cl` with Microsoft's standard library and Windows SDK.
+
+On Windows it stumbles over `tests/cli/qt/bench_rss.cpp`, which only Unix builds.
+
+It gives no warnings, so MSVC's own (C4459, a local that hides a global name) still show only
+there or on Compiler Explorer, and it neither links nor runs. libc++ 18 is older than that of
+Xcode 16.4: "constexpr variable cannot have non-literal type" for a `std::variant` (a constant
+`core::QuantityId` or `core::Unit`) is a finding of libc++ 18 alone, which Xcode 16.4 compiles.
+
 ## Qt and GUI tests
 
 Qt test executables (`mov_add_test(<name> QT|GUI ...)`) have their own
