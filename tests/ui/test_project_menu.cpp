@@ -22,7 +22,9 @@
 
 #include "../app/project_layer_fixtures.hpp"
 #include "control_checklist.hpp"
+#include "mov/app/comparison_card.hpp"
 #include "mov/app/layer_color.hpp"
+#include "mov/app/layer_key.hpp"
 #include "mov/app/project_layer.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/shift_form.hpp"
@@ -395,6 +397,21 @@ TEST_CASE("Heights are put on another datum, and Cancel changes nothing",
   harness.click(in(dialog, "cancelButton"));
   CHECK(wait_until_closed(dialog));
   CHECK(rig.role(R::ShiftRole).toString().isEmpty());
+}
+
+TEST_CASE("The dialogs open from the run's row in Details too",
+          "[ui][project_menu]") {
+  MenuRig rig;
+  mov::app::ComparisonCard& card = *rig.shell.state().comparisonCard();
+  const mov::app::LayerKey layer{rig.projects().layers()[0].id};
+  SECTION("what its file leaves out") {
+    Q_EMIT card.unitsRequested(layer);
+    static_cast<void>(rig.opened("unitsDialog"));
+  }
+  SECTION("its shift") {
+    Q_EMIT card.shiftRequested(layer);
+    static_cast<void>(rig.opened("shiftDialog"));
+  }
 }
 
 TEST_CASE("What a file leaves out is stated", "[ui][project_menu]") {

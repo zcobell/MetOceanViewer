@@ -722,10 +722,10 @@ Item {
         target: shell.appState.comparisonCard
 
         function onUnitsRequested(layer: layerKey) {
-            Qt.callLater(shell.editLayer, ProjectMenu.Units, layer);
+            Qt.callLater(shell.actOnLayer, ProjectMenu.Units, layer);
         }
         function onShiftRequested(layer: layerKey) {
-            Qt.callLater(shell.editLayer, ProjectMenu.Shift, layer);
+            Qt.callLater(shell.actOnLayer, ProjectMenu.Shift, layer);
         }
         function onPairsRequested() {
             Qt.callLater(detailsPanel.openPairs);
