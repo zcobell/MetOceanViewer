@@ -81,11 +81,12 @@ using view::AddStatus;
 }
 
 /// `file` was found in another folder, `there`: it is opened from there.
-void take_found(AddFile& file, const FileInFolder& there) {
-  file.path = text_of(std::get<io::OpenableFile>(*there.location).path);
+void take_found(AddFile& file, const io::LegacyLocation& there,
+                const std::optional<std::filesystem::path>& station_file) {
+  file.path = text_of(std::get<io::OpenableFile>(there).path);
   file.status = AddStatus::queued;
   if (file.seed and not file.seed->station_file) {
-    file.seed->station_file = there.station_file;
+    file.seed->station_file = station_file;
   }
 }
 
@@ -133,114 +134,112 @@ std::vector<NewFile> LegacySessions::take(std::uint64_t key,
 
 // ---- What the session is told ----
 
-ImportReport* LegacySessions::report_for(std::uint64_t key) {
+auto LegacySessions::named(std::uint64_t key) -> std::optional<Named> {
   const AddFile* const file = files_.find(key);
-  AddFile* const session = file != nullptr and file->from_session
-                               ? files_.find(file->from_session->session)
-                               : nullptr;
-  return session != nullptr and session->imported ? &session->imported->report
-                                                  : nullptr;
-}
-
-void LegacySessions::redraw_session(std::uint64_t key) {
-  files_.changed(files_.find(key)->from_session->session);
+  if (file == nullptr or not file->from_session) {
+    return std::nullopt;
+  }
+  AddFile* const session = files_.find(file->from_session->session);
+  if (session == nullptr or not session->imported) {
+    return std::nullopt;
+  }
+  return Named{.file = *file,
+               .entry = *file->from_session,
+               .session = *session->imported};
 }
 
 void LegacySessions::told_kind(std::uint64_t key, io::FileType kind) {
-  const AddFile& file = *files_.find(key);
   const view::AddRoute route = view::file_kind(kind).route;
-  ImportReport* const report = report_for(key);
-  if (report == nullptr or route == view::AddRoute::unreadable) {
+  const std::optional<Named> of = named(key);
+  if (not of or route == view::AddRoute::unreadable) {
     return;  // its own row says enough
   }
-  const SessionEntry& entry = *file.from_session;
+  const auto& [file, entry, session] = *of;
   bool told = false;
   if (const auto& said = entry.claims.kind; said and not said->allows(kind)) {
-    told = report->warn(key, ImportReport::OfFile::kind,
-                        import_words::other_kind(file.name, *said, kind));
+    told =
+        session.report.warn(key, ImportReport::OfFile::kind,
+                            import_words::other_kind(file.name, *said, kind));
   }
   const bool is_run = route == view::AddRoute::inspect_netcdf or
                       route == view::AddRoute::inspect_text;
   if (is_run and entry.drawn.shift == std::chrono::milliseconds{0}) {
-    told = report->note(import_words::runs_moved()) or told;
+    told = session.report.note(import_words::runs_moved()) or told;
   }
   if (told) {
-    redraw_session(key);
+    files_.changed(entry.session);
   }
 }
 
 void LegacySessions::told_run(std::uint64_t key, const view::RunForm& run) {
-  const AddFile& file = *files_.find(key);
-  ImportReport* const report = report_for(key);
-  if (report == nullptr) {
+  const std::optional<Named> of = named(key);
+  if (not of) {
     return;
   }
-  const SessionEntry& entry = *file.from_session;
+  const auto& [file, entry, session] = *of;
   bool told = false;
   const auto own = view::own_start(run);
   if (const auto& said = entry.claims.start; own and said and *own != *said) {
-    told = report->warn(key, ImportReport::OfFile::start,
-                        import_words::other_start(file.name, *said, *own));
+    told =
+        session.report.warn(key, ImportReport::OfFile::start,
+                            import_words::other_start(file.name, *said, *own));
   }
   const auto* const ascii = std::get_if<view::AsciiRun>(&run.file);
   if (ascii != nullptr and not ascii->station_file and entry.station_file) {
-    told = report->warn(
+    told = session.report.warn(
                key, ImportReport::OfFile::station_file,
                import_words::no_station_file(file.name, *entry.station_file)) or
            told;
   }
   if (told) {
-    redraw_session(key);
+    files_.changed(entry.session);
   }
 }
 
 void LegacySessions::told_series(std::uint64_t key,
                                  const view::ImportedSeries& series,
                                  std::span<const core::SeriesMeta> schema) {
-  const AddFile& file = *files_.find(key);
-  ImportReport* const report = report_for(key);
-  if (report == nullptr) {
+  const std::optional<Named> of = named(key);
+  if (not of) {
     return;
   }
+  const auto& [file, entry, session] = *of;
   bool told = false;
   const QLocale locale;
   if (series.lost) {
-    told = report->warn(
+    told = session.report.warn(
         key, ImportReport::OfFile::lost_calibration,
         import_words::lost(locale, file.name, schema, *series.lost));
   }
   if (series.near_menu) {
-    told = report->warn(key, ImportReport::OfFile::near_factor,
-                        import_words::near_factor(locale, file.name,
-                                                  *series.near_menu)) or
+    told = session.report.warn(key, ImportReport::OfFile::near_factor,
+                               import_words::near_factor(locale, file.name,
+                                                         *series.near_menu)) or
            told;
   }
   if (told) {
-    redraw_session(key);
+    files_.changed(entry.session);
   }
 }
 
 void LegacySessions::told_added(std::uint64_t key) {
-  const AddFile* const file = files_.find(key);
-  AddFile* const session = file != nullptr and file->from_session
-                               ? files_.find(file->from_session->session)
-                               : nullptr;
-  if (session == nullptr or not session->imported) {
+  const std::optional<Named> of = named(key);
+  if (not of) {
     return;
   }
-  const auto days = std::exchange(session->imported->days, std::nullopt);
+  const auto days = std::exchange(of->session.days, std::nullopt);
   if (not days) {
     return;
   }
   const std::optional<QString> why_not = range_.choose_imported(*days);
   // Looked for again: the range's signals went out meanwhile.
-  if (ImportReport* const report = report_for(key)) {
+  if (const std::optional<Named> now = named(key)) {
     if (why_not) {
-      report->warn(import_words::range_stays(*days, *why_not));
+      now->session.report.warn(import_words::range_stays(*days, *why_not));
     } else {
-      report->note(import_words::range_is(*days));
+      now->session.report.note(import_words::range_is(*days));
     }
-    redraw_session(key);
+    files_.changed(now->entry.session);
   }
 }
 
@@ -336,7 +335,7 @@ void LegacySessions::on_looked(
     }
     const FileInFolder& there = (*found)[place->second];
     if (there.place == FilePlace::here and there.location) {
-      take_found(file, there);
+      take_found(file, *there.location, there.station_file);
       here.push_back(file.key);
       return;
     }

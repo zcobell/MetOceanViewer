@@ -54,7 +54,7 @@ struct Walk {
   const auto known =
       std::max(shared, std::ranges::distance(root.begin(), root.end()));
   const auto unknown = std::ranges::next(file.begin(), known, file.end());
-  const auto join = [](fs::path path, const fs::path& part) {
+  const auto join = [](const fs::path& path, const fs::path& part) {
     return path / part;
   };
   Walk out{
@@ -78,7 +78,7 @@ struct Walk {
 
 /// `rest` below `folder`; not `folder / rest`, which ends in a slash when there
 /// is no rest.
-[[nodiscard]] fs::path below(fs::path folder, const fs::path& rest) {
+[[nodiscard]] fs::path below(const fs::path& folder, const fs::path& rest) {
   return rest.empty() ? folder : folder / rest;
 }
 
@@ -96,8 +96,10 @@ struct Walk {
 [[nodiscard]] PlacedFile look_for(const fs::path& folder,
                                   const fs::path& file) {
   constexpr int most_links = 40;  // as Linux; links can go round
-  const PlacedFile not_found{.place = FilePlace::not_found,
-                             .location = io::OpenableFile{file}};
+  const auto not_found = [&file] {
+    return PlacedFile{.place = FilePlace::not_found,
+                      .location = io::OpenableFile{file}};
+  };
   fs::path now = file;
   // A loop: each turn follows a link, or is the last.
   for (int links = 0; links <= most_links; ++links) {
@@ -106,20 +108,20 @@ struct Walk {
       return {.place = FilePlace::here, .location = io::OpenableFile{seen.at}};
     }
     if (seen.type != fs::file_type::symlink) {
-      return not_found;  // nothing there, or a folder or a device
+      return not_found();  // nothing there, or a folder or a device
     }
     io::LegacyLocation to = target_of(seen.at);
     if (auto* const network = std::get_if<io::NetworkFile>(&to)) {
-      network->path = below(std::move(network->path), seen.rest);
+      network->path = below(network->path, seen.rest);
       return {.place = FilePlace::elsewhere, .location = std::move(to)};
     }
     auto* const openable = std::get_if<io::OpenableFile>(&to);
     if (openable == nullptr) {
-      return not_found;
+      return not_found();
     }
-    now = below(std::move(openable->path), seen.rest);
+    now = below(openable->path, seen.rest);
   }
-  return not_found;
+  return not_found();
 }
 
 [[nodiscard]] PlacedFile placed(const fs::path& folder,

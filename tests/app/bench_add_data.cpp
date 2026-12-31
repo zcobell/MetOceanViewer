@@ -248,7 +248,9 @@ TEST_CASE("Add data: a session of MetOceanViewer 4 with 10,000 rows",
   constexpr std::size_t rows = 10'000;
   const mov::test::ScratchDir dir;
   // Every row has a fault of its own, and no file is there.
-  const auto of_rows = [](auto value) { return std::vector(rows, value); };
+  const auto of_rows = [](const auto& value) {
+    return std::vector(rows, value);
+  };
   mov::test::ncgen::SessionNc session;
   session.files.clear();
   for (std::size_t row = 0; row < rows; ++row) {

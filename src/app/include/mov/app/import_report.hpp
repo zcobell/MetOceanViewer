@@ -7,8 +7,8 @@
 #include <QStringList>
 #include <cstddef>
 #include <cstdint>
-#include <set>
 #include <utility>
+#include <vector>
 
 namespace mov::app {
 
@@ -52,7 +52,9 @@ class ImportReport {
   QStringList warnings_;
   std::size_t warning_count_ = 0;
   QStringList notes_;
-  std::set<std::pair<std::uint64_t, OfFile>> told_;
+  /// Of which file what was told, sorted. Not a std::set: Microsoft's can
+  /// throw as it moves, which the result of a worker must not.
+  std::vector<std::pair<std::uint64_t, OfFile>> told_;
 };
 
 }  // namespace mov::app

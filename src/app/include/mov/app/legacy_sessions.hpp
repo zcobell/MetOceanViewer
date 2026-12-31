@@ -11,6 +11,7 @@
 #include <expected>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -31,7 +32,9 @@ namespace mov::app {
 class AddFileListModel;
 class RangeField;
 struct AddFile;
+struct ImportedSession;
 struct NewFile;
+struct SessionEntry;
 
 /// A session of MetOceanViewer 4, and what can be told of it at once.
 struct ReadSession {
@@ -107,10 +110,15 @@ class LegacySessions final : public QObject {
     std::uint64_t stage;
   };
 
-  /// The report of the session that names file `key`; null for a file of no
-  /// session. What is told is drawn with redraw_session(key).
-  [[nodiscard]] ImportReport* report_for(std::uint64_t key);
-  void redraw_session(std::uint64_t key);
+  /// A file that a session names, and that session.
+  struct Named {
+    const AddFile& file;
+    const SessionEntry& entry;
+    ImportedSession& session;
+  };
+  /// File `key` with its session; none for a file of no session. A change of
+  /// the list ends the references.
+  [[nodiscard]] std::optional<Named> named(std::uint64_t key);
   void on_looked(const std::vector<LookedFor>& files,
                  const QueuedRead<std::vector<FileInFolder>>& found);
   /// Stops the look when no file waits for it any more.

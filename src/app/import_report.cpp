@@ -7,8 +7,10 @@
 #include <QLocale>
 #include <QString>
 #include <QStringList>
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <utility>
 
 namespace mov::app {
 
@@ -20,11 +22,14 @@ void ImportReport::warn(const QString& line) {
 }
 
 bool ImportReport::warn(std::uint64_t file, OfFile what, const QString& line) {
-  const bool first = told_.emplace(file, what).second;
-  if (first) {
-    warn(line);
+  const std::pair of{file, what};
+  const auto place = std::ranges::lower_bound(told_, of);
+  if (place != told_.end() and *place == of) {
+    return false;
   }
-  return first;
+  told_.insert(place, of);
+  warn(line);
+  return true;
 }
 
 bool ImportReport::note(const QString& line) {
