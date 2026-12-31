@@ -381,8 +381,9 @@ TEST_CASE("A tide too dense for its dashes is a solid line",
     const app::Drawing& drawing = mov::test::must(rig.surface().drawing());
     int seen = 0;
     int inked = 0;
+    const auto& line = drawing.series[0].lines.front();
     for (const auto& [from, to] :
-         drawing.series[0].lines.front() | std::views::pairwise) {
+         std::views::zip(line, line | std::views::drop(1))) {
       // Halfway between two samples, clear of the turns.
       const QPointF at = (drawing.place(drawing.panes[0], from) +
                           drawing.place(drawing.panes[0], to)) /
