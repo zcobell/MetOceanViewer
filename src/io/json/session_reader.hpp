@@ -16,6 +16,7 @@
 #include <iterator>
 #include <map>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -372,6 +373,8 @@ class Reader : public json::Decoder {
   [[nodiscard]] Decoded<ManualPairs> pairs_of(const Value& v,
                                               const LayerPlaces& layers,
                                               std::vector<Warning>& warnings);
+  [[nodiscard]] Decoded<std::set<LayerIndex>> against_tide_of(
+      const Value& v, const LayerPlaces& layers) const;
   [[nodiscard]] Decoded<SessionPairing> pairing_of(
       const Value& v, const LayerPlaces& layers,
       std::vector<Warning>& warnings);

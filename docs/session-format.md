@@ -2,10 +2,10 @@
 
 Normative spec of a `.movs` file: what a user of MetOceanViewer v5 has open, with its data, in one
 file that can be opened later, on another computer or without the network. It is published so that a
-third party can read or write a session without reading our code. **It is a draft until sessions are
-in the application**, with the factor of a column that an import of v4 needs (work packages P14 and
-P16 of [`phase6-design.md`](phase6-design.md)): until then the format can change without a new version,
-and no file of it is kept.
+third party can read or write a session without reading our code. **It is a draft until it has the
+factor of a column** that an import of v4 needs (work package P16 of
+[`phase6-design.md`](phase6-design.md)): until then the format can change without a new version. A
+change may add members, and what was written before it is still read (§10).
 
 The structure of each line is in
 [`docs/schemas/session-v1.schema.json`](schemas/session-v1.schema.json) (JSON Schema draft 2020-12).
@@ -72,7 +72,7 @@ before it unpacks the next.
 |---|---|---|
 | `work` | `layers` | the layers, in the order of the list |
 | | `types` | the station types that were switched on or off: token to `true` or `false`. A token a reader does not know is kept and is no error |
-| | `pairing` | `tolerance_m` (0 or more), and `manual`: the pairs made by hand, at most one for a station |
+| | `pairing` | `tolerance_m` (0 or more), and `manual`: the pairs made by hand, at most one for a station. `against_tide`?: the layers whose water level is compared with the predicted tide and not with a measured one, each once and with the `role` `model`; absent for none |
 | | `compare`? | the compared stations; absent when there are none |
 | a layer | `name` | as the list shows it |
 | | `source` | the name of the file it came from, **without its folder**: `/` and `\` are errors |
@@ -313,6 +313,10 @@ does not know. A **minor** version only adds. Line 1 stays as it is in all versi
   - what refers to a layer that was left out goes with it, and a `measure` that is unknown or
     refers to one is `observed` (`session_measure_replaced`). Places are checked before anything is
     left out, and mean the places in the file.
+
+  Our reader also replaces a range of more than 366 days, of `view` or of `compare`, by the usual one
+  unless the file has an answer over it (`session_range_replaced`): the application would otherwise
+  ask a network for years of data that nobody asked for.
 
   Damage is damage in a newer version too: everything else of §6 holds. A reader SHOULD NOT save
   over a file from which it left something out.

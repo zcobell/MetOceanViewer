@@ -160,9 +160,12 @@ inline constexpr std::array pair_fields{
 inline constexpr Keep pair_keep = object(pair_fields);
 inline constexpr Keep pairs_keep{.element = &pair_keep,
                                  .max_elements = limits::manual_pairs};
+inline constexpr Keep runs_keep{.element = &leaf,
+                                .max_elements = limits::layers};
 inline constexpr std::array pairing_fields{
     Field{.name = "tolerance_m", .keep = &leaf},
-    Field{.name = "manual", .keep = &pairs_keep}};
+    Field{.name = "manual", .keep = &pairs_keep},
+    Field{.name = "against_tide", .keep = &runs_keep}};
 inline constexpr Keep pairing_keep = object(pairing_fields);
 inline constexpr std::array measure_fields{
     Field{.name = "of", .keep = &leaf}, Field{.name = "layer", .keep = &leaf}};

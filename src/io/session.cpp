@@ -293,6 +293,12 @@ class Places {
                      FormatErrc::bad_option, "pair");
     });
   }
+  [[nodiscard]] Checked check_run(LayerIndex layer) const {
+    const auto* const stations = data_of<SessionStations>(layer);
+    return require(
+        stations != nullptr and stations->role == SessionRole::model,
+        FormatErrc::bad_option, "run");
+  }
   [[nodiscard]] Checked check(const SessionMeasure& measure) const {
     return std::visit(
         core::Overloaded{[](SeriesMeasure /*measure*/) { return Checked{}; },
@@ -329,6 +335,11 @@ class Places {
           return places.check(station).and_then([&] {
             return with ? places.check_partner(*with, station) : Checked{};
           });
+        });
+      })
+      .and_then([&] {
+        return each(pairing.against_tide, [&places](LayerIndex layer) {
+          return places.check_run(layer);
         });
       });
 }

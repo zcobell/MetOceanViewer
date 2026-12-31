@@ -55,6 +55,7 @@ mov_add_module(
         search.cpp
         scale_bar.cpp
         series_display.cpp
+        session.cpp
         shift_example.cpp
         settings.cpp
         station_payload.cpp

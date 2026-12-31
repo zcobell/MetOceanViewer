@@ -405,6 +405,11 @@ class Maker {
       s.work.pairing.manual.insert_or_assign(
           place(s), maybe([&] { return io::station_of(station(s)); }));
     }
+    // Any layer: check_session refuses those that are no runs.
+    if (not s.work.layers.empty() and chance()) {
+      s.work.pairing.against_tide = {
+          io::LayerIndex{up_to(s.work.layers.size() - 1)}};
+    }
     s.work.compare = maybe([&] { return compare(s); });
     s.view.range = maybe([this] { return range(); });
     s.view.selected = maybe([&] { return selected(s); });

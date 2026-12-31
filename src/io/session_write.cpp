@@ -399,6 +399,13 @@ void append_pairing(std::string& out, const SessionPairing& pairing,
                  row.close();
                  done(o);
                });
+  if (not pairing.against_tide.empty()) {
+    append_array(m.member("against_tide"), pairing.against_tide,
+                 [&done](std::string& o, LayerIndex run) {
+                   append_count(o, run.value());
+                   done(o);
+                 });
+  }
   m.close();
 }
 

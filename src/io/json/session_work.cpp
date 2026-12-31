@@ -11,6 +11,7 @@
 #include <limits>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -197,6 +198,32 @@ Decoded<ManualPairs> Reader::pairs_of(const Value& v, const LayerPlaces& layers,
       });
 }
 
+// A run that is left out takes its word with it.
+Decoded<std::set<LayerIndex>> Reader::against_tide_of(
+    const Value& v, const LayerPlaces& layers) const {
+  const auto run_of = [&](const Value& n) {
+    return layer_place_of<MarkLine>(n, layers)
+        .and_then([&](LayerInFile l) -> Decoded<LayerInFile> {
+          const StationsDraft* const layer = layers.stations(l);
+          if (layer != nullptr and layer->role != SessionRole::model) {
+            return std::unexpected{fault(ParseErrc::bad_member, n)};
+          }
+          return l;
+        });
+  };
+  return list_of(v, run_of).and_then(
+      [&](std::vector<LayerInFile> runs)
+          -> Decoded<std::set<LayerIndex>> {
+        std::ranges::sort(runs);
+        if (std::ranges::adjacent_find(runs) != runs.end()) {
+          return std::unexpected{fault(ParseErrc::bad_member, v)};
+        }
+        const std::vector<LayerIndex> kept = core::filter_map(
+            runs, [&layers](LayerInFile l) { return layers.kept(l); });
+        return std::set<LayerIndex>{kept.begin(), kept.end()};
+      });
+}
+
 Decoded<SessionPairing> Reader::pairing_of(const Value& v,
                                            const LayerPlaces& layers,
                                            std::vector<Warning>& warnings) {
@@ -219,12 +246,20 @@ Decoded<SessionPairing> Reader::pairing_of(const Value& v,
               return at(v, "manual", [&](const Value& list) {
                 return pairs_of(list, layers, warnings);
               });
+            },
+            [&] {
+              return if_there(v, "against_tide", [&](const Value& list) {
+                return against_tide_of(list, layers);
+              });
             });
       })
       .transform([](auto&& parts) {
-        auto& [tolerance, pairs] = parts;
-        return SessionPairing{.tolerance = tolerance,
-                              .manual = std::move(pairs)};
+        auto& [tolerance, pairs, against_tide] = parts;
+        return SessionPairing{
+            .tolerance = tolerance,
+            .manual = std::move(pairs),
+            .against_tide =
+                std::move(against_tide).value_or(std::set<LayerIndex>{})};
       });
 }
 

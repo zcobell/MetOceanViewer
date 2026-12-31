@@ -57,6 +57,7 @@ mov_add_test(
         test_search_scope.cpp
         test_scale_bar.cpp
         test_series_display.cpp
+        test_session.cpp
         test_shift_example.cpp
         test_settings.cpp
         test_same_place.cpp

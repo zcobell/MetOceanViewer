@@ -244,5 +244,5 @@ TEST_CASE("every enumerator has its own phrase", "[fetch][describe]") {
   check_distinct(io::NcOp::free_string);
   check_distinct(io::WrapperFault::unrepresentable_path);
   check_distinct(io::FormatErrc::over_limit);
-  check_distinct(io::WarningCode::session_datum_dropped);
+  check_distinct(io::WarningCode::session_range_replaced);
 }

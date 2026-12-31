@@ -377,8 +377,11 @@ constexpr std::array warning_codes{
                      "the observations"},
     Row<WarningCode>{WarningCode::session_datum_dropped,
                      "a datum was dropped of a quantity that has none"},
+    Row<WarningCode>{WarningCode::session_range_replaced,
+                     "a long time range without its data was not taken: the "
+                     "usual one is shown"},
 };
-static_assert(in_order(warning_codes, WarningCode::session_datum_dropped));
+static_assert(in_order(warning_codes, WarningCode::session_range_replaced));
 
 // ---- the fetch-only enumerations: exhaustive switches
 // -------------------------

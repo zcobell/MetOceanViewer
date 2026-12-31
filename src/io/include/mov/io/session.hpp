@@ -13,6 +13,7 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <utility>
@@ -236,6 +237,9 @@ using ManualPairs = std::map<LayerStation, std::optional<SessionStation>>;
 struct SessionPairing {
   core::Length tolerance;
   ManualPairs manual{};
+  /// The runs whose water level is compared with the predicted tide, and not
+  /// with a measured one: layers whose role is `model`.
+  std::set<LayerIndex> against_tide{};
   friend bool operator==(const SessionPairing&,
                          const SessionPairing&) = default;
 };

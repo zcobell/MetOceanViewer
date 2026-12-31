@@ -356,6 +356,54 @@ TEST_CASE("the files of version 1.0 are read as they always were",
   CHECK(written(c.session) == mov::test::read_bytes(path));
 }
 
+TEST_CASE("a file from before the runs against the tide is read as it was",
+          "[io][session]") {
+  const auto path = mov::test::fixture("io/session/full_before_tide.jsonl");
+  const auto read = io::read_session(path, {});
+  REQUIRE(read.has_value());
+  CHECK(read->warnings.empty());
+  CHECK(read->value.work.pairing.against_tide.empty());
+  CHECK(read->value == make::full());
+}
+
+TEST_CASE("the runs that are compared with the predicted tide",
+          "[io][session]") {
+  SessionFile session = make::full();
+  session.work.pairing.against_tide = {io::LayerIndex{0}};
+  CHECK_FALSE(io::is_same_work(session.work, make::full().work));
+  const std::string text = written(session);
+  CHECK(text.contains(R"(}],"against_tide":[0]})"));
+  const auto read = parse(text);
+  REQUIRE(read.has_value());
+  CHECK(read->warnings.empty());
+  CHECK(read->value == session);
+
+  SECTION("are not in the file without one") {
+    CHECK_FALSE(written(make::full()).contains("against_tide"));
+  }
+  SECTION("go with their layer") {
+    const auto newer = parse(as_version(
+        with_first(text, R"("role":"model")", R"("role":"forecast")"), "1.1"));
+    REQUIRE(newer.has_value());
+    CHECK(newer->value == without_its_run());
+  }
+  SECTION("are runs of the file, each once") {
+    const auto [list, code] = GENERATE(
+        std::pair{std::string_view{"[1]"}, ParseErrc::bad_member},
+        std::pair{std::string_view{"[2]"}, ParseErrc::out_of_range},
+        std::pair{std::string_view{"[3]"}, ParseErrc::out_of_range},
+        std::pair{std::string_view{"[-1]"}, ParseErrc::out_of_range},
+        std::pair{std::string_view{"[0,0]"}, ParseErrc::bad_member},
+        std::pair{std::string_view{"0"}, ParseErrc::bad_member});
+    CAPTURE(list);
+    const auto damage = damage_of(
+        parse(with(text, R"("against_tide":[0])",
+                   std::format(R"("against_tide":{})", list))));
+    REQUIRE(damage.has_value());
+    CHECK(damage->code == code);
+  }
+}
+
 TEST_CASE("a packed file of version 1.0", "[io][session]") {
   const auto read =
       io::read_session(mov::test::fixture("io/session/full.movs"), {});
@@ -1397,6 +1445,16 @@ TEST_CASE("what no reader gives is not written", "[io][session]") {
       Case{"pair",
            [](SessionFile& s) {
              s.work.pairing.manual[make::place(1, 0)] = make::place(0, 0);
+           },
+           bad_option},
+      Case{"run",
+           [](SessionFile& s) {
+             s.work.pairing.against_tide = {io::LayerIndex{1}};
+           },
+           bad_option},
+      Case{"run",
+           [](SessionFile& s) {
+             s.work.pairing.against_tide = {io::LayerIndex{3}};
            },
            bad_option},
       Case{"members",
