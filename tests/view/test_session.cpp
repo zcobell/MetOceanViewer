@@ -288,8 +288,11 @@ TEST_CASE("only a run is compared with the tide in a file", "[view][session]") {
 TEST_CASE("a comparison without a station is none", "[view][session]") {
   view::SessionState state = state_of(full());
   REQUIRE(state.look.highlighted.has_value());
-  SECTION("none was there") { in(state.work.compare).members = {}; }
-  SECTION("its last one was of a layer that is gone") {
+  const bool layer_goes = GENERATE(false, true);
+  CAPTURE(layer_goes);
+  if (not layer_goes) {
+    in(state.work.compare).members = {};
+  } else {
     auto& members = in(state.work.compare).members;
     const auto of_layer = members.at(4);
     members = {};

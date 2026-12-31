@@ -548,17 +548,16 @@ class Places {
 [[nodiscard]] io::SessionView to_file(
     const SessionLook& look, const Places& places,
     const std::optional<io::SessionCompare>& compare) {
-  using Selected = std::variant<io::StationPick, io::LayerMark>;
+  using Pick = std::variant<io::StationPick, io::LayerMark>;
   const auto selected_of = core::Overloaded{
       [&places](const SavedChoice& station) {
         return to_file(station, places)
-            .transform(
-                [](const io::StationPick& pick) { return Selected{pick}; });
+            .transform([](const io::StationPick& pick) { return Pick{pick}; });
       },
       [&places](const HwmRef& mark) {
         return places.layer(mark.layer)
             .transform([&mark](io::LayerIndex layer) {
-              return Selected{io::LayerMark{.layer = layer, .mark = mark.mark}};
+              return Pick{io::LayerMark{.layer = layer, .mark = mark.mark}};
             });
       }};
   return {
@@ -589,14 +588,14 @@ class Places {
 [[nodiscard]] SessionLook look_from_file(const io::SessionFile& file,
                                          std::span<const LayerId> layers) {
   const io::SessionView& view = file.view;
-  using Selected = std::variant<SavedChoice, HwmRef>;
+  using Pick = std::variant<SavedChoice, HwmRef>;
   const auto selected_of = core::Overloaded{
       [layers](const io::StationPick& pick) {
-        return Selected{from_file(pick, layers)};
+        return Pick{from_file(pick, layers)};
       },
       [layers](const io::LayerMark& mark) {
-        return Selected{HwmRef{.layer = layers[mark.layer.value()],
-                               .mark = static_cast<std::uint32_t>(mark.mark)}};
+        return Pick{HwmRef{.layer = layers[mark.layer.value()],
+                           .mark = static_cast<std::uint32_t>(mark.mark)}};
       }};
   const auto* const resolved =
       file.work.compare

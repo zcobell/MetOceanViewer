@@ -249,7 +249,9 @@ TEST_CASE("a session that is opened is the one that was saved",
   CHECK(saved.answers.size() == 2);
   CHECK(rig.told("Saved ivan.movs"));
 
-  SECTION("after a new one") {
+  const bool after_a_new_one = GENERATE(true, false);
+  CAPTURE(after_a_new_one);
+  if (after_a_new_one) {
     REQUIRE(rig.sessions->start_new());
     CHECK(rig.state->projectLayers()->count() == 0);
     CHECK_FALSE(rig.state->selection()->active());
@@ -260,7 +262,6 @@ TEST_CASE("a session that is opened is the one that was saved",
     CHECK_FALSE(rig.sessions->changed());
     REQUIRE(rig.settle());
   }
-  SECTION("over itself") {}
 
   const std::size_t sent = rig.sent();
   rig.open(first);

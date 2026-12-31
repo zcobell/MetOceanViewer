@@ -297,10 +297,10 @@ QueuedRead<Sessions::Opened> Sessions::read_file(
     return std::unexpected{ReadError{io::Error{session.error()}}};
   }
   on_step("tell");
+  QString lost = session_words::lost(state.warnings);
+  auto prepared = std::make_unique<PreparedSession>(*std::move(session));
   return Opened{
-      .session = std::make_unique<PreparedSession>(*std::move(session)),
-      .stamp = stamp,
-      .lost = session_words::lost(state.warnings)};
+      .session = std::move(prepared), .stamp = stamp, .lost = std::move(lost)};
 }
 
 void Sessions::on_read(std::uint64_t generation, QueuedRead<Opened> read) {
