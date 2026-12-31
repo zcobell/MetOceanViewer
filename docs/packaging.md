@@ -169,8 +169,8 @@ with Mesa on Linux, the runner's session on macOS, and Qt's `opengl32sw.dll`
 on Windows (`QT_OPENGL=software`; the runners have no OpenGL driver).
 It ends with a line `graphics:`, the graphics API that Qt Quick chose with the
 driver's name and version. When a check failed, lines `log:` follow with what Qt
-and MapLibre logged. Where the driver does not compile MapLibre's shaders
-(GLSL ES 3.00), it fails with the words that the main window then shows in the
+and MapLibre logged. Where the driver has no OpenGL 3.0 or does not compile
+MapLibre's shaders (GLSL ES 3.00), it fails with the words that the main window then shows in the
 map's place.
 
 `--self-test=keychain` runs the checks of `--self-test`, then writes a test

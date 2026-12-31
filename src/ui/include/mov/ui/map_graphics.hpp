@@ -11,11 +11,12 @@ class QQuickWindow;
 namespace mov::ui {
 
 /// Why MapLibre cannot draw on this machine, in words for the user; nothing if
-/// it can. MapLibre built for OpenGL writes its shaders in GLSL ES 3.00 and
-/// ends the program with an exception where the driver does not compile that,
-/// so the main window is told before it makes a map (Main.qml's mapProblem).
-/// Needs a QGuiApplication; makes an OpenGL context of its own for the time of
-/// the call. Built for Metal or Vulkan, MapLibre has no such gap to look for.
+/// it can. MapLibre built for OpenGL calls OpenGL 3.0's functions and writes
+/// its shaders in GLSL ES 3.00; where the driver lacks either, it ends the
+/// program, so the main window is told before it makes a map (Main.qml's
+/// mapProblem). Needs a QGuiApplication; makes an OpenGL context of its own for
+/// the time of the call. Built for Metal or Vulkan, MapLibre has no such gap to
+/// look for.
 [[nodiscard]] std::optional<QString> map_graphics_problem();
 
 /// The graphics API, driver and version that `window` is drawn with, for a

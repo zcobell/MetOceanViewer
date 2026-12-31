@@ -15,6 +15,7 @@
 #include <QString>
 #include <QUrl>
 #include <optional>
+#include <utility>
 
 namespace mov::ui {
 
@@ -61,7 +62,10 @@ std::optional<QString> map_graphics_problem() {
         "offer. Installing the graphics card maker's driver may help.");
   }
   QOpenGLFunctions& gl = *context.functions();
-  const bool draws = compiles(gl, probe_shader);
+  // The version too: a driver may compile the shaders and still lack the
+  // functions of OpenGL 3.0 that MapLibre calls without asking.
+  const bool draws = context.format().version() >= std::pair{3, 0} and
+                     compiles(gl, probe_shader);
   const QString renderer = gl_string(gl, GL_RENDERER);
   const QString version = gl_string(gl, GL_VERSION);
   context.doneCurrent();
@@ -69,7 +73,8 @@ std::optional<QString> map_graphics_problem() {
     return std::nullopt;
   }
   return QStringLiteral(
-             "The map needs OpenGL with the shaders of OpenGL ES 3.0, which "
+             "The map needs OpenGL 3.0 with the shaders of OpenGL ES 3.0, "
+             "which "
              "this computer's graphics driver does not offer (%1, OpenGL %2). "
              "Installing the graphics card maker's driver may help.")
       .arg(renderer, version);
