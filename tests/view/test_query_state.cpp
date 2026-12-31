@@ -719,7 +719,6 @@ TEST_CASE(
   using namespace std::chrono_literals;
   using view::DayProblem;
   using view::RangeTooLong;
-  const std::chrono::sys_days today{2026y / 12 / 15};
   const auto problem = [&](std::chrono::sys_days first,
                            std::chrono::sys_days last) {
     return view::imported_range_problem(
