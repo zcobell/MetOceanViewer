@@ -14,6 +14,7 @@
 #include <QList>
 #include <QPointF>
 #include <QQuickItem>
+#include <QQuickWindow>
 #include <QRectF>
 #include <QString>
 #include <QStringList>
@@ -40,6 +41,7 @@
 #include "mov/test/qt_drive.hpp"
 #include "mov/view/compare_slot.hpp"
 #include "mov/view/line_style.hpp"
+#include "window_activation.hpp"
 
 namespace app = mov::app;
 namespace chart = mov::test::chart;
@@ -668,6 +670,25 @@ TEST_CASE("A press focuses the chart quietly", "[ui][chart_view]") {
   rig.view().setFocus(false);
   mov::test::tab(rig.harness());
   REQUIRE(rig.view().hasActiveFocus());
+  CHECK(rig.all("focusRing").size() == 1);
+}
+
+TEST_CASE("The chart's ring is as it was when the user comes back",
+          "[ui][chart_view]") {
+  ChartViewRig rig{whole_gauge()};
+  REQUIRE(rig.harness().show());
+  QQuickWindow& window = rig.harness().window();
+  rig.harness().click(at(rig, 0.5));
+  mov::test::leave_application(window);
+  mov::test::return_to_application(window);
+  CHECK(rig.view().hasActiveFocus());
+  CHECK(rig.all("focusRing").isEmpty());
+
+  rig.view().setFocus(false);
+  mov::test::tab(rig.harness());
+  mov::test::leave_application(window);
+  mov::test::return_to_application(window);
+  CHECK(rig.view().hasActiveFocus());
   CHECK(rig.all("focusRing").size() == 1);
 }
 

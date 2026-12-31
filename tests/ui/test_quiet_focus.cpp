@@ -9,11 +9,13 @@
 #include <QMetaObject>
 #include <QObject>
 #include <QQuickItem>
+#include <QQuickWindow>
 #include <Qt>
 #include <catch2/catch_test_macros.hpp>
 
 #include "control_checklist.hpp"
 #include "mov/test/quick_harness.hpp"
+#include "window_activation.hpp"
 
 using namespace mov::test;
 
@@ -26,6 +28,12 @@ const QByteArray two_buttons_and_an_item = R"(
   Button { objectName: "first"; text: "First" }
   Button { objectName: "second"; y: 40; text: "Second" }
   Item { objectName: "plain"; y: 80; width: 40; height: 40; activeFocusOnTab: true }
+  // A Loader is a focus scope: its item keeps `focus` when the focus goes
+  // elsewhere in the window. The map is in one.
+  Loader {
+    y: 120
+    sourceComponent: Item { objectName: "loaded"; width: 40; height: 40; activeFocusOnTab: true }
+  }
 )";
 
 struct Given {
@@ -101,4 +109,57 @@ TEST_CASE("an item that takes no focus is not remembered",
   CHECK(given.ringed("plain"));
   given.give(nullptr, Qt::OtherFocusReason);
   CHECK(plain.hasActiveFocus());
+}
+
+TEST_CASE("the ring is as it was when the user comes back to the application",
+          "[ui][controls][quiet_focus]") {
+  const Given given;
+  QQuickWindow& window = given.harness.window();
+  for (const char* const name : {"plain", "loaded"}) {
+    INFO(name);
+    QQuickItem& target = given.item(name);
+    given.give(&target, Qt::MouseFocusReason);
+    leave_application(window);
+    CHECK_FALSE(target.hasActiveFocus());
+    return_to_application(window);
+    CHECK(target.hasActiveFocus());
+    CHECK_FALSE(given.ringed(name));
+
+    given.give(&target, Qt::TabFocusReason);
+    leave_application(window);
+    return_to_application(window);
+    CHECK(target.hasActiveFocus());
+    CHECK(given.ringed(name));
+  }
+}
+
+TEST_CASE("a quiet focus is forgotten when the focus moves in the window",
+          "[ui][controls][quiet_focus]") {
+  const Given given;
+  QQuickItem& second = given.item("second");
+  for (const char* const name : {"plain", "loaded"}) {
+    INFO(name);
+    QQuickItem& target = given.item(name);
+    given.give(&target, Qt::MouseFocusReason);
+    second.forceActiveFocus(Qt::TabFocusReason);
+    REQUIRE_FALSE(target.hasActiveFocus());
+    target.forceActiveFocus(Qt::TabFocusReason);
+    CHECK(given.ringed(name));
+  }
+}
+
+TEST_CASE("a focus given while another application is in front is quiet",
+          "[ui][controls][quiet_focus]") {
+  const Given given;
+  QQuickWindow& window = given.harness.window();
+  for (const char* const name : {"plain", "loaded"}) {
+    INFO(name);
+    QQuickItem& target = given.item(name);
+    given.give(&given.item("second"), Qt::OtherFocusReason);
+    leave_application(window);
+    given.give(&target, Qt::OtherFocusReason);
+    return_to_application(window);
+    CHECK(target.hasActiveFocus());
+    CHECK_FALSE(given.ringed(name));
+  }
 }
