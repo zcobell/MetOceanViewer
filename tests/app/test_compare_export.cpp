@@ -16,6 +16,7 @@
 #include <catch2/generators/catch_generators.hpp>
 #include <chrono>
 #include <cstddef>
+#include <functional>
 #include <iterator>
 #include <optional>
 #include <ranges>
@@ -490,7 +491,7 @@ TEST_CASE("a comparison's files read back as its series",
     const core::StationTable& table = read->value.table;
     // The gauge has nothing in the window.
     std::vector<core::TimeSeries> of_stations{expected(0), expected(1)};
-    std::erase_if(of_stations, &core::TimeSeries::empty);
+    std::erase_if(of_stations, std::mem_fn(&core::TimeSeries::empty));
     REQUIRE(table.size() == of_stations.size());
     REQUIRE(table.size() == (range == Range::Whole ? 2 : 1));
     for (std::size_t i = 0; i < table.size(); ++i) {
