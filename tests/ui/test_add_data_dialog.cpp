@@ -144,9 +144,9 @@ TEST_CASE("A file of marks is added from its pane", "[ui][add_data]") {
     CHECK(harness.window().contentItem()->contains(
         item.mapToScene({item.width(), item.height()})));
   }
-  harness.click(*container_item(rig.item("hwmUnit"), 0));
+  click_as_shown(harness, *container_item(rig.item("hwmUnit"), 0));
   CHECK(rig.add().marks()->unitIndex() == 0);
-  harness.click(rig.item("addButton"));
+  click_as_shown(harness, rig.item("addButton"));
   rig.settle();
   CHECK(rig.shell.state().projectLayers()->count() == 2);
   // Nothing is asked any more: Done, and the pane says how it went.
@@ -230,9 +230,9 @@ TEST_CASE("The classes of marks are under More", "[ui][add_data][marks]") {
   CHECK(accessible_description(second) == rig.text("limitProblem1"));
   CHECK_FALSE(rig.item("addButton").isEnabled());
   // What is wrong stays in sight.
-  harness.click(more);
+  click_as_shown(harness, more);
   CHECK(rig.item("hwmClassLimits").isVisible());
-  harness.click(rig.item("resetClasses"));
+  click_as_shown(harness, rig.item("resetClasses"));
   CHECK(rig.item("addButton").isEnabled());
   CHECK_FALSE(rig.item("hwmClassLimits").isVisible());
 }
@@ -243,11 +243,11 @@ TEST_CASE("A file under way is cancelled in its row", "[ui][add_data]") {
   CHECK_FALSE(item_in(rig.item("addFile0"), "cancelButton")->isVisible());
   pool.hold(2);
   REQUIRE(drive_until([&] { return pool.holding() == 2; }, 30s));
-  rig.harness().click(rig.item("addButton"));
+  click_as_shown(rig.harness(), rig.item("addButton"));
   const QQuickItem& cancel = *item_in(rig.item("addFile0"), "cancelButton");
   REQUIRE(cancel.isVisible());
   CHECK(rig.item("progress").isVisible());
-  rig.harness().click(cancel);
+  click_as_shown(rig.harness(), cancel);
   // Back at its options.
   CHECK(rig.item("hwmFields").isVisible());
   CHECK_FALSE(cancel.isVisible());
@@ -342,13 +342,13 @@ TEST_CASE("The files of a run share their answers", "[ui][add_data][run]") {
   DialogRig rig{{levels, currents}};
   QuickHarness& harness = rig.harness();
   // The pane is with the one that was looked into first, whichever that was.
-  harness.click(rig.row(0));
+  click_as_shown(harness, rig.row(0));
   const QQuickItem& share = rig.item("shareBox");
   REQUIRE(share.isVisible());
   CHECK(share.property("checked").toBool());
   rig.run().setStartDate(QStringLiteral("Sep 5, 2004"));
   CHECK(rig.text("shareValues").contains(QStringLiteral("Sep 5, 2004")));
-  harness.click(rig.row(1));
+  click_as_shown(harness, rig.row(1));
   CHECK(rig.item("startDate").property("text").toString() ==
         QStringLiteral("Sep 5, 2004"));
   // An output of currents has no datum.
@@ -437,7 +437,7 @@ TEST_CASE("The shift of an imported run is asked by keys",
   rig.look("crsNote");
   CHECK_FALSE(rig.item("addButton").isEnabled());
   // Nothing is chosen, and the keys choose.
-  QQuickItem& yes = *container_item(list, 0);
+  const QQuickItem& yes = *container_item(list, 0);
   QQuickItem& no = *container_item(list, 1);
   CHECK(accessible_description(no) ==
         QStringLiteral("The run starts on Sep 5, 2004 01:00 UTC."));
@@ -456,14 +456,14 @@ TEST_CASE("The files of a session that are not here",
   SessionRig rig{size};
   QuickHarness& harness = rig.harness();
   CHECK(accessible_description(rig.row(3)) == QStringLiteral("Not found"));
-  harness.click(rig.row(3));
+  click_as_shown(harness, rig.row(3));
   REQUIRE(rig.item("lookInFolder").isVisible());
   CHECK_FALSE(rig.item("openAnyway").isVisible());
   tab_to(harness, rig.item("lookInFolder"));
   harness.press_key(Qt::Key_Space);
   CHECK(rig.shell.counter("folderRequests") == 1);
 
-  harness.click(rig.row(4));
+  click_as_shown(harness, rig.row(4));
   CHECK(rig.text("paneStatus") == QStringLiteral("On another computer"));
   CHECK(rig.item("lookInFolder").isVisible());
   REQUIRE(rig.item("openAnyway").isVisible());
@@ -473,7 +473,7 @@ TEST_CASE("The files of a session that are not here",
       open.mapToScene({open.width(), open.height()})));
 
   // The session's own row says what is lost, and offers nothing.
-  harness.click(rig.row(0));
+  click_as_shown(harness, rig.row(0));
   CHECK(rig.text("paneKind") == QStringLiteral("MetOceanViewer 4 session"));
   CHECK(rig.text("message").contains(QStringLiteral("“blue-ish”")));
   CHECK_FALSE(rig.item("lookInFolder").isVisible());
@@ -497,7 +497,7 @@ TEST_CASE("Pictures of a session of MetOceanViewer 4",
     for (const auto& [row, what] :
          {std::pair{0, "session"}, std::pair{2, "shift"},
           std::pair{3, "missing"}, std::pair{4, "elsewhere"}}) {
-      rig.harness().click(rig.row(row));
+      click_as_shown(rig.harness(), rig.row(row));
       const std::string name =
           std::string{"import-"} + what + "-" +
           (size == ShellWindow::narrowest ? "small-" : "") + word + ".png";
@@ -512,7 +512,7 @@ TEST_CASE("Pictures of the Add data dialog on a run",
   // As it should be; a wrong grid, whose run may be in feet; a doubt.
   const std::string state = GENERATE("", "wrong-", "doubt-");
   DialogRig rig{{levels, currents, gauges}, size};
-  rig.harness().click(rig.row(0));
+  click_as_shown(rig.harness(), rig.row(0));
   write_bytes(rig.dir / "east.txt", latitude_first);
   rig.run().chooseStationFile(state == "doubt-" ? url_of(rig.dir / "east.txt")
                                                 : fixture_url(stations));

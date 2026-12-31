@@ -2972,7 +2972,8 @@ As built (G4b; the composite group):
   caption as the row's description. Focus and arrow keys work as in a `ChoiceBar` (`ChoiceOrder` has
   the one rule of which button is next). The base is not `ChoiceBar`'s, because a `T.TabBar` centers
   members of unequal height on one line. The list shows `currentIndex` and never sets it; its owner
-  takes `activated`. A disabled current row leaves the list without a tab stop, so the owner makes
+  takes `activated`. With `currentIndex` -1 nothing is chosen yet: Tab reaches the first enabled row,
+  which stays unchecked until the user chooses. A disabled current row leaves the list without a tab stop, so the owner makes
   another row current (`ExportDialog.chosenRow`).
 - **API.**
 

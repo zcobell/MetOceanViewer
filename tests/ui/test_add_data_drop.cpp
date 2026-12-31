@@ -176,7 +176,7 @@ TEST_CASE("A dropped folder is refused with a message", "[ui][add_data]") {
            rig.state().addData()->files()->rowCount({}) == 0;
   };
   SECTION("Done") {
-    harness.click(*item_named(harness, "doneButton"));
+    click_as_shown(harness, *item_named(harness, "doneButton"));
     CHECK(closed_at_once());
   }
   SECTION("Escape") {
@@ -259,12 +259,12 @@ TEST_CASE("A project's Data row shows, hides, zooms to and removes it",
     return found;
   };
   mov::test::check_eye_says_it(*child("eye"), true);
-  harness.click(*child("eye"));
+  click_as_shown(harness, *child("eye"));
   CHECK_FALSE(projects.layers()[0].shown);
   mov::test::check_eye_says_it(*child("eye"), false);
   CHECK(harness.accessibility_tree().contains(
       QStringLiteral("Button \"Show msl_small.imeds\" focused\n")));
-  harness.click(*child("eye"));
+  click_as_shown(harness, *child("eye"));
   CHECK(projects.layers()[0].shown);
   // The drop zone is a line now.
   CHECK(mov::test::drive_until(
@@ -274,12 +274,12 @@ TEST_CASE("A project's Data row shows, hides, zooms to and removes it",
   auto* const menu = row->findChild<QObject*>("projectMenu");
   REQUIRE(menu != nullptr);
   const auto choose = [&](const char* name) {
-    harness.click(*child("menuButton"));
+    click_as_shown(harness, *child("menuButton"));
     REQUIRE(mov::test::wait_until_opened(*menu));
     auto* const chosen =
         menu->findChild<QQuickItem*>(QString::fromLatin1(name));
     REQUIRE(chosen != nullptr);
-    harness.click(*chosen);
+    click_as_shown(harness, *chosen);
   };
   int zooms = 0;
   QObject::connect(&projects, &mov::app::ProjectLayerListModel::zoomRequested,

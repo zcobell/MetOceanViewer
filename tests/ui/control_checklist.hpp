@@ -21,6 +21,7 @@
 #include <QObject>
 #include <QPointF>
 #include <QQuickItem>
+#include <QQuickWindow>
 #include <QRectF>
 #include <QString>
 #include <QVariant>
@@ -497,6 +498,27 @@ inline bool is_open(const QObject& popup) {
   using namespace std::chrono_literals;
   return drive_until(
       [&popup] { return not popup.property("visible").toBool(); }, 5s);
+}
+
+/// A click on `item` where the window shows it. A Row or a layout places its
+/// items when the next frame is made, not when one of them is shown, hidden or
+/// renamed: until then another button can be where `item` will be.
+inline void click_as_shown(QuickHarness& harness, const QQuickItem& item) {
+  using namespace std::chrono_literals;
+  QQuickWindow& window = harness.window();
+  int frames = 0;
+  const auto counting = QObject::connect(
+      &window, &QQuickWindow::afterAnimating, &window, [&frames] { ++frames; });
+  // afterAnimating comes before the layout, so the second one is after it.
+  const bool shown = drive_until(
+      [&] {
+        window.update();
+        return frames > 1;
+      },
+      5s);
+  QObject::disconnect(counting);
+  REQUIRE(shown);
+  harness.click(item);
 }
 
 /// Opens `popup` (its open()) and waits until it is open.

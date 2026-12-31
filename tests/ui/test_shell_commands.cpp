@@ -364,7 +364,7 @@ TEST_CASE("The brand menu holds the commands and runs them", "[ui][shell]") {
           "    MenuItem \"Save session as…\" disabled\n"
           "    Separator \"\"\n"
           "    MenuItem \"Add data…\"\n"
-          "    MenuItem \"Import MetOceanViewer 4 session…\" disabled\n"
+          "    MenuItem \"Import MetOceanViewer 4 session…\"\n"
           "    MenuItem \"Compare stations\" disabled\n"
           "    MenuItem \"Refresh\" disabled\n"
           "    MenuItem \"Export…\" disabled\n"
@@ -390,7 +390,9 @@ TEST_CASE("The brand menu holds the commands and runs them", "[ui][shell]") {
   SECTION(
       "Settings opens its dialog, which gives the focus back to the "
       "menu button") {
-    // Down reaches the first enabled row, Add data; then Settings.
+    // Down reaches the first enabled row, Add data; then the import and
+    // Settings.
+    harness.press_key(Qt::Key_Down);
     harness.press_key(Qt::Key_Down);
     harness.press_key(Qt::Key_Down);
     harness.press_key(Qt::Key_Return);
@@ -403,9 +405,9 @@ TEST_CASE("The brand menu holds the commands and runs them", "[ui][shell]") {
   }
 
   SECTION("Quit asks to quit") {
-    // Add data, Settings, the three Help rows, Check for updates, About,
-    // Quit: Down skips the disabled rows.
-    for (int row = 0; row < 8; ++row) {
+    // Add data, the import, Settings, the three Help rows, Check for updates,
+    // About, Quit: Down skips the disabled rows.
+    for (int row = 0; row < 9; ++row) {
       harness.press_key(Qt::Key_Down);
     }
     harness.press_key(Qt::Key_Return);
