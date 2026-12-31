@@ -45,6 +45,7 @@
 #include "mov/app/settings_writer.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/core/station.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/io/station_catalog.hpp"
 #include "mov/providers/catalog.hpp"
 #include "mov/providers/data_providers.hpp"
@@ -307,13 +308,17 @@ TEST_CASE("StationMapStyle stacks the layers in view's draw order",
         .last()
         .toString();
   };
-  REQUIRE(mov::test::drive_until(
-      [&] {
-        return std::ranges::none_of(
-            letter_images() | std::views::values,
-            [](const QString& source) { return source.isEmpty(); });
-      },
-      std::chrono::seconds{10}));
+  const auto missing = [&letter_images] {
+    return mov::core::to_vector(letter_images() |
+                                std::views::filter([](const auto& image) {
+                                  return image.second.isEmpty();
+                                }) |
+                                std::views::keys);
+  };
+  const bool all_drawn = mov::test::drive_until(
+      [&missing] { return missing().empty(); }, std::chrono::seconds{10});
+  CAPTURE(missing());
+  REQUIRE(all_drawn);
   const Sources drawn = letter_images();
   CHECK(shown_theme() == "-light");
   mov::test::set_token_input(harness, "dark", true);

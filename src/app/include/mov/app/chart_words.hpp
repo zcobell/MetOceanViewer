@@ -81,7 +81,8 @@ enum class Year : bool { left_out, named };
 [[nodiscard]] Year year_for(core::TimeRange range,
                             const view::ZoneOffsets& zone);
 
-/// The zone's names in the window, each once: "CST", "CST/CDT".
+/// The zone's names in the window, each once: "CST", "CST/CDT", and
+/// "UTC−03/−04" where it has offsets alone.
 [[nodiscard]] QString zone_names(core::TimeRange window,
                                  const view::ZoneOffsets& zone);
 

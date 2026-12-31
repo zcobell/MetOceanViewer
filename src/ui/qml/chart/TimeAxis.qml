@@ -23,8 +23,8 @@ Item {
     required property bool labelsNow
     required property bool flagsCursor
 
-    // What the zone's name asks of the gutter. The names on both sides of a
-    // clock change may be cut off ("UTC−05:00/UTC−04:00"). A single name never
+    // What the zone's name asks of the gutter. More than two names, of clocks
+    // that changed often in the window, may be cut off. A single name never
     // is: it would read as another zone's.
     readonly property real zoneWidth: zone.text.includes("/") ? Math.min(zone.implicitWidth, Tokens.chartZoneMaxWidth) : zone.implicitWidth
     // The labels' bottom, 1 px clear of what stands under the axis.

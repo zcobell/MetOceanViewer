@@ -258,13 +258,16 @@ jobs:
         run: df -h
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
+        # The upload follows links. The macOS image's folder has one to
+        # /Applications, so no pattern here may search every depth ("**").
+        timeout-minutes: 5
         with:
           retention-days: ${{ env.MOV_ARTIFACT_DAYS }}
           name: logs-linux
           path: |
             build/package-linux/Testing/Temporary/*.log
             build/package-linux/vcpkg-manifest-install.log
-            build/package-linux/packages/_CPack_Packages/**/*.log
+            build/package-linux/packages/_CPack_Packages/*/*/*.log
           if-no-files-found: ignore
 
   macos:
@@ -465,13 +468,14 @@ jobs:
         run: df -h
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
+        timeout-minutes: 5
         with:
           retention-days: ${{ env.MOV_ARTIFACT_DAYS }}
           name: logs-macos
           path: |
             build/package-macos/Testing/Temporary/*.log
             build/package-macos/vcpkg-manifest-install.log
-            build/package-macos/packages/_CPack_Packages/**/*.log
+            build/package-macos/packages/_CPack_Packages/*/*/*.log
             ${{ runner.temp }}/vcpkg/buildtrees/*/*.log
           if-no-files-found: ignore
 
@@ -634,6 +638,9 @@ jobs:
           timestamp-digest: SHA256
 
       - name: Smoke test
+        env:
+          # A self-test that crashes prints its stack, with the names from here.
+          _NT_SYMBOL_PATH: ${{ github.workspace }}\build\package-windows
         run: packaging/smoke-test.sh build/package-windows/packages/*.exe
 
       # Every installed .exe and .dll, and the installer itself, must carry a
@@ -701,13 +708,14 @@ jobs:
         run: df -h
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
+        timeout-minutes: 5
         with:
           retention-days: ${{ env.MOV_ARTIFACT_DAYS }}
           name: logs-windows
           path: |
             build/package-windows/Testing/Temporary/*.log
             build/package-windows/vcpkg-manifest-install.log
-            build/package-windows/packages/_CPack_Packages/**/*.log
+            build/package-windows/packages/_CPack_Packages/*/*/*.log
             ${{ runner.temp }}/vcpkg/buildtrees/*/*.log
           if-no-files-found: ignore
 

@@ -21,6 +21,7 @@ mov_add_test(
         test_map_graphics.cpp
         test_fonts.cpp
         test_mapbox_probe.cpp
+        test_offscreen_surfaces.cpp
         ${PROJECT_SOURCE_DIR}/tests/providers/local_http_server.cpp
     LIBRARIES mov::ui mov::core Qt6::Location Qt6::Network
 )

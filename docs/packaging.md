@@ -173,6 +173,11 @@ and MapLibre logged. Where the driver has no OpenGL 3.0 or does not compile
 MapLibre's shaders (GLSL ES 3.00), it fails with the words that the main window then shows in the
 map's place.
 
+On Windows a self-test that crashes prints lines `crash:` with its stack to
+standard error, each call as its module and the offset in it. With
+`_NT_SYMBOL_PATH` naming the directory of the `.pdb` files, as the workflow sets
+it, the function, file and line are there too.
+
 `--self-test=keychain` runs the checks of `--self-test`, then writes a test
 key to the platform keychain under the service
 `io.github.zcobell.metoceanviewer.tests` (never the application's entries),

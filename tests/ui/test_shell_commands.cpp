@@ -8,7 +8,6 @@
 // keyboard shortcuts list built from them.
 
 #include <QGuiApplication>
-#include <QKeySequence>
 #include <QMetaObject>
 #include <QObject>
 #include <QQmlListReference>
@@ -73,12 +72,12 @@ TEST_CASE("Each command has its keys, and only the built ones are enabled",
     bool enabled;
   };
   const std::map<QString, QObject*> commands = commands_of(actions_of(rig));
-  // The platform's own.
-  const std::string of_platform = QKeySequence{QKeySequence::Refresh}
-                                      .toString(QKeySequence::PortableText)
-                                      .toStdString();
-  REQUIRE_FALSE(of_platform.empty());
-  const char* const refresh_keys = of_platform.c_str();
+  // Written out: without a display Qt has the keys of Windows on macOS too.
+#ifdef Q_OS_MACOS
+  constexpr const char* refresh_keys = "Ctrl+R";  // Command and R
+#else
+  constexpr const char* refresh_keys = "F5";
+#endif
   const auto cases = {
       Case{.name = "newSession", .keys = "Ctrl+N", .enabled = false},
       Case{.name = "openSession", .keys = "Ctrl+O", .enabled = false},
@@ -572,6 +571,11 @@ TEST_CASE("The help button's menu holds Help's three commands", "[ui][shell]") {
     const auto keys_of = [&rig](const char* name) {
       return command(rig, name)->property("keysText").toString();
     };
+#ifdef Q_OS_MACOS
+    const auto details_keys = QStringLiteral("⌘ Enter");
+#else
+    const auto details_keys = QStringLiteral("Ctrl+Enter");
+#endif
     INFO(shortcut_list(harness).join(u'|').toStdString());
     CHECK(shortcut_list(harness) ==
           QStringList{QStringLiteral("Add data…"),
@@ -614,7 +618,7 @@ TEST_CASE("The help button's menu holds Help's three commands", "[ui][shell]") {
                       QStringLiteral("Highlight it"),
                       QStringLiteral("Enter"),
                       QStringLiteral("Open its details"),
-                      QStringLiteral("Ctrl+Enter"),
+                      details_keys,
                       QStringLiteral("Remove it"),
                       QStringLiteral("Delete, Backspace"),
                       QStringLiteral("On the chart's table"),
