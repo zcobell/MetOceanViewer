@@ -40,6 +40,9 @@ enum class SeriesRole : std::uint8_t {
   residual,
   /// A series of a model run, whatever it is of: it was not measured.
   model,
+  /// A run's series less what was observed, for the comparison of stations.
+  /// Never one of a DisplayedSeries.
+  model_minus_observed,
   /// Any other series (a met product, a USGS series, an NDBC column).
   other,
 };
@@ -50,6 +53,7 @@ enum class SeriesRole : std::uint8_t {
   switch (role) {
     case SeriesRole::observed:
     case SeriesRole::residual:
+    case SeriesRole::model_minus_observed:
     case SeriesRole::other:
       return true;
     case SeriesRole::predicted:
@@ -57,6 +61,13 @@ enum class SeriesRole : std::uint8_t {
       return false;
   }
   std::unreachable();  // the switch is total
+}
+
+/// Whether a series of `role` is a difference of two: its largest value is no
+/// peak, and can be below 0.
+[[nodiscard]] constexpr bool is_difference(SeriesRole role) noexcept {
+  return role == SeriesRole::residual or
+         role == SeriesRole::model_minus_observed;
 }
 
 /// The pattern of a series of `role` whose layer is drawn in `style`: a
@@ -90,6 +101,7 @@ inline constexpr std::uint8_t series_color_count = 7;
     case SeriesRole::predicted:
       return {1};
     case SeriesRole::residual:
+    case SeriesRole::model_minus_observed:
       return {2};
     case SeriesRole::model:
     case SeriesRole::other:
@@ -244,7 +256,7 @@ class ShownSeries {
   bool hidden_at_first_ = false;
 };
 
-/// The value a series is told by, and when: its highest, or of a residual the
+/// The value a series is told by, and when: its highest, or of a difference the
 /// one of largest magnitude, with its sign; the first where several are equal.
 /// `within` a range, or of all of them for nullopt. nullopt without a value
 /// there, and for a direction (core::is_direction). O(log n): from plot()'s

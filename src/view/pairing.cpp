@@ -661,6 +661,12 @@ std::vector<RunBeside> runs_beside(const PairingInputs& inputs,
       });
 }
 
+BesideInRun run_beside(const PairingInputs& /*inputs*/, LayerId /*run*/,
+                       const StationRef& /*observed*/,
+                       const core::QuantityId& /*quantity*/) {
+  return Undecided{};
+}
+
 const RunStation& drawn_station(
     const RunBeside& run,
     const std::optional<ProjectStationRef>& selected) noexcept {

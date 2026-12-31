@@ -1587,3 +1587,52 @@ TEST_CASE("a gauge has the runs' stations that have it, and no other",
   }
   CHECK(pairs > 100);
 }
+
+TEST_CASE("one run beside a gauge, whether it is shown or hidden",
+          "[view][pairing][run_beside]") {
+  view::PairingInputs inputs{
+      .layers = {t::run(1, {here(), t::north_of(here(), 30)}),
+                 t::run(3, {t::north_of(here(), 9000)}),
+                 t::observations(2, {here()})},
+      .gauges = t::installed({})};
+  const StationRef gauge = t::station(2);
+  const auto beside = [&](std::uint32_t run) {
+    return view::run_beside(inputs, LayerId{run}, gauge, water_level);
+  };
+  const view::BesideInRun near = beside(1);
+  REQUIRE(std::holds_alternative<view::RunBeside>(near));
+  CHECK(std::get<view::RunBeside>(near) ==
+        view::runs_beside(inputs, gauge, water_level).front());
+  inputs.layers[0].shown = false;
+  CHECK(view::runs_beside(inputs, gauge, water_level).empty());
+  CHECK(beside(1) == near);
+
+  CHECK(beside(3) == view::BesideInRun{view::NoneNear{}});
+  // Neither a run nor there.
+  CHECK(beside(2) == view::BesideInRun{view::NoneNear{}});
+  CHECK(beside(9) == view::BesideInRun{view::NoneNear{}});
+  CHECK(
+      view::run_beside(inputs, LayerId{1}, gauge, core::Quantity::wind_speed) ==
+      view::BesideInRun{view::NoneNear{}});
+  // Not of a run's own station.
+  CHECK(view::run_beside(inputs, LayerId{1}, t::station(3), water_level) ==
+        view::BesideInRun{view::NoneNear{}});
+}
+
+TEST_CASE("a run beside a gauge is undecided while a catalog is to come",
+          "[view][pairing][run_beside]") {
+  view::PairingInputs inputs{
+      .layers = {t::run(1, {here()})},
+      .gauges = t::installed({.usgs = {{.id = "USGS-02378501",
+                                        .place = t::north_of(here(), 40),
+                                        .says = t::gage_height}}})};
+  const StationRef gauge = t::usgs("USGS-02378501");
+  const auto beside = [&] {
+    return view::run_beside(inputs, LayerId{1}, gauge, water_level);
+  };
+  CHECK(std::holds_alternative<view::RunBeside>(beside()));
+  t::network<Coops>(inputs.gauges) = view::Pending{};
+  CHECK(beside() == view::BesideInRun{view::Undecided{}});
+  inputs.layers.front().shown = false;
+  CHECK(beside() == view::BesideInRun{view::Undecided{}});
+}

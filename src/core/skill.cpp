@@ -20,6 +20,8 @@
 #include <variant>
 #include <vector>
 
+#include "core_access.hpp"
+#include "difference_label.hpp"
 #include "mov/core/datum.hpp"
 #include "mov/core/detail/numeric.hpp"
 #include "mov/core/filter_map.hpp"
@@ -264,8 +266,28 @@ bool peak_is_lowest(const QuantityId& quantity) {
 
 std::expected<TimeSeries, MatchError> misfit(const ObsVsModel& pair,
                                              const TimeRange& asked) {
-  return matched(pair, asked).transform([&](const Matched&) {
-    return slice(pair.observed(), asked);
+  return matched(pair, asked).transform([&](const Matched& m) {
+    const Track observed = track_of(pair.observed(), asked);
+    const std::span<const MatchedValue> values = m.values();
+    std::vector<Sample> samples = to_vector(
+        positions(observed) | std::views::transform([&](std::size_t i) {
+          const Time t = observed.times[i];
+          const auto at =
+              std::ranges::lower_bound(values, t, {}, &MatchedValue::time);
+          if (at != values.end() and at->time == t) {
+            return finite_or_missing(at->modeled - at->observed);
+          }
+          return observed.samples[i].is_dry() ? Sample{Dry{}}
+                                              : Sample{Missing{}};
+        }));
+    return TimeSeries{detail::CoreAccess::key(),
+                      TimeAxis{observed.times.begin(), observed.times.end()},
+                      std::move(samples),
+                      SeriesMeta::make({.quantity = Quantity::difference,
+                                        .label = difference_label(
+                                            pair.modeled().meta().label(),
+                                            pair.observed().meta().label()),
+                                        .unit = pair.unit()})};
   });
 }
 

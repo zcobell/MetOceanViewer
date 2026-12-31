@@ -374,6 +374,15 @@ struct RunBeside {
     const PairingInputs& inputs, const StationRef& observed,
     const core::QuantityId& quantity);
 
+/// What runs_beside has of the run `run`, whether it is shown or hidden.
+/// NoneNear where none of its stations has `observed` as its partner for
+/// `quantity`, or there is no such run; Undecided while one of them can still
+/// turn out to.
+using BesideInRun = std::variant<RunBeside, NoneNear, Undecided>;
+[[nodiscard]] BesideInRun run_beside(const PairingInputs& inputs, LayerId run,
+                                     const StationRef& observed,
+                                     const core::QuantityId& quantity);
+
 /// The station that is drawn for a run: `selected` when it is among them, else
 /// the first.
 [[nodiscard]] const RunStation& drawn_station(

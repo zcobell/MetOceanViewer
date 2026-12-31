@@ -250,7 +250,7 @@ std::optional<core::Extreme> peak_of(
       .transform([&](Extrema extrema) {
         const core::Extreme low = at(extrema.min);
         const core::Extreme high = at(extrema.max);
-        return shown.role() == SeriesRole::residual and
+        return is_difference(shown.role()) and
                        std::abs(low.value) > std::abs(high.value)
                    ? low
                    : high;
@@ -324,6 +324,8 @@ std::string series_label(const ShownSeries& shown) {
       return "Predicted";
     case SeriesRole::residual:
       return "Residual";
+    case SeriesRole::model_minus_observed:
+      return "Model \xE2\x88\x92 observed";
     case SeriesRole::model:
     case SeriesRole::other:
       break;

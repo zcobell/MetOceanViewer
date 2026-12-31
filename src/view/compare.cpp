@@ -7,10 +7,17 @@
 #include <expected>
 #include <initializer_list>
 #include <memory>
+#include <optional>
+#include <ranges>
+#include <span>
 #include <variant>
+#include <vector>
 
 #include "mov/core/meta.hpp"
 #include "mov/core/quantity.hpp"
+#include "mov/core/to_vector.hpp"
+#include "mov/view/layer_id.hpp"
+#include "mov/view/pairing.hpp"
 #include "mov/view/series_display.hpp"
 
 namespace mov::view {
@@ -65,7 +72,8 @@ SitsOut no_residual(const DisplayedSeries& display) {
 }  // namespace
 
 std::expected<std::shared_ptr<const ShownSeries>, SitsOut> member_series(
-    Measure measure, const std::shared_ptr<const DisplayedSeries>& display) {
+    SeriesMeasure measure,
+    const std::shared_ptr<const DisplayedSeries>& display) {
   const auto series_or = [&display](const ShownSeries* found, SitsOut why)
       -> std::expected<std::shared_ptr<const ShownSeries>, SitsOut> {
     if (found == nullptr) {
@@ -74,7 +82,7 @@ std::expected<std::shared_ptr<const ShownSeries>, SitsOut> member_series(
     return std::shared_ptr<const ShownSeries>{display, found};
   };
   switch (measure) {
-    case Measure::observed: {
+    case SeriesMeasure::observed: {
       const ShownSeries* const run = of_run(*display);
       return series_or(run != nullptr
                            ? run
@@ -83,19 +91,59 @@ std::expected<std::shared_ptr<const ShownSeries>, SitsOut> member_series(
                                       *display),
                        NoObservations{});
     }
-    case Measure::predicted:
+    case SeriesMeasure::predicted:
       return series_or(first_of(SeriesRole::predicted, *display),
                        NoPredictions{});
-    case Measure::residual:
+    case SeriesMeasure::residual:
       break;
   }
   return series_or(first_of(SeriesRole::residual, *display),
                    no_residual(*display));
 }
 
-bool is_stand_in(Measure measure, const ShownSeries& series) {
-  return measure == Measure::observed and
+bool is_stand_in(const Measure& measure, const ShownSeries& series) {
+  return measure == Measure{SeriesMeasure::observed} and
          series.role() == SeriesRole::predicted;
+}
+
+// ---- The runs' measures
+// ------------------------------------------------------
+
+std::optional<LayerId> run_of(const Measure& /*measure*/) noexcept {
+  return std::nullopt;
+}
+
+bool is_difference(const Measure& measure) noexcept {
+  const auto* const own = std::get_if<SeriesMeasure>(&measure);
+  return own != nullptr and is_difference(*own);
+}
+
+std::vector<Measure> measures(std::span<const LayerId> /*runs*/) {
+  return core::to_vector(
+      series_measures |
+      std::views::transform([](SeriesMeasure own) { return Measure{own}; }));
+}
+
+std::optional<core::QuantityId> compared_quantity(
+    const std::shared_ptr<const DisplayedSeries>& /*display*/) {
+  return std::nullopt;
+}
+
+RunAnswer run_lines(const std::shared_ptr<const DisplayedSeries>& /*member*/,
+                    const std::shared_ptr<const DisplayedSeries>& /*run*/,
+                    const ComparedWith& /*against*/,
+                    const core::QuantityId& /*quantity*/) {
+  return std::unexpected{SitsOut{NoStationOfRun{}}};
+}
+
+RunAnswer own_run_lines(
+    const std::shared_ptr<const DisplayedSeries>& /*member*/) {
+  return std::unexpected{SitsOut{NoStationOfRun{}}};
+}
+
+std::expected<std::shared_ptr<const ShownSeries>, SitsOut> run_series(
+    const Measure& /*measure*/, const RunLines& /*lines*/) {
+  return std::unexpected{SitsOut{NoStationOfRun{}}};
 }
 
 }  // namespace mov::view

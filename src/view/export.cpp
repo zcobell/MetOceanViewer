@@ -352,7 +352,7 @@ Selection select(const DetailsSnapshot& chart, const Wanted& wanted) {
 /// The member's series that go into the file, or why it gives none. `computed`
 /// as without_computed has it.
 std::expected<std::vector<SharedSeries>, SkipReason> series_of(
-    const ReadyMember& member, Measure measure, const Wanted& wanted,
+    const ReadyMember& member, const Measure& measure, const Wanted& wanted,
     std::vector<std::string>& computed) {
   const std::vector<SharedSeries> all =
       core::to_vector(member.display->series |
@@ -363,7 +363,8 @@ std::expected<std::vector<SharedSeries>, SkipReason> series_of(
   if (wanted.series == SeriesChoice::all) {
     series = all;
   } else {
-    auto drawn = member_series(measure, member.display);
+    auto drawn =
+        member_series(std::get<SeriesMeasure>(measure), member.display);
     if (not drawn) {
       return std::unexpected{SkipReason{drawn.error()}};
     }
@@ -382,8 +383,8 @@ std::expected<std::vector<SharedSeries>, SkipReason> series_of(
 }
 
 /// Whether all of `series` are predictions in place of observations.
-bool stands_in(Measure measure, std::span<const SharedSeries> series) {
-  return std::ranges::all_of(series, [measure](const SharedSeries& s) {
+bool stands_in(const Measure& measure, std::span<const SharedSeries> series) {
+  return std::ranges::all_of(series, [&measure](const SharedSeries& s) {
     return is_stand_in(measure, *s);
   });
 }
@@ -1031,6 +1032,8 @@ std::string_view role_in_name(SeriesRole role) {
       return "-predicted";
     case SeriesRole::residual:
       return "-residual";
+    case SeriesRole::model_minus_observed:
+      return "-model-minus-observed";
     case SeriesRole::observed:
     case SeriesRole::model:
     case SeriesRole::other:

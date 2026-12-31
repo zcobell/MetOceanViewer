@@ -239,7 +239,7 @@ using CoopsRef = view::CatalogRef<core::provider::Coops>;
 /// The members in slots A, B, ... (at most six).
 [[nodiscard]] inline view::CompareSnapshot compare_chart(
     std::vector<view::CompareMember> members,
-    view::Measure measure = view::Measure::observed) {
+    view::Measure measure = view::SeriesMeasure::observed) {
   view::CompareSnapshot chart{
       .measure = measure,
       .members = {},
