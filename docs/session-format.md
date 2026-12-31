@@ -2,10 +2,9 @@
 
 Normative spec of a `.movs` file: what a user of MetOceanViewer v5 has open, with its data, in one
 file that can be opened later, on another computer or without the network. It is published so that a
-third party can read or write a session without reading our code. **It is a draft until it has the
-factor of a column** that an import of v4 needs (work package P16 of
-[`phase6-design.md`](phase6-design.md)): until then the format can change without a new version. A
-change may add members, and what was written before it is still read (§10).
+third party can read or write a session without reading our code. **It is a draft:** until it is
+declared final the format can change without a new version. A change may add members, and what was
+written before it is still read (§10).
 
 The structure of each line is in
 [`docs/schemas/session-v1.schema.json`](schemas/session-v1.schema.json) (JSON Schema draft 2020-12).

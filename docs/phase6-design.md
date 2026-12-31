@@ -1281,7 +1281,7 @@ told "the lines are in the wrong order", not "damaged".
 - **Every way in meets in one place:** these two, a drop and the file chooser all end in the switch
   on the route in `AddData::on_detected`, once the file's kind is known. P1 lists both kinds of
   session there as arriving in a later version (`AddRoute::later`). P14 has given the row of `.movs` a
-  route of its own (§6.8), and P16 does so for `.mvs`.
+  route of its own (§6.8).
 - A second start with a file opens a second window with its own session.
 
 ### 6.7 Tests
@@ -1477,7 +1477,6 @@ one leads.
   `StationLayer` should offer the only way: a station's adjusted series, the adjusted meta, and
   `column_of` an adjusted quantity. A layer's role is no part of a display's identity, so pairing
   listens to `settingsChanged` itself.
-- A scale that is imported (P16) has to be told in the row and the legend, "× 1.05" (§7).
 - **For P16:** a column's settings get a bare factor, `scale`, in `core::ColumnSettings` and in the
   session format: finite, not 0, applied between `stated` and `shift`, and refused for a direction.
   There is none until then. An earlier draft of the format had a factor with an offset, which `shift`
