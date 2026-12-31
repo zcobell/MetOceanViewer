@@ -404,10 +404,16 @@ TEST_CASE("A run beside its gauge keeps the card's width", "[ui][details]") {
     REQUIRE_FALSE(harness.window().grabWindow().isNull());
     return panel.implicitHeight();
   };
-  REQUIRE(mov::test::item_named(harness, "detailsFetchAge")
-              ->property("lineCount")
-              .toInt() > 1);
-  const double before = height();
+  // A frame lays it out.
+  double before = 0.0;
+  REQUIRE(mov::test::drive_until(
+      [&] {
+        before = height();
+        return mov::test::item_named(harness, "detailsFetchAge")
+                   ->property("lineCount")
+                   .toInt() > 1;
+      },
+      5s));
   hangs = true;
   rig.details.refresh();
   CHECK(shown(harness, "detailsCancelRefreshButton"));
