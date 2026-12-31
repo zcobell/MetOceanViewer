@@ -1342,9 +1342,8 @@ TEST_CASE("a compare set on one datum reads back from one table",
     std::ranges::transform(
         table.times(core::StationIndex{i}),
         table.column(core::StationIndex{i}, core::ColumnIndex{0}),
-        std::back_inserter(all), [](core::Time t, core::Sample s) {
-          return std::pair{t, s};
-        });
+        std::back_inserter(all),
+        [](core::Time t, core::Sample s) { return std::pair{t, s}; });
     return all;
   };
   using Rows = std::vector<std::pair<core::Time, core::Sample>>;

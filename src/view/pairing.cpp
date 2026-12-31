@@ -665,10 +665,6 @@ const RunStation& drawn_station(
 
 std::vector<core::QuantityId> compared_quantities(const AdjustedTable& run) {
   enum class Rank : std::uint8_t { observed, other, component };
-  struct Ranked {
-    Rank rank;
-    core::QuantityId quantity;
-  };
   const auto is_component = [&run](const AdjustedSeries& series) {
     return std::ranges::any_of(run.series(), [&series](const auto& other) {
       return not core::is_direction(other.meta().quantity()) and
@@ -683,20 +679,21 @@ std::vector<core::QuantityId> compared_quantities(const AdjustedTable& run) {
     }
     return is_component(series) ? Rank::component : Rank::other;
   };
-  std::vector<Ranked> ranked = core::filter_map(
-      run.series(),
-      [&rank_of](const AdjustedSeries& series) -> std::optional<Ranked> {
-        const core::QuantityId& quantity = series.meta().quantity();
-        return says_what(quantity) and not core::is_direction(quantity)
-                   ? std::optional{Ranked{.rank = rank_of(series),
-                                          .quantity = quantity}}
-                   : std::nullopt;
-      });
-  std::ranges::stable_sort(ranked, {}, &Ranked::rank);
-  return core::to_vector(
-      ranked | std::views::transform([](Ranked& of) -> core::QuantityId {
-        return std::move(of.quantity);
-      }));
+  const auto of_rank = [&](Rank rank) {
+    return core::to_vector(
+        run.series() | std::views::filter([&, rank](const auto& series) {
+          const core::QuantityId& quantity = series.meta().quantity();
+          return says_what(quantity) and not core::is_direction(quantity) and
+                 rank_of(series) == rank;
+        }) |
+        std::views::transform([](const AdjustedSeries& series) {
+          return series.meta().quantity();
+        }));
+  };
+  return core::to_vector(std::array{of_rank(Rank::observed),
+                                    of_rank(Rank::other),
+                                    of_rank(Rank::component)} |
+                         std::views::join);
 }
 
 std::vector<core::QuantityId> quantities_beside(const PairingInputs& inputs,
