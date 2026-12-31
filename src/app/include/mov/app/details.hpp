@@ -300,6 +300,7 @@ class Details : public QObject {
   /// with its owner; series() has a row for each of them all, stats() tiles of
   /// the station's own alone.
   [[nodiscard]] Chart* chart() noexcept { return &chart_; }
+  [[nodiscard]] const Chart* chart() const noexcept { return &chart_; }
   [[nodiscard]] SeriesListModel* series() noexcept { return &series_; }
   [[nodiscard]] StatListModel* stats() noexcept { return &stats_; }
 

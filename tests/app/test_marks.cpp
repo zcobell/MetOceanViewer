@@ -682,7 +682,10 @@ TEST_CASE("a layer that goes takes its edit along", "[app][marks][classes]") {
   rig.form.open(LayerKey{rig.id});
   rig.form.limits()->type(6, QStringLiteral("2"));
   REQUIRE(rig.form.apply());
-  rig.layers.remove(0);
+  SECTION("alone") { rig.layers.remove(0); }
+  SECTION("with all others") {
+    static_cast<void>(rig.layers.replace(mov::app::PreparedLayers{}));
+  }
   CHECK_FALSE(rig.form.active());
   CHECK_FALSE(rig.form.apply());
   CHECK(rig.form.limits()->texts().isEmpty());

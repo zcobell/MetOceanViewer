@@ -38,6 +38,8 @@ class OncePerTurn {
         },
         Qt::QueuedConnection);
   }
+  /// Whoever has asked wants it no more.
+  void withdraw() noexcept { due_ = false; }
   /// Runs it now, which answers those who have asked, too.
   void run() {
     due_ = false;

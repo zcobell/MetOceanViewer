@@ -114,6 +114,8 @@ struct AddFile {
   /// given twice, so a gap is harmless.
   view::LayerId layer;
   std::optional<view::RunSeed> seed = std::nullopt;
+  /// No other file came with it.
+  bool alone = false;
   /// What is asked of the user (AddStatus::needs_options), with the answers;
   /// kept while the file is read, which can lead back to it. None for a kind
   /// that nothing is asked of.
@@ -168,6 +170,7 @@ class AddFileListModel : public QAbstractListModel {
     Later,
     Unreadable,
     Folder,
+    NotAlone,
     Cancelled,
   };
   Q_ENUM(Status)
@@ -378,6 +381,9 @@ class AddData : public ToastSource {
   void dialogOpenChanged();
   /// A file's status changed, or files came or went.
   void filesChanged();
+  /// The only file that was added is a session, to be opened in place of the
+  /// one that is open. It is in the list no more.
+  void sessionFound(const std::filesystem::path& path);
 
  private:
   /// What a read gives, whatever the reader: stations, never null, or marks,
@@ -405,6 +411,8 @@ class AddData : public ToastSource {
   void detect(std::uint64_t key);
   void on_detected(std::uint64_t key,
                    const QueuedRead<io::FileDetection>& detected);
+  /// Tells of file `key`, a session, or refuses it.
+  void open_session(std::uint64_t key);
   /// Looks into file `key`, an output of ADCIRC.
   void inspect(std::uint64_t key, view::AddRoute route);
   void on_inspected(std::uint64_t key, QueuedRead<view::RunForm> found);

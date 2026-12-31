@@ -326,6 +326,15 @@ Item {
         mapView.flyTo(mapView.appState.mapCamera.nearestCenterFor(selected.at, mapView.mapLayout.markRoom), mapView.map.zoomLevel);
     }
 
+    // A session was opened, or a new one started.
+    Connections {
+        target: mapView.appState.mapCamera
+
+        function onMoveRequested(center: geoPoint, zoomLevel: real) {
+            mapView.flyTo(center, zoomLevel);
+        }
+    }
+
     // The user has the map: a flight or a glide under way stops.
     function showTapped() {
         zoomer.stop();

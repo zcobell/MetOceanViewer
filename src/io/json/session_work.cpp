@@ -202,8 +202,8 @@ Decoded<ManualPairs> Reader::pairs_of(const Value& v, const LayerPlaces& layers,
 Decoded<std::set<LayerIndex>> Reader::against_tide_of(
     const Value& v, const LayerPlaces& layers) const {
   const auto run_of = [&](const Value& n) {
-    return layer_place_of<MarkLine>(n, layers)
-        .and_then([&](LayerInFile l) -> Decoded<LayerInFile> {
+    return layer_place_of<MarkLine>(n, layers).and_then(
+        [&](LayerInFile l) -> Decoded<LayerInFile> {
           const StationsDraft* const layer = layers.stations(l);
           if (layer != nullptr and layer->role != SessionRole::model) {
             return std::unexpected{fault(ParseErrc::bad_member, n)};
@@ -212,8 +212,7 @@ Decoded<std::set<LayerIndex>> Reader::against_tide_of(
         });
   };
   return list_of(v, run_of).and_then(
-      [&](std::vector<LayerInFile> runs)
-          -> Decoded<std::set<LayerIndex>> {
+      [&](std::vector<LayerInFile> runs) -> Decoded<std::set<LayerIndex>> {
         std::ranges::sort(runs);
         if (std::ranges::adjacent_find(runs) != runs.end()) {
           return std::unexpected{fault(ParseErrc::bad_member, v)};

@@ -84,6 +84,9 @@ class SavedAnswers : public QObject {
   [[nodiscard]] SharedAnswer find(const view::Question& asked,
                                   const core::TimeRange& at) const;
 
+  /// The answers that can still be given to someone, in replace()'s order.
+  [[nodiscard]] std::vector<SharedAnswer> good() const;
+
   /// Newer data than any saved ones have come to answer `asked`, over the
   /// instants `at` (the class comment).
   void newer_came(const view::Question& asked, const core::TimeRange& at);

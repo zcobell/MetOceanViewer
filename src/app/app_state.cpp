@@ -16,6 +16,7 @@
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/query.hpp"
+#include "mov/app/sessions.hpp"
 #include "mov/app/settings_file.hpp"
 #include "mov/app/settings_store.hpp"
 #include "mov/app/settings_toasts.hpp"
@@ -65,15 +66,20 @@ void remember_open_groups(NetworkTreeListModel& tree, SettingsStore& settings) {
 /// (`state/networkTypes`, decision 122). A first run (no setting differs
 /// from its default) keeps `layers`' own start, which knows the home
 /// country; a user from before the types were remembered gets every type's
-/// default. Either is saved at once, so the next start is neither.
-void remember_shown_types(StationLayers& layers, SettingsStore& settings) {
+/// default. Either is saved at once, so the next start is neither. The types of
+/// a session with a file are the session's, not the user's.
+void remember_shown_types(StationLayers& layers, const Sessions& sessions,
+                          SettingsStore& settings) {
   const view::UserSettings& user = settings.current();
   const bool first_run = user == view::UserSettings{};
   if (not first_run) {
     layers.set_shown(view::saved_types(user.remembered.network_types,
                                        view::default_shown_types));
   }
-  const auto save = [&layers, &settings] {
+  const auto save = [&layers, &sessions, &settings] {
+    if (sessions.has_file()) {
+      return;
+    }
     settings.update([&layers](view::UserSettings& s) {
       s.remembered.network_types = view::with_shown(
           std::move(s.remembered.network_types), layers.shown());
@@ -241,23 +247,36 @@ AppState::AppState(AppStateServices services)
                                 .timers = services.timer_source,
                                 .clock = services.clock,
                                 .display = display_setting_,
-                                .settings = services.settings_store}} {
+                                .settings = services.settings_store}},
+      sessions_{sessions_services(services)} {
   connect_parts(services);
 }
 
 AppState::~AppState() = default;
+
+SessionsServices AppState::sessions_services(
+    const AppStateServices& services) noexcept {
+  return {.parts = session_parts(),
+          .toasts = notifications_,
+          .settings = services.settings_store,
+          .display = display_setting_,
+          .clock = services.clock,
+          .timers = services.timer_source};
+}
 
 void AppState::connect_parts(const AppStateServices& services) {
   tell_settings_faults(services.settings_report, services.settings_writer,
                        notifications_);
   remember_open_groups(*station_layers_.network_tree(),
                        services.settings_store);
-  remember_shown_types(station_layers_, services.settings_store);
+  remember_shown_types(station_layers_, sessions_, services.settings_store);
   forget_removed_layers(project_layers_, selection_, compare_.set());
   tell_units(display_setting_, project_layers_);
   tell_time_charted(details_, query_);
   count_in_view(map_camera_, station_layers_);
   take_turns(*comparePanel(), hwm_plot_);
+  QObject::connect(&add_data_, &AddData::sessionFound, &sessions_,
+                   &Sessions::open);
 }
 
 }  // namespace mov::app

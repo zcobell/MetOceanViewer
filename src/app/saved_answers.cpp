@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "mov/app/display_task.hpp"
+#include "mov/core/filter_map.hpp"
 #include "mov/core/provider/query.hpp"
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/station.hpp"
@@ -70,6 +71,14 @@ SharedAnswer SavedAnswers::find(const view::Question& asked,
            entry.answer->parts().range.at() == at and
            entry.answer->asked() == asked;
   });
+}
+
+std::vector<SharedAnswer> SavedAnswers::good() const {
+  return core::filter_map(
+      entries_, [](const Entry& entry) -> std::optional<SharedAnswer> {
+        return entry.newer != Newer::same_instants ? std::optional{entry.answer}
+                                                   : std::nullopt;
+      });
 }
 
 void SavedAnswers::newer_came(const view::Question& asked,

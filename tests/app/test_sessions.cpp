@@ -1,0 +1,803 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+// A session saved, opened and started anew over all of the application's
+// view-models: what is in the file is what is shown again, and until all of a
+// file has been read nothing has changed.
+
+#include <QMetaObject>
+#include <QObject>
+#include <QString>
+#include <QStringList>
+#include <QThreadPool>
+#include <Qt>
+#include <algorithm>
+#include <atomic>
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
+#include <chrono>
+#include <cstddef>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <iterator>
+#include <new>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <thread>
+#include <utility>
+#include <variant>
+#include <vector>
+
+#include "catalog_test_support.hpp"
+#include "hwm_fixtures.hpp"
+#include "mov/app/app_state.hpp"
+#include "mov/app/chart.hpp"
+#include "mov/app/compare.hpp"
+#include "mov/app/compare_data.hpp"
+#include "mov/app/compare_panel.hpp"
+#include "mov/app/compare_set.hpp"
+#include "mov/app/data_state.hpp"
+#include "mov/app/details.hpp"
+#include "mov/app/hwm_plot_panel.hpp"
+#include "mov/app/map_camera.hpp"
+#include "mov/app/notification_list_model.hpp"
+#include "mov/app/project_layer.hpp"
+#include "mov/app/project_layer_list_model.hpp"
+#include "mov/app/query.hpp"
+#include "mov/app/selection.hpp"
+#include "mov/app/sessions.hpp"
+#include "mov/app/settings_store.hpp"
+#include "mov/app/shift_form.hpp"
+#include "mov/app/station_layers.hpp"
+#include "mov/app/usgs_key.hpp"
+#include "mov/core/hwm_stats.hpp"
+#include "mov/core/provider/station_type.hpp"
+#include "mov/core/series_settings.hpp"
+#include "mov/core/station.hpp"
+#include "mov/core/time.hpp"
+#include "mov/io/session.hpp"
+#include "mov/providers/network.hpp"
+#include "mov/test/file_text.hpp"
+#include "mov/test/fixture.hpp"
+#include "mov/test/must.hpp"
+#include "mov/test/providers/fake_transport.hpp"
+#include "mov/test/providers/station_answers.hpp"
+#include "mov/test/qt_drive.hpp"
+#include "mov/test/scratch_dir.hpp"
+#include "mov/test/time_range_strings.hpp"
+#include "mov/view/camera_position.hpp"
+#include "mov/view/compare.hpp"
+#include "mov/view/compare_slot.hpp"
+#include "mov/view/hwm_plot.hpp"
+#include "mov/view/hwm_ref.hpp"
+#include "mov/view/layer_id.hpp"
+#include "mov/view/saved_answer.hpp"
+#include "mov/view/session.hpp"
+#include "mov/view/station_ref.hpp"
+#include "project_layer_fixtures.hpp"
+
+namespace {
+
+namespace app = mov::app;
+namespace core = mov::core;
+namespace io = mov::io;
+namespace view = mov::view;
+using app::NotificationListModel;
+using app::Sessions;
+using mov::test::must;
+using namespace mov::test::app;
+using mov::test::providers::FakeTransport;
+using namespace std::chrono_literals;
+using Lines = std::vector<std::string>;
+
+inline const auto pensacola = [] { return ref<Coops>("8729840"); };
+inline const auto buoy = [] { return ref<Ndbc>("41002"); };
+
+struct Rig : AppStateRig {
+  explicit Rig(FakeTransport::Script script = mov::test::providers::answer)
+      : AppStateRig{std::move(script), app::no_usgs_key, test_now()} {
+    state->stationLayers()->install<Coops>(layer_of<Coops>(coops_stations()));
+    state->stationLayers()->install<Ndbc>(layer_of<Ndbc>(two_ndbc_stations()));
+  }
+
+  [[nodiscard]] std::size_t sent() const { return fake.log->requests.size(); }
+
+  /// What was posted until now has been done.
+  [[nodiscard]] bool turn() {
+    bool done = false;
+    QMetaObject::invokeMethod(
+        sessions, [&done] { done = true; }, Qt::QueuedConnection);
+    return mov::test::drive_until([&done] { return done; }, 30s);
+  }
+  /// Runs the loop until no data are on their way and no session is.
+  [[nodiscard]] bool settle() {
+    return turn() and
+           mov::test::drive_until(
+               [this] {
+                 time.advance(0ms);
+                 return not sessions->opening() and not sessions->saving() and
+                        state->details()->kind() !=
+                            app::Details::Kind::Loading and
+                        not state->details()->refreshing() and
+                        std::ranges::none_of(
+                            state->compare().set().members(),
+                            [&](const auto& m) {
+                              return m and state->compare().data().takes_cancel(
+                                               m->id);
+                            });
+               },
+               30s);
+  }
+  [[nodiscard]] bool save(const std::filesystem::path& path) {
+    return sessions->save_as(path) == Sessions::SaveStart::started and settle();
+  }
+  void open(const std::filesystem::path& path) {
+    sessions->open(path);
+    REQUIRE(settle());
+  }
+
+  /// "title | body [action]" of every toast shown.
+  [[nodiscard]] Lines toasts() const {
+    const NotificationListModel& model = *state->notifications();
+    Lines out;
+    for (int row = 0; row < model.rowCount({}); ++row) {
+      const auto cell = [&](int role) {
+        return model.data(model.index(row), role);
+      };
+      std::string line =
+          cell(NotificationListModel::TitleRole).toString().toStdString();
+      for (const QString& action :
+           cell(NotificationListModel::ActionsRole).toStringList()) {
+        line += " [" + action.toStdString() + "]";
+      }
+      out.push_back(line);
+    }
+    return out;
+  }
+  [[nodiscard]] bool told(const std::string& line) const {
+    return std::ranges::contains(toasts(), line);
+  }
+  /// Presses the first action of the toast that starts with `title`.
+  void press(std::string_view title) {
+    const Lines lines = toasts();
+    const auto at = std::ranges::find_if(lines, [&](const std::string& line) {
+      return line.starts_with(title);
+    });
+    REQUIRE(at != lines.end());
+    state->notifications()->act(static_cast<int>(at - lines.begin()), 0);
+  }
+
+  /// Every kind of work, and somewhere to look.
+  void fill() {
+    app::ProjectLayerListModel& layers = *state->projectLayers();
+    const view::LayerId run =
+        add_table(layers, run_table(), QStringLiteral("run.nc"));
+    layers.setModel(0, true);
+    layers.setOwnColor(0, QStringLiteral("#0080ff"));
+    layers.setLineStyle(0, 1);
+    layers.rename(app::LayerKey{run}, QStringLiteral("Ivan, run 3"));
+    core::SeriesSettings::Fields series =
+        app::stations_of(layers.layers()[0])->set().series.fields();
+    series.later = 30min;
+    REQUIRE(layers.set_series(run, series).has_value());
+    const view::LayerId marks =
+        add_marks(layers, QStringLiteral("ivan_marks.csv"), spread_marks());
+    layers.set_plot_settings(
+        marks, {.intercept = core::Intercept::free, .band = std::nullopt});
+    layers.setShown(1, false);
+    state->stationLayers()->set_shown(
+        core::TypeSet{core::StationType::ndbc_buoy});
+    app::CompareSet& set = state->compare().set();
+    set.add(pensacola());
+    set.add(buoy());
+    set.add(view::ProjectStationRef{.layer = run, .station = 1});
+    state->selection()->select(pensacola());
+    state->mapCamera()->setPosition({.lat = 30.25, .lon = -87.5}, 9.0);
+    REQUIRE(settle());
+    set.set_shown(must(set.members()[1]).id, false);
+    set.highlight(must(set.members()[0]).id);
+    state->comparePanel()->setMeasureIndex(2);
+    state->comparePanel()->setComparing(true);
+    time.advance(app::MapCamera::settle_delay);
+  }
+
+  mov::test::ScratchDir files;
+  Sessions* sessions = &state->sessions();
+};
+
+[[nodiscard]] io::SessionFile file_at(const std::filesystem::path& path) {
+  auto read = io::read_session(path, {});
+  REQUIRE(read.has_value());
+  CHECK(read->warnings.empty());
+  return std::move(read->value);
+}
+
+/// `state` of `rig` that a user would miss.
+struct Seen {
+  std::vector<QString> layers;
+  std::optional<view::Selected> selected;
+  std::size_t compared;
+  app::SessionFileState file;
+  friend bool operator==(const Seen&, const Seen&) = default;
+};
+[[nodiscard]] Seen seen(const Rig& rig) {
+  Seen out{.layers = {},
+           .selected = rig.state->selection()->current(),
+           .compared = static_cast<std::size_t>(std::ranges::count_if(
+               rig.state->compare().set().members(),
+               [](const auto& member) { return member.has_value(); })),
+           .file = rig.sessions->file()};
+  std::ranges::transform(rig.state->projectLayers()->layers(),
+                         std::back_inserter(out.layers),
+                         &app::ProjectLayer::name);
+  return out;
+}
+
+}  // namespace
+
+TEST_CASE("a session that is opened is the one that was saved",
+          "[app][sessions]") {
+  Rig rig;
+  const auto first = rig.files / "ivan.movs";
+  const auto second = rig.files / "again.movs";
+  rig.fill();
+  REQUIRE(rig.save(first));
+  const io::SessionFile saved = file_at(first);
+  CHECK(saved.work.layers.size() == 2);
+  CHECK(saved.answers.size() == 2);
+  CHECK(rig.told("Saved ivan.movs"));
+
+  SECTION("after a new one") {
+    REQUIRE(rig.sessions->start_new());
+    CHECK(rig.state->projectLayers()->count() == 0);
+    CHECK_FALSE(rig.state->selection()->active());
+    CHECK(rig.state->comparePanel()->count() == 0);
+    CHECK_FALSE(rig.state->comparePanel()->canUndoClear());
+    CHECK_FALSE(rig.state->comparePanel()->comparing());
+    CHECK_FALSE(rig.sessions->has_file());
+    CHECK_FALSE(rig.sessions->changed());
+    REQUIRE(rig.settle());
+  }
+  SECTION("over itself") {}
+
+  const std::size_t sent = rig.sent();
+  rig.open(first);
+  CHECK(rig.told("Opened ivan.movs"));
+  CHECK(rig.sessions->file() ==
+        app::SessionFileState{app::SavedIn{.path = first}});
+  CHECK_FALSE(rig.sessions->changed());
+  CHECK(rig.state->projectLayers()->nameOf(app::LayerKey{
+            rig.state->projectLayers()->layers()[0].id}) == "Ivan, run 3");
+  CHECK(rig.state->comparePanel()->comparing());
+  CHECK(rig.state->details()->has_chart());
+  // Every answer is the file's: no network is asked.
+  CHECK(rig.sent() == sent);
+
+  REQUIRE(rig.save(second));
+  CHECK(file_at(second) == saved);
+}
+
+TEST_CASE("a session of another run is shown without its catalogs",
+          "[app][sessions]") {
+  const mov::test::ScratchDir dir;
+  const auto path = dir / "ivan.movs";
+  {
+    Rig rig;
+    rig.fill();
+    REQUIRE(rig.save(path));
+  }
+  Rig later{mov::test::providers::hang};
+  later.time.advance(24h * 40);
+  later.open(path);
+  CHECK(later.sent() == 0);
+  CHECK(later.state->details()->has_chart());
+  CHECK(later.state->comparePanel()->count() == 3);
+  CHECK_FALSE(later.sessions->changed());
+}
+
+TEST_CASE("a new session does not offer what was cleared in the last",
+          "[app][sessions]") {
+  Rig rig;
+  rig.state->compare().set().add(pensacola());
+  rig.state->comparePanel()->clear();
+  REQUIRE(rig.state->comparePanel()->canUndoClear());
+  REQUIRE(rig.sessions->start_new());
+  CHECK_FALSE(rig.state->comparePanel()->canUndoClear());
+}
+
+TEST_CASE("a save before an opened session is all shown loses nothing",
+          "[app][sessions]") {
+  Rig rig;
+  const auto first = rig.files / "ivan.movs";
+  const auto second = rig.files / "again.movs";
+  rig.fill();
+  REQUIRE(rig.save(first));
+  REQUIRE(rig.sessions->start_new());
+  QObject::connect(rig.sessions, &Sessions::busyChanged, rig.sessions, [&] {
+    if (not rig.sessions->opening() and not rig.sessions->saving() and
+        not std::filesystem::exists(second)) {
+      static_cast<void>(rig.sessions->save_as(second));
+    }
+  });
+  rig.open(first);
+  REQUIRE(rig.sessions->file() ==
+          app::SessionFileState{app::SavedIn{.path = second}});
+  CHECK(file_at(second).answers.size() == file_at(first).answers.size());
+}
+
+TEST_CASE("the chart's window and a mark come back", "[app][sessions]") {
+  Rig rig;
+  const auto path = rig.files / "look.movs";
+  rig.fill();
+  app::Chart& chart = *rig.state->details()->chart();
+  const core::TimeRange span = must(chart.viewport()).span();
+  const core::TimeRange window =
+      core::TimeRange::make(span.begin() + 1h, span.begin() + 5h).value();
+  chart.set_window(window);
+  REQUIRE(rig.save(path));
+  rig.open(path);
+  CHECK(must(chart.viewport()).window() == window);
+
+  const view::LayerId marks = rig.state->projectLayers()->layers()[1].id;
+  rig.state->selection()->select(view::HwmRef{.layer = marks, .mark = 3});
+  REQUIRE(rig.save(path));
+  rig.open(path);
+  const auto mark = must(rig.state->selection()->mark());
+  CHECK(mark.mark == 3);
+  CHECK(mark.layer == rig.state->projectLayers()->layers()[1].id);
+  CHECK(mark.layer != marks);
+}
+
+TEST_CASE("what holds a layer lets go of it when a session is opened",
+          "[app][sessions]") {
+  Rig rig;
+  const auto path = rig.files / "marks.movs";
+  rig.fill();
+  REQUIRE(rig.save(path));
+  const view::LayerId marks = rig.state->projectLayers()->layers()[1].id;
+  rig.state->hwmPlot()->open(app::LayerKey{marks});
+  REQUIRE(rig.state->hwmPlot()->active());
+  rig.state->shiftForm()->open(
+      app::LayerKey{rig.state->projectLayers()->layers()[0].id});
+  REQUIRE(rig.state->shiftForm()->active());
+  rig.open(path);
+  CHECK_FALSE(rig.state->hwmPlot()->active());
+  CHECK(rig.state->projectLayers()->find(marks) == nullptr);
+  CHECK_FALSE(rig.state->shiftForm()->active());
+}
+
+TEST_CASE("a session opened over fetches under way ends them",
+          "[app][sessions]") {
+  Rig rig;
+  const auto path = rig.files / "ivan.movs";
+  rig.fill();
+  REQUIRE(rig.save(path));
+
+  Rig other{mov::test::providers::hang};
+  other.state->selection()->select(pensacola());
+  other.time.advance(0ms);
+  REQUIRE(mov::test::drive_until([&] { return other.sent() > 0; }, 30s));
+  other.open(path);
+  CHECK(other.state->details()->has_chart());
+  CHECK(mov::test::drive_until(
+      [] { return mov::providers::Network::live_jobs() == 0; }, 30s));
+}
+
+TEST_CASE("what cannot be read leaves the session as it was",
+          "[app][sessions]") {
+  Rig rig;
+  const auto path = rig.files / "ivan.movs";
+  rig.fill();
+  REQUIRE(rig.save(path));
+  const Seen before = seen(rig);
+
+  SECTION("no such file") {
+    rig.open(rig.files / "none.movs");
+    CHECK(rig.told("none.movs could not be opened"));
+  }
+  SECTION("a file that is cut short") {
+    const auto cut = rig.files / "cut.movs";
+    std::filesystem::copy_file(path, cut);
+    std::filesystem::resize_file(cut, std::filesystem::file_size(cut) / 2);
+    rig.open(cut);
+    CHECK(rig.told("cut.movs could not be opened"));
+  }
+  SECTION("a throw at any step") {
+    const std::string step = GENERATE("read", "convert", "build", "tell");
+    Sessions failing{{.parts = rig.state->session_parts(),
+                      .toasts = *rig.state->notifications(),
+                      .settings = rig.settings,
+                      .display = *rig.state->displaySetting(),
+                      .clock = rig.time,
+                      .timers = rig.time,
+                      .on_step = [step](const char* at) {
+                        if (step == at) {
+                          throw std::bad_alloc{};
+                        }
+                      }}};
+    rig.sessions = &failing;
+    // It has not saved: the other has. So it asks.
+    failing.open(path);
+    rig.time.advance(1s);
+    rig.press("Open ivan.movs without saving?");
+    REQUIRE(rig.settle());
+    CHECK(rig.told("ivan.movs could not be opened"));
+    rig.sessions = &rig.state->sessions();
+  }
+  SECTION("a cancel") {
+    rig.sessions->open(path);
+    rig.sessions->cancel();
+    REQUIRE(mov::test::drive_until(
+        [] { return QThreadPool::globalInstance()->activeThreadCount() == 0; },
+        30s));
+    REQUIRE(rig.settle());
+  }
+  CHECK(seen(rig) == before);
+  CHECK_FALSE(rig.sessions->changed());
+}
+
+TEST_CASE("every kind of work is a change, and no kind of look is",
+          "[app][sessions]") {
+  Rig rig;
+  rig.fill();
+  REQUIRE(rig.save(rig.files / "ivan.movs"));
+  REQUIRE_FALSE(rig.sessions->changed());
+  int told = 0;
+  QObject::connect(rig.sessions, &Sessions::changedChanged, rig.sessions,
+                   [&] { ++told; });
+  app::AppState& state = *rig.state;
+  app::ProjectLayerListModel& layers = *state.projectLayers();
+  const auto turn = [&rig] { REQUIRE(rig.settle()); };
+
+  SECTION("work") {
+    using Edit = std::function<void()>;
+    const std::vector<std::pair<const char*, Edit>> edits{
+        {"a name",
+         [&] {
+           layers.rename(app::LayerKey{layers.layers()[0].id},
+                         QStringLiteral("x"));
+         }},
+        {"a layer shown", [&] { layers.setShown(1, true); }},
+        {"a layer less", [&] { layers.remove(1); }},
+        {"a color", [&] { layers.setPaletteSlot(0, 3); }},
+        {"a line", [&] { layers.setLineStyle(0, 2); }},
+        {"a role", [&] { layers.setModel(0, false); }},
+        {"a plot",
+         [&] { layers.set_plot_settings(layers.layers()[1].id, {}); }},
+        {"a type",
+         [&] {
+           state.stationLayers()->set_shown(
+               core::TypeSet{core::StationType::coops_water_level});
+         }},
+        {"a compared station",
+         [&] {
+           state.compare().set().remove(
+               must(state.compare().set().members()[1]).id);
+         }},
+        {"a compared line",
+         [&] {
+           state.compare().set().set_shown(
+               must(state.compare().set().members()[1]).id, true);
+         }},
+        {"a measure", [&] { state.comparePanel()->setMeasureIndex(0); }},
+        {"the compared range",
+         [&] { state.comparePanel()->range()->chooseRange(2); }}};
+    for (const auto& [name, edit] : edits) {
+      INFO(name);
+      rig.open(rig.files / "ivan.movs");
+      REQUIRE_FALSE(rig.sessions->changed());
+      told = 0;
+      edit();
+      CHECK(rig.sessions->changed());
+      turn();
+      CHECK(told == 1);
+      // Asked, so that the next one opens.
+      REQUIRE(rig.sessions->start_new());
+    }
+  }
+  SECTION("look") {
+    state.mapCamera()->setPosition({.lat = 10, .lon = 10}, 3);
+    state.comparePanel()->setComparing(false);
+    state.compare().set().highlight(std::nullopt);
+    state.details()->chart()->zoomAt(0.5, 0.5);
+    turn();
+    state.selection()->select(buoy());
+    turn();
+    state.query()->chooseRange(2);
+    turn();
+    CHECK_FALSE(rig.sessions->changed());
+    CHECK(told == 0);
+  }
+  SECTION("a catalog that comes") {
+    state.stationLayers()->install<Coops>(layer_of<Coops>(coops_stations()));
+    state.stationLayers()->install<Ndbc>(layer_of<Ndbc>(two_ndbc_stations()));
+    turn();
+    CHECK_FALSE(rig.sessions->changed());
+  }
+}
+
+TEST_CASE("a site's series that come after a save are no change",
+          "[app][sessions]") {
+  Rig rig;
+  rig.state->compare().set().add(ref<Usgs>("USGS-01646500"));
+  // Taken now, before the site has said what it measures.
+  REQUIRE(rig.sessions->save_as(rig.files / "river.movs") ==
+          Sessions::SaveStart::started);
+  const auto choice = [&rig] {
+    return must(rig.state->compare().set().members()[0]).choice;
+  };
+  const view::MemberChoice before = choice();
+  REQUIRE(rig.settle());
+  REQUIRE_FALSE(choice() == before);
+  CHECK_FALSE(rig.sessions->changed());
+}
+
+TEST_CASE("without a file a session is changed once it is worth keeping",
+          "[app][sessions]") {
+  Rig rig;
+  rig.state->selection()->select(pensacola());
+  REQUIRE(rig.settle());
+  CHECK_FALSE(rig.sessions->changed());
+  rig.state->compare().set().add(pensacola());
+  CHECK(rig.sessions->changed());
+  rig.state->comparePanel()->clear();
+  CHECK_FALSE(rig.sessions->changed());
+  add_table(*rig.state->projectLayers(), run_table(), QStringLiteral("a.nc"));
+  CHECK(rig.sessions->changed());
+}
+
+TEST_CASE("changes are not lost without a question", "[app][sessions]") {
+  Rig rig;
+  const auto path = rig.files / "ivan.movs";
+  rig.fill();
+  REQUIRE(rig.save(path));
+  app::ProjectLayerListModel& layers = *rig.state->projectLayers();
+  layers.setShown(1, true);
+  rig.sessions->open(path);
+  CHECK(rig.told("Open ivan.movs without saving? [Open]"));
+  CHECK_FALSE(rig.sessions->opening());
+
+  SECTION("which is read, not clicked away") {
+    // The second click of a double click.
+    rig.press("Open ivan.movs without saving?");
+    CHECK_FALSE(rig.sessions->opening());
+    CHECK(rig.told("Open ivan.movs without saving? [Open]"));
+    rig.time.advance(Sessions::least_reading_time);
+    rig.press("Open ivan.movs without saving?");
+    // Not opening(): the pool can be done before the call returns.
+    REQUIRE(rig.settle());
+    CHECK_FALSE(layers.layers()[1].shown);
+  }
+  SECTION("and it is of the changes that there were") {
+    rig.time.advance(1s);
+    layers.setModel(0, false);
+    rig.press("Open ivan.movs without saving?");
+    CHECK_FALSE(rig.sessions->opening());
+    CHECK(rig.told("Open ivan.movs without saving? [Open]"));
+    rig.time.advance(1s);
+    rig.press("Open ivan.movs without saving?");
+    REQUIRE(rig.settle());
+    CHECK_FALSE(layers.layers()[1].shown);
+  }
+  SECTION("and a save answers nothing") {
+    rig.time.advance(1s);
+    REQUIRE(rig.sessions->save() == Sessions::SaveStart::started);
+    REQUIRE(rig.settle());
+    CHECK_FALSE(rig.told("Open ivan.movs without saving? [Open]"));
+    CHECK(layers.layers()[1].shown);
+  }
+}
+
+TEST_CASE("a change made while a file is read is asked about",
+          "[app][sessions]") {
+  Rig rig;
+  const auto path = rig.files / "ivan.movs";
+  rig.fill();
+  REQUIRE(rig.save(path));
+  REQUIRE(rig.sessions->start_new());
+  std::atomic<bool> go = false;
+  Sessions slow{{.parts = rig.state->session_parts(),
+                 .toasts = *rig.state->notifications(),
+                 .settings = rig.settings,
+                 .display = *rig.state->displaySetting(),
+                 .clock = rig.time,
+                 .timers = rig.time,
+                 .on_step = [&go](const char*) { go.wait(false); }}};
+  slow.open(path);
+  CHECK(slow.opening());
+  rig.time.advance(Sessions::progress_delay);
+  CHECK(rig.told("Opening ivan.movs… [Cancel]"));
+  add_table(*rig.state->projectLayers(), run_table(), QStringLiteral("a.nc"));
+  go = true;
+  go.notify_all();
+  rig.sessions = &slow;
+  REQUIRE(rig.settle());
+  CHECK(rig.state->projectLayers()->count() == 1);
+  CHECK(rig.told("Open ivan.movs without saving? [Open]"));
+}
+
+TEST_CASE("a file that another program wrote is not replaced unasked",
+          "[app][sessions]") {
+  Rig rig;
+  const auto path = rig.files / "ivan.movs";
+  CHECK(rig.sessions->save() == Sessions::SaveStart::needs_path);
+  rig.fill();
+  REQUIRE(rig.save(path));
+  rig.state->projectLayers()->setShown(1, true);
+  {
+    std::ofstream{path} << "not ours";
+  }
+  const auto text = [&path] {
+    std::string line;
+    std::ifstream in{path};
+    std::getline(in, line);
+    return line;
+  };
+  std::vector<Sessions::End> ends;
+  QObject::connect(rig.sessions, &Sessions::saveEnded, rig.sessions,
+                   [&](Sessions::End end) { ends.push_back(end); });
+  REQUIRE(rig.sessions->save() == Sessions::SaveStart::started);
+  REQUIRE(rig.settle());
+  CHECK(text() == "not ours");
+  CHECK(rig.sessions->changed());
+  CHECK(rig.told("Another program has changed ivan.movs [Replace]"));
+  rig.time.advance(1s);
+  rig.press("Another program has changed ivan.movs");
+  REQUIRE(rig.settle());
+  CHECK(file_at(path).work.layers.at(1).shown);
+  CHECK_FALSE(rig.sessions->changed());
+  CHECK(ends == std::vector{Sessions::End::failed, Sessions::End::done});
+}
+
+TEST_CASE("one is saved or opened at a time", "[app][sessions]") {
+  Rig rig;
+  const auto path = rig.files / "ivan.movs";
+  rig.fill();
+  REQUIRE(rig.save(path));
+  SECTION("none is opened or started while one is saved") {
+    REQUIRE(rig.sessions->save() == Sessions::SaveStart::started);
+    if (rig.sessions->saving()) {  // the pool can be quicker
+      rig.sessions->open(path);
+      CHECK_FALSE(rig.sessions->opening());
+      CHECK_FALSE(rig.sessions->start_new());
+      CHECK(rig.sessions->save() == Sessions::SaveStart::refused);
+      CHECK(rig.told("A session is being saved"));
+    }
+  }
+  SECTION("none is saved while one is opened") {
+    rig.sessions->open(path);
+    if (rig.sessions->opening()) {
+      CHECK(rig.sessions->save() == Sessions::SaveStart::refused);
+      CHECK(rig.told("A session is being opened"));
+    }
+  }
+  REQUIRE(rig.settle());
+  CHECK(rig.state->projectLayers()->count() == 2);
+}
+
+TEST_CASE("an error leaves the file, and the changes unsaved",
+          "[app][sessions]") {
+  Rig rig;
+  rig.fill();
+  REQUIRE(rig.sessions->save_as(rig.files / "no/such/folder.movs") ==
+          Sessions::SaveStart::started);
+  REQUIRE(rig.settle());
+  CHECK(rig.told("folder.movs was not saved"));
+  CHECK(rig.sessions->changed());
+  CHECK_FALSE(rig.sessions->has_file());
+}
+
+TEST_CASE("the user's camera and types are theirs while a session has a file",
+          "[app][sessions]") {
+  Rig rig;
+  const auto path = rig.files / "ivan.movs";
+  rig.fill();
+  REQUIRE(rig.save(path));
+  REQUIRE(rig.sessions->start_new());
+  const core::TypeSet mine{core::StationType::coops_water_level};
+  rig.state->stationLayers()->set_shown(mine);
+  // The session has another one selected, which is the last but one here.
+  rig.state->selection()->select(buoy());
+  REQUIRE(rig.settle());
+  rig.state->mapCamera()->setPosition({.lat = 41, .lon = -70}, 6);
+  rig.time.advance(app::MapCamera::settle_delay);
+  const auto remembered = [&rig] { return rig.settings.current().remembered; };
+  const auto before = remembered();
+
+  rig.open(path);
+  CHECK(rig.state->stationLayers()->shown() ==
+        core::TypeSet{core::StationType::ndbc_buoy});
+  CHECK(rig.state->mapCamera()->position().center().lat() == 30.25);
+  rig.state->mapCamera()->setPosition({.lat = 5, .lon = 5}, 4);
+  rig.time.advance(app::MapCamera::settle_delay);
+  rig.state->stationLayers()->set_shown({});
+  CHECK(remembered().camera == before.camera);
+  CHECK(remembered().network_types == before.network_types);
+  // Nor is what the session shows a station that the user looked for.
+  CHECK(remembered().recents == before.recents);
+
+  std::vector<double> flown;
+  QObject::connect(rig.state->mapCamera(), &app::MapCamera::moveRequested,
+                   rig.sessions,
+                   [&](app::GeoPoint to, double) { flown.push_back(to.lat); });
+  REQUIRE(rig.sessions->start_new());
+  CHECK(rig.state->stationLayers()->shown() == mine);
+  CHECK(flown == std::vector{41.0});
+}
+
+TEST_CASE("a file that has more than is shown is not written over",
+          "[app][sessions]") {
+  Rig rig;
+  const auto path = rig.files / "newer.movs";
+  const std::string text = mov::test::read_bytes(
+      mov::test::fixture("io/session/full_before_tide.jsonl"));
+  const std::string_view known = R"("of":"model_minus_observed")";
+  std::string newer = text;
+  if (const auto at = newer.find(known); at != std::string::npos) {
+    newer.replace(at, known.size(), R"("of":"spectrum")");
+  }
+  const std::string_view version = R"("version":"1.0")";
+  const auto at_version = newer.find(version);
+  REQUIRE(at_version != std::string::npos);
+  newer.replace(at_version, version.size(), R"("version":"1.1")");
+  REQUIRE(newer.contains("spectrum"));
+  std::ofstream{path, std::ios::binary} << newer;
+  rig.open(path);
+  const auto* const part =
+      std::get_if<app::OpenedInPart>(&rig.sessions->file());
+  REQUIRE(part != nullptr);
+  CHECK(part->path == path);
+  CHECK_FALSE(part->lost.isEmpty());
+  CHECK(rig.told("Opened newer.movs, but not all of it"));
+  CHECK(rig.sessions->save() == Sessions::SaveStart::needs_path);
+  REQUIRE(rig.save(rig.files / "mine.movs"));
+  CHECK(std::holds_alternative<app::SavedIn>(rig.sessions->file()));
+}
+
+TEST_CASE("no text of a file reaches the user raw", "[app][sessions]") {
+  Rig rig;
+  const auto path = rig.files / "evil.movs";
+  add_table(*rig.state->projectLayers(), run_table(), QStringLiteral("a.nc"));
+  // A line end, and a mark that turns the text after it around.
+  rig.state->projectLayers()->rename(
+      app::LayerKey{rig.state->projectLayers()->layers()[0].id},
+      QStringLiteral("one\ntwo \u202Egnp.exe \\server\\x"));
+  REQUIRE(rig.save(path));
+  const auto name = [&rig] {
+    return rig.state->projectLayers()->layers()[0].name;
+  };
+  rig.open(path);
+  const QString plain = name();
+  CHECK(plain == QStringLiteral("one two \\u{202E}gnp.exe \\server\\x"));
+  // And again it is the same.
+  REQUIRE(rig.save(path));
+  rig.open(path);
+  CHECK(name() == plain);
+}
+
+TEST_CASE("layers that are too large for a file are told of once",
+          "[app][sessions]") {
+  Rig rig;
+  Sessions small{{.parts = rig.state->session_parts(),
+                  .toasts = *rig.state->notifications(),
+                  .settings = rig.settings,
+                  .display = *rig.state->displaySetting(),
+                  .clock = rig.time,
+                  .timers = rig.time,
+                  .largest = io::session_load(*run_table()) + 1}};
+  const auto add = [&rig] {
+    add_table(*rig.state->projectLayers(), run_table(), QStringLiteral("a.nc"));
+    REQUIRE(mov::test::drive_until(
+        [] { return QThreadPool::globalInstance()->activeThreadCount() == 0; },
+        30s));
+    REQUIRE(rig.settle());
+  };
+  add();
+  CHECK_FALSE(rig.told("This session is too large to be saved"));
+  add();
+  CHECK(rig.told("This session is too large to be saved"));
+  add();
+  CHECK(rig.toasts().size() == 1);
+}

@@ -40,6 +40,9 @@ enum class AddRoute : std::uint8_t {
   /// (RunForm).
   inspect_netcdf,
   inspect_text,
+  /// A session, which takes the place of the one that is open (AddData::
+  /// sessionFound).
+  open_session,
   /// A kind of ours that Add data does not take yet: listed as arriving in a
   /// later version, with the row's reason.
   later,
@@ -53,7 +56,8 @@ enum class AddRoute : std::uint8_t {
 }
 /// Whether a file on this route becomes a project layer.
 [[nodiscard]] constexpr bool is_read(AddRoute route) noexcept {
-  return route != AddRoute::later and route != AddRoute::unreadable;
+  return route != AddRoute::open_session and route != AddRoute::later and
+         route != AddRoute::unreadable;
 }
 
 /// A kind of file as Add data lists it.
@@ -113,10 +117,10 @@ inline constexpr std::array file_kind_table{
                  .reason = {},
                  .patterns = "*.csv"},
     FileKindInfo{.type = io::FileType::session,
-                 .route = AddRoute::later,
+                 .route = AddRoute::open_session,
                  .label = "MetOceanViewer session",
-                 .reason = "This version can't open sessions yet.",
-                 .patterns = {}},
+                 .reason = {},
+                 .patterns = "*.movs"},
     FileKindInfo{.type = io::FileType::legacy_session,
                  .route = AddRoute::later,
                  .label = "MetOceanViewer 4 session",
@@ -148,13 +152,13 @@ static_assert(core::indexed_by_enumerator(file_kind_table,
                                           &FileKindInfo::type) and
               file_kind_table.back().type == io::FileType::other_format_netcdf);
 static_assert(std::ranges::all_of(file_kind_table, [](const FileKindInfo& k) {
-  const bool read = is_read(k.route);
-  return not k.label.empty() and read == k.reason.empty() and
-         read == not k.patterns.empty();
+  const bool taken = is_read(k.route) or k.route == AddRoute::open_session;
+  return not k.label.empty() and taken == k.reason.empty() and
+         taken == not k.patterns.empty();
 }));
 
 /// The file chooser's name filters (Qt's "Label (*.a *.b)"): the station
-/// files Add data reads, every pattern of file_kind_table's read kinds
+/// files Add data reads and sessions, every pattern of file_kind_table's kinds
 /// once, in the table's order; then every file, as detection goes by
 /// content.
 [[nodiscard]] std::vector<std::string> add_name_filters();
@@ -188,6 +192,9 @@ enum class AddStatus : std::uint8_t {
   unreadable,
   /// A folder: refused (decision 83).
   folder,
+  /// A session that came with other files: refused, since it would take the
+  /// place of the session that these go into.
+  not_alone,
   /// The user cancelled it before it was added.
   cancelled,
 };

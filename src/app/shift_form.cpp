@@ -99,6 +99,8 @@ ShiftForm::ShiftForm(ProjectLayerListModel& layers,
                        close();
                      }
                    });
+  QObject::connect(&layers_, &ProjectLayerListModel::replaced, this,
+                   [this] { close(); });
 }
 
 ShiftForm::~ShiftForm() = default;

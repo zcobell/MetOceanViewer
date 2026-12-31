@@ -707,9 +707,8 @@ the measure is Observed again.
   a product and not only a datum, and a USGS site's series come after the selection.
   Refresh asks for hourly values again where those had come for want of six-minute ones, though the
   gauge may have the others by now: decide whether it should start over.
-- **For P14.** `RunPairs::choices` and `replace_choices` are the user's choices as one value, for a
-  session to keep and to put back; the format has no place for them yet (`against_tide`, `manual`, the
-  tolerance). Which gauges had no data (`without`) is not kept: opening a session clears it.
+- `RunPairs::choices` and `replace_choices` are the user's choices as one value, which a session keeps
+  and puts back (`against_tide`, `manual`, the tolerance). Which gauges had no data (`without`) is not kept: opening a session clears it.
 
 ### 3.6 All stations of a run (D136)
 
@@ -1092,10 +1091,9 @@ with its own answer; Refresh, its failure, and the way back; a product that is g
 - **Several answers to one question** may differ in their instants (Details' and Compare's of one
   gauge). Details takes the first of the list, so a restore puts Details' answers first. Compare
   takes only one over its own instants.
-- **The order of a restore** (P14): `SavedAnswers::replace`, then `Query` and `Selection`, then
-  `CompareSet::put_back` and `CompareData::restore_range`, in one turn.
+- **The order of a restore** is in §6.8.
 - **`io::SessionAnswer` and `SavedAnswer` are one another** for every network
-  (`tests/app/test_session_answer.cpp`, whose `to_file` and `from_file` are for P14 to take). The two
+  (`tests/app/test_session_answer.cpp`). The two
   that have no counterpart: `SeriesInput::origin`, which in an answer is always `given` (what is
   computed for display belongs to a project station, and is in no answer); and an NDBC column that
   the menu does not have, which the file may name and which reads as none.
@@ -1126,21 +1124,6 @@ with its own answer; Refresh, its failure, and the way back; a product that is g
   the login session nothing is asked (D129).
 - **Too large to save:** said when the layer that makes it so is added, in its row and once in a
   toast, not at the first Save.
-- **For P14:** what the state's types allow and a file does not, `to_file` sees to, so that no Save is
-  refused for it (`io::check_session` says what is):
-  - a layer's `source` is a name without `/` and `\`, at most 4 KiB, and UTF-8. A Linux file name can
-    have a `\` or other bytes: P14 replaces them;
-  - a pair by hand whose partner is in a model layer is left out: a layer that is made a run loses the
-    pairs that others have with it;
-  - an empty tray is no `SessionCompare`, whatever its range and measure are;
-  - a layer's `core::SeriesSettings` are the same in the application and in a session, made for the
-    table that was read. What is a height is for the registry to say, so the reader calls a shift what
-    this version does; a layer whose settings then do not fit its columns is left out
-    (`session_settings_unfit`), whatever the version of the file. The role and the color have a type on
-    each side: `to_file` and `from_file` of `tests/app/test_session_layer.cpp` are for P14 to take,
-    with the round trip of every setting. A session has two things that the application does not
-    keep: `source`, the file's name beside the one the user gave, and a `kind` that may be absent;
-  - `io::remove_abandoned_writes` takes away what a crash during a save left beside the file.
 - **Saving** shows the toast with Cancel after a second, like an export; the done toast gives the
   file's size.
 - **The file changed meanwhile** (another window, a synchronized folder): Save asks before it
@@ -1297,9 +1280,8 @@ told "the lines are in the wrong order", not "damaged".
   runs also brings its window up.
 - **Every way in meets in one place:** these two, a drop and the file chooser all end in the switch
   on the route in `AddData::on_detected`, once the file's kind is known. P1 lists both kinds of
-  session there as arriving in a later version (`AddRoute::later`). P14 and P16 give their rows of
-  `view::file_kind_table` routes of their own, and the switch sends them on.
-- **Open, for P14:** what a session in one batch with data files does, and two sessions at once.
+  session there as arriving in a later version (`AddRoute::later`). P14 has given the row of `.movs` a
+  route of its own (§6.8), and P16 does so for `.mvs`.
 - A second start with a file opens a second window with its own session.
 
 ### 6.7 Tests
@@ -1315,6 +1297,50 @@ told "the lines are in the wrong order", not "damaged".
   while it reads; opening sends nothing (§5); each kind of work is a change, no kind of view is; a
   full disk at Quit; a file changed by another program.
 - A committed `1.0` file of each layer kind stays readable for good.
+
+### 6.8 As built (P14)
+
+`Sessions` (`mov/app/sessions.hpp`, `AppState::sessions`) saves, opens and starts a session. It has no
+interface but toasts and Add data's way in; P15 brings the rest.
+
+- **What belongs to whom.** `Sessions` has the file, the question whether something would be lost, and
+  what runs. `session_capture` takes a session from the view-models, `session_install` puts one into
+  them, and both see them only as `SessionParts`. `view::to_file` and `from_file` are the way between
+  `view::SessionState` and `io::SessionFile`: pure, and the only place that knows both.
+- **Work and look.** `view::SessionWork` holds no data: a file's data never change, so a layer is the
+  same when its id and its settings are. `app::is_same_work` compares two of them. The choice of a
+  compared station counts only when it joins, since later a catalog can change it and the user cannot.
+- **What a file cannot have** `to_file` sees to, so that no save is refused for it: a `source` without
+  `/`, `\` and bytes that are no UTF-8; no pair whose partner has become a run; no `compare` without a
+  station.
+- **Saving.** `save` writes to the session's file. It answers `needs_path` for a session without one, and
+  for one that was opened with something left out: the file has more than we would write
+  (`OpenedInPart`). Before it writes over a file it looks at its size and time.
+- **Opening.** The pool reads, converts and builds; `on_step` lets a test throw at each. `PreparedLayers`
+  holds what the map needs too, joined already. The ids are reserved before the number of layers is
+  known, 1,000 of them.
+- **The swap is not §6.5's.** The parts are not all moved in before the first signal. They go one after
+  the other, in one turn and with a state between any two that is one the user could have made: the old
+  selection, tray and plot go first; then layers, types, pairs, answers; then range, selection, Compare
+  and camera. So no view-model needs a second way in, without signals, which only a restore would test.
+  Nothing in the swap reads a file, and a network is asked only after the turn, for what has no answer.
+- **What it may not do.** Restoring makes no recent station (`Selection::restore`), offers no undo and
+  says nothing in Compare's toasts (`Compare::forget`, `restore`), and does not write the user's camera
+  or types while there is a file.
+- **What comes from the file** is written on one line with nothing hidden before it is shown
+  (`plain_line`): the names of layers and of saved stations. A range of more than 366 days without an
+  answer over it is replaced (`session_range_replaced`).
+- **Questions are toasts** until P15: "Open … without saving?" and "Another program has changed …". An
+  answer within half a second of the question is not taken, as it can be the second click of a double
+  click. One that comes after more changes is asked again.
+- **In Add data** a session opens when it is the only file added. With others it is refused in its row:
+  it would take the place of the session that they go into.
+- **For P15:** `file`, `changed` and their signals make the title; `save` says when it needs a path;
+  `saveEnded` tells whoever waited for the save; `start_new` and a second `open` ask nothing about what
+  is under way. `start_new` does not ask about changes: the caller has. The camera and the types it
+  brings back are the settings'.
+- **Not built:** the text in the row of a layer that makes a session too large (§6.1). It is told once
+  in a toast.
 
 ---
 
@@ -1451,8 +1477,7 @@ one leads.
   `StationLayer` should offer the only way: a station's adjusted series, the adjusted meta, and
   `column_of` an adjusted quantity. A layer's role is no part of a display's identity, so pairing
   listens to `settingsChanged` itself.
-- **For P14:** `StationLayer`, `HwmLayer` and `ProjectLayer` have no `==`, which "changed" (§6.5)
-  needs. A scale that is imported (P16) has to be told in the row and the legend, "× 1.05" (§7).
+- A scale that is imported (P16) has to be told in the row and the legend, "× 1.05" (§7).
 - **For P16:** a column's settings get a bare factor, `scale`, in `core::ColumnSettings` and in the
   session format: finite, not 0, applied between `stated` and `shift`, and refused for a direction.
   There is none until then. An earlier draft of the format had a factor with an offset, which `shift`

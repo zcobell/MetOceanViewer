@@ -125,6 +125,10 @@ mov_add_module(
         selection.cpp
         selection_fetch.cpp
         series_list_model.cpp
+        session_capture.cpp
+        session_install.cpp
+        session_words.cpp
+        sessions.cpp
         settings_file.cpp
         settings_page.cpp
         settings_store.cpp
@@ -216,6 +220,7 @@ mov_add_module(
         include/mov/app/selection.hpp
         include/mov/app/selection_fetch.hpp
         include/mov/app/series_list_model.hpp
+        include/mov/app/sessions.hpp
         include/mov/app/settings_page.hpp
         include/mov/app/settings_store.hpp
         include/mov/app/settings_writer.hpp

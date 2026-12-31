@@ -143,6 +143,12 @@ class Query : public RangeField {
   /// gets them from the catalog, if that is installed.
   void start_with(view::MemberChoice made);
 
+  /// Takes the range and the last picked datum of a session, or of a new one,
+  /// before its station is selected. The datum is none that the user has picked
+  /// since the session was opened.
+  void restore(const core::QueryRange& range,
+               std::optional<core::coops::Datum> picked);
+
   /// Why the Range field is off for a project station; empty while it is not.
   [[nodiscard]] QString rangeNote() const override;
   [[nodiscard]] QString historyNote() const override;

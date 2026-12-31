@@ -259,6 +259,8 @@ static_assert(std::ranges::all_of(view::file_kind_table,
       return QStringLiteral("Can't be read");
     case AddStatus::folder:
       return QStringLiteral("Folders aren't added");
+    case AddStatus::not_alone:
+      return QStringLiteral("Not opened");
     case AddStatus::cancelled:
       break;
   }
@@ -446,6 +448,8 @@ static_assert(
     mirrors<AddFileListModel::Status::Unreadable, AddStatus::unreadable>);
 static_assert(mirrors<AddFileListModel::Status::Folder, AddStatus::folder>);
 static_assert(
+    mirrors<AddFileListModel::Status::NotAlone, AddStatus::not_alone>);
+static_assert(
     mirrors<AddFileListModel::Status::Cancelled, AddStatus::cancelled>);
 
 std::size_t AddData::text_read_limit() noexcept {
@@ -532,6 +536,7 @@ void AddData::add_files(const std::vector<NewFile>& files) {
         // Reserved now: the layers join in the order the files came.
         .layer = projects_.reserve_id(),
         .seed = file.seed,
+        .alone = files.size() == 1,
     });
     if (not folder) {
       to_detect.push_back(key);
@@ -782,6 +787,9 @@ void AddData::on_detected(std::uint64_t key,
     case view::AddRoute::inspect_text:
       inspect(key, info.route);
       return;
+    case view::AddRoute::open_session:
+      open_session(key);
+      return;
     case view::AddRoute::later:
       finish(key, AddStatus::later, to_qstring(info.reason));
       return;
@@ -789,6 +797,23 @@ void AddData::on_detected(std::uint64_t key,
       break;
   }
   finish(key, AddStatus::unreadable, to_qstring(info.reason));
+}
+
+void AddData::open_session(std::uint64_t key) {
+  const AddFile& file = *files_.find(key);
+  if (not file.alone) {
+    finish(key, AddStatus::not_alone,
+           QStringLiteral("A session takes the place of what is open. Open it "
+                          "without other files."));
+    return;
+  }
+  const std::filesystem::path path = path_of(file);
+  files_.remove_if([key](const AddFile& f) { return f.key == key; });
+  if (dialog_open_ and files_.files().empty()) {
+    closeDialog();
+  }
+  settle_batch();
+  Q_EMIT sessionFound(path);
 }
 
 std::expected<AddData::FileRead, io::Error> AddData::read_file(

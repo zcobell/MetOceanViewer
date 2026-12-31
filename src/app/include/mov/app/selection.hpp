@@ -53,6 +53,10 @@ class Selection : public QObject {
   /// changed() always comes first, so a listener of the others too sees
   /// current() settled when they arrive.
   void select(view::Selected ref, Reveal reveal = Reveal::in_place);
+  /// Selects `ref` as a session has it: changed() only, since the user did not
+  /// ask for it just now. So it neither moves the map nor counts as a station
+  /// that the user looked for (Recents).
+  void restore(view::Selected ref);
   /// Clears the selection; changed() unless there was none.
   Q_INVOKABLE void clear();
   /// Project layer `layer` was removed: a station or a mark of it is no longer

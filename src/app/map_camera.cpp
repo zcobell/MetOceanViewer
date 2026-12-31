@@ -109,12 +109,17 @@ GeoPoint MapCamera::nearestCenterFor(const GeoPoint& station,
 
 GeoPoint MapCamera::startCenter() const noexcept { return point_of(start_); }
 
+void MapCamera::go_to(const view::CameraPosition& position) {
+  position_ = position;
+  Q_EMIT moveRequested(point_of(position), position.zoom_level());
+}
+
 GeoPoint MapCamera::openingCenter() const noexcept {
-  return point_of(position_.value_or(start_));
+  return point_of(position());
 }
 
 double MapCamera::openingZoomLevel() const noexcept {
-  return position_.value_or(start_).zoom_level();
+  return position().zoom_level();
 }
 
 GeoPoint MapCamera::homeCenter() const noexcept { return point_of(home_); }
@@ -126,7 +131,7 @@ void MapCamera::settle() {
 }
 
 void MapCamera::remember() {
-  if (position_) {
+  if (remembering_ and position_) {
     settings_->update([position = *position_](view::UserSettings& settings) {
       settings.remembered.camera = position;
     });

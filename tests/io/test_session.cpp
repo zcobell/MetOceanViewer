@@ -388,17 +388,17 @@ TEST_CASE("the runs that are compared with the predicted tide",
     CHECK(newer->value == without_its_run());
   }
   SECTION("are runs of the file, each once") {
-    const auto [list, code] = GENERATE(
-        std::pair{std::string_view{"[1]"}, ParseErrc::bad_member},
-        std::pair{std::string_view{"[2]"}, ParseErrc::out_of_range},
-        std::pair{std::string_view{"[3]"}, ParseErrc::out_of_range},
-        std::pair{std::string_view{"[-1]"}, ParseErrc::out_of_range},
-        std::pair{std::string_view{"[0,0]"}, ParseErrc::bad_member},
-        std::pair{std::string_view{"0"}, ParseErrc::bad_member});
+    const auto [list, code] =
+        GENERATE(std::pair{std::string_view{"[1]"}, ParseErrc::bad_member},
+                 std::pair{std::string_view{"[2]"}, ParseErrc::out_of_range},
+                 std::pair{std::string_view{"[3]"}, ParseErrc::out_of_range},
+                 std::pair{std::string_view{"[-1]"}, ParseErrc::out_of_range},
+                 std::pair{std::string_view{"[0,0]"}, ParseErrc::bad_member},
+                 std::pair{std::string_view{"0"}, ParseErrc::bad_member});
     CAPTURE(list);
-    const auto damage = damage_of(
-        parse(with(text, R"("against_tide":[0])",
-                   std::format(R"("against_tide":{})", list))));
+    const auto damage =
+        damage_of(parse(with(text, R"("against_tide":[0])",
+                             std::format(R"("against_tide":{})", list))));
     REQUIRE(damage.has_value());
     CHECK(damage->code == code);
   }

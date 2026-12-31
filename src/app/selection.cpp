@@ -18,13 +18,17 @@ namespace mov::app {
 Selection::~Selection() = default;
 
 void Selection::select(view::Selected ref, Reveal reveal) {
-  if (current_ != ref) {
-    current_ = std::move(ref);
-    Q_EMIT changed();
-  }
+  restore(std::move(ref));
   Q_EMIT chosen();
   if (reveal == Reveal::fly_to) {
     Q_EMIT revealRequested();
+  }
+}
+
+void Selection::restore(view::Selected ref) {
+  if (current_ != ref) {
+    current_ = std::move(ref);
+    Q_EMIT changed();
   }
 }
 

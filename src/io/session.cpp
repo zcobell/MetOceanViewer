@@ -295,9 +295,8 @@ class Places {
   }
   [[nodiscard]] Checked check_run(LayerIndex layer) const {
     const auto* const stations = data_of<SessionStations>(layer);
-    return require(
-        stations != nullptr and stations->role == SessionRole::model,
-        FormatErrc::bad_option, "run");
+    return require(stations != nullptr and stations->role == SessionRole::model,
+                   FormatErrc::bad_option, "run");
   }
   [[nodiscard]] Checked check(const SessionMeasure& measure) const {
     return std::visit(

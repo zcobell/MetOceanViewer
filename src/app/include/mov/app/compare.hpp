@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <optional>
+
 #include "mov/app/clock.hpp"
 #include "mov/app/compare_announcer.hpp"
 #include "mov/app/compare_chart_feed.hpp"
@@ -20,6 +22,10 @@
 #include "mov/app/station_facts.hpp"
 #include "mov/app/station_fetch.hpp"
 #include "mov/app/timer.hpp"
+#include "mov/core/time.hpp"
+#include "mov/core/windows.hpp"
+#include "mov/view/compare.hpp"
+#include "mov/view/compare_slot.hpp"
 
 namespace mov::app {
 
@@ -40,6 +46,19 @@ struct CompareServices {
   TimerSource& timers;
   /// The chart's (AppStateServices::chart_timers).
   TimerSource& chart_timers;
+};
+
+/// The comparison of a session: view::CompareWork and what the user looked at
+/// of it, with the stations that can still be found.
+struct RestoredCompare {
+  /// At least one.
+  KeptMembers members;
+  core::QueryRange range;
+  /// The instants that the range was; nullopt to have those of now.
+  std::optional<core::TimeRange> at;
+  view::Measure measure;
+  /// The slot of the member singled out.
+  std::optional<view::CompareSlot> highlighted;
 };
 
 /// Up to six stations side by side (docs/chart-design.md §6.3): the parts of
@@ -64,6 +83,18 @@ class Compare {
   Compare(Compare&&) = delete;
   Compare& operator=(Compare&&) = delete;
   ~Compare();
+
+  /// Takes all out, for another session: it is not offered to undo, and no
+  /// reader or toast tells of it, here and below. The measure is the first one
+  /// again.
+  void forget();
+  /// Puts in a session's stations. Only into an empty set.
+  void restore(const RestoredCompare& session);
+
+  /// What is drawn of each station.
+  [[nodiscard]] view::Measure measure() const noexcept {
+    return feed_.measure();
+  }
 
   /// For whoever adds, marks or finds the compared stations.
   [[nodiscard]] CompareSet& set() noexcept { return set_; }

@@ -184,13 +184,12 @@ namespace {
   return std::visit(
       core::Overloaded{
           [](io::PaletteColor saved) {
-            return PaletteSlot::make(saved.slot).transform(
-                [](PaletteSlot slot) { return LayerColor{slot}; });
+            return PaletteSlot::make(saved.slot)
+                .transform([](PaletteSlot slot) { return LayerColor{slot}; });
           },
           [](io::RgbColor saved) {
-            return std::optional{LayerColor{OwnColor{.red = saved.red,
-                                                     .green = saved.green,
-                                                     .blue = saved.blue}}};
+            return std::optional{LayerColor{OwnColor{
+                .red = saved.red, .green = saved.green, .blue = saved.blue}}};
           }},
       color);
 }
@@ -224,8 +223,8 @@ class Places {
   [[nodiscard]] std::optional<io::LayerIndex> layer(LayerId id) const {
     const auto found = std::ranges::find(layers_, id, &LayerWork::id);
     return found != layers_.end()
-               ? std::optional{io::LayerIndex{static_cast<std::size_t>(
-                     found - layers_.begin())}}
+               ? std::optional{io::LayerIndex{
+                     static_cast<std::size_t>(found - layers_.begin())}}
                : std::nullopt;
   }
   /// The layer `id` of stations that is a run.
@@ -321,12 +320,11 @@ class Places {
             return SavedUsgs{
                 .station = s.id,
                 .series = s.pick->series,
-                .datum_by =
-                    s.pick->datum_by
-                        .transform([](io::DatumPickedBy by) {
-                          return from_file(by);
-                        })
-                        .value_or(DatumBy::by_default)};
+                .datum_by = s.pick->datum_by
+                                .transform([](io::DatumPickedBy by) {
+                                  return from_file(by);
+                                })
+                                .value_or(DatumBy::by_default)};
           },
           [](const io::NdbcStation& s) -> SavedChoice {
             return NdbcChoice{.station = s.id,
@@ -382,10 +380,10 @@ class Places {
                     .intercept = set.plot.intercept,
                     .band = set.plot.band,
                     // The vector, kept by its content.
-                    .marks = core::Shared<Marks>::of(
-                                 {content.pointer(),
-                                  std::addressof(content->marks)})
-                                 .value()};
+                    .marks =
+                        core::Shared<Marks>::of(
+                            {content.pointer(), std::addressof(content->marks)})
+                            .value()};
               },
               [](const auto&, const auto&) -> Out { std::unreachable(); }},
           layer.settings, data)};
@@ -411,12 +409,11 @@ class Places {
           .settings = std::visit(
               core::Overloaded{
                   [](const io::SessionStations& s) -> Settings {
-                    return StationSettings{
-                        .role = from_file(s.role),
-                        .color = from_file(s.color).value_or(
-                            next_palette_slot({})),
-                        .line = line_style_of(s.line),
-                        .series = s.settings};
+                    return StationSettings{.role = from_file(s.role),
+                                           .color = from_file(s.color).value_or(
+                                               next_palette_slot({})),
+                                           .line = line_style_of(s.line),
+                                           .series = s.settings};
                   },
                   [](const io::SessionMarks& m) -> Settings {
                     return MarksSettings{
@@ -460,12 +457,10 @@ class Places {
           return Row{*station, with};
         });
   };
-  const std::vector<Row> rows =
-      core::filter_map(pairing.manual, row_of_pair);
+  const std::vector<Row> rows = core::filter_map(pairing.manual, row_of_pair);
   out.manual.insert(rows.begin(), rows.end());
   const std::vector<io::LayerIndex> runs = core::filter_map(
-      pairing.against_tide,
-      [&places](LayerId run) { return places.run(run); });
+      pairing.against_tide, [&places](LayerId run) { return places.run(run); });
   out.against_tide.insert(runs.begin(), runs.end());
   return out;
 }
@@ -534,9 +529,9 @@ class Places {
 [[nodiscard]] CompareWork from_file(const io::SessionCompare& compare,
                                     std::span<const LayerId> layers) {
   const auto* const measure = std::get_if<io::SeriesMeasure>(&compare.measure);
-  CompareWork out{.range = io::query_range(compare.range),
-                  .measure = measure != nullptr ? from_file(*measure)
-                                                : Measure::observed};
+  CompareWork out{
+      .range = io::query_range(compare.range),
+      .measure = measure != nullptr ? from_file(*measure) : Measure::observed};
   std::ranges::transform(
       compare.members, out.members.begin(),
       [layers](const std::optional<io::ComparedStation>& member) {
@@ -550,17 +545,15 @@ class Places {
 
 // ---- The look ---------------------------------------------------------------
 
-[[nodiscard]] io::SessionView to_file(const SessionLook& look,
-                                      const Places& places,
-                                      const std::optional<io::SessionCompare>&
-                                          compare) {
+[[nodiscard]] io::SessionView to_file(
+    const SessionLook& look, const Places& places,
+    const std::optional<io::SessionCompare>& compare) {
   using Selected = std::variant<io::StationPick, io::LayerMark>;
   const auto selected_of = core::Overloaded{
       [&places](const SavedChoice& station) {
         return to_file(station, places)
-            .transform([](const io::StationPick& pick) {
-              return Selected{pick};
-            });
+            .transform(
+                [](const io::StationPick& pick) { return Selected{pick}; });
       },
       [&places](const HwmRef& mark) {
         return places.layer(mark.layer)
@@ -568,21 +561,21 @@ class Places {
               return Selected{io::LayerMark{.layer = layer, .mark = mark.mark}};
             });
       }};
-  return {.camera = {.center = look.camera.center(),
-                     .zoom = look.camera.zoom_level()},
-          .range = look.range,
-          .selected = look.selected.and_then([&](const auto& selected) {
-            return std::visit(selected_of, selected);
-          }),
-          .window = look.window,
-          .highlighted = look.highlighted.and_then(
-              [&compare](CompareSlot slot) {
-                return compare and compare->members.at(slot.index())
-                           ? std::optional{slot.index()}
-                           : std::nullopt;
-              }),
-          .picked_datum = look.picked_datum,
-          .comparing = look.comparing};
+  return {
+      .camera = {.center = look.camera.center(),
+                 .zoom = look.camera.zoom_level()},
+      .range = look.range,
+      .selected = look.selected.and_then([&](const auto& selected) {
+        return std::visit(selected_of, selected);
+      }),
+      .window = look.window,
+      .highlighted = look.highlighted.and_then([&compare](CompareSlot slot) {
+        return compare and compare->members.at(slot.index())
+                   ? std::optional{slot.index()}
+                   : std::nullopt;
+      }),
+      .picked_datum = look.picked_datum,
+      .comparing = look.comparing};
 }
 
 /// A zoom that no map has is the nearest that one has.
@@ -602,9 +595,8 @@ class Places {
         return Selected{from_file(pick, layers)};
       },
       [layers](const io::LayerMark& mark) {
-        return Selected{
-            HwmRef{.layer = layers[mark.layer.value()],
-                   .mark = static_cast<std::uint32_t>(mark.mark)}};
+        return Selected{HwmRef{.layer = layers[mark.layer.value()],
+                               .mark = static_cast<std::uint32_t>(mark.mark)}};
       }};
   const auto* const resolved =
       file.work.compare
@@ -616,9 +608,8 @@ class Places {
             return std::visit(selected_of, selected);
           }),
           .window = view.window,
-          .compared_at = resolved != nullptr
-                             ? std::optional{resolved->at()}
-                             : std::nullopt,
+          .compared_at = resolved != nullptr ? std::optional{resolved->at()}
+                                             : std::nullopt,
           .highlighted = view.highlighted.and_then(&CompareSlot::make),
           .picked_datum = view.picked_datum,
           .comparing = view.comparing};
@@ -652,10 +643,11 @@ class Places {
   return std::visit(
       core::Overloaded{
           [](const io::CoopsAnswer& s) -> AnsweredChoice {
-            return CoopsAnswer{.station = s.id,
-                               .wish = {.product = s.pick.product,
-                                        .datum = s.pick.datum,
-                                        .datum_by = from_file(s.pick.datum_by)}};
+            return CoopsAnswer{
+                .station = s.id,
+                .wish = {.product = s.pick.product,
+                         .datum = s.pick.datum,
+                         .datum_by = from_file(s.pick.datum_by)}};
           },
           [](const io::UsgsAnswer& s) -> AnsweredChoice {
             return UsgsAnswer{.station = s.id,
@@ -685,8 +677,8 @@ class Places {
           .fetched = parts.fetched,
           .name = parts.name,
           .location = parts.location,
-          .series = core::to_vector(parts.inputs |
-                                    std::views::transform(series_of))};
+          .series =
+              core::to_vector(parts.inputs | std::views::transform(series_of))};
 }
 [[nodiscard]] std::shared_ptr<const SavedAnswer> from_file(
     const io::SessionAnswer& answer) {
@@ -746,10 +738,9 @@ bool is_worth_keeping(const SessionWork& work) noexcept {
 
 bool operator==(const SessionState& a, const SessionState& b) {
   return a.work == b.work and a.data == b.data and a.look == b.look and
-         std::ranges::equal(a.answers, b.answers,
-                            [](const auto& x, const auto& y) {
-                              return x == y or *x == *y;
-                            });
+         std::ranges::equal(
+             a.answers, b.answers,
+             [](const auto& x, const auto& y) { return x == y or *x == *y; });
 }
 
 io::SessionFile to_file(const SessionState& state,
@@ -766,8 +757,7 @@ io::SessionFile to_file(const SessionState& state,
           .work = {.layers = core::to_vector(
                        std::views::zip(state.work.layers, state.data) |
                        std::views::transform([](const auto& layer) {
-                         return to_file(std::get<0>(layer),
-                                        std::get<1>(layer));
+                         return to_file(std::get<0>(layer), std::get<1>(layer));
                        })),
                    .types = state.work.types,
                    .pairing = to_file(state.work.pairing, places),
@@ -805,10 +795,10 @@ io::Read<SessionState> from_file(const io::SessionFile& file,
                               std::views::transform(&data_from_file)),
       .look = look_from_file(file, fresh),
       .answers = core::to_vector(
-          file.answers | std::views::transform(
-                             [](const io::SessionAnswer& answer) {
-                               return from_file(answer);
-                             }))};
+          file.answers |
+          std::views::transform([](const io::SessionAnswer& answer) {
+            return from_file(answer);
+          }))};
   state.look.range =
       checked_range(state.look.range, file.answers, "view", warnings);
   if (state.work.compare) {
