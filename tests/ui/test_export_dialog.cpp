@@ -1324,9 +1324,8 @@ TEST_CASE(
   QuitRig rig;
   // In place of the composition's.
   REQUIRE(QObject::disconnect(qGuiApp, &QGuiApplication::commitDataRequest,
-                              &rig.exporter(), nullptr));
-  mov::ui::cancel_export_at_session_end(*qGuiApp, rig.exporter(),
-                                        [] { return false; });
+                              &rig.guard(), nullptr));
+  mov::ui::tell_login_end(*qGuiApp, rig.guard(), [] { return false; });
   commit_data();
   CHECK(rig.exporter().saving());
   CHECK_FALSE(rig.guard().requestQuit());

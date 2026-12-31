@@ -111,6 +111,7 @@ mov_add_module(
         query.cpp
         range_field.cpp
         quit_guard.cpp
+        recent_sessions.cpp
         refresh_toasts.cpp
         release_check.cpp
         run_options.cpp
@@ -126,6 +127,7 @@ mov_add_module(
         selection_fetch.cpp
         series_list_model.cpp
         session_capture.cpp
+        session_commands.cpp
         session_install.cpp
         session_words.cpp
         sessions.cpp
@@ -211,6 +213,8 @@ mov_add_module(
         include/mov/app/query.hpp
         include/mov/app/range_field.hpp
         include/mov/app/quit_guard.hpp
+        include/mov/app/recent_sessions.hpp
+        include/mov/app/session_commands.hpp
         include/mov/app/release_check.hpp
         include/mov/app/run_options.hpp
         include/mov/app/run_pairs.hpp

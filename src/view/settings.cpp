@@ -5,16 +5,21 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <chrono>
 #include <cmath>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <filesystem>
 #include <format>
+#include <iterator>
 #include <optional>
 #include <ranges>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -27,6 +32,7 @@
 #include "mov/core/to_vector.hpp"
 #include "mov/core/unit_system.hpp"
 #include "mov/core/units.hpp"
+#include "mov/core/utf8.hpp"
 #include "mov/core/version.hpp"
 #include "mov/fetch/spec/wire.hpp"
 #include "mov/io/detail/text.hpp"
@@ -172,6 +178,47 @@ constexpr SettingKey<std::vector<SavedStation>, SavedStationList> favorites_key{
     .name = "state/favorites", .codec = {.cap = favorites_cap}};
 constexpr SettingKey<std::vector<SavedStation>, SavedStationList> recents_key{
     .name = "state/recents", .codec = {.cap = recents_cap}};
+constexpr SettingKey<std::vector<std::filesystem::path>, RecentFileList>
+    recent_sessions_key{.name = "state/recentSessions",
+                        .codec = {.cap = recent_sessions_cap}};
+
+/// RecentFileList writes it as it is.
+[[nodiscard]] constexpr bool stands_for_itself(char8_t byte) noexcept {
+  return byte > u8' ' and byte <= u8'~' and byte != u8'%' and byte != u8',';
+}
+
+/// The path that RecentFileList wrote as `text`; nullopt for an escape that is
+/// none, for one of a zero, which no path holds, and on Windows, whose paths are
+/// text, for bytes that are no UTF-8: the path's constructor would throw.
+[[nodiscard]] std::optional<std::filesystem::path> unescaped(
+    std::string_view text) {
+  std::u8string bytes;
+  bytes.reserve(text.size());
+  while (not text.empty()) {
+    if (text.front() != '%') {
+      bytes += static_cast<char8_t>(text.front());
+      text.remove_prefix(1);
+      continue;
+    }
+    constexpr std::size_t length = 3;  // "%2C"
+    const std::string_view digits = text.substr(0, length).substr(1);
+    unsigned byte = 0;
+    const auto [end, failed] =
+        std::from_chars(digits.data(), digits.data() + digits.size(), byte, 16);
+    if (digits.size() != length - 1 or failed != std::errc{} or
+        end != digits.data() + digits.size() or byte == 0) {
+      return std::nullopt;
+    }
+    bytes += static_cast<char8_t>(byte);
+    text.remove_prefix(length);
+  }
+  if constexpr (std::same_as<std::filesystem::path::value_type, wchar_t>) {
+    if (not core::is_valid_utf8(std::string{bytes.begin(), bytes.end()})) {
+      return std::nullopt;
+    }
+  }
+  return std::filesystem::path{bytes};
+}
 
 /// `state/camera`: "lat,lon,zoom level", each the shortest decimal that
 /// reads back as the value (CameraPosition's are rounded, so short).
@@ -355,6 +402,41 @@ std::string SavedStationList::format(
       });
 }
 
+LenientRead<std::vector<std::filesystem::path>> RecentFileList::read(
+    std::string_view text) const {
+  LenientRead<std::vector<std::filesystem::path>> read;
+  for (const auto part : std::views::split(text, ',')) {
+    const std::string_view entry = core::ascii::trim(std::string_view{part});
+    if (entry.empty()) {
+      continue;
+    }
+    std::optional<std::filesystem::path> file = unescaped(entry);
+    if (not file or not file->is_absolute()) {
+      read.dropped.emplace_back(entry);
+    } else if (read.value.size() < cap and
+               not std::ranges::contains(read.value, *file)) {
+      read.value.push_back(*std::move(file));
+    }
+  }
+  return read;
+}
+
+std::string RecentFileList::format(
+    const std::vector<std::filesystem::path>& files) const {
+  return core::joined(
+      files | std::views::take(static_cast<std::ptrdiff_t>(cap)), ",",
+      [](std::string& out, const std::filesystem::path& file) {
+        std::ranges::for_each(file.u8string(), [&out](char8_t byte) {
+          if (stands_for_itself(byte)) {
+            out += static_cast<char>(byte);
+          } else {
+            std::format_to(std::back_inserter(out), "%{:02X}",
+                           static_cast<unsigned>(byte));
+          }
+        });
+      });
+}
+
 LenientRead<StateList::States> StateList::read(std::string_view text) const {
   LenientRead<States> read;
   for (const auto part : std::views::split(text, ',')) {
@@ -418,6 +500,8 @@ ParsedSettings parse_user_settings(const SettingsEntries& entries) {
           .favorites =
               reader.read_each(favorites_key, defaults.remembered.favorites),
           .recents = reader.read_each(recents_key, defaults.remembered.recents),
+          .recent_sessions = reader.read_each(
+              recent_sessions_key, defaults.remembered.recent_sessions),
           .camera = reader.read(camera_key, defaults.remembered.camera),
           .last_update_check = read_update_record(reader)}};
   return ParsedSettings{.settings = settings,
@@ -447,6 +531,7 @@ SettingsEntries serialize_user_settings(const UserSettings& settings) {
       network_types_key.entry(settings.remembered.network_types),
       favorites_key.entry(settings.remembered.favorites),
       recents_key.entry(settings.remembered.recents),
+      recent_sessions_key.entry(settings.remembered.recent_sessions),
       camera_key.entry(settings.remembered.camera),
       update_checked_key.entry(
           record.transform([](const UpdateRecord& r) { return r.checked; })),

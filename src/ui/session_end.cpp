@@ -15,7 +15,7 @@
 #include <utility>
 
 #include "mac_quit_reasons.hpp"
-#include "mov/app/export.hpp"
+#include "mov/app/quit_guard.hpp"
 
 #if defined(__APPLE__)
 #include <QtLogging>
@@ -23,15 +23,15 @@
 
 namespace mov::ui {
 
-QMetaObject::Connection cancel_export_at_session_end(
-    const QGuiApplication& application, app::Export& exporter,
-    std::function<bool()> session_ends) {
+QMetaObject::Connection tell_login_end(const QGuiApplication& application,
+                                       app::QuitGuard& guard,
+                                       std::function<bool()> session_ends) {
   // Direct, as Qt asks for: the windows may be closed right after it.
   return QObject::connect(
-      &application, &QGuiApplication::commitDataRequest, &exporter,
-      [&exporter, session_ends = std::move(session_ends)] {
+      &application, &QGuiApplication::commitDataRequest, &guard,
+      [&guard, session_ends = std::move(session_ends)] {
         if (session_ends()) {
-          exporter.cancel();
+          guard.end_login();
         }
       },
       Qt::DirectConnection);

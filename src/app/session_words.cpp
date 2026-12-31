@@ -32,15 +32,15 @@ namespace mov::app::session_words {
 
 namespace {
 
-[[nodiscard]] QString name_of(const std::filesystem::path& file) {
-  return to_qstring(fetch::printable_path(file.filename()));
-}
-
 [[nodiscard]] QString size_text(std::uint64_t bytes) {
   return QLocale{}.formattedDataSize(static_cast<qint64>(bytes));
 }
 
 }  // namespace
+
+QString name_of(const std::filesystem::path& file) {
+  return to_qstring(fetch::printable_path(file.filename()));
+}
 
 QString lost(std::span<const io::Warning> warnings) {
   QStringList lines;
@@ -122,20 +122,18 @@ Message wait_for_open() {
           .details = {}};
 }
 
-Message ask_open(const std::filesystem::path& file) {
-  return {.title = QStringLiteral("Open %1 without saving?").arg(name_of(file)),
-          .body = QStringLiteral("This session has changes that are not saved. "
-                                 "They would be lost."),
+Message no_file_to_open() {
+  return {.title = QStringLiteral("The session could not be opened"),
+          .body = QStringLiteral(
+              "MetOceanViewer can open only files of this computer."),
           .details = {}};
 }
 
-Message ask_replace(const std::filesystem::path& file) {
-  return {
-      .title =
-          QStringLiteral("Another program has changed %1").arg(name_of(file)),
-      .body = QStringLiteral("The session is not saved. To replace the "
-                             "file loses what the other one wrote."),
-      .details = {}};
+Message no_file_to_save() {
+  return {.title = QStringLiteral("The session was not saved"),
+          .body = QStringLiteral(
+              "MetOceanViewer can save only to a folder of this computer."),
+          .details = {}};
 }
 
 Message too_large() {

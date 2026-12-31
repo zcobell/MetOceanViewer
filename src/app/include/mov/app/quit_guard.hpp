@@ -4,61 +4,95 @@
 #pragma once
 
 #include <QObject>
+#include <chrono>
+#include <memory>
 
 #include "mov/app/export.hpp"
+#include "mov/app/timer.hpp"
 
 namespace mov::app {
 
-/// Whether the application may quit (decision 129): while an export is being
-/// saved it asks first. The main window calls requestQuit() each time it is to
-/// close, which every way to quit goes through; the Shell's dialog shows the
-/// question while asking().
+class SessionCommands;
+
+/// Whether the application may quit: while the session has changes that are not
+/// saved, or an export is being saved, it asks first. The main window calls
+/// requestQuit() each time it is to close, which every way to quit goes
+/// through.
+///
+/// There is one question, whatever it is about. With changes in the session it
+/// is SessionCommands' own, whose dialog also says that the export will be
+/// cancelled (exporting()). With an export alone it is this one's (asking()).
 ///
 /// An agreed quit goes round once more: quitAgreed, Shell.quitRequested,
 /// Qt.quit(), which closes the window, which calls requestQuit() again; by then
 /// nothing is left to ask about.
 ///
-/// - An export told to stop has nothing left to save: no question. So a quit
-///   that was agreed to needs no state of its own, and neither does the end of
-///   the session, where ui cancels the export (mov/ui/session_end.hpp).
-/// - An export that ends while the question is open answers it. If the file was
+/// - An export told to stop has nothing left to save: no question.
+/// - An export that ends while its question is open answers it. If the file was
 ///   saved with nothing to add, the application goes on to quit, as the user
 ///   asked. If it was not saved, or was saved with a remark (Export::End), the
 ///   application stays open, for the export's toast to be read.
+/// - The end of the login session is not held up by a question: end_login().
 ///
 /// GUI thread. Registered for QML by ui as the uncreatable type `QuitGuard`.
 /// Not final: QML's registration derives from it.
 class QuitGuard : public QObject {
   Q_OBJECT
-  /// The question is open.
+  /// The question about the export alone is open.
   Q_PROPERTY(bool asking READ asking NOTIFY askingChanged FINAL)
+  /// A quit cancels an export.
+  Q_PROPERTY(bool exporting READ exporting NOTIFY exportingChanged FINAL)
 
  public:
-  /// `exporter` must outlive it.
-  explicit QuitGuard(Export& exporter, QObject* parent = nullptr);
+  /// How long after end_login() a quit is not asked about. Another application
+  /// may have refused to go: then the login session lasts, and so does what is
+  /// not saved here.
+  static constexpr std::chrono::minutes login_end_lasts{1};
+
+  /// Each must outlive this.
+  QuitGuard(Export& exporter, SessionCommands& session, TimerSource& timers,
+            QObject* parent = nullptr);
+  QuitGuard(const QuitGuard&) = delete;
+  QuitGuard& operator=(const QuitGuard&) = delete;
+  QuitGuard(QuitGuard&&) = delete;
+  QuitGuard& operator=(QuitGuard&&) = delete;
+  ~QuitGuard() override;
 
   [[nodiscard]] bool asking() const noexcept { return asking_; }
+  [[nodiscard]] bool exporting() const noexcept { return exporter_.saving(); }
 
-  /// The application is about to quit: whether it may. If not, this has opened
-  /// the question.
+  /// The application is about to quit: whether it may. If not, a question is
+  /// open, or the session is being saved: quitAgreed() says when it may.
   [[nodiscard]] Q_INVOKABLE bool requestQuit();
-  /// The answers. Without a question they do nothing, so a dialog may give
-  /// keepSaving() however it closes.
+  /// The answers about the export. Without a question they do nothing, so a
+  /// dialog may give keepSaving() however it closes.
   Q_INVOKABLE void keepSaving();
   /// Cancels the export: the file it was to replace stays as it was.
   Q_INVOKABLE void quitAnyway();
 
+  /// The user logs out or the computer shuts down: cancels the export, and for
+  /// login_end_lasts nothing is asked. What is not saved is lost.
+  void end_login();
+
  Q_SIGNALS:
   void askingChanged();
+  void exportingChanged();
   /// Quit now: requestQuit() is true.
   void quitAgreed();
 
  private:
   void set_asking(bool asking);
   void on_export_ended(Export::End end);
+  void on_session_settled();
 
   Export& exporter_;
+  SessionCommands& session_;
   bool asking_ = false;
+  /// The user has read that the export under way will be cancelled, and has
+  /// said to quit.
+  bool export_may_go_ = false;
+  /// Runs while the login session ends.
+  std::unique_ptr<Timer> login_ends_;
 };
 
 }  // namespace mov::app

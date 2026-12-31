@@ -38,6 +38,7 @@
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/query.hpp"
 #include "mov/app/quit_guard.hpp"
+#include "mov/app/recent_sessions.hpp"
 #include "mov/app/release_check.hpp"
 #include "mov/app/run_pairs.hpp"
 #include "mov/app/saved_answers.hpp"
@@ -46,6 +47,7 @@
 #include "mov/app/selection.hpp"
 #include "mov/app/selection_fetch.hpp"
 #include "mov/app/session_parts.hpp"
+#include "mov/app/session_commands.hpp"
 #include "mov/app/sessions.hpp"
 #include "mov/app/settings_file.hpp"
 #include "mov/app/settings_page.hpp"
@@ -157,6 +159,10 @@ class AppState : public QObject {
   /// `export` is a word of QML's language.
   Q_PROPERTY(mov::app::Export* exporter READ exporter CONSTANT FINAL)
   Q_PROPERTY(mov::app::QuitGuard* quitGuard READ quitGuard CONSTANT FINAL)
+  Q_PROPERTY(mov::app::SessionCommands* sessionCommands READ sessionCommands
+                 CONSTANT FINAL)
+  Q_PROPERTY(mov::app::RecentSessions* recentSessions READ recentSessions
+                 CONSTANT FINAL)
   Q_PROPERTY(mov::app::CatalogRefresher* catalogRefresher READ catalogRefresher
                  CONSTANT FINAL)
   Q_PROPERTY(mov::app::FirstRun* firstRun READ firstRun CONSTANT FINAL)
@@ -220,6 +226,12 @@ class AppState : public QObject {
   [[nodiscard]] Details* details() noexcept { return &details_; }
   [[nodiscard]] Export* exporter() noexcept { return &export_; }
   [[nodiscard]] QuitGuard* quitGuard() noexcept { return &quit_guard_; }
+  [[nodiscard]] SessionCommands* sessionCommands() noexcept {
+    return &session_commands_;
+  }
+  [[nodiscard]] RecentSessions* recentSessions() noexcept {
+    return &recent_sessions_;
+  }
   [[nodiscard]] CatalogRefresher* catalogRefresher() noexcept {
     return &catalog_refresher_;
   }
@@ -338,7 +350,6 @@ class AppState : public QObject {
   Hover hover_;
   MapMarks map_marks_;
   Export export_;
-  QuitGuard quit_guard_;
   CatalogRefresher catalog_refresher_;
   CatalogStartup catalog_startup_;
   FirstRun first_run_;
@@ -357,6 +368,9 @@ class AppState : public QObject {
   HwmPlotPanel hwm_plot_;
   AddData add_data_;
   Sessions sessions_;
+  RecentSessions recent_sessions_;
+  SessionCommands session_commands_;
+  QuitGuard quit_guard_;
 };
 
 }  // namespace mov::app

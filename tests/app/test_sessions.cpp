@@ -79,6 +79,7 @@
 #include "mov/view/session.hpp"
 #include "mov/view/station_ref.hpp"
 #include "project_layer_fixtures.hpp"
+#include "session_rig.hpp"
 
 namespace {
 
@@ -94,156 +95,7 @@ using mov::test::providers::FakeTransport;
 using namespace std::chrono_literals;
 using Lines = std::vector<std::string>;
 
-inline const auto pensacola = [] { return ref<Coops>("8729840"); };
-inline const auto buoy = [] { return ref<Ndbc>("41002"); };
-
-struct Rig : AppStateRig {
-  explicit Rig(FakeTransport::Script script = mov::test::providers::answer)
-      : AppStateRig{std::move(script), app::no_usgs_key, test_now()} {
-    state->stationLayers()->install<Coops>(layer_of<Coops>(coops_stations()));
-    state->stationLayers()->install<Ndbc>(layer_of<Ndbc>(two_ndbc_stations()));
-  }
-
-  [[nodiscard]] std::size_t sent() const { return fake.log->requests.size(); }
-
-  /// What was posted until now has been done.
-  [[nodiscard]] bool turn() const {
-    bool done = false;
-    QMetaObject::invokeMethod(
-        sessions, [&done] { done = true; }, Qt::QueuedConnection);
-    return mov::test::drive_until([&done] { return done; }, 30s);
-  }
-  /// Runs the loop until no data are on their way and no session is.
-  [[nodiscard]] bool settle() {
-    return turn() and
-           mov::test::drive_until(
-               [this] {
-                 time.advance(0ms);
-                 return not sessions->opening() and not sessions->saving() and
-                        state->details()->kind() !=
-                            app::Details::Kind::Loading and
-                        not state->details()->refreshing() and
-                        std::ranges::none_of(
-                            state->compare().set().members(),
-                            [&](const auto& m) {
-                              return m and state->compare().data().takes_cancel(
-                                               m->id);
-                            });
-               },
-               30s);
-  }
-  [[nodiscard]] bool save(const std::filesystem::path& path) {
-    return sessions->save_as(path) == Sessions::SaveStart::started and settle();
-  }
-  void open(const std::filesystem::path& path) {
-    sessions->open(path);
-    REQUIRE(settle());
-  }
-
-  /// What another Sessions over the same view-models works with.
-  [[nodiscard]] app::SessionsServices services(
-      std::function<void(const char*)> on_step = {}) {
-    return {.parts = state->session_parts(),
-            .toasts = *state->notifications(),
-            .settings = settings,
-            .display = *state->displaySetting(),
-            .clock = time,
-            .timers = time,
-            .on_step = std::move(on_step)};
-  }
-
-  /// "title [action]" of every toast shown.
-  [[nodiscard]] Lines toasts() const {
-    const NotificationListModel& model = *state->notifications();
-    Lines out;
-    for (int row = 0; row < model.rowCount({}); ++row) {
-      const auto cell = [&](int role) {
-        return model.data(model.index(row), role);
-      };
-      std::string line =
-          cell(NotificationListModel::TitleRole).toString().toStdString();
-      for (const QString& action :
-           cell(NotificationListModel::ActionsRole).toStringList()) {
-        line += " [" + action.toStdString() + "]";
-      }
-      out.push_back(line);
-    }
-    return out;
-  }
-  [[nodiscard]] bool told(const std::string& line) const {
-    return std::ranges::contains(toasts(), line);
-  }
-  /// Presses the first action of the toast that starts with `title`.
-  void press(std::string_view title) {
-    const Lines lines = toasts();
-    const auto at = std::ranges::find_if(lines, [&](const std::string& line) {
-      return line.starts_with(title);
-    });
-    REQUIRE(at != lines.end());
-    state->notifications()->act(static_cast<int>(at - lines.begin()), 0);
-  }
-
-  /// Every kind of work, and somewhere to look.
-  void fill() {
-    app::ProjectLayerListModel& layers = *state->projectLayers();
-    const view::LayerId run =
-        add_table(layers, run_table(), QStringLiteral("run.nc"));
-    layers.setModel(0, true);
-    layers.setOwnColor(0, QStringLiteral("#0080ff"));
-    layers.setLineStyle(0, 1);
-    layers.rename(app::LayerKey{run}, QStringLiteral("Ivan, run 3"));
-    core::SeriesSettings::Fields series =
-        app::stations_of(layers.layers()[0])->set().series.fields();
-    series.later = 30min;
-    REQUIRE(layers.set_series(run, series).has_value());
-    const view::LayerId marks =
-        add_marks(layers, QStringLiteral("ivan_marks.csv"), spread_marks());
-    layers.set_plot_settings(
-        marks, {.intercept = core::Intercept::free, .band = std::nullopt});
-    layers.setShown(1, false);
-    state->stationLayers()->set_shown(
-        core::TypeSet{core::StationType::ndbc_buoy});
-    app::CompareSet& set = state->compare().set();
-    set.add(pensacola());
-    set.add(buoy());
-    set.add(view::ProjectStationRef{.layer = run, .station = 1});
-    state->selection()->select(pensacola());
-    state->mapCamera()->setPosition({.lat = 30.25, .lon = -87.5}, 9.0);
-    REQUIRE(settle());
-    set.set_shown(must(set.members()[1]).id, false);
-    set.highlight(must(set.members()[0]).id);
-    state->comparePanel()->setMeasureIndex(2);
-    state->comparePanel()->setComparing(true);
-    time.advance(app::MapCamera::settle_delay);
-  }
-
-  mov::test::ScratchDir files;
-  Sessions* sessions = &state->sessions();
-};
-
-/// Holds what a Sessions does on the pool until it is let go, or this ends.
-class Gate {
- public:
-  Gate() = default;
-  Gate(const Gate&) = delete;
-  Gate& operator=(const Gate&) = delete;
-  Gate(Gate&&) = delete;
-  Gate& operator=(Gate&&) = delete;
-  ~Gate() { let_go(); }
-
-  void let_go() { open_->store(true); }
-  [[nodiscard]] std::function<void(const char*)> on_step() const {
-    return [open = open_](const char*) {
-      while (not open->load()) {
-        std::this_thread::yield();
-      }
-    };
-  }
-
- private:
-  std::shared_ptr<std::atomic<bool>> open_ =
-      std::make_shared<std::atomic<bool>>(false);
-};
+using Rig = SessionRig;
 
 [[nodiscard]] io::SessionFile file_at(const std::filesystem::path& path) {
   auto read = io::read_session(path, {});
@@ -451,16 +303,17 @@ TEST_CASE("what cannot be read leaves the session as it was",
       }
     })};
     rig.sessions = &failing;
-    // It has not saved: the other has. So it asks.
-    failing.open(path);
-    rig.time.advance(1s);
-    rig.press("Open ivan.movs without saving?");
+    // It has not saved: the other has.
+    failing.agree_to_lose();
+    REQUIRE(failing.open(path));
     REQUIRE(rig.settle());
     CHECK(rig.told("ivan.movs could not be opened"));
+    // The user agreed to lose it for a session that did not come.
+    CHECK(failing.would_lose());
     rig.sessions = &rig.state->sessions();
   }
   SECTION("a cancel") {
-    rig.sessions->open(path);
+    REQUIRE(rig.sessions->open(path));
     rig.sessions->cancel();
     REQUIRE(mov::test::drive_until(
         [] { return QThreadPool::globalInstance()->activeThreadCount() == 0; },
@@ -526,7 +379,7 @@ TEST_CASE("every kind of work is a change, and no kind of look is",
       CHECK(rig.sessions->changed());
       turn();
       CHECK(told == 1);
-      // Asked, so that the next one opens.
+      // Nothing to lose, so that the next one opens.
       REQUIRE(rig.sessions->start_new());
     }
   }
@@ -581,49 +434,55 @@ TEST_CASE("without a file a session is changed once it is worth keeping",
   CHECK(rig.sessions->changed());
 }
 
-TEST_CASE("changes are not lost without a question", "[app][sessions]") {
+TEST_CASE("work that the user did not agree to lose stays",
+          "[app][sessions]") {
   Rig rig;
   const auto path = rig.files / "ivan.movs";
   rig.fill();
   REQUIRE(rig.save(path));
   app::ProjectLayerListModel& layers = *rig.state->projectLayers();
+  CHECK_FALSE(rig.sessions->would_lose());
   layers.setShown(1, true);
-  rig.sessions->open(path);
-  CHECK(rig.told("Open ivan.movs without saving? [Open]"));
-  CHECK_FALSE(rig.sessions->opening());
+  CHECK(rig.sessions->would_lose());
+  std::vector<std::filesystem::path> held;
+  QObject::connect(rig.sessions, &Sessions::openHeld, rig.sessions,
+                   [&](const auto& file) { held.push_back(file); });
+  rig.open(path);
+  CHECK(held == std::vector{path});
+  CHECK(layers.layers()[1].shown);
 
-  SECTION("which is read, not clicked away") {
-    // The second click of a double click.
-    rig.press("Open ivan.movs without saving?");
-    CHECK_FALSE(rig.sessions->opening());
-    CHECK(rig.told("Open ivan.movs without saving? [Open]"));
-    rig.time.advance(Sessions::least_reading_time);
-    rig.press("Open ivan.movs without saving?");
-    // Not opening(): the pool can be done before the call returns.
-    REQUIRE(rig.settle());
-    CHECK_FALSE(layers.layers()[1].shown);
-  }
-  SECTION("and it is of the changes that there were") {
-    rig.time.advance(1s);
-    layers.setModel(0, false);
-    rig.press("Open ivan.movs without saving?");
-    CHECK_FALSE(rig.sessions->opening());
-    CHECK(rig.told("Open ivan.movs without saving? [Open]"));
-    rig.time.advance(1s);
-    rig.press("Open ivan.movs without saving?");
-    REQUIRE(rig.settle());
-    CHECK_FALSE(layers.layers()[1].shown);
-  }
-  SECTION("and a save answers nothing") {
-    rig.time.advance(1s);
-    REQUIRE(rig.sessions->save() == Sessions::SaveStart::started);
-    REQUIRE(rig.settle());
-    CHECK_FALSE(rig.told("Open ivan.movs without saving? [Open]"));
-    CHECK(layers.layers()[1].shown);
-  }
+  // They agree to what there is, and not to what they do after.
+  rig.sessions->agree_to_lose();
+  CHECK_FALSE(rig.sessions->would_lose());
+  CHECK(rig.sessions->changed());
+  layers.setModel(0, false);
+  CHECK(rig.sessions->would_lose());
+  rig.open(path);
+  CHECK(held.size() == 2);
+
+  rig.sessions->agree_to_lose();
+  rig.open(path);
+  CHECK(held.size() == 2);
+  CHECK_FALSE(layers.layers()[1].shown);
+  CHECK_FALSE(rig.sessions->changed());
 }
 
-TEST_CASE("a change made while a file is read is asked about",
+TEST_CASE("a cancelled open takes the user's leave with it",
+          "[app][sessions]") {
+  Rig rig;
+  const auto path = rig.files / "ivan.movs";
+  rig.fill();
+  REQUIRE(rig.save(path));
+  const Gate gate;
+  Sessions slow{rig.services(gate.on_step())};
+  slow.agree_to_lose();
+  REQUIRE(slow.open(path));
+  CHECK_FALSE(slow.would_lose());
+  slow.cancel();
+  CHECK(slow.would_lose());
+}
+
+TEST_CASE("a change made while a file is read holds it back",
           "[app][sessions]") {
   Rig rig;
   const auto path = rig.files / "ivan.movs";
@@ -632,7 +491,9 @@ TEST_CASE("a change made while a file is read is asked about",
   REQUIRE(rig.sessions->start_new());
   Gate gate;
   Sessions slow{rig.services(gate.on_step())};
-  slow.open(path);
+  int held = 0;
+  QObject::connect(&slow, &Sessions::openHeld, &slow, [&] { ++held; });
+  REQUIRE(slow.open(path));
   CHECK(slow.opening());
   rig.time.advance(Sessions::progress_delay);
   CHECK(rig.told("Opening ivan.movs… [Cancel]"));
@@ -641,7 +502,8 @@ TEST_CASE("a change made while a file is read is asked about",
   rig.sessions = &slow;
   REQUIRE(rig.settle());
   CHECK(rig.state->projectLayers()->count() == 1);
-  CHECK(rig.told("Open ivan.movs without saving? [Open]"));
+  CHECK(held == 1);
+  CHECK_FALSE(rig.told("Opening ivan.movs… [Cancel]"));
 }
 
 TEST_CASE("a file that another program wrote is not replaced unasked",
@@ -668,13 +530,10 @@ TEST_CASE("a file that another program wrote is not replaced unasked",
   REQUIRE(rig.settle());
   CHECK(text() == "not ours");
   CHECK(rig.sessions->changed());
-  CHECK(rig.told("Another program has changed ivan.movs [Replace]"));
-  rig.time.advance(1s);
-  rig.press("Another program has changed ivan.movs");
-  REQUIRE(rig.settle());
+  REQUIRE(rig.save(path));
   CHECK(file_at(path).work.layers.at(1).shown);
   CHECK_FALSE(rig.sessions->changed());
-  CHECK(ends == std::vector{Sessions::End::failed, Sessions::End::done});
+  CHECK(ends == std::vector{Sessions::End::changed_on_disk, Sessions::End::done});
 }
 
 TEST_CASE("one is saved or opened at a time", "[app][sessions]") {
@@ -689,7 +548,7 @@ TEST_CASE("one is saved or opened at a time", "[app][sessions]") {
     const auto other = rig.files / "other.movs";
     REQUIRE(held.save_as(other) == Sessions::SaveStart::started);
     REQUIRE(held.saving());
-    held.open(path);
+    CHECK_FALSE(held.open(path));
     CHECK_FALSE(held.opening());
     CHECK_FALSE(held.start_new());
     CHECK(held.save_as(path) == Sessions::SaveStart::refused);
@@ -700,7 +559,7 @@ TEST_CASE("one is saved or opened at a time", "[app][sessions]") {
   }
   SECTION("none is saved while one is opened") {
     REQUIRE(held.start_new());
-    held.open(path);
+    REQUIRE(held.open(path));
     REQUIRE(held.opening());
     CHECK(held.save_as(path) == Sessions::SaveStart::refused);
     CHECK(rig.told("A session is being opened"));

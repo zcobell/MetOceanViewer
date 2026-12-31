@@ -47,18 +47,22 @@ Basic.ApplicationWindow {
     minimumWidth: Tokens.windowMinimumWidth
     minimumHeight: Tokens.windowMinimumHeight
     visible: true
-    title: Application.displayName
+    title: {
+        const session = window.appState.sessionCommands.title;
+        return session === "" ? Application.displayName : `${session} – ${Application.displayName}`;
+    }
     color: Tokens.surfaceSunken
 
     // Every way to quit closes the window first: its button; Qt.quit() (the
     // brand menu, Ctrl+Q), and on macOS the application menu's and the Dock's
-    // Quit, whose quit event Qt turns into a close. So here is where an export
-    // being saved is asked about (decision 129).
+    // Quit, whose quit event Qt turns into a close. So here is where unsaved work
+    // and an export being saved are asked about.
     onClosing: close => {
         close.accepted = window.appState.quitGuard.requestQuit();
         if (close.accepted)
             return;
-        // The question is in this window, which may be out of sight.
+        // The question, or the toast of the save it waits for, is in this window,
+        // which may be out of sight.
         if (window.visibility === Window.Minimized)
             window.showNormal();
         window.raise();
@@ -317,6 +321,8 @@ Basic.ApplicationWindow {
         onQuitRequested: Qt.quit()
         onAddFilesRequested: fileChooser.open()
         onStationFileRequested: stationFileChooser.open()
+        onOpenSessionRequested: sessionChooser.open()
+        onSessionFileRequested: file => sessionFileDialog.choose(file)
         choosingExportFile: exportFileDialog.visible
         onSaveFileRequested: (file, nameFilter) => exportFileDialog.choose(file, nameFilter)
         // Shell.openLink checked it: a page of the project.
@@ -400,6 +406,24 @@ Basic.ApplicationWindow {
         title: qsTr("Station file")
         fileMode: Dialogs.FileDialog.OpenFile
         onAccepted: window.appState.addData.run.chooseStationFile(stationFileChooser.selectedFile)
+    }
+
+    // A session to open (Shell.openSessionRequested) and where to save one
+    // (Shell.sessionFileRequested).
+    Dialogs.FileDialog {
+        id: sessionChooser
+
+        objectName: "sessionChooser"
+        title: qsTr("Open session")
+        fileMode: Dialogs.FileDialog.OpenFile
+        nameFilters: window.appState.sessionCommands.nameFilters
+        onAccepted: window.appState.sessionCommands.openFile(sessionChooser.selectedFile)
+    }
+    SessionFileDialog {
+        id: sessionFileDialog
+
+        objectName: "sessionFileDialog"
+        session: window.appState.sessionCommands
     }
 
     // The export's (Shell.saveFileRequested).

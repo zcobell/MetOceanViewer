@@ -100,6 +100,15 @@ namespace {
 
 }  // namespace
 
+std::optional<std::filesystem::path> path_of(const SessionFileState& file) {
+  return std::visit(
+      core::Overloaded{[](const Untitled&) {
+                         return std::optional<std::filesystem::path>{};
+                       },
+                       [](const auto& has) { return std::optional{has.path}; }},
+      file);
+}
+
 Sessions::Sessions(const SessionsServices& services, QObject* parent)
     : ToastSource{parent},
       services_{services},
@@ -159,6 +168,12 @@ bool Sessions::changed() const {
                     : view::is_worth_keeping(now.work);
 }
 
+bool Sessions::would_lose() const {
+  return changed() and not(agreed_ and is_same_work(*agreed_, work()));
+}
+
+void Sessions::agree_to_lose() { agreed_ = work(); }
+
 bool Sessions::opening() const noexcept {
   return running_ and std::holds_alternative<Opening>(running_->what);
 }
@@ -215,7 +230,6 @@ std::uint64_t Sessions::start(std::filesystem::path path,
 void Sessions::abandon() {
   withdraw(RequestGeneration{generation_});
   ++generation_;
-  question_.reset();
   progress_timer_->stop();
   if (running_) {
     running_->stop->store(true);
@@ -234,6 +248,7 @@ std::optional<Sessions::Running> Sessions::take(std::uint64_t generation) {
 
 void Sessions::cancel() {
   if (opening()) {
+    agreed_.reset();
     abandon();
   } else if (running_) {
     // It may be past its last look at the flag: its end tells.
@@ -243,24 +258,12 @@ void Sessions::cancel() {
 
 // ---- Open ----
 
-void Sessions::open(std::filesystem::path path) {
+bool Sessions::open(std::filesystem::path path) {
   if (saving()) {
-    services_.toasts.post(
-        untied(Toast::Kind::info, session_words::wait_for_save()));
-    return;
+    return false;
   }
-  WorkNow now = work();
-  if (changed()) {
-    ask(std::move(path), std::move(now));
-  } else {
-    read(std::move(path), std::move(now));
-  }
-}
-
-void Sessions::read(std::filesystem::path path, WorkNow agreed) {
   auto stop = std::make_shared<std::atomic<bool>>(false);
-  const std::uint64_t generation =
-      start(path, Opening{.agreed = std::move(agreed)}, stop);
+  const std::uint64_t generation = start(path, Opening{}, stop);
   // Nothing may follow: the pool can be done already, and all of it runs here.
   providers::run_guarded(
       *QThreadPool::globalInstance(),
@@ -276,6 +279,7 @@ void Sessions::read(std::filesystem::path path, WorkNow agreed) {
       .then(this, [this, generation](QFuture<QueuedRead<Opened>> read) {
         on_read(generation, providers::take_finished(read));
       });
+  return true;
 }
 
 QueuedRead<Sessions::Opened> Sessions::read_file(
@@ -315,13 +319,14 @@ void Sessions::on_read(std::uint64_t generation, QueuedRead<Opened> read) {
 
 void Sessions::end_open(Running run, QueuedRead<Opened> read) {
   if (not read) {
+    agreed_.reset();
     show(Toast::Kind::error, session_words::not_opened(run.path, read.error()));
     return;
   }
-  WorkNow now = work();
-  if (changed() and not is_same_work(std::get<Opening>(run.what).agreed, now)) {
+  if (would_lose()) {
     drop_on_pool(std::move(read));
-    ask(std::move(run.path), std::move(now));
+    withdraw(RequestGeneration{generation_});
+    Q_EMIT openHeld(run.path);
     return;
   }
   const bool whole = read->lost.isEmpty();
@@ -345,6 +350,7 @@ void Sessions::install(PreparedSession session) {
   show_window();
   // Not the file's: what the application makes of it at once is no change.
   saved_ = work();
+  agreed_.reset();
   check();
 }
 
@@ -359,8 +365,6 @@ void Sessions::show_window() {
 
 bool Sessions::start_new() {
   if (saving()) {
-    services_.toasts.post(
-        untied(Toast::Kind::info, session_words::wait_for_save()));
     return false;
   }
   abandon();
@@ -466,8 +470,8 @@ Sessions::End Sessions::end_save(Running run, const SaveResult& result) {
   }
   const auto* const saved = std::get_if<Saved>(&*result);
   if (saved == nullptr) {
-    ask(std::move(run.path), std::nullopt);
-    return End::failed;
+    withdraw(RequestGeneration{generation_});
+    return End::changed_on_disk;
   }
   saved_ = std::get<Saving>(std::move(run.what)).work;
   set_file(SavedIn{.path = run.path}, saved->stamp, saved_.work.types);
@@ -508,57 +512,9 @@ void Sessions::show_progress() {
   }
 }
 
-void Sessions::ask(std::filesystem::path path, std::optional<WorkNow> loses) {
-  abandon();
-  show_question(question_.emplace(Question{.path = std::move(path),
-                                           .generation = generation_,
-                                           .asked = services_.clock.now(),
-                                           .loses = std::move(loses)}));
-}
-
-void Sessions::show_question(const Question& question) {
-  const bool opens = question.loses.has_value();
-  show(Toast::Kind::warning,
-       opens ? session_words::ask_open(question.path)
-             : session_words::ask_replace(question.path),
-       {opens ? ToastAction{.label = QStringLiteral("Open"), .id = open_action}
-              : ToastAction{.label = QStringLiteral("Replace"),
-                            .id = replace_action}},
-       true);
-}
-
 void Sessions::act(ActionId id, RequestGeneration generation) {
-  if (generation.value != generation_) {
-    return;
-  }
-  if (id == cancel_action) {
+  if (generation.value == generation_ and id == cancel_action) {
     cancel();
-    return;
-  }
-  if (not question_) {
-    return;
-  }
-  Question& question = *question_;
-  if (id != (question.loses ? open_action : replace_action)) {
-    return;
-  }
-  const core::Time now = services_.clock.now();
-  if (now - std::exchange(question.asked, now) < least_reading_time) {
-    show_question(question);
-    return;
-  }
-  Question answered = std::move(question);
-  question_.reset();
-  if (not answered.loses) {
-    write(std::move(answered.path), std::nullopt);
-    return;
-  }
-  const WorkNow work_then = *std::move(answered.loses);
-  WorkNow current = work();
-  if (is_same_work(work_then, current)) {
-    read(std::move(answered.path), std::move(current));
-  } else {
-    ask(std::move(answered.path), std::move(current));
   }
 }
 

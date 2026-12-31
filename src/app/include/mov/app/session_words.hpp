@@ -28,6 +28,9 @@ inline constexpr std::size_t most_lines = 100;
 /// in a time that is linear in their number. A file can have a million.
 [[nodiscard]] QString lost(std::span<const io::Warning> warnings);
 
+/// The name of `file`, without its folder.
+[[nodiscard]] QString name_of(const std::filesystem::path& file);
+
 [[nodiscard]] Message opening(const std::filesystem::path& file);
 [[nodiscard]] Message opened(const std::filesystem::path& file);
 /// `lost` is lost()'s.
@@ -47,10 +50,9 @@ inline constexpr std::size_t most_lines = 100;
 [[nodiscard]] Message wait_for_save();
 [[nodiscard]] Message wait_for_open();
 
-/// Whether `file` may take the place of a session with changes.
-[[nodiscard]] Message ask_open(const std::filesystem::path& file);
-/// Whether it may be replaced, which another program wrote since.
-[[nodiscard]] Message ask_replace(const std::filesystem::path& file);
+/// The user named something else than a file of this computer.
+[[nodiscard]] Message no_file_to_open();
+[[nodiscard]] Message no_file_to_save();
 
 /// The layers are too large for a session.
 [[nodiscard]] Message too_large();

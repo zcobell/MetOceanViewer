@@ -52,6 +52,10 @@ import MetOceanViewer.Design
 // - A project layer's dialogs, which its menu in the Data panel asks for
 //   (RenameDialog, UnitsDialog, ShiftDialog), and that of a layer of high-water
 //   marks (ClassesDialog).
+// - Sessions: their commands, and the questions before New, Open or Quit loses
+//   work (UnsavedDialog) and before a save replaces what another program wrote
+//   (ReplaceFileDialog). SessionCommands says when. Main.qml has the file
+//   dialogs (openSessionRequested, sessionFileRequested).
 // - The question before a quit while an export is saved (QuitDialog; decision
 //   129), which Main.qml's window asks for as it closes.
 // - The About, Settings, release notes and Keyboard shortcuts dialogs, and
@@ -87,6 +91,7 @@ Item {
         canOpenExport: shell.exportOffered && !shell.choosingExportFile && (details.hasSeries || shell.appState.exporter.busy)
         canCompare: shell.appState.comparePanel.count > 0
         canRefresh: details.visible && details.hasSeries && shell.cardShown.refreshNote === ""
+        recentSessions: shell.appState.recentSessions
     }
     // Main.qml's save dialog for an export is open: another cannot start.
     property bool choosingExportFile: false
@@ -135,6 +140,11 @@ Item {
     signal addFilesRequested
     // The same for the station file of a run, which goes to addData.run.
     signal stationFileRequested
+    // A session's file chooser, and its save dialog on `file` (SessionFileDialog):
+    // Main.qml opens the platform's, whose answers go to
+    // AppState.sessionCommands.
+    signal openSessionRequested
+    signal sessionFileRequested(file: url)
     // The export's save dialog, on `file` and with `nameFilter`: Main.qml opens
     // the platform's (ExportFileDialog).
     signal saveFileRequested(file: url, nameFilter: string)
@@ -197,6 +207,48 @@ Item {
     // handled: a menu row's command runs while the menu still holds the
     // focus, and the dialog must give the focus back to where it was
     // before the menu opened.
+    Connections {
+        target: shell.actions.newSession
+
+        function onTriggered() {
+            Qt.callLater(shell.appState.sessionCommands.startNew);
+        }
+    }
+    Connections {
+        target: shell.actions.openSession
+
+        function onTriggered() {
+            shell.openSessionRequested();
+        }
+    }
+    Connections {
+        target: shell.actions
+
+        function onRecentChosen(row: int) {
+            Qt.callLater(shell.appState.sessionCommands.openRecent, row);
+        }
+    }
+    Connections {
+        target: shell.actions.saveSession
+
+        function onTriggered() {
+            shell.appState.sessionCommands.save();
+        }
+    }
+    Connections {
+        target: shell.actions.saveSessionAs
+
+        function onTriggered() {
+            shell.appState.sessionCommands.saveAs();
+        }
+    }
+    Connections {
+        target: shell.appState.sessionCommands
+
+        function onSaveFileRequested(proposed: url) {
+            shell.sessionFileRequested(proposed);
+        }
+    }
     Connections {
         target: shell.actions.addData
 
@@ -734,6 +786,17 @@ Item {
         function onQuitAgreed() {
             shell.quitRequested();
         }
+    }
+
+    // Above what is open, as QuitDialog.
+    UnsavedDialog {
+        session: shell.appState.sessionCommands
+        guard: shell.appState.quitGuard
+        focusFallback: quitDialog.focusFallback
+    }
+    ReplaceFileDialog {
+        session: shell.appState.sessionCommands
+        focusFallback: quitDialog.focusFallback
     }
 
     AboutDialog {

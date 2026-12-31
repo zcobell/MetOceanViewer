@@ -13,8 +13,11 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
+#include <iterator>
 #include <limits>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -29,6 +32,7 @@
 #include "mov/test/must.hpp"
 #include "mov/view/camera_position.hpp"
 #include "mov/view/display.hpp"
+#include "mov/view/put_first.hpp"
 #include "mov/view/saved_station.hpp"
 #include "mov/view/settings.hpp"
 #include "mov/view/state_key.hpp"
@@ -309,6 +313,7 @@ TEST_CASE("the user's settings as the file's text", "[view][settings]") {
                         {"state/firstRunDismissed", "false"},
                         {"state/networkGroups", ""},
                         {"state/networkTypes", ""},
+                        {"state/recentSessions", ""},
                         {"state/recents", ""},
                         {"state/sidePanelOpen", "false"},
                         {"state/updates/checked", ""},
@@ -910,4 +915,85 @@ TEST_CASE("breaks that are no seven rising numbers take the default",
     CHECK(bad.settings == UserSettings{});
     CHECK(bad.problems == std::vector{rejected(key, value, fault)});
   }
+}
+
+namespace {
+
+/// A path that is absolute on every system.
+std::filesystem::path at_root(const std::filesystem::path& path) {
+  return std::filesystem::current_path().root_path() / path;
+}
+
+}  // namespace
+
+TEST_CASE("the recent sessions round-trip in their order",
+          "[view][settings][recent_sessions]") {
+  // What separates two of them, what escapes that, a line end, a space at the
+  // end, and letters that are no ASCII.
+  const std::vector<std::filesystem::path> files{
+      at_root("data/ivan.movs"), at_root("data/a, b/50%2C.movs"),
+      at_root("data/two\nlines .movs "),
+      at_root(std::filesystem::path{u8"data/Übung/波.movs"})};
+  UserSettings settings;
+  settings.remembered.recent_sessions = files;
+  const SettingsEntries entries = serialize_user_settings(settings);
+  const std::string& text = entries.at("state/recentSessions");
+  CHECK(std::ranges::count(text, ',') == 3);
+  CHECK(std::ranges::all_of(text, [](char c) { return c > ' ' and c <= '~'; }));
+  const ParsedSettings back = parse_user_settings(entries);
+  CHECK(back.settings == settings);
+  CHECK(back.problems.empty());
+}
+
+// The name of a file is bytes there, of any kind.
+TEST_CASE("a recent session's name need be no text",
+          "[view][settings][recent_sessions]") {
+  if constexpr (std::filesystem::path::preferred_separator != '/') {
+    SKIP("a file's name is text on this system");
+  }
+  const std::filesystem::path file{std::string{"/data/\xff\xfe.movs"}};
+  const RecentFileList list{.cap = 1};
+  CHECK(list.format({file}) == "/data/%FF%FE.movs");
+  CHECK(list.read("/data/%FF%fe.movs").value == std::vector{file});
+}
+
+TEST_CASE("a recent session that is no path of a file is dropped",
+          "[view][settings][recent_sessions]") {
+  const RecentFileList list{.cap = 9};
+  const std::filesystem::path good = at_root("a.movs");
+  const std::string text = list.format({good});
+  // From wherever the application happened to run; an escape that is none, cut
+  // short, or of the byte that ends a name.
+  const auto read = list.read(text + ",b.movs,,/%G0, /%2,/%,/a%00b");
+  CHECK(read.value == std::vector{good});
+  CHECK(read.dropped ==
+        std::vector<std::string>{"b.movs", "/%G0", "/%2", "/%", "/a%00b"});
+}
+
+TEST_CASE("ten recent sessions are kept, each once",
+          "[view][settings][recent_sessions]") {
+  STATIC_REQUIRE(recent_sessions_cap == 10);
+  std::vector<std::filesystem::path> files;
+  std::ranges::transform(std::views::iota(0, 13), std::back_inserter(files),
+                         [](int i) {
+                           return at_root(std::to_string(i) + ".movs");
+                         });
+  UserSettings settings;
+  settings.remembered.recent_sessions = files;
+  CHECK(parse_user_settings(serialize_user_settings(settings))
+            .settings.remembered.recent_sessions ==
+        std::vector(files.begin(), files.begin() + 10));
+
+  const RecentFileList all{.cap = 20};
+  files.push_back(files.front());
+  CHECK(all.read(all.format(files)).value ==
+        std::vector(files.begin(), files.end() - 1));
+
+  std::vector<std::filesystem::path> last;
+  std::ranges::for_each(files, [&last](const auto& file) {
+    mov::view::put_first(last, file, 3);
+  });
+  CHECK(last == std::vector{files[0], files[12], files[11]});
+  mov::view::put_first(last, files[11], 3);
+  CHECK(last == std::vector{files[11], files[0], files[12]});
 }

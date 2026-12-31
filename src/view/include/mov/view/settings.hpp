@@ -25,6 +25,7 @@
 #include <cstdint>
 #include <exception>
 #include <expected>
+#include <filesystem>
 #include <functional>
 #include <limits>
 #include <map>
@@ -357,6 +358,30 @@ struct SavedStationList {
   [[nodiscard]] std::string format(
       const std::vector<SavedStation>& stations) const;
 };
+
+/// The most session files the settings keep.
+inline constexpr std::size_t recent_sessions_cap = 10;
+
+/// `state/recentSessions`' codec: absolute paths separated by commas, at most
+/// `cap`, each once. A path is written as its bytes (on Windows: its UTF-8),
+/// each that is no printable ASCII, and the comma, the space and the percent
+/// sign, as "%2C". So it comes back as it was, whatever its name holds.
+/// Reading drops what is no such path and keeps the rest, in order.
+struct RecentFileList {
+  std::size_t cap;
+
+  [[nodiscard]] LenientRead<std::vector<std::filesystem::path>> read(
+      std::string_view text) const;
+  /// read(text)'s files: never fails.
+  [[nodiscard]] std::expected<std::vector<std::filesystem::path>, ValueFault>
+  parse(std::string_view text) const {
+    return read(text).value;
+  }
+  /// The first `cap` files.
+  [[nodiscard]] std::string format(
+      const std::vector<std::filesystem::path>& files) const;
+};
+
 /// The codec of `state/networkGroups` (decision 113: the Data panel's groups
 /// the user opened or closed) and `state/networkTypes` (decision 122: the
 /// station types' switches): keys separated by commas, each after "+" (open,
@@ -495,6 +520,10 @@ struct Remembered {
   /// `state/recents`: the stations selected last, most recent first, at
   /// most recents_cap.
   std::vector<SavedStation> recents = {};
+  /// `state/recentSessions`: the session files opened or saved last, most
+  /// recent first, at most recent_sessions_cap. One that is gone stays in it:
+  /// its disk may come back.
+  std::vector<std::filesystem::path> recent_sessions = {};
   /// `state/camera`: where the map looked when it last settled
   /// (docs/gui-design.md §5.6), as "lat,lon,zoom level"; the map opens
   /// there. The home view at first.

@@ -16,6 +16,7 @@
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/query.hpp"
+#include "mov/app/session_commands.hpp"
 #include "mov/app/sessions.hpp"
 #include "mov/app/settings_file.hpp"
 #include "mov/app/settings_store.hpp"
@@ -216,7 +217,6 @@ AppState::AppState(AppStateServices services)
                .toasts = notifications_,
                .clock = services.clock,
                .timers = services.timer_source}},
-      quit_guard_{export_},
       catalog_refresher_{services.catalogs, station_layers_, notifications_,
                          services.timer_source},
       catalog_startup_{CatalogStartupServices{
@@ -248,7 +248,10 @@ AppState::AppState(AppStateServices services)
                                 .clock = services.clock,
                                 .display = display_setting_,
                                 .settings = services.settings_store}},
-      sessions_{sessions_services(services)} {
+      sessions_{sessions_services(services)},
+      recent_sessions_{services.settings_store, sessions_},
+      session_commands_{sessions_, recent_sessions_, notifications_},
+      quit_guard_{export_, session_commands_, services.timer_source} {
   connect_parts(services);
 }
 
@@ -275,8 +278,8 @@ void AppState::connect_parts(const AppStateServices& services) {
   tell_time_charted(details_, query_);
   count_in_view(map_camera_, station_layers_);
   take_turns(*comparePanel(), hwm_plot_);
-  QObject::connect(&add_data_, &AddData::sessionFound, &sessions_,
-                   &Sessions::open);
+  QObject::connect(&add_data_, &AddData::sessionFound, &session_commands_,
+                   &SessionCommands::open);
 }
 
 }  // namespace mov::app
