@@ -27,7 +27,6 @@
 #include <QVariantMap>
 #include <algorithm>
 #include <atomic>
-#include <barrier>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <chrono>
@@ -39,7 +38,6 @@
 #include <ranges>
 #include <thread>
 #include <utility>
-#include <vector>
 
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/quick_harness.hpp"
@@ -423,24 +421,28 @@ TEST_CASE("store_sprite makes a missing directory from many threads at once",
   // As at a first start, which stores every sprite of the map. On Windows
   // QDir::mkpath fails here for the threads that come second.
   constexpr int threads = 8;
+  constexpr int rounds = 40;
   const QImage image = mov::ui::render_glyph(spec(1.0));
   std::atomic<int> failed = 0;
-  for (int round = 0; round < 20; ++round) {
+  for (int round = 0; round < rounds; ++round) {
     const QTemporaryDir scratch;
     REQUIRE(scratch.isValid());
     const QString directory = scratch.filePath(QStringLiteral("a/b/c/sprites"));
-    std::barrier start{threads};
-    std::vector<std::thread> writers;
+    std::atomic<int> answered = 0;
+    // Last, so that its end waits for what uses the others.
+    QThreadPool pool;
+    pool.setMaxThreadCount(threads);
     std::ranges::for_each(std::views::iota(0, threads), [&](int i) {
-      writers.emplace_back([&, i] {
-        start.arrive_and_wait();
+      pool.start([&, i] {
         failed += static_cast<int>(
             not mov::ui::store_sprite(image, directory,
                                       QStringLiteral("letter%1").arg(i))
                     .has_value());
+        ++answered;
       });
     });
-    std::ranges::for_each(writers, &std::thread::join);
+    REQUIRE(
+        mov::test::drive_until([&] { return answered == threads; }, patience));
   }
   CHECK(failed == 0);
 }
