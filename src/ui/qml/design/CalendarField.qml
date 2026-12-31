@@ -4,7 +4,7 @@
 import QtQuick
 
 // A DateField for a date alone, typed as text or chosen on a calendar: the
-// picture at its end is a button that opens a MonthCalendar under the field, or
+// button at its end opens a MonthCalendar under the field, or
 // over it where there is more room.
 //
 //     CalendarField {
@@ -48,8 +48,6 @@ DateField {
         popover.open();
     }
 
-    // The button stands where the picture is.
-    glyph: ""
     rightPadding: button.width + 2 * button.anchors.rightMargin
 
     IconButton {

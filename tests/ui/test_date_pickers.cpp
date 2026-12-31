@@ -430,14 +430,14 @@ TEST_CASE("The range chosen on the calendar is the one fetched",
   }
 }
 
-TEST_CASE("A press on a date field's calendar has the calendar edit that field",
+TEST_CASE("A press at the end of a date field has the calendar edit that field",
           "[date-pickers]") {
   Window rig{GENERATE(usual, smallest)};
   const RangePicker range = rig.range();
   open(rig, range);
   const QQuickItem& from = range.in_popover("rangeFrom");
   const QQuickItem& to = range.in_popover("rangeTo");
-  const auto on_picture = [&rig](const QQuickItem& field) {
+  const auto press_at_the_end = [&rig](const QQuickItem& field) {
     rig.click(field, field.width() - 16.0);
   };
   const auto outlined = [](const QQuickItem& field) {
@@ -445,7 +445,7 @@ TEST_CASE("A press on a date field's calendar has the calendar edit that field",
   };
   CHECK(outlined(from));
 
-  on_picture(to);
+  press_at_the_end(to);
   CHECK(outlined(to));
   CHECK_FALSE(outlined(from));
   CHECK(to.hasActiveFocus());
@@ -453,7 +453,7 @@ TEST_CASE("A press on a date field's calendar has the calendar edit that field",
   CHECK(text_of(to) == "Oct 1, 2026 03:00");
   CHECK(text_of(from) == "Sep 28, 2026 03:00");
 
-  on_picture(from);
+  press_at_the_end(from);
   CHECK(outlined(from));
   CHECK_FALSE(outlined(to));
   CHECK(from.hasActiveFocus());

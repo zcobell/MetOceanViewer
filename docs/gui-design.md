@@ -2836,7 +2836,7 @@ controls not restyled.
 | | `PickerField` | `T.ComboBox` | `ComboBox` |
 | | `FieldButton`, `MenuField` (G18) | `T.AbstractButton`, `FieldButton` | `ComboBox`; a list of `ListItem`s |
 | | `DateField` (G18) | `TextField` | `EditableText` |
-| | `CalendarField`: a `DateField` whose picture opens a calendar | `DateField` | `EditableText` with a `Button` |
+| | `CalendarField`: a `DateField` with a button that opens a calendar | `DateField` | `EditableText` with a `Button` |
 | | `MonthCalendar` (G18) | `T.Control` | `Table` of `Button`s |
 | | `Menu`, `MenuRow`, `MenuSeparator` | `T.Menu`, `T.MenuItem`, `T.MenuSeparator` | `PopupMenu`, `MenuItem`, `Separator` |
 | | `SwatchMenu` (P4 of `phase6-design.md`) | `T.Menu`, `T.MenuItem` | `PopupMenu`, `RadioButton` |
@@ -2844,9 +2844,9 @@ controls not restyled.
 | | `Toast` | `T.Control` | `AlertMessage` |
 | | `Popover` (G18) | `T.Popup` (`Popup.Item`) | none; its content has its own |
 
-**Which date field.** `DateField` where a calendar stands beside it (the Range popover); its
-picture is decoration. A time of day alone is a `TextField` without a picture: beside a
-`CalendarField` a clock would look like a button too. `CalendarField` for a date alone: its picture
+**Which date field.** `DateField` where a calendar stands beside it (the Range popover);
+it has no picture of a calendar, which would look like a button. A time of day alone is a `TextField` without a picture: beside a
+`CalendarField` a clock would look like a button too. `CalendarField` for a date alone: at its end
 is a button, a tab stop after the text, that opens a `MonthCalendar` in a `Popover` under the field,
 or over it where there is more room. The calendar opens at the date in the field, marked, or at today's
 month when there is none, with the focus on its days. A day chosen, Escape and a press elsewhere
