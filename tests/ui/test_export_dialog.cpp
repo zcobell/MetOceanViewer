@@ -1302,11 +1302,24 @@ void commit_data() {
   application->commitData();
 }
 
+/// The composition's answer to that, with `ends` for whether the session does.
+void session_ends_as(QuitRig& rig, bool ends) {
+  REQUIRE(QObject::disconnect(qGuiApp, &QGuiApplication::commitDataRequest,
+                              &rig.exporter(), nullptr));
+  mov::ui::cancel_export_at_session_end(*qGuiApp, rig.exporter(),
+                                        [ends] { return ends; });
+}
+
 }  // namespace
 
 TEST_CASE("The end of the session cancels the export and asks nothing",
           "[ui][export][quit]") {
   QuitRig rig;
+#ifdef Q_OS_MACOS
+  // Only the system's quit event tells that the session ends, and here is none.
+  CHECK_FALSE(mov::ui::quit_ends_session());
+  session_ends_as(rig, true);
+#endif
   commit_data();
   CHECK_FALSE(rig.exporter().saving());
   CHECK(rig.guard().requestQuit());
@@ -1322,11 +1335,7 @@ TEST_CASE(
     "question",
     "[ui][export][quit]") {
   QuitRig rig;
-  // In place of the composition's.
-  REQUIRE(QObject::disconnect(qGuiApp, &QGuiApplication::commitDataRequest,
-                              &rig.exporter(), nullptr));
-  mov::ui::cancel_export_at_session_end(*qGuiApp, rig.exporter(),
-                                        [] { return false; });
+  session_ends_as(rig, false);
   commit_data();
   CHECK(rig.exporter().saving());
   CHECK_FALSE(rig.guard().requestQuit());

@@ -5,6 +5,7 @@
 
 #include <QObject>
 #include <algorithm>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -15,6 +16,8 @@
 #include "mov/core/time.hpp"
 #include "mov/view/layer_id.hpp"
 #include "mov/view/pairing.hpp"
+#include "mov/view/pairing_tolerance.hpp"
+#include "mov/view/station_ref.hpp"
 
 namespace mov::app {
 
@@ -46,18 +49,17 @@ void RunPairs::follow_networks() {
 }
 
 PairChoices RunPairs::choices() const {
-  return {.tolerance = inputs_.tolerance,
+  return {.tolerance = own_tolerance_,
           .manual = inputs_.manual,
           .against_tide = inputs_.against_tide};
 }
 
 void RunPairs::replace_choices(PairChoices choices) {
   view::PairingInputs next = inputs_;
-  next.tolerance = choices.tolerance;
   next.manual = std::move(choices.manual);
   next.against_tide = std::move(choices.against_tide);
   next.without.clear();
-  set(std::move(next));
+  set(std::move(next), choices.tolerance);
 }
 
 void RunPairs::compare_with(view::LayerId run, Against against) {
@@ -68,6 +70,28 @@ void RunPairs::compare_with(view::LayerId run, Against against) {
     next.against_tide.erase(run);
   }
   set(std::move(next));
+}
+
+void RunPairs::pair_with(const view::ProjectStationRef& run,
+                         std::optional<view::StationRef> station) {
+  view::PairingInputs next = inputs_;
+  next.manual.insert_or_assign(run, std::move(station));
+  set(std::move(next));
+}
+
+void RunPairs::pair_by_rule(const view::ProjectStationRef& run) {
+  view::PairingInputs next = inputs_;
+  next.manual.erase(run);
+  set(std::move(next));
+}
+
+void RunPairs::set_tolerance(view::PairingTolerance tolerance) {
+  set(inputs_, tolerance);
+}
+
+void RunPairs::set_default_tolerance(view::PairingTolerance tolerance) {
+  default_tolerance_ = tolerance;
+  set(inputs_);
 }
 
 void RunPairs::note_without(const HasNone& answered) {
@@ -85,8 +109,10 @@ void RunPairs::forget_without() {
   set(std::move(next));
 }
 
-void RunPairs::set(view::PairingInputs next) {
-  if (next == inputs_) {
+void RunPairs::set(view::PairingInputs next,
+                   std::optional<view::PairingTolerance> own) {
+  next.tolerance = own.value_or(default_tolerance_).length();
+  if (std::exchange(own_tolerance_, own) == own and next == inputs_) {
     return;
   }
   inputs_ = std::move(next);

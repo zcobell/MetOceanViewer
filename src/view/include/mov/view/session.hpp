@@ -31,6 +31,7 @@
 #include "mov/view/hwm_ref.hpp"
 #include "mov/view/layer_id.hpp"
 #include "mov/view/pairing.hpp"
+#include "mov/view/pairing_tolerance.hpp"
 #include "mov/view/query_state.hpp"
 #include "mov/view/saved_answer.hpp"
 #include "mov/view/station_settings.hpp"
@@ -64,7 +65,8 @@ struct LayerWork {
 
 /// What the user has a say in, of what runs are compared with.
 struct PairingWork {
-  core::Length tolerance = default_pairing_tolerance;
+  /// This session's own; nullopt while it follows the settings.
+  std::optional<PairingTolerance> tolerance{};
   ManualPairs manual{};
   RunsAgainstTide against_tide{};
   friend bool operator==(const PairingWork&, const PairingWork&) = default;

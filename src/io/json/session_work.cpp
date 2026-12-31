@@ -230,14 +230,10 @@ Decoded<SessionPairing> Reader::pairing_of(const Value& v,
       .and_then([&] {
         return io::collect(
             [&] {
-              return at(v, "tolerance_m", [this](const Value& n) {
-                return meters_of(n).and_then(
-                    [&](core::Length tolerance) -> Decoded<core::Length> {
-                      if (tolerance < core::Length{}) {
-                        return std::unexpected{
-                            fault(ParseErrc::out_of_range, n)};
-                      }
-                      return tolerance;
+              return if_there(v, "tolerance_m", [this](const Value& n) {
+                return integer_of(n, 1, limits::tolerance)
+                    .transform([](std::int64_t meters) {
+                      return static_cast<std::int32_t>(meters);
                     });
               });
             },

@@ -1558,6 +1558,7 @@ members of `UserSettings`. Each key below is added by the work package that firs
 | `map/tileCacheMiB` | 64–2047 (D98) | 1024 | preference | user | G7a (G12 shows it) |
 | `defaults/units` | metric, english | metric | preference | user, applied at once (D120) | G10a, G18 |
 | `defaults/hwmBreaksMeters`, `defaults/hwmBreaksFeet` | the 7 limits of the error classes of new layers of high-water marks, by the unit of their file, in meters or in feet; seven rising numbers | empty: `core::ErrorClasses`' own | preference | user | P12 of Phase 6 |
+| `defaults/pairingToleranceMeters` | how far a gauge can be from a run's station to be compared with it, 1 to 10,000 m | 100 | preference | user; a session can have its own | P11 of Phase 6 |
 | `defaults/displayZone` | `System`, or a zone id (IANA, or a Qt offset id such as `UTC-05:00`) | the system zone | preference | user, applied at once (D120) | G10a, G18 |
 | `updates/enabled` | bool | true (D76) | preference | user | G5 (G12 shows it) |
 | `state/camera` | center, zoom | (34.0, −83.5), 5.1 | remembered | user | G7c |
@@ -1580,8 +1581,6 @@ exists:
   compared with the tide;
 - the compared stations, their range and measure;
 - the HWM breaks of each HWM layer (`defaults/hwmBreaksMeters`, `…Feet`; `core::ErrorClasses` defaults).
-
-The pairing-tolerance key comes with Phase 6, the first code that reads it.
 
 Values that stay with the user: theme, translucency, basemap, units and display zone
 (decision 120: one setting, applied at once; a `.movs` names them for information only), favorites, recents, update and cache settings, secrets, and the harmonics file

@@ -15,6 +15,7 @@
 #include "mov/app/clock.hpp"
 #include "mov/app/compare.hpp"
 #include "mov/app/compare_panel.hpp"
+#include "mov/app/comparison_card.hpp"
 #include "mov/app/details.hpp"
 #include "mov/app/display_setting.hpp"
 #include "mov/app/export.hpp"
@@ -154,6 +155,9 @@ class AppState : public QObject {
       mov::app::ComparePanel* comparePanel READ comparePanel CONSTANT FINAL)
   Q_PROPERTY(mov::app::MapScale* mapScale READ mapScale CONSTANT FINAL)
   Q_PROPERTY(mov::app::Details* details READ details CONSTANT FINAL)
+  /// What Details says of runs and gauges.
+  Q_PROPERTY(mov::app::ComparisonCard* comparisonCard READ comparisonCard
+                 CONSTANT FINAL)
   /// `export` is a word of QML's language.
   Q_PROPERTY(mov::app::Export* exporter READ exporter CONSTANT FINAL)
   Q_PROPERTY(mov::app::QuitGuard* quitGuard READ quitGuard CONSTANT FINAL)
@@ -218,6 +222,9 @@ class AppState : public QObject {
   }
   [[nodiscard]] MapScale* mapScale() noexcept { return &map_scale_; }
   [[nodiscard]] Details* details() noexcept { return &details_; }
+  [[nodiscard]] ComparisonCard* comparisonCard() noexcept {
+    return &comparison_card_;
+  }
   [[nodiscard]] Export* exporter() noexcept { return &export_; }
   [[nodiscard]] QuitGuard* quitGuard() noexcept { return &quit_guard_; }
   [[nodiscard]] CatalogRefresher* catalogRefresher() noexcept {
@@ -306,6 +313,14 @@ class AppState : public QObject {
             .query = query_,
             .saved = saved_answers_};
   }
+  [[nodiscard]] ComparisonCard::Sources card_sources() noexcept {
+    return {.details = details_,
+            .comparison = model_comparison_,
+            .pairs = run_pairs_,
+            .query = query_,
+            .display = display_setting_,
+            .stations = stations()};
+  }
 
   [[nodiscard]] SessionsServices sessions_services(
       const AppStateServices& services) noexcept;
@@ -331,6 +346,7 @@ class AppState : public QObject {
   SelectionFetch selection_fetch_;
   ModelComparison model_comparison_;
   Details details_;
+  ComparisonCard comparison_card_;
   Compare compare_;
   StationsHere stations_here_;
   AlsoHere also_here_;

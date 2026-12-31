@@ -380,9 +380,11 @@ bool start_render_self_test(CompositionRoot& root, std::ostream& out) {
                    poll, [line] { line->close(); });
   QObject::connect(
       poll, &QTimer::timeout, poll,
-      [poll, log = std::move(log), graphics = map,
-       map = Pending{map_name, std::move(map)}, line = Pending{line_name, line},
-       elapsed, &out]() mutable {
+      // `map` is copied, not moved, where two captures read it: in which order
+      // captures are made is up to the compiler, and Microsoft's makes the
+      // later one first.
+      [poll, log = std::move(log), graphics = map, map = Pending{map_name, map},
+       line = Pending{line_name, line}, elapsed, &out]() mutable {
         constexpr auto deadline = 30s;
         const bool map_passes = map.passes(out);
         const bool passed = line.passes(out) and map_passes;
@@ -392,11 +394,12 @@ bool start_render_self_test(CompositionRoot& root, std::ostream& out) {
         poll->stop();
         map.report_failure(out);
         line.report_failure(out);
-        out << "graphics: " << graphics->graphics() << '\n';
+        // Flushed line by line: a crash would take what is still held with it.
+        out << "graphics: " << graphics->graphics() << '\n' << std::flush;
         if (not passed) {
           std::ranges::for_each(LogKeeper::lines(),
                                 [&out](const std::string& text) {
-                                  out << "log: " << text << '\n';
+                                  out << "log: " << text << '\n' << std::flush;
                                 });
         }
         out << (passed ? "self-test passed\n" : "self-test FAILED\n")

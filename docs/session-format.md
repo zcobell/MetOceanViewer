@@ -71,7 +71,7 @@ before it unpacks the next.
 |---|---|---|
 | `work` | `layers` | the layers, in the order of the list |
 | | `types` | the station types that were switched on or off: token to `true` or `false`. A token a reader does not know is kept and is no error |
-| | `pairing` | `tolerance_m` (0 or more), and `manual`: the pairs made by hand, at most one for a station. `against_tide`?: the layers whose water level is compared with the predicted tide and not with a measured one, each once and with the `role` `model`; absent for none |
+| | `pairing` | `tolerance_m`?: how far a partner that is looked for may be, whole meters from 1 to 10,000; absent while the session follows the application's own setting. `manual`: the pairs made by hand, at most one for a station. `against_tide`?: the layers whose water level is compared with the predicted tide and not with a measured one, each once and with the `role` `model`; absent for none |
 | | `compare`? | the compared stations; absent when there are none |
 | a layer | `name` | as the list shows it |
 | | `source` | the name of the file it came from, **without its folder**: `/` and `\` are errors |

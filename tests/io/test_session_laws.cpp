@@ -399,7 +399,10 @@ class Maker {
     for (const std::size_t i : std::views::iota(std::size_t{0}, up_to(3))) {
       s.work.types.emplace(std::format("type {}", i), chance());
     }
-    s.work.pairing.tolerance = make::meters(std::abs(small_number()));
+    s.work.pairing.tolerance = maybe([this] {
+      return static_cast<std::int32_t>(
+          1 + up_to(std::size_t{io::session_limits::tolerance}));
+    });
     for ([[maybe_unused]] const std::size_t i :
          std::views::iota(std::size_t{0}, up_to(3))) {
       s.work.pairing.manual.insert_or_assign(

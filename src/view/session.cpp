@@ -50,6 +50,7 @@
 #include "mov/view/line_style.hpp"
 #include "mov/view/menu_rows.hpp"
 #include "mov/view/ndbc_column_menu.hpp"
+#include "mov/view/pairing_tolerance.hpp"
 #include "mov/view/palette.hpp"
 #include "mov/view/query_state.hpp"
 #include "mov/view/saved_answer.hpp"
@@ -214,6 +215,10 @@ namespace {
 }
 
 // ---- Stations ---------------------------------------------------------------
+
+// So whatever a reader gives is one.
+static_assert(PairingTolerance::min == 1 and
+              PairingTolerance::max == io::session_limits::tolerance);
 
 /// The layers of a state by their place, to name them in a file.
 class Places {
@@ -438,7 +443,8 @@ class Places {
 
 [[nodiscard]] io::SessionPairing to_file(const PairingWork& pairing,
                                          const Places& places) {
-  io::SessionPairing out{.tolerance = pairing.tolerance};
+  io::SessionPairing out{
+      .tolerance = pairing.tolerance.transform(&PairingTolerance::meters)};
   using Row = io::ManualPairs::value_type;
   const auto row_of_pair = [&places](const auto& pair) -> std::optional<Row> {
     const auto& [run, partner] = pair;
@@ -467,7 +473,8 @@ class Places {
 
 [[nodiscard]] PairingWork from_file(const io::SessionPairing& pairing,
                                     std::span<const LayerId> layers) {
-  PairingWork out{.tolerance = pairing.tolerance};
+  PairingWork out{
+      .tolerance = pairing.tolerance.and_then(&PairingTolerance::make)};
   const auto station_of = [layers](const io::SessionStation& station) {
     return std::visit(
         core::Overloaded{[layers](const io::LayerStation& s) -> StationRef {

@@ -227,6 +227,8 @@ function(_mov_add_qt_run label test executable)
         PROPERTIES LABELS ${label} TIMEOUT 120 ENVIRONMENT QT_QPA_PLATFORM=offscreen
     )
     if(WIN32)
+        # Qt's warnings go to the debugger otherwise, where a log has none.
+        set_property(TEST ${test} APPEND PROPERTY ENVIRONMENT QT_FORCE_STDERR_LOGGING=1)
         set_property(
             TEST ${test}
             APPEND

@@ -23,10 +23,12 @@
 
 #include "control_checklist.hpp"
 #include "mov/app/app_state.hpp"
+#include "mov/app/comparison_card.hpp"
 #include "mov/app/display_setting.hpp"
 #include "mov/app/map_settings.hpp"
 #include "mov/app/mapbox_setting.hpp"
 #include "mov/app/notification_list_model.hpp"
+#include "mov/app/pair_picker.hpp"
 #include "mov/app/release_check.hpp"
 #include "mov/app/settings_page.hpp"
 #include "mov/test/qt_drive.hpp"
@@ -208,6 +210,15 @@ TEST_CASE("Settings' units and zone apply at once", "[ui][settings]") {
     CHECK(display.zoneName() == QStringLiteral("UTC"));
     CHECK(display.quickZoneNames().at(display.quickZoneIndex()) ==
           QStringLiteral("UTC"));
+  }
+  SECTION("how far a run's gauge can be") {
+    QObject* const field = item_named(rig.harness, "pairingTolerance");
+    REQUIRE(QMetaObject::invokeMethod(field, "typed",
+                                      Q_ARG(QString, QStringLiteral("250"))));
+    CHECK(rig.state().settingsPage()->pairingTolerance() == 250);
+    // The open session goes with it.
+    CHECK(rig.state().comparisonCard()->pairs()->tolerance() == 250);
+    CHECK(field->property("value").toString() == QStringLiteral("250"));
   }
   SECTION("the quick menu's choice shows here") {
     rig.state().displaySetting()->chooseUnits(1);

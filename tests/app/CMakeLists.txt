@@ -45,6 +45,9 @@ mov_add_test(
         test_compare_set.cpp
         test_compare_undo.cpp
         test_compare_words.cpp
+        test_comparison_card.cpp
+        test_comparison_reason.cpp
+        test_comparison_words.cpp
         test_content_policy.cpp
         test_details.cpp
         test_details_chart.cpp
@@ -102,6 +105,14 @@ mov_add_test(
     PARTS compare_data compare_announcer compare_chart station_fetch selection_fetch export details
 )
 mov_enforce_layer(mov_app_tests app)
+# The high-water marks' coordinate systems are looked up. The listener points
+# mov::io at this build's proj.db: on Windows PROJ searches beside its DLL only,
+# where a build tree has none.
+target_sources(mov_app_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/io/support/proj_data_listener.cpp")
+if(MOV_PROJ_DB)
+    cmake_path(GET MOV_PROJ_DB PARENT_PATH app_tests_proj_dir)
+    target_compile_definitions(mov_app_tests PRIVATE MOV_TEST_PROJ_DATA_DIR="${app_tests_proj_dir}")
+endif()
 # In parts, side by side: as one test it took 260 s of a full run, some of it
 # waiting for the request gate's real spacing. An instrumented build takes
 # longer.

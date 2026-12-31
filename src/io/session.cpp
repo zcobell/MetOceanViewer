@@ -322,8 +322,8 @@ class Places {
 
 [[nodiscard]] Checked check_pairing(const SessionPairing& pairing,
                                     const Places& places) {
-  const double tolerance = pairing.tolerance.as(LengthUnit::meter);
-  return require(std::isfinite(tolerance) and tolerance >= 0.0,
+  const std::int32_t tolerance = pairing.tolerance.value_or(1);
+  return require(tolerance >= 1 and tolerance <= limits::tolerance,
                  FormatErrc::bad_option, "tolerance")
       .and_then([&] {
         return within(pairing.manual.size(), limits::manual_pairs, "pairs");

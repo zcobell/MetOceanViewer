@@ -194,7 +194,7 @@ template <core::Provider P>
       .saved =
           std::chrono::sys_seconds{std::chrono::seconds{october_ms / 1000}},
       .display = {.units = core::UnitSystem::metric, .zone = text("utc")},
-      .work = {.pairing = {.tolerance = meters(1000.0)}},
+      .work = {.pairing = {.tolerance = 1000}},
       .view = {.camera = {.center = location(29.5, -90.0), .zoom = 7.5},
                .range = latest(std::chrono::days{3}),
                .comparing = false}};

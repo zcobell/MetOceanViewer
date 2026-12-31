@@ -25,6 +25,7 @@
 #include "mov/app/settings_store.hpp"
 #include "mov/app/to_list.hpp"
 #include "mov/app/to_qstring.hpp"
+#include "mov/app/zone_offsets.hpp"
 #include "mov/app/zone_source.hpp"
 #include "mov/providers/take_finished.hpp"
 #include "mov/view/display.hpp"
@@ -231,8 +232,7 @@ QString DisplaySetting::zoneName() const {
 QString DisplaySetting::zoneAbbreviation() const {
   const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
       clock_->now().time_since_epoch());
-  return QDateTime::fromMSecsSinceEpoch(now.count(), time_zone())
-      .timeZoneAbbreviation();
+  return clock_name(QDateTime::fromMSecsSinceEpoch(now.count(), time_zone()));
 }
 
 QString DisplaySetting::zoneNote() const {

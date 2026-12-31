@@ -188,7 +188,7 @@ TEST_CASE("a buoy that measured no waves is passed over for the next one",
       30s));
   CHECK(rig.details.chart()->content().series()[1].owner ==
         mov::test::app::ref<mov::test::app::Ndbc>("42002"));
-  CHECK(rig.details.comparisonNote().isEmpty());
+  CHECK(rig.note().isEmpty());
 }
 
 TEST_CASE("of a run with many series the compared one stands for it",
@@ -327,7 +327,7 @@ TEST_CASE("a run's station is shown beside its gauge", "[app][details][runs]") {
   CHECK(rig.details.stationName() == QStringLiteral("Pensacola"));
   CHECK(rig.details.sourceName() == QStringLiteral("Fine mesh"));
   CHECK(rig.details.series()->rowCount({}) == 4);
-  CHECK(rig.details.comparisonNote().isEmpty());
+  CHECK(rig.note().isEmpty());
   CHECK(rig.details.fetchAge() ==
         QStringLiteral(
             "From Fine mesh · Pensacola (NOAA CO-OPS) updated just now"));
@@ -348,7 +348,7 @@ TEST_CASE("a layer of observations is shown alone", "[app][details][runs]") {
   rig.projects.setModel(0, false);
   rig.select(station_of_run(rig.run));
   REQUIRE(rig.shows(1));
-  CHECK(rig.details.comparisonNote().isEmpty());
+  CHECK(rig.note().isEmpty());
   CHECK(rig.sent() == 0);
   CHECK(rig.details.fetchAge() == QStringLiteral("From Fine mesh"));
   CHECK_FALSE(rig.details.refreshNote().isEmpty());
@@ -391,8 +391,7 @@ TEST_CASE("the run is there before its gauge", "[app][details][runs]") {
     rig.details.cancel();
     CHECK_FALSE(rig.details.refreshing());
     CHECK(rig.series().size() == 1);
-    CHECK(
-        rig.details.comparisonNote().startsWith(QStringLiteral("Pensacola: ")));
+    CHECK(rig.note().startsWith(QStringLiteral("Pensacola: ")));
     CHECK(rig.details.refreshNote().isEmpty());
   }
   SECTION("and never comes to another station") {
@@ -419,7 +418,7 @@ TEST_CASE("an own file without the run's time leaves the pair to the gauge",
   rig.select(station_of_run(rig.run));
   REQUIRE(rig.shows(4));
   CHECK(rig.series()[1].owner == pensacola());
-  CHECK(rig.details.comparisonNote().isEmpty());
+  CHECK(rig.note().isEmpty());
 
   // Moved to the run's time it is the partner again.
   mov::test::app::shift(
@@ -436,8 +435,7 @@ TEST_CASE("why no gauge is beside a run", "[app][details][runs]") {
         add_run(rig.projects, run_of_five_days(), QStringLiteral("Run"));
     rig.select(station_of_run(run));
     REQUIRE(rig.settle());
-    CHECK(rig.details.comparisonNote() ==
-          QStringLiteral("Waiting for the station lists."));
+    CHECK(rig.note() == QStringLiteral("Waiting for the station lists."));
     CHECK(rig.sent() == 0);
     CHECK(rig.details.refreshNote() ==
           QStringLiteral("The data come from a file"));
@@ -447,8 +445,7 @@ TEST_CASE("why no gauge is beside a run", "[app][details][runs]") {
             mov::test::app::coops_stations()));
     CHECK(rig.sent() == 0);
     mov::test::app::without_other_networks(rig.layers);
-    CHECK(rig.details.comparisonNote() ==
-          QStringLiteral("Fetching Pensacola from NOAA CO-OPS."));
+    CHECK(rig.note() == QStringLiteral("Fetching Pensacola from NOAA CO-OPS."));
   }
   SECTION("none is near") {
     RunRig rig;
@@ -456,8 +453,7 @@ TEST_CASE("why no gauge is beside a run", "[app][details][runs]") {
                                       QStringLiteral("Coarse"));
     rig.select(view::ProjectStationRef{.layer = run, .station = 1});
     REQUIRE(rig.settle());
-    CHECK(rig.details.comparisonNote() ==
-          QStringLiteral("No gauge within 100 m to compare with."));
+    CHECK(rig.note().startsWith(QStringLiteral("No gauge within 100 m.")));
     CHECK(rig.sent() == 0);
   }
   SECTION("it has no data: none is left, until a refresh asks again") {
@@ -471,7 +467,7 @@ TEST_CASE("why no gauge is beside a run", "[app][details][runs]") {
     none = false;
     rig.details.refresh();
     REQUIRE(rig.shows(4));
-    CHECK(rig.details.comparisonNote().isEmpty());
+    CHECK(rig.note().isEmpty());
   }
   SECTION("it only predicts then: a refresh asks it again") {
     RunRig rig{[](const HttpRequest& r) {
@@ -520,7 +516,7 @@ TEST_CASE("why no gauge is beside a run", "[app][details][runs]") {
     static_cast<void>(add_file_of_another_time(rig));
     rig.select(station_of_run(run));
     REQUIRE(rig.settle());
-    CHECK(rig.details.comparisonNote() ==
+    CHECK(rig.note() ==
           QStringLiteral("The data of Own gauge are of another time."));
     CHECK(rig.sent() == 0);
   }
@@ -533,8 +529,7 @@ TEST_CASE("why no gauge is beside a run", "[app][details][runs]") {
     REQUIRE(mov::test::drive_until(
         [&rig] {
           rig.time.advance(0ms);
-          return rig.details.comparisonNote().startsWith(
-              QStringLiteral("Pensacola: "));
+          return rig.note().startsWith(QStringLiteral("Pensacola: "));
         },
         30s));
     CHECK(rig.details.kind() == Details::Kind::Ready);
@@ -601,7 +596,7 @@ TEST_CASE("a gauge is shown beside its runs", "[app][details][runs]") {
   CHECK(asked->datum_by() == view::DatumBy::follows_run);
   CHECK(sent_with(rig.fake, QStringLiteral("datum=NAVD")) > 0);
   CHECK(rig.details.series()->rowCount({}) == 5);
-  CHECK(rig.details.comparisonNote().isEmpty());
+  CHECK(rig.note().isEmpty());
 
   SECTION("a name, a color and a line are drawn again, not fetched") {
     const std::size_t sent = rig.sent();
@@ -841,7 +836,7 @@ TEST_CASE("a run is compared with the predicted tide alone",
         std::vector{QStringLiteral("Fine mesh"), QStringLiteral("Predicted")});
   CHECK(sent_with(rig.fake, QStringLiteral("product=predictions")) > 0);
   CHECK(sent_with(rig.fake, QStringLiteral("product=water_level")) == 0);
-  CHECK(rig.details.comparisonNote().isEmpty());
+  CHECK(rig.note().isEmpty());
 
   SECTION("until it is not") {
     rig.pairs.compare_with(rig.run, mov::app::Against::measured);

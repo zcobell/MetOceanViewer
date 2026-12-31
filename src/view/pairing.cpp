@@ -484,6 +484,14 @@ std::optional<Pairing> pairing_of(const PairingInputs& inputs,
   });
 }
 
+std::optional<Pairing> pairing_by_rule(const PairingInputs& inputs,
+                                       const ProjectStationRef& run,
+                                       const core::QuantityId& quantity) {
+  return wanted_by(inputs, run, quantity).transform([&](const Wanted& wanted) {
+    return by_rule(inputs, wanted);
+  });
+}
+
 std::vector<Nearby> within_reach(const PairingInputs& inputs,
                                  const ProjectStationRef& run,
                                  const core::QuantityId& quantity) {

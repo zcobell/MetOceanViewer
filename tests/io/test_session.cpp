@@ -995,7 +995,9 @@ TEST_CASE("a value that no session has", "[io][session]") {
            bad_member},
       Case{R"("time_shift_ms":-21600000)",
            R"("time_shift_ms":9223372036854775807)", out_of_range},
-      Case{R"("tolerance_m":1000)", R"("tolerance_m":-1)", out_of_range},
+      Case{R"("tolerance_m":1000)", R"("tolerance_m":0)", out_of_range},
+      Case{R"("tolerance_m":1000)", R"("tolerance_m":10001)", out_of_range},
+      Case{R"("tolerance_m":1000)", R"("tolerance_m":12.5)", bad_member},
       Case{R"("epsg":26915},"network":"noaa_coops"},{"id":"b","name":"",)"
            R"("lon":-90.25,"lat":29.5}]}},{"name":"Gauges")",
            R"("epsg":0},"network":"noaa_coops"},{"id":"b","name":"",)"
@@ -1380,8 +1382,10 @@ TEST_CASE("what no reader gives is not written", "[io][session]") {
            bad_option},
       Case{
           "tolerance",
-          [](SessionFile& s) { s.work.pairing.tolerance = make::meters(-1.0); },
-          bad_option},
+          [](SessionFile& s) { s.work.pairing.tolerance = 0; }, bad_option},
+      Case{"tolerance",
+           [](SessionFile& s) { s.work.pairing.tolerance = 10'001; },
+           bad_option},
       Case{"source",
            [](SessionFile& s) {
              s.work.layers.at(0).source = make::text("/data/run3/fort.61.nc");

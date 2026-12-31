@@ -384,7 +384,10 @@ void append_layer(std::string& out, const SessionLayer& layer,
 void append_pairing(std::string& out, const SessionPairing& pairing,
                     const AfterItem& done) {
   Members m{out};
-  append_meters(m.member("tolerance_m"), pairing.tolerance);
+  if (pairing.tolerance) {
+    append_count(m.member("tolerance_m"),
+                 static_cast<std::size_t>(*pairing.tolerance));
+  }
   append_array(m.member("manual"), pairing.manual,
                [&done](std::string& o, const auto& pair) {
                  const auto& [station, partner] = pair;

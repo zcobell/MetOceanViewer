@@ -28,6 +28,7 @@ mov_add_test(
         test_column_grid.cpp
         test_compare.cpp
         test_compare_mark.cpp
+        test_comparison.cpp
         test_coops_choice.cpp
         test_cursor_path.cpp
         test_dash.cpp

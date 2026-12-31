@@ -113,6 +113,16 @@ void tell_time_charted(Details& details, Query& query) {
                    });
 }
 
+/// The tolerance chosen in the settings is what the open session's follows.
+void follow_tolerance(SettingsStore& settings, RunPairs& pairs) {
+  const auto tell = [&settings, &pairs] {
+    pairs.set_default_tolerance(
+        settings.current().preferences.pairing_tolerance);
+  };
+  tell();
+  QObject::connect(&settings, &SettingsStore::changed, &pairs, tell);
+}
+
 /// A removed project layer's stations can be neither selected nor compared.
 void forget_removed_layers(ProjectLayerListModel& layers, Selection& selection,
                            CompareSet& compared) {
@@ -188,6 +198,7 @@ AppState::AppState(AppStateServices services)
                services.clock,
                services.timer_source,
                services.chart_timers},
+      comparison_card_{card_sources(), services.clock, services.timer_source},
       compare_{{.selection = selection_,
                 .query = query_,
                 .display = display_setting_,
@@ -273,6 +284,7 @@ void AppState::connect_parts(const AppStateServices& services) {
   forget_removed_layers(project_layers_, selection_, compare_.set());
   tell_units(display_setting_, project_layers_);
   tell_time_charted(details_, query_);
+  follow_tolerance(services.settings_store, run_pairs_);
   count_in_view(map_camera_, station_layers_);
   take_turns(*comparePanel(), hwm_plot_);
   QObject::connect(&add_data_, &AddData::sessionFound, &sessions_,

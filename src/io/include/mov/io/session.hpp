@@ -83,6 +83,8 @@ inline constexpr std::size_t marks = 1'000'000;
 inline constexpr std::size_t answers = 1000;
 inline constexpr std::size_t manual_pairs = 100'000;
 inline constexpr std::size_t shown_types = 1024;
+/// Meters from a station to its partner, when one is looked for.
+inline constexpr std::int32_t tolerance = 10'000;
 inline constexpr std::size_t site_series = 4096;
 /// A name, a label or any other text.
 inline constexpr std::size_t string_bytes = std::size_t{4} << 10;
@@ -235,7 +237,10 @@ struct SessionLayer {
 using ManualPairs = std::map<LayerStation, std::optional<SessionStation>>;
 
 struct SessionPairing {
-  core::Length tolerance;
+  /// How far a partner may be that is looked for, in meters: 1 to
+  /// session_limits::tolerance. nullopt while the session follows the
+  /// application's setting.
+  std::optional<std::int32_t> tolerance{};
   ManualPairs manual{};
   /// The runs whose water level is compared with the predicted tide, and not
   /// with a measured one: layers whose role is `model`.
@@ -293,7 +298,7 @@ struct SessionWork {
   /// The station types that were switched, by token; a token that this version
   /// does not know is kept.
   std::map<std::string, bool, std::less<>> types{};
-  SessionPairing pairing;
+  SessionPairing pairing{};
   std::optional<SessionCompare> compare{};
   friend bool operator==(const SessionWork&, const SessionWork&) = default;
 };

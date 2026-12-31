@@ -301,7 +301,7 @@ TEST_CASE("Details shows a station's data", "[ui][details]") {
           .toBool());
 }
 
-TEST_CASE("Details says why no gauge is beside a run", "[ui][details]") {
+TEST_CASE("The footer has the age of a run's gauge", "[ui][details]") {
   Rig rig{[](const HttpRequest& r) {
     FakeResponse response = mov::test::providers::answer(r);
     response.when = Hang{};
@@ -318,14 +318,9 @@ TEST_CASE("Details says why no gauge is beside a run", "[ui][details]") {
   rig.time.advance(0ms);
   REQUIRE(mov::test::drive_until(
       [&] { return rig.details.kind() == Details::Kind::Ready; }, 30s));
-  CHECK(text_of(harness, "detailsComparisonNote") ==
-        QStringLiteral("Waiting for the station lists."));
-  CHECK(shown(harness, "detailsComparisonNote"));
 
   rig.layers.set_unavailable<mov::core::provider::Usgs>();
   rig.layers.set_unavailable<mov::core::provider::Ndbc>();
-  CHECK(text_of(harness, "detailsComparisonNote") ==
-        QStringLiteral("Fetching Pensacola from NOAA CO-OPS."));
   rig.time.advance(0ms);
   CHECK(text_of(harness, "detailsSummary")
             .startsWith(QStringLiteral("Fetching · ")));
@@ -340,7 +335,6 @@ TEST_CASE("Details says why no gauge is beside a run", "[ui][details]") {
                rig.details.chart()->content().series().size() > 1;
       },
       30s));
-  CHECK_FALSE(shown(harness, "detailsComparisonNote"));
   CHECK(text_of(harness, "detailsFetchAge") ==
         QStringLiteral("From Fine mesh · Pensacola (NOAA CO-OPS) updated "
                        "just now"));

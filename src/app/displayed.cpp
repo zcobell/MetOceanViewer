@@ -15,6 +15,7 @@
 #include <memory>
 #include <optional>
 #include <ranges>
+#include <span>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -389,22 +390,35 @@ std::shared_ptr<const view::DisplayedSeries> derive_series(
       of.inputs.units));
 }
 
+QString in_a_line(const StatText& tile) {
+  QStringList parts{tile.label, tile.value, tile.when};
+  parts.removeAll(QString{});
+  return parts.join(QLatin1Char(' '));
+}
+
+std::vector<StatText> stat_texts(std::span<const view::StatTile> tiles,
+                                 std::span<const view::ShownSeries> series,
+                                 const QTimeZone& zone, core::Time now) {
+  const QLocale locale;
+  return core::to_vector(
+      tiles | std::views::transform([&](const view::StatTile& tile) {
+        return StatText{.label = to_qstring(view::label(tile.kind)),
+                        .value = chart_words::quantity(
+                            locale, tile.value, tile.notation, tile.unit),
+                        .when = tile.at ? time_text(locale, *tile.at, zone, now)
+                                        : QString{},
+                        .series = tile.series,
+                        .color = series[tile.series].color()};
+      }));
+}
+
 Displayed worded(std::shared_ptr<const view::DisplayedSeries> series,
                  const DisplayContext& context) {
   assert(series != nullptr);
   const QLocale locale;
   DisplayText text;
-  text.tiles = core::to_vector(
-      series->tiles | std::views::transform([&](const view::StatTile& tile) {
-        return StatText{.label = to_qstring(view::label(tile.kind)),
-                        .value = chart_words::quantity(
-                            locale, tile.value, tile.notation, tile.unit),
-                        .when = tile.at ? time_text(locale, *tile.at,
-                                                    context.zone, context.now)
-                                        : QString{},
-                        .series = tile.series,
-                        .color = series->series[tile.series].color()};
-      }));
+  text.tiles =
+      stat_texts(series->tiles, series->series, context.zone, context.now);
   if (not series->series.empty()) {
     const core::SeriesMeta& meta = series->series.front().series().meta();
     text.title = to_qstring(view::quantity_title(meta));

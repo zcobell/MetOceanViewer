@@ -21,6 +21,7 @@ mov_add_test(
         test_map_graphics.cpp
         test_fonts.cpp
         test_mapbox_probe.cpp
+        test_offscreen_surfaces.cpp
         ${PROJECT_SOURCE_DIR}/tests/providers/local_http_server.cpp
     LIBRARIES mov::ui mov::core Qt6::Location Qt6::Network
 )
@@ -143,6 +144,7 @@ mov_add_test(
         test_menu.cpp
         test_menu_field.cpp
         test_modal_host.cpp
+        test_model_comparison.cpp
         test_month_calendar.cpp
         test_motion.cpp
         test_picker_field.cpp

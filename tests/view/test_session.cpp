@@ -392,7 +392,7 @@ TEST_CASE("what the user makes is a change, and where they look is none",
             [](view::SessionState& s) { s.work.types["ndbc.buoy"] = false; }},
         Change{[](view::SessionState& s) {
           s.work.pairing.tolerance =
-              core::Length::in(5.0, core::LengthUnit::meter);
+              view::PairingTolerance::make(5);
         }},
         Change{
             [](view::SessionState& s) { s.work.pairing.against_tide.clear(); }},

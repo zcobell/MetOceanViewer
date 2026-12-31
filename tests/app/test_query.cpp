@@ -832,6 +832,44 @@ TEST_CASE("a gauge beside a run starts on the run's datum", "[app][query]") {
   }
 }
 
+TEST_CASE("the selected station is shown on a datum asked for beside a run",
+          "[app][query]") {
+  Rig rig;
+  Query& q = rig.query;
+  rig.layers.install<Coops>(layer_of<Coops>(coops_stations()));
+  rig.selection.select(ref<Coops>("8729840"));
+  int picked = 0;
+  QObject::connect(&q, &Query::datumPicked, &q, [&picked] { ++picked; });
+
+  q.show_on(mov::core::coops::Datum::navd88);
+  CHECK(q.datumMenu()->chosenLabel() == "NAVD88");
+  CHECK(q.picked_datum() == mov::core::coops::Datum::navd88);
+  CHECK(picked == 1);
+  // The menu picks one as well.
+  q.chooseDatum(row_of(*q.datumMenu(), "MLLW"));
+  CHECK(picked == 2);
+}
+
+TEST_CASE("the selected station shows what a run beside it has",
+          "[app][query]") {
+  Rig rig;
+  Query& q = rig.query;
+  rig.layers.install<Coops>(layer_of<Coops>(coops_stations()));
+  rig.selection.select(ref<Coops>("8729840"));
+  const auto request = q.request().station;
+  q.show_compared(mov::core::QuantityId{mov::core::Quantity::wind_speed});
+  const auto* const coops =
+      std::get_if<mov::view::CoopsChoice>(&q.request().station);
+  REQUIRE(coops != nullptr);
+  CHECK(std::holds_alternative<mov::core::coops::Meteorological>(
+      coops->product().choice));
+  // What it does not have changes nothing.
+  const auto wind = q.request().station;
+  q.show_compared(mov::core::QuantityId{mov::core::Quantity::wave_height});
+  CHECK((q.request().station == wind));
+  CHECK_FALSE((q.request().station == request));
+}
+
 TEST_CASE("a gauge waits for the run beside it while that has no pair yet",
           "[app][query]") {
   Rig rig;

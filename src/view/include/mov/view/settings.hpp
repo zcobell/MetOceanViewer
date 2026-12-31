@@ -40,6 +40,7 @@
 #include "mov/core/hwm.hpp"
 #include "mov/core/joined.hpp"
 #include "mov/core/time.hpp"
+#include "mov/core/units.hpp"
 #include "mov/core/version.hpp"
 #include "mov/fetch/spec/wire.hpp"
 #include "mov/view/basemap.hpp"
@@ -47,6 +48,7 @@
 #include "mov/view/color_scheme.hpp"
 #include "mov/view/display.hpp"
 #include "mov/view/group_states.hpp"
+#include "mov/view/pairing_tolerance.hpp"
 #include "mov/view/saved_station.hpp"
 #include "mov/view/type_states.hpp"
 
@@ -338,6 +340,27 @@ struct TileCacheSize {
   }
 };
 
+/// `defaults/pairingToleranceMeters`' codec: a decimal integer that
+/// PairingTolerance::make takes.
+struct PairingToleranceSize {
+  [[nodiscard]] static std::expected<PairingTolerance, ValueFault> parse(
+      std::string_view text) noexcept {
+    return IntegerIn<std::int64_t>{.min = PairingTolerance::min,
+                                   .max = PairingTolerance::max}
+        .parse(text)
+        .and_then([](std::int64_t meters)
+                      -> std::expected<PairingTolerance, ValueFault> {
+          const auto tolerance = PairingTolerance::make(meters);
+          return tolerance
+                     ? std::expected<PairingTolerance, ValueFault>{*tolerance}
+                     : std::unexpected{ValueFault::out_of_range};
+        });
+  }
+  [[nodiscard]] static std::string format(PairingTolerance tolerance) {
+    return std::to_string(tolerance.meters());
+  }
+};
+
 /// `state/favorites` and `state/recents`' codec (docs/gui-design.md §4.8):
 /// saved stations separated by commas (an id has none), at most `cap`, each
 /// once. Reading drops an entry that names no station (parse_saved_station)
@@ -443,6 +466,8 @@ struct Preferences {
   TileCacheMiB tile_cache = *TileCacheMiB::make(1024);
   /// `defaults/hwmBreaksMeters` and `defaults/hwmBreaksFeet`.
   HwmClassDefaults hwm_classes{};
+  /// `defaults/pairingToleranceMeters`: a new session starts with it.
+  PairingTolerance pairing_tolerance = PairingTolerance::standard();
   friend bool operator==(const Preferences&, const Preferences&) = default;
 };
 

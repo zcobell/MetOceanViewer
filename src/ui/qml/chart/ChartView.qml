@@ -44,6 +44,8 @@ Item {
     // panes than fit scroll, over a time axis that stays. At 0 each pane has a
     // height of its own, and the chart is as high as they are.
     property real sharedHeight: 0
+    // The first pane's plot, where each pane has a height of its own.
+    property real firstPlotHeight: Tokens.chartHeight
     // An OverviewBrush shows this surface's overview, as wide as the plots.
     property bool hasOverview: false
     // The compared stations' letters stand at their lines' ends, in a column
@@ -59,6 +61,8 @@ Item {
 
     // The height the plots take, once they are where they stay.
     readonly property real plotsHeight: plots.implicitHeight
+    // The chart's height without the first plot, where each pane has its own.
+    readonly property real restHeight: Tokens.chartAxisHeight + (own.firstPane?.titled ? Tokens.chartPaneTitleHeight : 0) + Math.max(0, panes.count - 1) * (Tokens.chartPaneHeight + Tokens.chartPaneTitleHeight)
     // Where the plots begin, and their width: the same for every pane and the
     // time axis.
     readonly property real plotLeft: own.gutter
@@ -86,7 +90,7 @@ Item {
     function plotHeight(row: int): real {
         if (view.sharedHeight > 0)
             return row === 0 ? own.firstShare : own.furtherShare;
-        return row === 0 ? Tokens.chartHeight : Tokens.chartPaneHeight;
+        return row === 0 ? view.firstPlotHeight : Tokens.chartPaneHeight;
     }
 
     // Makes `change`, another view of the same data, and the plots' old look
@@ -265,7 +269,7 @@ Item {
             // The readout card may reach over the time axis.
             z: 1
             implicitWidth: column.width
-            implicitHeight: view.sharedHeight > 0 ? view.sharedHeight - timeAxis.height : Math.max(Tokens.chartHeight, stack.implicitHeight)
+            implicitHeight: view.sharedHeight > 0 ? view.sharedHeight - timeAxis.height : Math.max(view.firstPlotHeight, stack.implicitHeight)
 
             // The room there is for them, while the card grows.
             Item {
