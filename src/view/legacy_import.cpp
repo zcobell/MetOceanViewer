@@ -71,11 +71,16 @@ struct MenuFactor {
       MenuFactor{.factor = 1.68781, .from = knot, .to = foot_per_second},
       MenuFactor{.factor = 98.07, .from = meter_of_water, .to = millibar},
       MenuFactor{.factor = 0.010197, .from = millibar, .to = meter_of_water},
-      MenuFactor{.factor = 9806.38, .from = meter_of_water, .to = pascal},
+      MenuFactor{.factor = 9806.38,
+                 .from = meter_of_water,
+                 .to = newton_per_square_meter},
+      MenuFactor{.factor = 0.00010197442889221,
+                 .from = newton_per_square_meter,
+                 .to = meter_of_water},
       MenuFactor{
-          .factor = 0.00010197442889221, .from = pascal, .to = meter_of_water},
-      MenuFactor{.factor = 100.0, .from = millibar, .to = pascal},
-      MenuFactor{.factor = 0.01, .from = pascal, .to = millibar}};
+          .factor = 100.0, .from = millibar, .to = newton_per_square_meter},
+      MenuFactor{
+          .factor = 0.01, .from = newton_per_square_meter, .to = millibar}};
   return factors;
 }
 

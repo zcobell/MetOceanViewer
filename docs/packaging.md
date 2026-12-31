@@ -167,6 +167,11 @@ most 30 s). `--self-test` already fails on a package without `QtQuick.Shapes`;
 this one shows that the line reaches the screen. It needs a display and GL: Xvfb
 with Mesa on Linux, the runner's session on macOS, and Qt's `opengl32sw.dll`
 on Windows (`QT_OPENGL=software`; the runners have no OpenGL driver).
+It ends with a line `graphics:`, the graphics API that Qt Quick chose with the
+driver's name and version. When a check failed, lines `log:` follow with what Qt
+and MapLibre logged. Where the driver has no OpenGL 3.0 or does not compile
+MapLibre's shaders (GLSL ES 3.00), it fails with the words that the main window then shows in the
+map's place.
 
 `--self-test=keychain` runs the checks of `--self-test`, then writes a test
 key to the platform keychain under the service
@@ -303,7 +308,7 @@ which shows the packaged file is used even where PROJ has a copy built in.
   does not add `bin\` to `PATH`: that directory also holds Qt's and the
   vcpkg DLLs, which other programs searching `PATH` for a DLL of the same
   name would load. `docs/cli.md` shows how to call it. CI signs it with the
-  other executables (`build/package-windows/src/cli` is a signing root).
+  other executables (the signing step names it beside the application).
 
 ### PROJ data
 
@@ -583,7 +588,10 @@ documentation; not yet run.*
 - **Deployment.** windeployqt runs over the installed executable and the
   QMapLibre DLLs. It keeps `opengl32sw.dll`, Qt's software OpenGL: MapLibre
   draws with OpenGL on Windows, and machines without an OpenGL 2 driver need
-  the fallback. Never pass `--no-opengl-sw`. The install step warns if Qt has
+  the fallback, OpenGL 3.0 from Mesa 11, which compiles MapLibre's shaders. A driver
+  between the two (OpenGL 2, without those shaders) gets no fallback from Qt: the main
+  window says so in the map's place. `QT_OPENGL=software` in the environment makes Qt
+  take the fallback. Never pass `--no-opengl-sw`. The install step warns if Qt has
   no `opengl32sw.dll`, and the smoke test requires it. Installing a Debug
   configuration fails: MapLibre is release-only.
 - **The MSVC runtime** is copied beside the executable as DLLs
@@ -652,8 +660,8 @@ until the owner turns CI on.
 
 The platforms do not wait for each other, so one that fails leaves the other two their packages.
 In a development build the packages are also made when a test fails or does not compile, and
-kept when the smoke test fails; the job is red all the same, and its logs are the artifact
-`logs-<platform>`. The build of a tag stops at the first failure.
+kept when the smoke test fails; the tests that did compile run (ctest has the others as "Not
+Run"). The job is red all the same, and its logs are the artifact `logs-<platform>`. The build of a tag stops at the first failure.
 
 Each platform job configures, builds and tests (`ctest -LE gui`) before any
 secret is in its environment. It then packages, smoke-tests, and uploads the packages

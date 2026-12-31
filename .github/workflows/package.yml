@@ -148,7 +148,8 @@ jobs:
         run: tools/dev/run.sh cmake --preset package-linux
       # What is wrong shows in one run: ninja goes on after an error (-k 0), and
       # in a development build neither a test that does not compile nor one
-      # that fails keeps the packages from being made. The job fails at its end.
+      # that fails keeps the packages from being made. The tests that did build
+      # run too; ctest has the others as "Not Run". The job fails at its end.
       - name: Build
         id: build
         continue-on-error: ${{ env.MOV_RELEASE_BUILD != 'true' }}
@@ -157,7 +158,6 @@ jobs:
         run: tools/dev/run.sh cmake --build --preset package-linux --target metoceanviewer metocean-data
       - name: Test
         id: test
-        if: steps.build.outcome == 'success'
         continue-on-error: ${{ env.MOV_RELEASE_BUILD != 'true' }}
         timeout-minutes: 60
         run: tools/dev/run.sh ctest --preset package-linux --parallel 4
@@ -334,7 +334,8 @@ jobs:
           key: ${{ steps.vcpkg.outputs.cache-key }}${{ steps.configure.outcome != 'success' && format('-partial-{0}-{1}', github.run_id, github.run_attempt) || '' }}
       # What is wrong shows in one run: ninja goes on after an error (-k 0), and
       # in a development build neither a test that does not compile nor one
-      # that fails keeps the packages from being made. The job fails at its end.
+      # that fails keeps the packages from being made. The tests that did build
+      # run too; ctest has the others as "Not Run". The job fails at its end.
       - name: Build
         id: build
         continue-on-error: ${{ env.MOV_RELEASE_BUILD != 'true' }}
@@ -343,7 +344,6 @@ jobs:
         run: cmake --build --preset package-macos --target metoceanviewer metocean-data
       - name: Test
         id: test
-        if: steps.build.outcome == 'success'
         continue-on-error: ${{ env.MOV_RELEASE_BUILD != 'true' }}
         timeout-minutes: 60
         run: ctest --preset package-macos --parallel 3
@@ -536,7 +536,8 @@ jobs:
           key: ${{ steps.vcpkg.outputs.cache-key }}${{ steps.configure.outcome != 'success' && format('-partial-{0}-{1}', github.run_id, github.run_attempt) || '' }}
       # What is wrong shows in one run: ninja goes on after an error (-k 0), and
       # in a development build neither a test that does not compile nor one
-      # that fails keeps the packages from being made. The job fails at its end.
+      # that fails keeps the packages from being made. The tests that did build
+      # run too; ctest has the others as "Not Run". The job fails at its end.
       - name: Build
         id: build
         continue-on-error: ${{ env.MOV_RELEASE_BUILD != 'true' }}
@@ -545,7 +546,6 @@ jobs:
         run: cmake --build --preset package-windows --target metoceanviewer metocean-data
       - name: Test
         id: test
-        if: steps.build.outcome == 'success'
         continue-on-error: ${{ env.MOV_RELEASE_BUILD != 'true' }}
         timeout-minutes: 60
         run: ctest --preset package-windows --parallel 4
@@ -585,11 +585,12 @@ jobs:
         if: steps.signing.outputs.enabled == 'true'
         shell: pwsh
         run: |
-          $roots = @("build/package-windows/src/ui", "build/package-windows/src/cli",
-                     "build/package-windows/vcpkg_installed/x64-windows/bin",
+          $roots = @("build/package-windows/vcpkg_installed/x64-windows/bin",
                      "build/package-windows/vcpkg_installed/x64-windows/plugins",
                      "$env:QT_ROOT_DIR/bin", "$env:QT_ROOT_DIR/plugins", "$env:QT_ROOT_DIR/qml")
-          $files = Get-ChildItem -Recurse -File -Include *.exe, *.dll -Path $roots |
+          # Qt has every program of a Windows build in the build directory, the tests' too.
+          $built = Get-ChildItem -File -Path build/package-windows/* -Include metoceanviewer.exe, metocean-data.exe, *.dll
+          $files = @($built) + @(Get-ChildItem -Recurse -File -Include *.exe, *.dll -Path $roots) |
             Where-Object { (Get-AuthenticodeSignature $_.FullName).Status -ne 'Valid' } |
             ForEach-Object { $_.FullName }
           Write-Output "Signing $($files.Count) files"
@@ -643,7 +644,7 @@ jobs:
         if: steps.signing.outputs.enabled == 'true'
         shell: pwsh
         run: |
-          $ours = (Get-AuthenticodeSignature build/package-windows/src/ui/metoceanviewer.exe).SignerCertificate.Subject
+          $ours = (Get-AuthenticodeSignature build/package-windows/metoceanviewer.exe).SignerCertificate.Subject
           $allowed = @($ours, 'O=Microsoft Corporation', 'O=The Qt Company')
           $tree = Join-Path $env:RUNNER_TEMP 'installed'
           $installer = (Get-ChildItem build/package-windows/packages/*.exe).FullName
@@ -673,10 +674,12 @@ jobs:
           path: build/package-windows/packages/*.exe
           if-no-files-found: error
       # With several paths, if-no-files-found fires only when none exists.
+      # Beside the programs, which Qt's project setup has in the build directory
+      # itself on Windows.
       - name: Check the symbol files
         if: ${{ !cancelled() && steps.package.outcome == 'success' }}
         run: |
-          for file in build/package-windows/src/ui/metoceanviewer.pdb build/package-windows/src/cli/metocean-data.pdb; do
+          for file in build/package-windows/metoceanviewer.pdb build/package-windows/metocean-data.pdb; do
             [[ -e "${file}" ]] || { echo "::error::${file} is missing"; exit 1; }
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -685,8 +688,8 @@ jobs:
           retention-days: ${{ env.MOV_ARTIFACT_DAYS }}
           name: symbols-windows
           path: |
-            build/package-windows/src/ui/metoceanviewer.pdb
-            build/package-windows/src/cli/metocean-data.pdb
+            build/package-windows/metoceanviewer.pdb
+            build/package-windows/metocean-data.pdb
           if-no-files-found: error
       - name: Fail if the build or the tests did
         if: ${{ !cancelled() && (steps.build.outcome != 'success' || steps.test.outcome != 'success') }}

@@ -244,6 +244,29 @@ bool same_colour(const QColor& a, const QColor& b) {
 
 // The walking skeleton's smoke test, with no network: MapLibre draws a local
 // background-only style in a real GL context, inside the QML scene.
+TEST_CASE("Main window: words in the map's place where it cannot be drawn",
+          "[ui][map]") {
+  const mov::test::ScratchDir dir;
+  mov::ui::CompositionRoot root{
+      mov::app::AppServicesOptions::in_directory(dir.path()),
+      mov::ui::NoMapboxCheck{}};
+  const mov::test::QmlWarnings warnings{root.engine()};
+  const QString problem = QStringLiteral("The driver is too old.");
+  QQuickWindow& window =
+      load_main_window(root, {{QStringLiteral("mapProblem"), problem}});
+  const auto* const words =
+      window.findChild<QQuickItem*>(QStringLiteral("mapProblem"));
+  REQUIRE(words != nullptr);
+  CHECK(words->isVisible());
+  CHECK(words->property("text").toString() == problem);
+  // No map is made, now or when the basemap settles.
+  CHECK_FALSE(mov::test::drive_until(
+      [&window] {
+        return window.findChild<QObject*>(QStringLiteral("mapView")) != nullptr;
+      },
+      1s));
+}
+
 TEST_CASE("The main window renders its map with MapLibre") {
   mov::test::require_maplibre_provider();
 
@@ -2075,9 +2098,12 @@ class ComparedAnswers {
       return mov::test::providers::json(
           mov::test::providers::bytes_of("io/coops/error_no_data.json"));
     }
-    const auto* const made = std::ranges::find(gauges, station, &Gauge::id);
+    // A span's iterator is a class everywhere, an array's a pointer in some
+    // libraries only.
+    const std::span known{gauges};
+    const auto made = std::ranges::find(known, station, &Gauge::id);
     auto* const answer = std::get_if<FakeAnswer>(&response.what);
-    if (made == gauges.end() or answer == nullptr) {
+    if (made == known.end() or answer == nullptr) {
       return response;
     }
     QJsonObject body = QJsonDocument::fromJson(answer->body).object();

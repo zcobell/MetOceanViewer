@@ -18,15 +18,19 @@ import QtQuick.Templates as T
 QtObject {
     id: quiet
 
-    // The item last focused for a reason other than the keyboard, until it
-    // loses the focus.
+    // The item last focused for a reason other than the keyboard, until the
+    // focus goes to another item of its window.
     property Item item: null
 
     readonly property Connections watcher: Connections {
         target: quiet.item
 
+        // While another application is in front, no item of the window has the
+        // active focus: it comes back to this one, which stays quiet. The
+        // item's own `focus` would not tell that from a move: in a Loader, a
+        // focus scope, it stays true when the focus goes elsewhere.
         function onActiveFocusChanged() {
-            if (quiet.item && !quiet.item.activeFocus)
+            if (quiet.item && !quiet.item.activeFocus && quiet.item.Window.activeFocusItem)
                 quiet.item = null;
         }
     }
@@ -51,8 +55,9 @@ QtObject {
         // shows its ring.
         if (target instanceof T.Control && target.activeFocus)
             (target as T.Control).focusReason = reason;
-        // A disabled item takes no focus, and so never loses it.
-        if (!target.activeFocus && quiet.item === target)
+        // A disabled item takes no focus, and so never loses it. In a window that
+        // is not active, the item gets it when the user comes back.
+        if (target.Window.activeFocusItem && !target.activeFocus && quiet.item === target)
             quiet.item = null;
     }
 }

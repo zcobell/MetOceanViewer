@@ -90,7 +90,7 @@ struct Rounding {
 }
 [[nodiscard]] constexpr int decimals_in(core::PressureUnit unit) noexcept {
   switch (unit) {
-    case core::PressureUnit::pascal:
+    case core::PressureUnit::newton_per_square_meter:
       return 0;
     case core::PressureUnit::meter_of_water:
       return 3;

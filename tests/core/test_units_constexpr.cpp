@@ -45,8 +45,8 @@ constexpr std::array all_speeds{
     SpeedUnit::meter_per_second, SpeedUnit::foot_per_second, SpeedUnit::knot,
     SpeedUnit::mile_per_hour, SpeedUnit::kilometer_per_hour};
 constexpr std::array all_pressures{
-    PressureUnit::pascal, PressureUnit::hectopascal, PressureUnit::millibar,
-    PressureUnit::meter_of_water};
+    PressureUnit::newton_per_square_meter, PressureUnit::hectopascal,
+    PressureUnit::millibar, PressureUnit::meter_of_water};
 constexpr std::array all_discharges{DischargeUnit::cubic_meter_per_second,
                                     DischargeUnit::cubic_foot_per_second};
 constexpr std::array all_conductivities{
@@ -83,7 +83,7 @@ constexpr bool is_factor(SpeedUnit u, double si) {
   return Speed::in(1.0, u).as(SpeedUnit::meter_per_second) == si;
 }
 constexpr bool is_factor(PressureUnit u, double si) {
-  return Pressure::in(1.0, u).as(PressureUnit::pascal) == si;
+  return Pressure::in(1.0, u).as(PressureUnit::newton_per_square_meter) == si;
 }
 constexpr bool is_factor(DischargeUnit u, double si) {
   return Discharge::in(1.0, u).as(DischargeUnit::cubic_meter_per_second) == si;
@@ -207,7 +207,7 @@ TEST_CASE("unit factors to SI are exact", "[core][units][constexpr]") {
   STATIC_REQUIRE(is_factor(SpeedUnit::mile_per_hour, 1609.344 / 3600.0));
   STATIC_REQUIRE(is_factor(SpeedUnit::kilometer_per_hour, 1000.0 / 3600.0));
 
-  STATIC_REQUIRE(is_factor(PressureUnit::pascal, 1.0));
+  STATIC_REQUIRE(is_factor(PressureUnit::newton_per_square_meter, 1.0));
   STATIC_REQUIRE(is_factor(PressureUnit::hectopascal, 100.0));
   STATIC_REQUIRE(is_factor(PressureUnit::millibar, 100.0));
   // v4 used 9806.38; the standard value is documented as a non-goal to match.
@@ -337,7 +337,8 @@ TEST_CASE("is_temperature classifies the Unit variant",
   MOV_STATIC_REQUIRE_VARIANT(is_temperature(Unit{TemperatureUnit::kelvin}));
   MOV_STATIC_REQUIRE_FALSE_VARIANT(is_temperature(Unit{LengthUnit::foot}));
   MOV_STATIC_REQUIRE_FALSE_VARIANT(is_temperature(Unit{SpeedUnit::knot}));
-  MOV_STATIC_REQUIRE_FALSE_VARIANT(is_temperature(Unit{PressureUnit::pascal}));
+  MOV_STATIC_REQUIRE_FALSE_VARIANT(
+      is_temperature(Unit{PressureUnit::newton_per_square_meter}));
   MOV_STATIC_REQUIRE_FALSE_VARIANT(
       is_temperature(Unit{DischargeUnit::cubic_meter_per_second}));
 }
