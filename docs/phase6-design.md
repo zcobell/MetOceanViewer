@@ -258,7 +258,7 @@ struct LayerPlan { ReadRequest read; std::optional<core::VerticalDatum> datum; L
 - **A computed speed or direction** (§2.4) comes from the file's own components in the unit that is
   stated for them, and moves in time with the layer. A shift of a component does not reach it: it is
   no height, and to add to one component alone says nothing of the wind.
-- **A scale** (§7) comes with P16, which gives it its words in the row and the legend, and its place in
+- **A scale** (§7) came with P16 (§7.1), which gave it its words in the row and the legend, and its place in
   `core::ColumnSettings` and so in a session; the settings of the scatter plot come with P13.
 - **What nesting costs**, on the GUI thread, once per change of the layers: 5.1 ms for the rings and
   24 ms for the points of three layers of 20,000 stations each, all at the same places
@@ -335,7 +335,8 @@ a click on the outermost.
   and the station file stay each file's own. `view::RunSharing` holds them. Closing the dialog forgets
   the start; the rest of what files were added with is proposed until the application closes.
 - **A file that comes with its answers** (`app::NewFile::seed`, for the files that a v4 session lists,
-  P16) has them as its own. It asks what is missing, and neither takes nor gives answers of the run.
+  P16) has them as its own. It asks what is missing: that it shares with the others of the list, but
+  nothing that it came with.
 - **A reader's error about an answer** comes back to its field if the pane asks for it
   (`view::question_at_fault`), and stays there until that answer is another one. Any other error ends
   the file. When the count of stations is not what the inspection found, the file changed: it is
@@ -1356,8 +1357,9 @@ reset.
 
 **Types.** `io::read_legacy_session(path, ctx) -> expected<Read<LegacySession>, Error>`, on the
 netCDF queue, whose rows are `expected<LegacyRow, RowFault>`; only the dimension `ntimeseries` and
-`timeseries_filename` are required. `view::import_row(LegacyRow, found)` gives the `AddForm` and the
-settings. Nothing writes `.mvs`.
+`timeseries_filename` are required. `view::import_row(LegacyRow)` gives what is known of a run (its
+`RunSeed`), the layer's looks and what v4 did to the values; `view::imported_series` makes settings of
+the last once the file's series are known. Nothing writes `.mvs`.
 
 **Limits.** 10,000 rows; strings 64 KiB. Unlike a `.movs`, a v4 session makes the application read
 the files it names. Network paths (`\\server\…`, `//server/…`) are never opened by themselves, unless
@@ -1367,6 +1369,75 @@ merely opening one can send the login's hash to that server.
 **Tests.** Both committed sessions with the values of LF §10.4; B19 to B22; a session with each
 variable absent; every menu factor, as v4 wrote it; the x shift with both answers, against the
 instants v4 drew; a wind row; missing files found in another folder; a hostile schema.
+
+### 7.1 As built (P16)
+
+- **A session is a file of Add data's list**, with a route of its own
+  (`AddRoute::import_legacy_session`), however it comes: the command, a drop, the chooser, the system.
+  `app::find_legacy_session` reads it on the netCDF queue and looks there which of its files exist
+  (`mov/app/legacy_files.hpp`); then each row joins the same list through `AddData::add_files`, with its
+  `RunSeed` and an `app::SessionEntry`: the session's key, where the file is, the layer's looks
+  (`view::LayerLooks`), what v4 did to the values (`view::LegacyDrawing`) and what the session took the
+  file for (`view::LegacyClaims`). A session that another one names is refused, so none can name itself.
+- **`app::LegacySessions` has all that is about these sessions** (`mov/app/legacy_sessions.hpp`), as
+  `PlaceLooks` has the looks for stations: reading one, its report, the days that it showed, the look in
+  a folder and the way back of a file that was not read. `AddData` takes every file through its stages,
+  in the order of the list, and tells it how each went.
+- **A session's file has one name everywhere,** in the list, the pane, the toasts and the report: the
+  session's, with the file's beside it, "Ivan (fort.61)". A session often names several files alike.
+- **What is not taken over is said in one place: the session's row**, which grows while its files are
+  read. It is a value, `app::ImportReport`: warnings, and notes. A warning opens the dialog as any other
+  does: a setting that cannot be read, a row without a file, a file of another kind than the session took
+  it for (`LegacyKindHint::allows`), another start than the file says, a missing station file, a lost
+  factor or shift, a factor that may be a unit's (below), dates that are no range or cannot be one. What
+  is so for nearly every session is a note, and opens nothing: the plot's title, axis labels and y range,
+  the range that was set, and that runs moved to their right time. When everything is added silently, the
+  notes are in the toast. A fault is told once for each file, however often the file is opened. The first
+  100 warnings are kept, and the others counted: "And 9,900 more warnings."
+- **Every text of a session is shown through `fetch::printable`,** on one line. A path is cut in its
+  middle, and so is the name of a server, whose end says whose it is.
+- **New states of a file:** "Imported" for the session, "Not found", "On another computer", and "Looking
+  in “runs”…". The second and the third offer "Look in another folder…", which looks for all of them at
+  once, and for their station files, by name and for regular files only (`app::look_in`, on the pool). It
+  does not look in the folders inside. The look is work under way as a read is: it can be stopped for one
+  file, and goes on when the dialog closes.
+- **A file on another computer** than the session is neither opened nor looked for until the user
+  presses "Open it". That holds for a station file too; there the user chooses the file in the pane.
+  "Open it" is for the file that the pane shows, and the pane stays with that file: the second press of
+  a double click opens nothing.
+- **A link is judged by where it leads** (`io::link_target`): below the session's folder, or the one that
+  the user chose, each part of a path is asked what it is without following it, and one that leads to
+  another computer makes the file "On another computer". Local links are followed. What is opened is the
+  path without links that was looked at. A **drive letter** that Windows has for a folder of another
+  computer counts as local: the user connected it, and Windows has sent the login then.
+- **A file that was opened or found and cannot be read goes back** to where it was, "Not found" or "On
+  another computer", with the reason, and both offers again. So does one that the user stops. Closing the
+  dialog says how many files were not added, and which were not found or are on another computer.
+- **What the x shift was for** is a question of the run's form (`RunQuestion::time_shift`,
+  `view::ImportedShift`), with the start under each answer. It has no preset answer, so such a run is
+  never read unseen, and the answer goes to no other file. The shift of a file that is no run is kept
+  without asking.
+- **The runs of a session share what it did not know,** the datum above all, as other runs do (§2.7).
+  What the session says of a file is the file's own, and goes to no other.
+- **A start that is not on a full minute is dropped:** v4 wrote the moment that a row was added when
+  nobody chose one.
+- **`core::ColumnSettings::scale`** is the bare factor: finite, not 0, between `stated` and `shift`,
+  refused for a direction; 1 is none. The row and the legend say "× 1.05"; the Shift dialog shows it
+  and can remove it, and does not edit it. The session format has it as `scale`.
+- **A file with several series keeps neither factor nor shift.** v4 drew the speed, and here the speed
+  is computed from its components, which has no settings of its own. A factor that only changes the
+  unit is dropped without a word.
+- **A factor within a thousandth of one of v4's menu** for the file's unit, as 3.281 typed for 3.28084, is
+  kept, for nobody can tell what it was for. The session's row says so: with US units the display would
+  convert once more.
+- **The days that the session showed** become the range, in UTC, all of the last day too, once the first
+  of its layers joins. They pass the check of a typed range, and are no more than 366 days
+  (`view::imported_range_problem`): a mistyped year would ask a provider for hundreds of pieces. Else the
+  range stays, and a warning says why.
+- **Measured** (`tests/app/bench_add_data.cpp`, hidden; Release build, Xeon E5-2696 v4, three runs) with a
+  session of 10,000 rows, none of whose files is there and each with two faults: it is read, and its files
+  looked for, in 0.7 s, and its report made in 40–52 ms, both on a worker. The GUI thread is held for
+  0.2 s as the files are listed, and for 0.15 s as they are looked for in a folder.
 
 ---
 

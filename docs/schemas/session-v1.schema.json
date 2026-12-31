@@ -707,6 +707,12 @@
             }
           }
         },
+        "scale": {
+          "type": "number",
+          "not": {
+            "const": 0
+          }
+        },
         "shift": {
           "oneOf": [
             {

@@ -21,14 +21,24 @@ Type: filesandordirs; Name: "{app}\share"; Check: ReplacesOurInstall
 ; Explorer pick it up. The keys are repeated in packaging/smoke-test.sh,
 ; which checks them.
 ;
-; The last entry only deletes: test builds of v5 before Phase 6 offered the
-; same ProgID for MetOceanViewer 4's .mvs, which v5 does not register.
+;
+; MetOceanViewer 4's session (.mvs) has a ProgID of its own, which is only
+; offered under "Open with": the default of .mvs is never set here, for
+; MetOceanViewer 4 may be installed beside this and have it.
+;
+; The last entry only deletes: early test builds of v5 offered the ProgID of
+; .movs for .mvs.
 [Registry]
 Root: HKCU; Subkey: "Software\Classes\.movs"; ValueType: string; ValueName: ""; ValueData: "MetOceanViewer.Session"; Flags: uninsdeletevalue uninsdeletekeyifempty
 Root: HKCU; Subkey: "Software\Classes\.movs\OpenWithProgids"; ValueType: string; ValueName: "MetOceanViewer.Session"; ValueData: ""; Flags: uninsdeletevalue uninsdeletekeyifempty
 Root: HKCU; Subkey: "Software\Classes\MetOceanViewer.Session"; ValueType: string; ValueName: ""; ValueData: "MetOceanViewer session"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\MetOceanViewer.Session\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\bin\metoceanviewer.exe,0"
 Root: HKCU; Subkey: "Software\Classes\MetOceanViewer.Session\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\bin\metoceanviewer.exe"" ""%1"""
+Root: HKCU; Subkey: "Software\Classes\MetOceanViewer.LegacySession"; ValueType: string; ValueName: ""; ValueData: "MetOceanViewer 4 session"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\MetOceanViewer.LegacySession\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\bin\metoceanviewer.exe,0"
+Root: HKCU; Subkey: "Software\Classes\MetOceanViewer.LegacySession\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\bin\metoceanviewer.exe"" ""%1"""
+Root: HKCU; Subkey: "Software\Classes\.mvs"; ValueType: none; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.mvs\OpenWithProgids"; ValueType: string; ValueName: "MetOceanViewer.LegacySession"; ValueData: ""; Flags: uninsdeletevalue uninsdeletekeyifempty
 Root: HKCU; Subkey: "Software\Classes\.mvs\OpenWithProgids"; ValueType: none; ValueName: "MetOceanViewer.Session"; Flags: deletevalue dontcreatekey uninsdeletekeyifempty
 
 ; Last: up to the next section everything is Pascal, a line like this one too.

@@ -320,6 +320,20 @@ struct RangeBound {
 [[nodiscard]] std::expected<core::Between, CustomRangeError> custom_range(
     const RangeBound& begin, const RangeBound& end, const DayLimits& limits);
 
+/// The longest range that a session of MetOceanViewer 4 sets by itself. One
+/// year mistyped makes a longer one, and a provider would be asked for hundreds
+/// of pieces of it.
+inline constexpr std::chrono::days max_imported_range{366};
+struct RangeTooLong {
+  friend constexpr bool operator==(RangeTooLong, RangeTooLong) = default;
+};
+/// Why the range of a session, from the day `first` to the day `last` of the
+/// display zone's calendar, is not taken: as a typed one, but for the length.
+/// nullopt when it is.
+[[nodiscard]] std::optional<std::variant<RangeTooLong, DayProblem>>
+imported_range_problem(std::chrono::sys_days first, std::chrono::sys_days last,
+                       const DayLimits& limits);
+
 // ---- The edited request ----
 
 /// No station is selected: nothing to fetch.

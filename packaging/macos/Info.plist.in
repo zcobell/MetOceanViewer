@@ -7,8 +7,10 @@
   (cmake/Packaging.cmake): identity of plan §6.19, version from
   project(VERSION) without a pre-release, since both keys take only numbers
   (the About box shows the whole version), minimum macOS from CMAKE_OSX_DEPLOYMENT_TARGET,
-  and the document type, the session (.movs). It conforms to public.data
-  only: a .movs that conformed to gzip would be offered to Archive Utility.
+  and the document types. The session (.movs) is ours: exported. It conforms to
+  public.data only: a .movs that conformed to gzip would be offered to Archive
+  Utility. That of MetOceanViewer 4 (.mvs) is imported and only opened, never
+  written, so another program that has it keeps it (rank Alternate).
 -->
 <plist version="1.0">
 <dict>
@@ -57,6 +59,40 @@
       <array>
         <string>@MOV_APP_ID@.session</string>
       </array>
+    </dict>
+    <dict>
+      <key>CFBundleTypeName</key>
+      <string>MetOceanViewer 4 session</string>
+      <key>CFBundleTypeRole</key>
+      <string>Viewer</string>
+      <key>CFBundleTypeIconFile</key>
+      <string>metoceanviewer.icns</string>
+      <key>LSHandlerRank</key>
+      <string>Alternate</string>
+      <key>LSItemContentTypes</key>
+      <array>
+        <string>@MOV_APP_ID@.legacy-session</string>
+      </array>
+    </dict>
+  </array>
+  <key>UTImportedTypeDeclarations</key>
+  <array>
+    <dict>
+      <key>UTTypeIdentifier</key>
+      <string>@MOV_APP_ID@.legacy-session</string>
+      <key>UTTypeDescription</key>
+      <string>MetOceanViewer 4 session</string>
+      <key>UTTypeConformsTo</key>
+      <array>
+        <string>public.data</string>
+      </array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key>
+        <array>
+          <string>mvs</string>
+        </array>
+      </dict>
     </dict>
   </array>
   <key>UTExportedTypeDeclarations</key>

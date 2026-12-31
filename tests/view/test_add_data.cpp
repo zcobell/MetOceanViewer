@@ -16,5 +16,8 @@ TEST_CASE("the chooser's filters are the read kinds' patterns, each once",
         std::vector<std::string>{
             "Station files (*.nc *.nc4 *.imeds *.txt *.dat *.61 *.62 *.71 *.72 "
             "*.91 *.csv)",
-            "All files (*)"});
+            "MetOceanViewer 4 sessions (*.mvs)", "All files (*)"});
+  CHECK(mov::view::legacy_session_name_filters() ==
+        std::vector<std::string>{"MetOceanViewer 4 sessions (*.mvs)",
+                                 "All files (*)"});
 }

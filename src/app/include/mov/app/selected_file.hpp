@@ -5,6 +5,7 @@
 
 #include <QObject>
 #include <QString>
+#include <QtCore/QtTypes>
 #include <cstdint>
 #include <optional>
 
@@ -32,6 +33,9 @@ class SelectedFile : public QObject {
   Q_OBJECT
   /// Its row of the list; -1 when the list is empty.
   Q_PROPERTY(int row READ row NOTIFY changed FINAL)
+  /// Names it (AddFile::key), for what is asked of this file and no other; 0
+  /// when the list is empty.
+  Q_PROPERTY(quint64 fileKey READ fileKey NOTIFY changed FINAL)
   Q_PROPERTY(QString name READ name NOTIFY changed FINAL)
   /// As the list has them: AddFileListModel's roles of the same names.
   Q_PROPERTY(QString kind READ kind NOTIFY changed FINAL)
@@ -41,6 +45,10 @@ class SelectedFile : public QObject {
   Q_PROPERTY(QString statusText READ statusText NOTIFY changed FINAL)
   Q_PROPERTY(QString message READ message NOTIFY changed FINAL)
   Q_PROPERTY(bool running READ running NOTIFY changed FINAL)
+  /// A session names it, and it is not there or on another computer: AddData::
+  /// lookInFolder and openAnyway.
+  Q_PROPERTY(bool away READ away NOTIFY changed FINAL)
+  Q_PROPERTY(bool elsewhere READ elsewhere NOTIFY changed FINAL)
   /// The pane shows its form, and whether AddData::add takes it.
   Q_PROPERTY(bool needsOptions READ needsOptions NOTIFY changed FINAL)
   Q_PROPERTY(bool complete READ complete NOTIFY changed FINAL)
@@ -63,6 +71,7 @@ class SelectedFile : public QObject {
   [[nodiscard]] std::optional<std::uint64_t> key() const noexcept {
     return key_;
   }
+  [[nodiscard]] quint64 fileKey() const noexcept { return key_.value_or(0); }
   [[nodiscard]] int row() const;
   [[nodiscard]] QString name() const;
   [[nodiscard]] QString kind() const;
@@ -70,6 +79,8 @@ class SelectedFile : public QObject {
   [[nodiscard]] QString statusText() const;
   [[nodiscard]] QString message() const;
   [[nodiscard]] bool running() const;
+  [[nodiscard]] bool away() const;
+  [[nodiscard]] bool elsewhere() const;
   [[nodiscard]] bool needsOptions() const { return form() != nullptr; }
   [[nodiscard]] bool complete() const;
 

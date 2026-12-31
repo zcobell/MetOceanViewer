@@ -25,6 +25,17 @@ std::string utf8(const std::filesystem::path& path) {
   return {text.begin(), text.end()};
 }
 
+[[nodiscard]] std::string in_words(const io::LegacyLocation& location) {
+  return std::visit(
+      mov::core::Overloaded{
+          [](const io::OpenableFile& f) { return "open " + utf8(f.path); },
+          [](const io::NetworkFile& f) {
+            return "ask " + f.server + " " + utf8(f.path);
+          },
+          [](const io::ForeignFile&) { return std::string{"foreign"}; }},
+      location);
+}
+
 // Where `stored` lies, seen from `folder`, as text: "open <path>",
 // "ask <server> <path>", "foreign", or the fault.
 std::string located(std::string_view stored, std::string_view folder,
@@ -46,14 +57,7 @@ std::string located(std::string_view stored, std::string_view folder,
     }
   }
   CHECK(path->stored == stored);
-  return std::visit(
-      mov::core::Overloaded{
-          [](const io::OpenableFile& f) { return "open " + utf8(f.path); },
-          [](const io::NetworkFile& f) {
-            return "ask " + f.server + " " + utf8(f.path);
-          },
-          [](const io::ForeignFile&) { return std::string{"foreign"}; }},
-      path->location);
+  return in_words(path->location);
 }
 
 // What is stored, in which folder, and where that is.
@@ -248,4 +252,36 @@ TEST_CASE("legacy path: this system's style is the default",
         io::resolve_legacy_path("C:/a.nc", folder, io::native_path_style));
   CHECK(io::resolve_legacy_path("C:/a.nc", folder, PathStyle::posix) !=
         io::resolve_legacy_path("C:/a.nc", folder, PathStyle::windows));
+}
+
+TEST_CASE("legacy path: where a link leads", "[io][legacy_session]") {
+  const auto leads = [](std::string_view target, std::string_view folder,
+                        PathStyle style) {
+    return in_words(io::link_target(
+        target,
+        std::filesystem::path{std::u8string{folder.begin(), folder.end()}},
+        style));
+  };
+  constexpr auto posix = PathStyle::posix;
+  CHECK(leads("a.imeds", "/u/s", posix) == "open /u/s/a.imeds");
+  // A link can lead to a folder, and to the root.
+  CHECK(leads("../data/", "/u/s", posix) == "open /u/data");
+  CHECK(leads("..", "/u/s", posix) == "open /u");
+  CHECK(leads("/", "/u/s", posix) == "open /");
+  CHECK(leads("//evil/share/a", "/u/s", posix) == "ask evil //evil/share/a");
+  // A name here, whatever it is on Windows.
+  CHECK(leads(R"(\\evil\share)", "/u", posix) == R"(open /u/\\evil\share)");
+  CHECK(leads("", "/u", posix) == "foreign");
+  CHECK(leads("\xff", "/u", posix) == "foreign");
+
+  constexpr auto windows = PathStyle::windows;
+  CHECK(leads(R"(\\evil\share\a)", R"(C:\u)", windows) ==
+        "ask evil //evil/share/a");
+  CHECK(leads(R"(D:\data)", R"(C:\u)", windows) == "open D:/data");
+  CHECK(leads(R"(..\a)", R"(C:\u\s)", windows) == "open C:/u/a");
+  // On the server that the session is on, but no other.
+  CHECK(leads(R"(\\nas\runs\a)", R"(\\nas\s)", windows) == "open //nas/runs/a");
+  // Windows's own names, which can hide a server.
+  CHECK(leads(R"(\\?\UNC\evil\share)", R"(C:\u)", windows) == "foreign");
+  CHECK(leads(R"(\??\UNC\evil\share)", R"(C:\u)", windows) == "foreign");
 }

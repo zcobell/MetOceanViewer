@@ -23,7 +23,7 @@ struct SessionNc {
   std::vector<std::string> colors{"#0a64ff"};
   std::vector<double> kinds{0};
   /// The kinds as version 2 wrote them; the variable is a text when not empty.
-  std::vector<std::string> kind_words;
+  std::vector<std::string> kind_words{};
   std::vector<std::string> cold_starts{"2012-08-20 00:00:00"};
   std::vector<std::string> station_files{""};
   std::vector<double> x_shifts{0};
@@ -44,7 +44,7 @@ struct SessionNc {
   double auto_days{1};
   double auto_y{1};
   /// Variables left out, by name without `timeseries_`.
-  std::set<std::string> without;
+  std::set<std::string> without{};
 };
 
 /// Every variable of v4's last version, by name without `timeseries_`, but

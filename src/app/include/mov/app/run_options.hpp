@@ -31,7 +31,8 @@ struct AddFile;
 /// common, so what the user enters for one goes to the others that ask, unless
 /// `share` is off; `shareText` and `shareValues` say to which, and what. Never
 /// the station file (view::with_answers_of), and never to a file that says it
-/// itself or that came with its answers (AddFile::seed).
+/// itself or whose session does (AddFile::seed): of such a file the others get
+/// what the user added, as the datum, which MetOceanViewer 4 did not know.
 ///
 /// Registered for QML by ui as the uncreatable type `RunOptions`. GUI thread.
 /// Not final: QML's registration derives from it.
@@ -84,6 +85,15 @@ class RunOptions : public QObject {
   Q_PROPERTY(QString startHint READ startHint NOTIFY changed FINAL)
   Q_PROPERTY(QString startProblem READ startProblem NOTIFY changed FINAL)
 
+  /// A session of MetOceanViewer 4 drew the run earlier or later, and what that
+  /// was for is asked (view::ImportedShift): one of shiftNames, each with when
+  /// the run then starts; -1 while the user has not answered.
+  Q_PROPERTY(bool asksShift READ asksShift NOTIFY changed FINAL)
+  Q_PROPERTY(QString shiftQuestion READ shiftQuestion NOTIFY changed FINAL)
+  Q_PROPERTY(QStringList shiftNames READ shiftNames CONSTANT FINAL)
+  Q_PROPERTY(QStringList shiftHints READ shiftHints NOTIFY changed FINAL)
+  Q_PROPERTY(int shiftIndex READ shiftIndex NOTIFY changed FINAL)
+
   /// Another file asks something of this too: "Use the grid, datum and start
   /// for fort.72.nc too", and what the user said of them here.
   Q_PROPERTY(bool offersShare READ offersShare NOTIFY changed FINAL)
@@ -104,6 +114,7 @@ class RunOptions : public QObject {
   Q_INVOKABLE void chooseKind(int row);
   Q_INVOKABLE void chooseUnits(int row);
   Q_INVOKABLE void chooseDatum(int row);
+  Q_INVOKABLE void chooseShift(int row);
   /// A local file; any other URL is ignored.
   Q_INVOKABLE void chooseStationFile(const QUrl& url);
 
@@ -156,6 +167,11 @@ class RunOptions : public QObject {
   void setStartTime(const QString& text);
   [[nodiscard]] QString startHint() const;
   [[nodiscard]] QString startProblem() const;
+  [[nodiscard]] bool asksShift() const;
+  [[nodiscard]] QString shiftQuestion() const;
+  [[nodiscard]] static QStringList shiftNames();
+  [[nodiscard]] QStringList shiftHints() const;
+  [[nodiscard]] int shiftIndex() const;
   [[nodiscard]] bool offersShare() const { return not shared_parts().empty(); }
   [[nodiscard]] bool share() const { return sharing_.on(); }
   void setShare(bool share);
@@ -167,6 +183,8 @@ class RunOptions : public QObject {
 
  private:
   [[nodiscard]] const view::RunForm* form() const;
+  /// The shift that is asked about, or null.
+  [[nodiscard]] const view::ImportedShift* asked_shift() const;
   [[nodiscard]] const view::AsciiRun* ascii_run() const;
   /// The last answer of where its stations are, which can be of an earlier
   /// question: null before the first.

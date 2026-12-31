@@ -1328,7 +1328,8 @@ recent first, at most 10; favorites are capped at 500.
 Phase 4 accepts only the formats D74 lists. Phase 6 adds ADCIRC's outputs and files of high-water
 marks, and with them the options pane (`docs/phase6-design.md` §2, and §2.7 as built).
 
-**Entry points:** the Data panel button, the app menu, Ctrl ⇧ O, and a drop anywhere. Since
+**Entry points:** the Data panel button, the app menu (also Import MetOceanViewer 4 session, whose
+chooser shows `.mvs`), Ctrl ⇧ O, and a drop anywhere. Since
 Phase 6 also a file named on the command line or opened from the system
 (`ui::FilesToOpen`, `docs/phase6-design.md` §6.6).
 
@@ -1349,7 +1350,8 @@ task: immediate for a task still queued, at the next stop poll for the running o
 |---|---|
 | `station_netcdf`, `foreign_cf_netcdf`, `legacy_station_netcdf`, `imeds` | Read: netCDF on the queue, IMEDS on the pool. Added as a project layer with a name, station count, time span, the next palette slot, a visible switch and a menu (§6.6); its stations on the map, in search and in Details. |
 | `adcirc_netcdf`, `adcirc_ascii`, `hwm_csv` | Since Phase 6 read, with the options that the pane asks for. In Phase 4 listed as the next row's. |
-| `dflow_netcdf`; `session`, `legacy_session` (since Phase 6) | Listed as "arrives in a later version" with the reason. |
+| `legacy_session` (since Phase 6) | Read on the queue: each file that it names joins the list, with its options and its looks (`docs/phase6-design.md` §7.1). |
+| `dflow_netcdf`; `session` (since Phase 6) | Listed as "arrives in a later version" with the reason. |
 | `unrecognized_text`, `unsupported_netcdf`, `other_format_netcdf`, a read error | Listed as "can't be read", with `describe`'s reason. |
 
 D55 applies: when every file loads with nothing to ask and no warning, the files are added
@@ -1364,14 +1366,16 @@ left, 52 px a row, and the pane of the selected file at the right.
   `RunFields.qml`), or how the file went, or, while it is under way, a bar. It scrolls where the window
   is low; the footer stays.
 - **Add** takes the file in the pane, **Add all** every one whose options are complete, but for those
-  with something in them that the user should see first (`docs/phase6-design.md` §2.7); it shows
-  only where another file waits. After Add the pane goes on to the next file that asks, and the focus
-  stays on Add, or goes to Done when nothing is left. Nothing in the dialog moves by itself.
+  with something in them that the user should see first (`docs/phase6-design.md` §2.7). Both buttons are
+  always there, and off while there is nothing for them, so that none comes to be where another was
+  pressed; a double click on Add adds one file. After Add the pane goes on to the next file that asks, and
+  the focus stays on Add, or goes to Done when nothing is left. Nothing in the dialog moves by itself.
 - The date of a run's start is a `CalendarField` (§6.4). `RunOptions` reads the day in it and writes the
   one chosen as "Sep 5, 2004", all in UTC. No day is off: a run may start before 1970 or after today.
 - What is wrong with an answer stands under its field with a mark, not only in color; the field has it
   as its description, and it is announced when it comes.
-- Closing drops the files that still need options, and a toast says how many were not added.
+- Closing drops the files that still need options and those of a session that are not here, and a toast
+  says how many were not added, and why.
 
 **As built (G13, P8).**
 - `view::file_kind_table` (`mov/view/add_data.hpp`) is the table above: one row per
@@ -2996,7 +3000,8 @@ As built (G4b; the composite group):
   caption as the row's description. Focus and arrow keys work as in a `ChoiceBar` (`ChoiceOrder` has
   the one rule of which button is next). The base is not `ChoiceBar`'s, because a `T.TabBar` centers
   members of unequal height on one line. The list shows `currentIndex` and never sets it; its owner
-  takes `activated`. A disabled current row leaves the list without a tab stop, so the owner makes
+  takes `activated`. With `currentIndex` -1 nothing is chosen yet: Tab reaches the first enabled row,
+  which stays unchecked until the user chooses. A disabled current row leaves the list without a tab stop, so the owner makes
   another row current (`ExportDialog.chosenRow`).
 - **API.**
 

@@ -10,7 +10,8 @@ import MetOceanViewer.Design
 // decisions 55 and 143): AddData's files at the left, each with where it is,
 // and at the right the pane of the one selected: what it asks, or what came of
 // it. "Add" reads that file with the options given, "Add all" every file whose
-// options are complete; both show only while a file needs options.
+// options are complete. Both are there always, so that no button comes to be
+// where another was pressed, and off while no file needs options.
 //
 // It opens when AddData asks (a batch that needs the user). Closing it (Done,
 // Close, Escape) tells AddData at once, as the close starts (aboutToHide), not
@@ -26,15 +27,17 @@ DialogFrame {
     signal addMoreRequested
     // The same for the station file of a run.
     signal stationFileRequested
+    // The same for the folder that missing files are in.
+    signal folderRequested
 
     // Adds, and puts the focus where the user goes on: the button that was
-    // pressed may be gone, or wait for the next file's options.
+    // pressed may be off now, or wait for the next file's options.
     function add(button: Item, start: var) {
         const reason = (button as Button).focusReason;
         start();
         if (!dialog.asking)
             QuietFocus.give(doneButton, reason);
-        else if (!button.enabled || !button.visible)
+        else if (!button.enabled)
             QuietFocus.give(files.selectedItem(), reason);
     }
 
@@ -93,7 +96,6 @@ DialogFrame {
             id: addAllButton
 
             objectName: "addAllButton"
-            visible: dialog.addData.askingCount > 1
             enabled: dialog.addData.readyCount > 0
             text: qsTr("Add all")
             onClicked: dialog.add(addAllButton, () => dialog.addData.addAll())
@@ -102,11 +104,13 @@ DialogFrame {
             id: addButton
 
             objectName: "addButton"
-            visible: dialog.asking
-            variant: Button.Primary
+            variant: dialog.asking ? Button.Primary : Button.Quiet
             enabled: dialog.addData.selected.complete
             text: qsTr("Add")
             onClicked: dialog.add(addButton, () => dialog.addData.add(dialog.addData.selected.row))
+            // The second press of a double click would add the next file, which
+            // the user has not read.
+            onDoubleClicked: {}
         }
     ]
 
@@ -145,6 +149,7 @@ DialogFrame {
             anchors.bottom: parent.bottom
             addData: dialog.addData
             onStationFileRequested: dialog.stationFileRequested()
+            onFolderRequested: dialog.folderRequested()
         }
     }
 }

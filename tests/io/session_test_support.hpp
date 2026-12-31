@@ -225,6 +225,7 @@ template <core::Provider P>
              {.stated = {.quantity = core::Quantity::water_level_prediction,
                          .unit = core::parse_unit("ft"),
                          .datum = core::VerticalDatum::msl},
+              .scale = 1.05,
               .shift = core::Raise{.by = meters(-0.5)}}}});
   }
   auto observed = station_layer("Gauges", table());

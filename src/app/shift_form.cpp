@@ -124,11 +124,13 @@ core::SeriesMeta ShiftForm::meta_of(const StationLayer& stations,
 
 ShiftForm::Draft ShiftForm::draft_of(const StationLayer& stations,
                                      std::size_t column) const {
-  const std::optional<core::ColumnShift>& shift =
-      stations.set().series.column(core::ColumnIndex{column}).shift;
+  const core::ColumnSettings& has =
+      stations.set().series.column(core::ColumnIndex{column});
+  const std::optional<core::ColumnShift>& shift = has.shift;
   const auto* const rebase =
       shift ? std::get_if<core::Rebase>(&*shift) : nullptr;
   return Draft{
+      .scale = has.scale,
       .amount =
           shift ? amount_text(amount_of(*shift, core::units_of(units_).length))
                 : QString{},
@@ -173,18 +175,19 @@ bool ShiftForm::apply() {
          layers_.set_series(*layer, std::move(*settings).fields()).has_value();
 }
 
-void ShiftForm::removeShift() {
-  const StationLayer* const edited = stations();
-  if (edited == nullptr) {
-    return;
+void ShiftForm::removeFactor() {
+  if (Draft* const edited = draft(); edited != nullptr and edited->scale) {
+    edited->scale.reset();
+    Q_EMIT changed();
   }
-  core::SeriesSettings::Fields fields = edited->set().series.fields();
-  fields.later = {};
-  std::ranges::for_each(fields.columns, [](core::ColumnSettings& column) {
-    column.shift.reset();
-  });
-  // Without a shift nothing of it can be wrong.
-  layers_.set_series(edited->id(), std::move(fields)).value();
+}
+
+void ShiftForm::removeShift() {
+  if (shiftEntered()) {
+    std::ranges::for_each(drafts_, &Draft::unshift);
+    later_ = {};
+    Q_EMIT changed();
+  }
 }
 
 // ---- The entries ----
@@ -209,6 +212,12 @@ QString ShiftForm::columnLine() const {
                     to_qstring(view::unit_line(meta))};
   parts.removeAll(QString{});
   return parts.join(QStringLiteral(", "));
+}
+
+QString ShiftForm::factor() const {
+  return draft() != nullptr
+             ? layer_words::factor(QLocale{}, {.scale = draft()->scale})
+             : QString{};
 }
 
 bool ShiftForm::isHeight() const {
@@ -421,6 +430,7 @@ ShiftForm::Entered ShiftForm::entered() const {
     if (not shift) {
       return std::unexpected{edited_.named(k, shift.error())};
     }
+    fields.columns[k].scale = drafts_[k].scale;
     fields.columns[k].shift = *std::move(shift);
   }
   const auto later = later_of(*edited);
@@ -475,6 +485,11 @@ bool ShiftForm::shifted() const {
                               [](const core::ColumnSettings& column) {
                                 return column.shift.has_value();
                               }));
+}
+
+bool ShiftForm::shiftEntered() const {
+  return not later_.amount.isEmpty() or
+         std::ranges::any_of(drafts_, &Draft::is_shifted);
 }
 
 }  // namespace mov::app

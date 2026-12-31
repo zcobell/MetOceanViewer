@@ -20,10 +20,11 @@ std::optional<ShiftExample> shift_example(const ColumnExtremes& extremes,
                                           const core::ColumnSettings& settings,
                                           core::UnitSystem units) {
   const core::SeriesMeta stated = core::stated_meta(meta, settings.stated);
-  if (not settings.shift or core::is_direction(stated.quantity())) {
+  if ((not settings.shift and not settings.scale) or
+      core::is_direction(stated.quantity())) {
     return std::nullopt;
   }
-  // The highest stays the highest: every value moves by the same.
+  // The highest of the file, which it stays unless the scale is negative.
   const double highest = extremes.highest.value;
   ShiftExample out{.station = extremes.highest.station,
                    .before = highest,
@@ -38,7 +39,9 @@ std::optional<ShiftExample> shift_example(const ColumnExtremes& extremes,
     out.after = core::Length::in(out.after, own).as(shown);
     out.unit = shown;
   }
-  if (const auto* const rebase = std::get_if<core::Rebase>(&*settings.shift)) {
+  if (const auto* const rebase =
+          settings.shift ? std::get_if<core::Rebase>(&*settings.shift)
+                         : nullptr) {
     out.datums = {.before = rebase->from, .after = rebase->onto};
   }
   return out;

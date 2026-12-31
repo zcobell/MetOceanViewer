@@ -172,6 +172,9 @@ constexpr std::array answer_errors{
       return by(units_of(form));
     case RunQuestion::datum:
       return by(form.run.datum);
+    case RunQuestion::time_shift:
+      return form.shift and form.shift->meant ? AnsweredBy::user
+                                              : AnsweredBy::preset;
     case RunQuestion::cold_start:
       break;
   }
@@ -191,6 +194,8 @@ constexpr std::array answer_errors{
       return units_of(a) == units_of(b);
     case RunQuestion::datum:
       return a.run.datum == b.run.datum;
+    case RunQuestion::time_shift:
+      return a.shift == b.shift;
     case RunQuestion::cold_start:
       break;
   }
@@ -312,6 +317,12 @@ const PlaceAnswer* places_of(const RunForm& form) {
                                                                  : nullptr;
 }
 
+std::chrono::milliseconds later_of(const RunForm& form) {
+  return form.shift and form.shift->meant == ShiftMeant::the_run
+             ? form.shift->by
+             : std::chrono::milliseconds{0};
+}
+
 std::optional<Cover> cover_of(const RunForm& form) {
   const io::AdcircSteps& steps = steps_of(form);
   const auto start = start_of(form);
@@ -348,6 +359,8 @@ bool is_asked(const RunForm& form, RunQuestion question) {
       return true;
     case RunQuestion::datum:
       return kind_of(form) == AdcircKind::elevation;
+    case RunQuestion::time_shift:
+      return form.shift.has_value();
     case RunQuestion::cold_start:
       break;
   }
@@ -370,6 +383,9 @@ AnswerState state_of(const RunForm& form, RunQuestion question) {
       return units_of(form) ? AnswerState::answered : AnswerState::missing;
     case RunQuestion::datum:
       return form.run.datum ? AnswerState::answered : AnswerState::missing;
+    case RunQuestion::time_shift:
+      return form.shift and form.shift->meant ? AnswerState::answered
+                                              : AnswerState::missing;
     case RunQuestion::cold_start:
       break;
   }
@@ -458,12 +474,16 @@ RunForm seeded(RunForm form, const RunSeed& seed) {
       ascii != nullptr and seed.station_file) {
     ascii->station_file = seed.station_file;
   }
+  if (seed.shift) {
+    form.shift = ImportedShift{.by = *seed.shift};
+  }
   return form;
 }
 
 RunForm answered_before(RunForm found, const RunForm& before) {
   found.run = before.run;
   found.axes = before.axes;
+  found.shift = before.shift;
   const AsciiRun* const was = ascii_of(before);
   auto* const is = std::get_if<AsciiRun>(&found.file);
   if (was != nullptr and is != nullptr) {

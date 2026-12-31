@@ -70,6 +70,7 @@ struct ValueDigits {
 /// The digits of the values of a column of `meta` once adjusted
 /// (core::adjusted), of which `as_read` are the file's (file_digits): a shift
 /// adds its own, as an amount of metres or of feet, whichever needs fewer.
+/// What a scale makes of them is computed.
 /// Asked of the adjusted values themselves, floats that moved would seem
 /// computed.
 [[nodiscard]] ValueDigits adjusted_digits(ValueDigits as_read,

@@ -84,6 +84,7 @@ mov_add_test(
         test_selection.cpp
         test_selection_fetch.cpp
         test_session_answer.cpp
+        test_session_import.cpp
         test_session_layer.cpp
         test_settings.cpp
         test_settings_page.cpp

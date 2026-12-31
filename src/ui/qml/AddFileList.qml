@@ -40,6 +40,8 @@ ListView {
         required property string message
         required property bool pending
         required property bool wrong
+        // The message of a session can be a note alone.
+        required property bool hasWarnings
 
         readonly property alias button: open
         readonly property bool current: row.ListView.isCurrentItem
@@ -51,6 +53,12 @@ ListView {
                 return [Icons.tune, Tokens.warning, false];
             case AddFileListModel.Added:
                 return row.warned ? [Icons.warning, Tokens.warning, true] : [Icons.check_circle, Tokens.textAccent, true];
+            case AddFileListModel.Imported:
+                return row.hasWarnings ? [Icons.warning, Tokens.warning, true] : [Icons.check_circle, Tokens.textAccent, true];
+            case AddFileListModel.Missing:
+                return [Icons.error, Tokens.danger, true];
+            case AddFileListModel.Elsewhere:
+                return [Icons.warning, Tokens.warning, true];
             case AddFileListModel.Later:
                 return [Icons.info, Tokens.textSecondary, true];
             case AddFileListModel.Unreadable:

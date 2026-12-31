@@ -241,6 +241,10 @@ class Maker {
                       const core::ColumnStatement stated = statement(meta);
                       return core::ColumnSettings{
                           .stated = stated,
+                          .scale = maybe([this] {
+                            const double any = number();
+                            return any != 0.0 ? any : 1.05;
+                          }),
                           .shift = maybe([&] {
                             return shift(core::stated_meta(meta, stated));
                           })};

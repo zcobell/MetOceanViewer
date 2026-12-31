@@ -318,6 +318,12 @@ TEST_CASE("A layer is shifted, and the shift removed", "[ui][project_menu]") {
   rig.choose("shift");
   static_cast<void>(rig.opened("shiftDialog"));
   harness.click(in(dialog, "removeShiftButton"));
+  // Out of the entries: Apply takes it off.
+  CHECK(is_open(dialog));
+  CHECK_FALSE(in(dialog, "removeShiftButton").isEnabled());
+  CHECK(focused_name(harness) == QStringLiteral("Add to every height, m"));
+  CHECK_FALSE(rig.role(R::ShiftRole).toString().isEmpty());
+  harness.press_key(Qt::Key_Return);
   CHECK(wait_until_closed(dialog));
   CHECK(rig.role(R::ShiftRole).toString().isEmpty());
 }

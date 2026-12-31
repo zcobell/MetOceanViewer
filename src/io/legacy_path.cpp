@@ -291,4 +291,17 @@ std::expected<LegacyPath, LegacyPathFault> resolve_legacy_path(
                     .location = locate(root, session_folder, style)};
 }
 
+LegacyLocation link_target(std::string_view target,
+                           const std::filesystem::path& folder,
+                           PathStyle style) {
+  if (target.empty() or target.size() > max_legacy_text_bytes or
+      not core::is_valid_utf8(target)) {
+    return ForeignFile{};
+  }
+  // Elsewhere than on Windows a link can have a `\\` in a name.
+  const std::string text =
+      style == PathStyle::windows ? with_slashes(target) : std::string{target};
+  return locate(root_of(text, style), folder, style);
+}
+
 }  // namespace mov::io

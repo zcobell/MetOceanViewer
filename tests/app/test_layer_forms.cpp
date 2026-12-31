@@ -150,7 +150,13 @@ TEST_CASE("a raise is entered, told and applied", "[app][layer_forms]") {
     CHECK(rig.shift.laterUnit() == in_minutes);
   }
   SECTION("and removed") {
+    CHECK(rig.shift.shiftEntered());
     rig.shift.removeShift();
+    // Of the entries only, as the factor is.
+    CHECK_FALSE(rig.shift.shiftEntered());
+    CHECK(rig.column(level).shift.has_value());
+    CHECK(rig.shift.problem().isEmpty());
+    REQUIRE(rig.shift.apply());
     CHECK_FALSE(rig.column(level).shift.has_value());
     CHECK(rig.settings().later() == 0ms);
     CHECK_FALSE(rig.shift.shifted());
@@ -161,6 +167,53 @@ TEST_CASE("a raise is entered, told and applied", "[app][layer_forms]") {
     rig.shift.setLater(QStringLiteral("0"));
     REQUIRE(rig.shift.apply());
     CHECK_FALSE(rig.shift.shifted());
+  }
+}
+
+TEST_CASE("a factor is told, and removed by itself", "[app][layer_forms]") {
+  Rig rig;
+  CHECK(rig.shift.factor().isEmpty());
+  auto fields = rig.settings().fields();
+  fields.columns[level].scale = 2.0;
+  fields.columns[level].shift =
+      core::Raise{core::Length::in(0.5, core::LengthUnit::meter)};
+  fields.columns[wind].scale = 1.05;
+  REQUIRE(rig.projects.set_series(rig.projects.layers()[0].id, fields));
+
+  rig.shift.open(rig.key());
+  CHECK(rig.shift.factor() == QStringLiteral("× 2"));
+  CHECK(rig.shift.example() ==
+        QStringLiteral("At Pensacola, the layer's highest value goes from "
+                       "1.82 m to 4.14 m."));
+  SECTION("the shift goes without it") {
+    rig.shift.removeShift();
+    REQUIRE(rig.shift.apply());
+    CHECK_FALSE(rig.column(level).shift.has_value());
+    CHECK(rig.column(level).scale == 2.0);
+    CHECK_FALSE(rig.shift.shifted());
+  }
+  SECTION("both go, in either order") {
+    const bool factor_first = GENERATE(false, true);
+    if (factor_first) {
+      rig.shift.removeFactor();
+      rig.shift.removeShift();
+    } else {
+      rig.shift.removeShift();
+      rig.shift.removeFactor();
+    }
+    REQUIRE(rig.shift.apply());
+    CHECK_FALSE(rig.column(level).shift.has_value());
+    CHECK_FALSE(rig.column(level).scale.has_value());
+  }
+  SECTION("it goes without the shift") {
+    rig.shift.removeFactor();
+    CHECK(rig.shift.factor().isEmpty());
+    CHECK(rig.column(level).scale == 2.0);
+    REQUIRE(rig.shift.apply());
+    CHECK_FALSE(rig.column(level).scale.has_value());
+    CHECK(rig.raise() == 0.5);
+    // That of another series stays.
+    CHECK(rig.column(wind).scale == 1.05);
   }
 }
 

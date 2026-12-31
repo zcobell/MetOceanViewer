@@ -9,7 +9,8 @@ import MetOceanViewer.Design
 
 // What Add data asks of an output of ADCIRC (docs/phase6-design.md §2.1): what
 // it holds, its station file and the units of the run (ASCII only), the
-// coordinate system, the datum of water levels and the start of the run. What the file states is shown as
+// coordinate system, the datum of water levels, the start of the run, and what
+// the time shift of an imported one was for. What the file states is shown as
 // read. RunOptions holds the answers and says what comes of each: under its
 // field, or, in the color of a danger, why it cannot be right.
 ColumnLayout {
@@ -316,6 +317,40 @@ ColumnLayout {
         }
         Note {
             hint: fields.options.startHint
+        }
+    }
+
+    Field {
+        label: qsTr("Shift in time")
+        visible: fields.options.asksShift
+
+        TextLabel {
+            objectName: "shiftQuestion"
+            Layout.fillWidth: true
+            Layout.preferredWidth: 0
+            text: fields.options.shiftQuestion
+            wrapMode: Text.Wrap
+        }
+        ChoiceList {
+            objectName: "shiftChoice"
+            Layout.fillWidth: true
+            Accessible.name: qsTr("Shift in time")
+            Accessible.description: fields.options.shiftQuestion
+            currentIndex: fields.options.shiftIndex
+            onActivated: index => fields.options.chooseShift(index)
+
+            Repeater {
+                model: fields.options.shiftNames
+
+                ChoiceRow {
+                    required property int index
+                    required property string modelData
+
+                    glyph: index === 0 ? Icons.language : Icons.history
+                    text: modelData
+                    caption: fields.options.shiftHints[index] ?? ""
+                }
+            }
         }
     }
 

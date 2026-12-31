@@ -35,6 +35,8 @@ namespace mov::app {
 [[nodiscard]] Message to_message(const providers::RefreshProblem& problem);
 /// A query that is not sent (the Details panel shows why).
 [[nodiscard]] Message to_message(const core::QueryProblem& problem);
+/// The sentences of `message` on one line, without its details.
+[[nodiscard]] QString one_line(const Message& message);
 /// What threw (fetch::Thrown) as a sentence, for a message's body.
 [[nodiscard]] QString thrown_sentence(fetch::Thrown thrown);
 /// The settings file could not be read at startup (defaults are used).

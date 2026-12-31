@@ -158,6 +158,20 @@ namespace {
                                   : std::optional{SettingsFault::not_finite};
 }
 
+/// Why the values of `meta`, once stated, cannot be multiplied by `scale`.
+[[nodiscard]] std::optional<SettingsFault> unfit(double scale,
+                                                 const SeriesMeta& meta) {
+  if (not std::isfinite(scale)) {
+    return SettingsFault::not_finite;
+  }
+  if (scale == 0.0) {
+    return SettingsFault::scale_is_zero;
+  }
+  return is_direction(meta.quantity())
+             ? std::optional{SettingsFault::scale_of_direction}
+             : std::nullopt;
+}
+
 /// What is wrong with one column's settings by themselves, if anything.
 [[nodiscard]] std::optional<SettingsFault> fault_of(
     const SeriesMeta& meta, const ColumnSettings& settings) {
@@ -167,12 +181,16 @@ namespace {
   if (const auto fault = mismatch(meta, settings.stated)) {
     return fault;
   }
+  const SeriesMeta stated = stated_meta(meta, settings.stated);
+  if (const auto fault = settings.scale.and_then(
+          [&](double scale) { return unfit(scale, stated); })) {
+    return fault;
+  }
   if (not settings.shift) {
     return std::nullopt;
   }
   // Why the shift cannot move the series, if it cannot.
-  return std::visit([stated = stated_meta(meta, settings.stated)](
-                        const auto& shift) { return unfit(shift, stated); },
+  return std::visit([&](const auto& shift) { return unfit(shift, stated); },
                     *settings.shift);
 }
 
@@ -256,6 +274,15 @@ namespace {
   return within < *circle ? within : 0.0;
 }
 
+[[nodiscard]] TimeSeries multiplied(TimeSeries series,
+                                    const std::optional<double>& scale) {
+  // make refuses a scale that is not finite, so there is a calibration.
+  const auto by = scale.and_then([](double factor) {
+    return Calibration::make({.scale = factor, .offset = 0.0});
+  });
+  return by ? scale_offset(std::move(series), *by) : series;
+}
+
 [[nodiscard]] TimeSeries shifted(TimeSeries series,
                                  const std::optional<ColumnShift>& shift) {
   if (not shift) {
@@ -287,7 +314,7 @@ namespace {
 }  // namespace
 
 std::string_view to_token(SettingsFault fault) noexcept {
-  static constexpr std::array<std::string_view, 18> tokens{
+  static constexpr std::array<std::string_view, 20> tokens{
       "column_count",         "quantity_known",
       "unit_known",           "datum_known",
       "quantity_taken",       "unit_of_another_kind",
@@ -296,7 +323,8 @@ std::string_view to_token(SettingsFault fault) noexcept {
       "is_a_height",          "no_datum_to_leave",
       "leaves_another_datum", "leaves_station_datum",
       "same_datum",           "offset_in_another_unit",
-      "not_finite",           "time_out_of_range",
+      "not_finite",           "scale_is_zero",
+      "scale_of_direction",   "time_out_of_range",
   };
   static_assert(
       static_cast<std::size_t>(SettingsFault::time_out_of_range) + 1 ==
@@ -391,6 +419,9 @@ std::expected<SeriesSettings, SettingsError> SeriesSettings::make(
     if (column.shift and is_none(*column.shift)) {
       column.shift.reset();
     }
+    if (column.scale == 1.0) {
+      column.scale.reset();
+    }
   });
   return SeriesSettings{std::move(fields)};
 }
@@ -443,11 +474,12 @@ std::vector<SeriesMeta> stated_schema(std::span<const SeriesMeta> schema,
 
 double adjusted_value(double value, const SeriesMeta& meta,
                       const ColumnSettings& settings) {
+  const double scaled = value * settings.scale.value_or(1.0);
   if (not settings.shift) {
-    return value;
+    return scaled;
   }
   const SeriesMeta stated = stated_meta(meta, settings.stated);
-  return moved(value, offset_in(*settings.shift, stated), full_circle(stated));
+  return moved(scaled, offset_in(*settings.shift, stated), full_circle(stated));
 }
 
 std::expected<TimeSeries, TimeOverflow> adjusted(TimeSeries series,
@@ -455,7 +487,9 @@ std::expected<TimeSeries, TimeOverflow> adjusted(TimeSeries series,
                                                  ColumnIndex k) {
   const ColumnSettings& column = settings.column(k);
   return shift_time(
-      shifted(with_statement(std::move(series), column.stated), column.shift),
+      shifted(multiplied(with_statement(std::move(series), column.stated),
+                         column.scale),
+              column.shift),
       settings.later());
 }
 

@@ -88,6 +88,14 @@ TEST_CASE("what is no height has its own unit in a shift's example",
   CHECK(example.unit == knot);
 }
 
+TEST_CASE("a scale has an example too", "[view][settings]") {
+  const auto example =
+      must(view::shift_example(extremes, level(), {.scale = 1.5}, metric));
+  CHECK(example.before == 1.5);
+  CHECK(example.after == 2.25);
+  CHECK_FALSE(example.datums.has_value());
+}
+
 TEST_CASE("there is not always an example of a shift", "[view][settings]") {
   CHECK_FALSE(view::shift_example(extremes, level(), {}, metric));
   // No direction is the highest.

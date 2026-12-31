@@ -40,7 +40,8 @@ namespace mov::test {
 
 /// The Shell as Main.qml places it, with counters for what it asks of
 /// Main.qml (`quits`, `linkRequests`, `addFilesRequests`,
-/// `stationFileRequests`, `saveFileRequests`), for the triggers of the commands
+/// `stationFileRequests`, `folderRequests`, `legacySessionRequests`,
+/// `saveFileRequests`), for the triggers of the commands
 /// not built yet (`disabledTriggers`) and of Search (`searchTriggers`);
 /// `fallback` stands in for the map. `withMenuBar` adds the macOS menu bar, as
 /// Main.qml does on macOS. The map keeps `mapBottomInset` at the bottom for its
@@ -56,6 +57,8 @@ Shell {
     property int quits: 0
     property int addFilesRequests: 0
     property int stationFileRequests: 0
+    property int folderRequests: 0
+    property int legacySessionRequests: 0
     property int linkRequests: 0
     property url lastLink
     property int disabledTriggers: 0
@@ -73,6 +76,8 @@ Shell {
     onQuitRequested: shell.quits += 1
     onAddFilesRequested: shell.addFilesRequests += 1
     onStationFileRequested: shell.stationFileRequests += 1
+    onFolderRequested: shell.folderRequests += 1
+    onLegacySessionRequested: shell.legacySessionRequests += 1
     onLinkRequested: link => {
         shell.linkRequests += 1;
         shell.lastLink = link;
