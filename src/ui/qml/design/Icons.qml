@@ -39,7 +39,6 @@ QtObject {
             "\ue935": "\udbba\udd35",
             "\ue9fc": "\udbba\uddfc",
             "\uea19": "\udbba\ude19",
-            "\ueaf3": "\udbba\udef3",
             "\ueb60": "\udbba\udf60",
             "\uef71": "\udbbb\udf71",
             "\uf083": "\udbbc\udc83",
@@ -72,7 +71,6 @@ QtObject {
     readonly property string edit: "\uf097"
     readonly property string error: "\uf8b6"
     readonly property string expand_more: "\ue5cf"
-    readonly property string file_open: "\ueaf3"
     readonly property string folder_open: "\ue2c8"
     readonly property string help: "\ue8fd"
     readonly property string history: "\ue8b3"
