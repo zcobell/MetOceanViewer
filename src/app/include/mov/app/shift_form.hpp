@@ -75,8 +75,9 @@ class ShiftForm : public QObject {
   Q_PROPERTY(QString example READ example NOTIFY changed FINAL)
   /// Why it cannot be applied; empty when it can.
   Q_PROPERTY(QString problem READ problem NOTIFY changed FINAL)
-  /// The layer has a shift that can be removed.
+  /// The layer has a shift, and one is entered, which removeShift takes out.
   Q_PROPERTY(bool shifted READ shifted NOTIFY changed FINAL)
+  Q_PROPERTY(bool shiftEntered READ shiftEntered NOTIFY changed FINAL)
 
  public:
   /// Both must outlive the form.
@@ -95,7 +96,7 @@ class ShiftForm : public QObject {
   Q_INVOKABLE void close();
   /// Gives the layer what is entered; whether it could (problem is empty).
   Q_INVOKABLE bool apply();
-  /// Takes every shift off the layer, that of its times too.
+  /// Takes every shift out of the entries, that of the times too.
   Q_INVOKABLE void removeShift();
 
   [[nodiscard]] bool active() const { return stations() != nullptr; }
@@ -125,6 +126,7 @@ class ShiftForm : public QObject {
   [[nodiscard]] QString example() const;
   [[nodiscard]] QString problem() const;
   [[nodiscard]] bool shifted() const;
+  [[nodiscard]] bool shiftEntered() const;
 
  Q_SIGNALS:
   /// Any of the above.
@@ -136,6 +138,10 @@ class ShiftForm : public QObject {
     QString amount;
     bool another;
     std::optional<core::VerticalDatum> onto;
+
+    [[nodiscard]] bool is_shifted() const {
+      return another or not amount.isEmpty();
+    }
   };
   /// What is entered for the layer's times.
   struct LaterDraft {

@@ -72,7 +72,7 @@ struct DialogRig {
     return *popup_named(harness(), "addDataDialog");
   }
   [[nodiscard]] QQuickItem& item(const char* name) {
-    return *item_in(*part(dialog(), "contentItem"), name);
+    return *made_item_in(*part(dialog(), "contentItem"), name);
   }
   /// Row `row` of the list, as it is pressed.
   [[nodiscard]] QQuickItem& row(int row) {
@@ -134,8 +134,6 @@ TEST_CASE("A file of marks is added from its pane", "[ui][add_data]") {
   CHECK(rig.text("paneKind") == QStringLiteral("High-water marks"));
   CHECK(rig.item("hwmFields").isVisible());
   CHECK_FALSE(rig.item("paneStatus").isVisible());
-  // One file: there is no other to add with it.
-  CHECK_FALSE(rig.item("addAllButton").isVisible());
   CHECK(rig.text("doneButton") == QStringLiteral("Close"));
   // Everything is inside the window.
   for (const char* const name : {"addButton", "addMoreButton", "hwmUnit"}) {
@@ -144,14 +142,14 @@ TEST_CASE("A file of marks is added from its pane", "[ui][add_data]") {
     CHECK(harness.window().contentItem()->contains(
         item.mapToScene({item.width(), item.height()})));
   }
-  harness.click(*container_item(rig.item("hwmUnit"), 0));
+  click_as_shown(harness, *container_item(rig.item("hwmUnit"), 0));
   CHECK(rig.add().marks()->unitIndex() == 0);
-  harness.click(rig.item("addButton"));
+  click_as_shown(harness, rig.item("addButton"));
   rig.settle();
   CHECK(rig.shell.state().projectLayers()->count() == 2);
   // Nothing is asked any more: Done, and the pane says how it went.
   CHECK(rig.text("doneButton") == QStringLiteral("Done"));
-  CHECK_FALSE(rig.item("addButton").isVisible());
+  CHECK_FALSE(rig.item("addButton").isEnabled());
   CHECK_FALSE(rig.item("hwmFields").isVisible());
   CHECK(rig.text("paneStatus") == QStringLiteral("Added, with a warning"));
   CHECK(rig.item("message").isVisible());
@@ -230,9 +228,9 @@ TEST_CASE("The classes of marks are under More", "[ui][add_data][marks]") {
   CHECK(accessible_description(second) == rig.text("limitProblem1"));
   CHECK_FALSE(rig.item("addButton").isEnabled());
   // What is wrong stays in sight.
-  harness.click(more);
+  click_as_shown(harness, more);
   CHECK(rig.item("hwmClassLimits").isVisible());
-  harness.click(rig.item("resetClasses"));
+  click_as_shown(harness, rig.item("resetClasses"));
   CHECK(rig.item("addButton").isEnabled());
   CHECK_FALSE(rig.item("hwmClassLimits").isVisible());
 }
@@ -243,11 +241,11 @@ TEST_CASE("A file under way is cancelled in its row", "[ui][add_data]") {
   CHECK_FALSE(item_in(rig.item("addFile0"), "cancelButton")->isVisible());
   pool.hold(2);
   REQUIRE(drive_until([&] { return pool.holding() == 2; }, 30s));
-  rig.harness().click(rig.item("addButton"));
+  click_as_shown(rig.harness(), rig.item("addButton"));
   const QQuickItem& cancel = *item_in(rig.item("addFile0"), "cancelButton");
   REQUIRE(cancel.isVisible());
   CHECK(rig.item("progress").isVisible());
-  rig.harness().click(cancel);
+  click_as_shown(rig.harness(), cancel);
   // Back at its options.
   CHECK(rig.item("hwmFields").isVisible());
   CHECK_FALSE(cancel.isVisible());
@@ -399,13 +397,13 @@ TEST_CASE("The files of a run share their answers", "[ui][add_data][run]") {
   DialogRig rig{{levels, currents}};
   QuickHarness& harness = rig.harness();
   // The pane is with the one that was looked into first, whichever that was.
-  harness.click(rig.row(0));
+  click_as_shown(harness, rig.row(0));
   const QQuickItem& share = rig.item("shareBox");
   REQUIRE(share.isVisible());
   CHECK(share.property("checked").toBool());
   rig.run().setStartDate(QStringLiteral("Sep 5, 2004"));
   CHECK(rig.text("shareValues").contains(QStringLiteral("Sep 5, 2004")));
-  harness.click(rig.row(1));
+  click_as_shown(harness, rig.row(1));
   CHECK(rig.item("startDate").property("text").toString() ==
         QStringLiteral("Sep 5, 2004"));
   // An output of currents has no datum.
@@ -437,13 +435,53 @@ TEST_CASE("The stations of a run that are in doubt are told, and turned",
   CHECK_FALSE(rig.note("crsNote").contains(QStringLiteral("exchanged")));
 }
 
+TEST_CASE("A session of MetOceanViewer 4 is refused with what to do instead",
+          "[ui][add_data]") {
+  DialogRig rig{{"io/session/legacy_new_format.mvs"}};
+  CHECK(rig.text("paneKind") == QStringLiteral("MetOceanViewer 4 session"));
+  CHECK(rig.text("paneStatus") == QStringLiteral("Can't be read"));
+  CHECK(rig.text("message") ==
+        QStringLiteral("Sessions of MetOceanViewer 4 can't be opened, but you "
+                       "can add their data files themselves."));
+  CHECK(rig.item("message").isVisible());
+  CHECK_FALSE(rig.item("addButton").isEnabled());
+  CHECK(rig.shell.state().projectLayers()->count() == 0);
+}
+
+TEST_CASE("A double click on Add adds one file, and closes nothing",
+          "[ui][add_data]") {
+  const bool another = GENERATE(false, true);
+  CAPTURE(another);
+  DialogRig rig{{marks}};
+  QuickHarness& harness = rig.harness();
+  if (another) {
+    rig.add().addFiles({fixture_url(more_marks)});
+    rig.settle();
+    rig.add().selected()->choose(0);
+  }
+  click_as_shown(harness, *container_item(rig.item("hwmUnit"), 0));
+  const QQuickItem& button = rig.item("addButton");
+  const double at = button.mapToScene({0, 0}).x();
+  REQUIRE(button.isEnabled());
+  click_as_shown(harness, rig.item("paneTitle"));
+  harness.double_click(button);
+  rig.settle();
+  CHECK(is_open(rig.dialog()));
+  CHECK(rig.shell.state().projectLayers()->count() == 1);
+  // The buttons are where they were.
+  click_as_shown(harness, rig.item("paneTitle"));
+  CHECK(button.isVisible());
+  CHECK(rig.item("addAllButton").isVisible());
+  CHECK(button.mapToScene({0, 0}).x() == at);
+}
+
 TEST_CASE("Pictures of the Add data dialog on a run",
           "[.][screenshot][add_data]") {
   const auto size = GENERATE(ShellWindow::usual, ShellWindow::narrowest);
   // As it should be; a wrong grid, whose run may be in feet; a doubt.
   const std::string state = GENERATE("", "wrong-", "doubt-");
   DialogRig rig{{levels, currents, gauges}, size};
-  rig.harness().click(rig.row(0));
+  click_as_shown(rig.harness(), rig.row(0));
   write_bytes(rig.dir / "east.txt", latitude_first);
   rig.run().chooseStationFile(state == "doubt-" ? url_of(rig.dir / "east.txt")
                                                 : fixture_url(stations));

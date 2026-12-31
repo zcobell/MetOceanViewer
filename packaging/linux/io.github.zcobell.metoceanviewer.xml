@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- Copyright (c) 2026 Zach Cobell -->
-<!-- For shared-mime-info: the session (.movs, decision 57). -->
+<!-- For shared-mime-info: the session (.movs). -->
 <mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
   <mime-type type="application/x-metoceanviewer-session">
     <comment>MetOceanViewer session</comment>

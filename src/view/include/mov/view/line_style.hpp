@@ -9,6 +9,7 @@
 #include <optional>
 
 #include "mov/core/enum_table.hpp"
+#include "mov/io/line_style.hpp"
 
 /// How a line of the chart is stroked (docs/chart-design.md §5.2, decision
 /// 156).
@@ -28,6 +29,19 @@ static_assert(core::indexed_by_enumerator(line_styles));
     std::size_t row) noexcept {
   return row < line_styles.size() ? std::optional{line_styles.at(row)}
                                   : std::nullopt;
+}
+
+/// The style as a session's file has it.
+[[nodiscard]] constexpr LineStyle line_style_of(io::LineStyle style) noexcept {
+  switch (style) {
+    case io::LineStyle::long_dashes:
+      return LineStyle::long_dashes;
+    case io::LineStyle::dotted:
+      return LineStyle::dotted;
+    case io::LineStyle::solid:
+      break;
+  }
+  return LineStyle::solid;
 }
 
 /// What a line is stroked with. Tokens.lineDashes and Tokens.swatchBars are

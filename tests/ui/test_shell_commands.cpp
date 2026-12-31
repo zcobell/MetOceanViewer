@@ -86,7 +86,6 @@ TEST_CASE("Each command has its keys, and only the built ones are enabled",
       Case{.name = "saveSession", .keys = "Ctrl+S", .enabled = false},
       Case{.name = "saveSessionAs", .keys = "Ctrl+Shift+S", .enabled = false},
       Case{.name = "addData", .keys = "Ctrl+Shift+O", .enabled = true},
-      Case{.name = "importLegacySession", .keys = "", .enabled = false},
       Case{.name = "compareStations", .keys = "", .enabled = false},
       Case{.name = "refresh", .keys = refresh_keys, .enabled = false},
       Case{.name = "exportData", .keys = "", .enabled = false},
@@ -162,7 +161,6 @@ TEST_CASE("ShellActions.all holds every command, in the brand menu's order",
                       QStringLiteral("saveSession"),
                       QStringLiteral("saveSessionAs"),
                       QStringLiteral("addData"),
-                      QStringLiteral("importLegacySession"),
                       QStringLiteral("compareStations"),
                       QStringLiteral("refresh"),
                       QStringLiteral("exportData"),
@@ -353,27 +351,25 @@ TEST_CASE("The brand menu holds the commands and runs them", "[ui][shell]") {
   check_drawn_in_window(harness, *menu);
   check_popup_gap(harness, *button, *menu);
   CHECK(harness.accessibility_tree().contains(
-      QStringLiteral(
-          "  PopupMenu \"\" focused\n"
-          "    MenuItem \"New session\" disabled\n"
-          "    MenuItem \"Open session…\" disabled\n"
-          "    MenuItem \"Open recent\" disabled\n"
-          "    MenuItem \"Save session\" disabled\n"
-          "    MenuItem \"Save session as…\" disabled\n"
-          "    Separator \"\"\n"
-          "    MenuItem \"Add data…\"\n"
-          "    MenuItem \"Import MetOceanViewer 4 session…\" disabled\n"
-          "    MenuItem \"Compare stations\" disabled\n"
-          "    MenuItem \"Refresh\" disabled\n"
-          "    MenuItem \"Export…\" disabled\n"
-          "    Separator \"\"\n"
-          "    MenuItem \"Settings\"\n"
-          "    Separator \"\"\n"
-          "    MenuItem \"Show welcome card\"\n"
-          "    MenuItem \"Keyboard shortcuts\"\n"
-          "    MenuItem \"Documentation\"\n"
-          "    MenuItem \"Check for updates\"\n"
-          "    MenuItem \"About ") +
+      QStringLiteral("  PopupMenu \"\" focused\n"
+                     "    MenuItem \"New session\" disabled\n"
+                     "    MenuItem \"Open session…\" disabled\n"
+                     "    MenuItem \"Open recent\" disabled\n"
+                     "    MenuItem \"Save session\" disabled\n"
+                     "    MenuItem \"Save session as…\" disabled\n"
+                     "    Separator \"\"\n"
+                     "    MenuItem \"Add data…\"\n"
+                     "    MenuItem \"Compare stations\" disabled\n"
+                     "    MenuItem \"Refresh\" disabled\n"
+                     "    MenuItem \"Export…\" disabled\n"
+                     "    Separator \"\"\n"
+                     "    MenuItem \"Settings\"\n"
+                     "    Separator \"\"\n"
+                     "    MenuItem \"Show welcome card\"\n"
+                     "    MenuItem \"Keyboard shortcuts\"\n"
+                     "    MenuItem \"Documentation\"\n"
+                     "    MenuItem \"Check for updates\"\n"
+                     "    MenuItem \"About ") +
       QGuiApplication::applicationDisplayName() +
       QStringLiteral("\"\n"
                      "    Separator \"\"\n"

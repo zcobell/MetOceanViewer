@@ -10,7 +10,7 @@ import MetOceanViewer.Design
 // are then on another datum, and how much later all of it is. ShiftForm holds
 // what is entered and says what comes of it: at the foot the highest value
 // before and after, or why the shift cannot be applied. Nothing changes until
-// Apply; Remove shift takes all of it off again.
+// Apply: Remove shift takes all of it out of the entries.
 DialogFrame {
     id: dialog
 
@@ -38,12 +38,17 @@ DialogFrame {
     }
 
     leadingButtons: Button {
+        id: removeShift
+
         objectName: "removeShiftButton"
         visible: dialog.form.shifted
+        enabled: dialog.form.shiftEntered
         text: qsTr("Remove shift")
+        // It is off without a shift, which is entered in the field.
         onClicked: {
+            const reason = removeShift.focusReason;
             dialog.form.removeShift();
-            dialog.close();
+            QuietFocus.give(amount.field, reason);
         }
     }
     buttons: [

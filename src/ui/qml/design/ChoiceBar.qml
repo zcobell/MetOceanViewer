@@ -32,7 +32,7 @@ T.TabBar {
     // Moves the current index `step` enabled buttons on (-1 or 1), focus
     // first.
     function move(step: int) {
-        const index = ChoiceOrder.next(control, step);
+        const index = ChoiceOrder.next(control, control.currentIndex, step);
         if (index < 0)
             return;
         // Keyboard focus, so the ring shows.

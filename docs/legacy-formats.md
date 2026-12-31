@@ -423,15 +423,14 @@ Table columns (`session.cpp:130-146,770-800`): 0 file base name (+checkbox), 1 n
 - `timeseries_filetype` may be **int** (current) **or NC_STRING** (legacy fixtures, values `"IMEDS"`); intended: inspect `nc_inq_vartype`; map strings `IMEDS`->ASCII_IMEDS(4); unknown strings (`ADCIRC`? `NETCDF`? not observable from repo, A19) -> ERROR kind, row skipped with warning.
 - Strings: read with `nc_get_var1_string`/`nc_get_vara_string`, **always `nc_free_string`** [B21], never `QString(char*)` of a possibly-null pointer (empty NC_STRING can be NULL).
 - Paths: stored relative to the session file directory; open must resolve `abs(session_dir / rel)`; **absolute stored paths must stay absolute** [B20] (legacy always prefixes `currentDirectory + "/"`, `:630`; also `relativeFilePath` across drives on Windows returns absolute).
-- Missing `linestyle` must not show an "Error Saving" dialog while opening [B20] (`NETCDF_ERR` called unconditionally `:487`). v5 reads the style: 2 as long dashes, 3 and 4 as dotted, anything else as solid (decision 156).
+- Missing `linestyle` must not show an "Error Saving" dialog while opening [B20] (`NETCDF_ERR` called unconditionally `:487`).
 - Missing referenced files: skipped rows (UI asks for alternate folder: UI concern); io returns per-row status.
 - Rows whose `ntimeseries` read count differs from var length -> error.
 - Dates: only the date of start/end used (time part dropped); round-trip keep full string.
 
-As built (`io::read_legacy_session`; docs/phase6-design.md §7): the required set is the one of A18, a
-row's status is `expected<LegacyRow, RowFault>`, and a setting that is there and unusable is listed in
-the row, without a value. Further:
-- The dates are kept as stored, time of day included. The picker held days; the last one is stored at
+v5 does not open these files (docs/phase6-design.md §7); it only tells them from others. What else v4's
+sources show:
+- The picker of the dates held days; the last one is stored at
   23:59:59 or, by version 4 and by early ones, at 00:00:00, and then nothing after that instant was
   drawn. Both forms are in §10.4's files. v4 compared the dates with each value's time before the x shift
   (`usertimeseries.cpp:219`), in the computer's time zone.
@@ -448,8 +447,6 @@ the row, without a value. Further:
 Write to temp file in same dir then atomic rename **[B19]** (legacy deletes the old file first, `:101`); on any error leave the old file intact, remove temp; RAII `ncid` [B5]; write all variables of §10.1 incl. int `filetype`; precision stays `3` unless owner changes; relative paths via `std::filesystem::relative` with fallback to absolute when no relative path exists; plot-title etc. possibly empty strings.
 Note legacy save/open asymmetry: save writes column **10** (full) path as stationfile, open fills col 9 (base name) and col 10 (resolved path).
 
-Not built: v5 writes no `.mvs` (docs/phase6-design.md §7).
-
 ### 10.4 Why the committed fixtures fail to load — **[B22]**
 `MetOceanViewer/function_tests/SessionFiles/session_read_test_{new,old}Format.mvs` (see §12): both lack `timeseries_epsg`, `timeseries_dflowvar`, `timeseries_layer`, `timeseries_linestyle`; the old file also lacks `timeseries_checkState`. `Session::open` aborts at the first **required** missing var: `nc_inq_varid(..."timeseries_epsg")` (`session.cpp:478`) returns `NC_ENOTVAR` -> `NETCDF_ERR` shows a modal "Error Saving File" dialog and returns 1 (before the `checkState`/`linestyle` optional logic is even reached, and before any row is read). Additionally `timeseries_filetype` is NC_STRING in both; the untyped `nc_get_var1(…, &mydataint)` (`:570`) would copy an 8-byte `char*` into an `int[1]` (stack overwrite). Expected result with intended behavior: 2 rows each; new format: checkState {1,0}, old: {1,1}; both: names {MLLW, MSL}, colors {#00ff00,#ff0000}, xshift {6,5}, yshift {2,3}, units {3.28084,1}, coldstart {"2015-08-02 00:15:32","2015-08-02 00:15:59"}, filetype IMEDS, files `../ReadIMEDS/{mllw,msl}.imeds`, title "IMEDS Read Test", x label "Date (GMT)", y label "Water Surface Elevation (ft)", precision 3, start 2015-07-01 00:00:00, end 2015-08-02 23:59:59 (new) / 2015-08-02 00:00:00 (old), ymin=ymax=0, autodate=autoy=1.
 
@@ -465,12 +462,11 @@ Not built: v5 writes no `.mvs` (docs/phase6-design.md §7).
 
 Nothing in a file tells which release numbered it. A later one opens a session of 3.0.2 and saves it
 with the number unchanged (`session.cpp:137,326`), so what only later releases write, such as
-`timeseries_linestyle` (since 4.4.0), proves nothing. So 2 and 3 always have two readings, and the reader
-gives both as equals (`LegacyKindHint`).
+`timeseries_linestyle` (since 4.4.0), proves nothing. So 2 and 3 always have two readings.
 
 ### 10.6 Tests
 
-Both fixtures load with the exact values of §10.4; synthetic session with all variables; session lacking only `linestyle`; int-typed filetype; save/open round trip; save failure (read-only dir) leaves old file byte-identical [B19]; absolute path round trip [B20]; leak test under ASan/LSan for string reads [B21]; zero-row session; 0-length strings.
+Both fixtures are recognized as sessions of v4, and so is one without a row.
 
 ---
 
@@ -542,7 +538,7 @@ Observations: all four ADCIRC netCDF files are ~4.2 MB for ~1-3 kB of data (HDF5
 | F7 | `crms/crms_small.csv` (3 stations, 3 params, CST/CDT/UTC rows, blanks, non-numeric, LF), `crms_crlf.csv`, `crms_no_trailing_newline.csv`, `crms_header_only.csv`, and expected `crms_small.nc` (generated) + `crms_stations_small.csv` | §7, B26 |
 | F8 | `hwm/hwm_basic.csv` (hand-computable, 8 rows: wet, 2 dry at -99999, one at exactly a class boundary), `hwm_ft.csv`, `hwm_header.csv`, `hwm_blank_line.csv`, `hwm_allDry.csv`, `hwm_one_wet.csv`, with golden stats produced by a committed Python (numpy) script | §6, N1, N2 |
 | F9 | `imeds/readonly.imeds` (chmod 0444 at test time, copy of small file), `imeds/crlf.imeds`, `imeds/tabs.imeds`, `imeds/no_seconds.imeds` (6-field integer and fractional values, N3), `imeds/empty_station.imeds`, `imeds/blank_line.imeds`, `imeds/empty.imeds`, `imeds/bad_date.imeds` | §2, B3, N3, N13 |
-| F10 | `session/legacy_*.mvs` (existing two, copied), `session/full.mvs` (all vars, int filetype), `session/no_linestyle.mvs`, `session/abs_paths.mvs`, `session/zero_rows.mvs`, `session/string_filetype_unknown.mvs` | §10 |
+| F10 | `session/legacy_*.mvs` (existing two, copied) | §10 |
 | F11 | `stations/*_small.csv` excerpts incl. NOAA `&rsquo;` rows, empty start-date row, `present` row; plus whole-file row-count test on the real assets | §8, N9 |
 | F12 | `datum/offsets.csv` (hand-written table for shift arithmetic) | §9 |
 

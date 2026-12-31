@@ -130,7 +130,7 @@ std::string class_rows(const Report& r) {
 
 /// What R² is called. In a fit through the origin it is about zero, not about
 /// the mean of the heights, and so is another quantity.
-constexpr std::string_view r_squared_through_origin = "Correlation (R2):";
+constexpr std::string_view r_squared_through_origin = "R2, about zero:";
 constexpr std::string_view r_squared_with_intercept = "Correlation (R2):";
 
 std::string text_report(const Report& r) {

@@ -9,8 +9,8 @@
 # and --self-test=render (one map frame and a chart's line drawn with GL;
 # MOV_SMOKE_RENDER=0 skips it where there is no GL). It checks that the
 # package carries the license notices (the application's and the bundled
-# fonts') and registers .movs, but not MetOceanViewer 4's .mvs, which it cannot
-# open yet. The AppImage also runs --self-test=keychain on a private Secret
+# fonts') and registers .movs, but not MetOceanViewer 4's .mvs, which it does
+# not open. The AppImage also runs --self-test=keychain on a private Secret
 # Service and must not need libsecret (QtKeychain dlopen()s it). Then it runs
 # the packaged command-line tool, metocean-data, offline: --version, an
 # unknown command (its exit status must come through), the compiled-in NDBC
@@ -283,6 +283,7 @@ EOF
 }
 
 legacy_type_key='HKCU\Software\Classes\.mvs\OpenWithProgids'
+legacy_progid=MetOceanViewer.LegacySession
 
 # Whether key $1 has a value with $2.
 is_registered() {
@@ -372,16 +373,22 @@ left_by_the_uninstaller() {
   fi
 }
 
-# Makes the .mvs entry that a test build of v5 before Phase 6 left, for the
-# installer to delete, and has the cleanup delete what of it was not there.
+# Makes the .mvs entries that test builds of v5 left, for the installer to
+# delete, and has the cleanup delete what of them was not there.
 add_legacy_type() {
-  local key added="'${legacy_type_key}' /v MetOceanViewer.Session"
+  local key progid whole=''
   for key in "${legacy_type_key}" "${legacy_type_key%\\*}"; do
-    reg query "${key}" >/dev/null 2>&1 || added="'${key}'"
+    reg query "${key}" >/dev/null 2>&1 || whole="${key}"
   done
-  cleanup_steps+=("reg delete ${added} /f >/dev/null 2>&1")
-  reg add "${legacy_type_key}" /v MetOceanViewer.Session /f >/dev/null ||
-    fail "reg add of ${legacy_type_key} failed"
+  for progid in MetOceanViewer.Session "${legacy_progid}"; do
+    cleanup_steps+=("reg delete '${legacy_type_key}' /v ${progid} /f >/dev/null 2>&1")
+    reg add "${legacy_type_key}" /v "${progid}" /f >/dev/null ||
+      fail "reg add of ${legacy_type_key} failed"
+  done
+  [[ -z "${whole}" ]] || cleanup_steps+=("reg delete '${whole}' /f >/dev/null 2>&1")
+  key="HKCU\\Software\\Classes\\${legacy_progid}"
+  cleanup_steps+=("reg delete '${key}' /f >/dev/null 2>&1")
+  reg add "${key}\\shell\\open\\command" /ve /d old /f >/dev/null || fail "reg add of ${key} failed"
 }
 
 case "${package}" in
@@ -457,6 +464,9 @@ case "${package}" in
     done < <(registered_type "${native_installed}")
     if is_registered "${legacy_type_key}" MetOceanViewer; then
       fail "MetOceanViewer 4's sessions are registered: ${legacy_type_key}"
+    fi
+    if reg query "HKCU\\Software\\Classes\\${legacy_progid}" >/dev/null 2>&1; then
+      fail "the installer left the program entry of an early test build: ${legacy_progid}"
     fi
 
     # MapLibre draws with OpenGL; opengl32sw.dll is Qt's software fallback,
