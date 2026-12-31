@@ -36,6 +36,7 @@
 #include "mov/ui/color_scheme.hpp"
 #include "mov/ui/files_to_open.hpp"
 #include "mov/ui/fonts.hpp"
+#include "mov/ui/map_graphics.hpp"
 #include "mov/ui/mapbox_probe.hpp"
 #include "mov/ui/renderer.hpp"
 #include "mov/ui/self_test.hpp"
@@ -188,7 +189,9 @@ void recheck_mapbox_when_online(app::MapboxSetting& mapbox) {
   // The user's token is checked with Mapbox itself (§5.1).
   CompositionRoot root{app::AppServicesOptions::for_user(), MapboxApi{}};
   recheck_mapbox_when_online(*root.state().mapbox());
-  const auto window = root.load_main_window();
+  const auto window =
+      root.load_main_window({{QStringLiteral("mapProblem"),
+                              map_graphics_problem().value_or(QString{})}});
   if (not window) {
     std::cerr << "metoceanviewer: " << window.error().toStdString() << '\n';
     return EXIT_FAILURE;

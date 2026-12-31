@@ -18,6 +18,7 @@ mov_add_test(
     SOURCES
         main.cpp
         test_application.cpp
+        test_map_graphics.cpp
         test_fonts.cpp
         test_mapbox_probe.cpp
         ${PROJECT_SOURCE_DIR}/tests/providers/local_http_server.cpp
@@ -38,6 +39,20 @@ mov_add_test(mov_ui_live_tests LIVE QT SOURCES main.cpp test_mapbox_live.cpp LIB
 add_test(NAME metoceanviewer_self_test COMMAND metoceanviewer --self-test)
 add_test(NAME metoceanviewer_self_test_detects_missing_proj_db COMMAND metoceanviewer --self-test)
 mov_add_gui_run(metoceanviewer_self_test_render COMMAND $<TARGET_FILE:metoceanviewer> --self-test=render)
+# Where the driver is too old for MapLibre's shaders (Mesa can pretend to be),
+# the self-test says so in the words that the main window shows.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    mov_add_gui_run(
+        metoceanviewer_self_test_render_tells_old_opengl
+        COMMAND $<TARGET_FILE:metoceanviewer> --self-test=render
+    )
+    set_tests_properties(
+        metoceanviewer_self_test_render_tells_old_opengl
+        PROPERTIES
+            ENVIRONMENT "MESA_GL_VERSION_OVERRIDE=2.1;MESA_EXTENSION_OVERRIDE=-GL_ARB_ES3_compatibility"
+            PASS_REGULAR_EXPRESSION "FAIL map renders: The map needs OpenGL with the shaders of OpenGL ES 3.0"
+    )
+endif()
 set(self_tests metoceanviewer_self_test metoceanviewer_self_test_detects_missing_proj_db)
 set_tests_properties(${self_tests} PROPERTIES TIMEOUT 120)
 set_tests_properties(

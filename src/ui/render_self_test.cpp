@@ -20,13 +20,16 @@
 #include <QTimer>
 #include <QUrl>
 #include <QVariant>
+#include <QtLogging>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstddef>
 #include <cstdlib>
 #include <expected>
 #include <format>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <ostream>
 #include <ranges>
@@ -47,6 +50,7 @@
 #include "mov/core/timeseries.hpp"
 #include "mov/core/units.hpp"
 #include "mov/ui/application.hpp"
+#include "mov/ui/map_graphics.hpp"
 #include "mov/ui/self_test.hpp"
 #include "mov/view/basemap.hpp"
 #include "mov/view/series_display.hpp"
@@ -120,13 +124,18 @@ class MapCheck {
     const QStringList styles(
         static_cast<qsizetype>(
             view::service_styles(view::BasemapService::openfreemap).count),
-        QUrl::fromLocalFile(path).toString());
+        map_style_address(path));
     if (const auto loaded = root.load_main_window(
             {{QStringLiteral("openFreeMapStyles"), styles}})) {
       window_ = *loaded;
     } else {
       error_ = loaded.error().toStdString();
     }
+  }
+
+  /// What the window is drawn with (graphics_description).
+  [[nodiscard]] std::string graphics() const {
+    return window_ ? graphics_description(*window_).toStdString() : "no window";
   }
 
   /// Why the window did not load; empty if it did.
@@ -271,6 +280,50 @@ Window {
   std::string error_;
 };
 
+// The messages of Qt and of MapLibre, which logs through it and from threads of
+// its own, while one of these lives; each still goes to the handler before. A
+// Windows program without a console shows them nowhere, so a failure tells
+// them.
+class LogKeeper {
+ public:
+  LogKeeper() { shared().previous = qInstallMessageHandler(&LogKeeper::keep); }
+  ~LogKeeper() { qInstallMessageHandler(shared().previous); }
+  LogKeeper(const LogKeeper&) = delete;
+  LogKeeper& operator=(const LogKeeper&) = delete;
+  LogKeeper(LogKeeper&&) = delete;
+  LogKeeper& operator=(LogKeeper&&) = delete;
+
+  [[nodiscard]] static std::vector<std::string> lines() {
+    const std::scoped_lock lock(shared().mutex);
+    return shared().lines;
+  }
+
+ private:
+  // Qt's handler is a plain function.
+  struct Shared {
+    std::mutex mutex;
+    std::vector<std::string> lines;
+    QtMessageHandler previous = nullptr;
+  };
+  static Shared& shared() {
+    static Shared state;
+    return state;
+  }
+  static void keep(QtMsgType type, const QMessageLogContext& context,
+                   const QString& message) {
+    constexpr std::size_t most = 50;
+    {
+      const std::scoped_lock lock(shared().mutex);
+      if (shared().lines.size() < most) {
+        shared().lines.push_back(message.toStdString());
+      }
+    }
+    if (shared().previous != nullptr) {
+      shared().previous(type, context, message);
+    }
+  }
+};
+
 // A check that is asked until it passes, and then no more.
 template <class Check>
 class Pending {
@@ -304,6 +357,11 @@ class Pending {
 bool start_render_self_test(CompositionRoot& root, std::ostream& out) {
   constexpr std::string_view map_name = "map renders";
   constexpr std::string_view line_name = "chart line renders";
+  // Before the map, which would end the program there.
+  if (const auto problem = map_graphics_problem()) {
+    return report(out, map_name, std::unexpected{problem->toStdString()});
+  }
+  auto log = std::make_shared<LogKeeper>();
   auto map = std::make_shared<MapCheck>(root);
   if (not map->error().empty()) {
     return report(out, map_name, std::unexpected{map->error()});
@@ -322,8 +380,9 @@ bool start_render_self_test(CompositionRoot& root, std::ostream& out) {
                    poll, [line] { line->close(); });
   QObject::connect(
       poll, &QTimer::timeout, poll,
-      [poll, map = Pending{map_name, std::move(map)},
-       line = Pending{line_name, line}, elapsed, &out]() mutable {
+      [poll, log = std::move(log), graphics = map,
+       map = Pending{map_name, std::move(map)}, line = Pending{line_name, line},
+       elapsed, &out]() mutable {
         constexpr auto deadline = 30s;
         const bool map_passes = map.passes(out);
         const bool passed = line.passes(out) and map_passes;
@@ -333,6 +392,13 @@ bool start_render_self_test(CompositionRoot& root, std::ostream& out) {
         poll->stop();
         map.report_failure(out);
         line.report_failure(out);
+        out << "graphics: " << graphics->graphics() << '\n';
+        if (not passed) {
+          std::ranges::for_each(LogKeeper::lines(),
+                                [&out](const std::string& text) {
+                                  out << "log: " << text << '\n';
+                                });
+        }
         out << (passed ? "self-test passed\n" : "self-test FAILED\n")
             << std::flush;
         QCoreApplication::exit(passed ? EXIT_SUCCESS : EXIT_FAILURE);
