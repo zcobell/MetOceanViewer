@@ -80,7 +80,8 @@ struct Recolored {
   friend bool operator==(const Recolored&, const Recolored&) = default;
 };
 
-/// The Details panel's stat tiles (DisplayText::tiles): label, value, when
+/// Stat tiles, those of the Details panel (DisplayText::tiles) and of the
+/// comparison (ComparisonCard): label, value, when
 /// and color per tile. Registered for QML by ui as the uncreatable type
 /// `StatListModel`. GUI thread. Not final: QML's registration derives from
 /// it.
@@ -104,8 +105,7 @@ class StatListModel : public QAbstractListModel {
   StatListModel& operator=(StatListModel&&) = delete;
   ~StatListModel() override;
 
-  /// Shows `shown`'s tiles (none when null).
-  void set(std::shared_ptr<const Displayed> shown,
+  void set(std::vector<StatText> tiles,
            std::optional<Recolored> recolored = std::nullopt);
   /// Colors the tiles shown otherwise.
   void recolor(std::optional<Recolored> recolored);
@@ -116,7 +116,7 @@ class StatListModel : public QAbstractListModel {
   [[nodiscard]] QHash<int, QByteArray> roleNames() const override;
 
  private:
-  std::shared_ptr<const Displayed> shown_;
+  std::vector<StatText> tiles_;
   std::optional<Recolored> recolored_;
 };
 

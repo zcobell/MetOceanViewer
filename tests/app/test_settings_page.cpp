@@ -120,6 +120,16 @@ TEST_CASE("the tile cache's size is one of the presets, or the size in use",
   CHECK(by_hand.page.tileCacheIndex() == 1);
 }
 
+TEST_CASE("the tolerance for a gauge beside a run is within its limits",
+          "[app][settings_page]") {
+  Rig rig;
+  CHECK(rig.page.pairingTolerance() == 100);
+  rig.page.setPairingTolerance(250);
+  CHECK(rig.preferences().pairing_tolerance.meters() == 250);
+  rig.page.setPairingTolerance(0);
+  CHECK(rig.page.pairingTolerance() == 250);
+}
+
 TEST_CASE("the tile cache's Clear empties the map's cache at once",
           "[app][settings_page]") {
   Rig rig;

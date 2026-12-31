@@ -62,6 +62,7 @@ QtObject {
     readonly property string chevron_right: "\ue5cc"
     readonly property string close: "\ue5cd"
     readonly property string colorize: "\ue3b8"
+    readonly property string compare_arrows: "\ue915"
     readonly property string dark_mode: "\ue51c"
     readonly property string database: "\uf20e"
     readonly property string dataset: "\uf8ee"

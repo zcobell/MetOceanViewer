@@ -102,13 +102,13 @@ StatListModel::StatListModel(QObject* parent) : QAbstractListModel{parent} {}
 
 StatListModel::~StatListModel() = default;
 
-void StatListModel::set(std::shared_ptr<const Displayed> shown,
+void StatListModel::set(std::vector<StatText> tiles,
                         std::optional<Recolored> recolored) {
-  if (not shown and not shown_) {
+  if (tiles == tiles_ and recolored == recolored_) {
     return;
   }
   beginResetModel();
-  shown_ = std::move(shown);
+  tiles_ = std::move(tiles);
   recolored_ = recolored;
   endResetModel();
 }
@@ -123,17 +123,14 @@ void StatListModel::recolor(std::optional<Recolored> recolored) {
 }
 
 int StatListModel::rowCount(const QModelIndex& parent) const {
-  return parent.isValid() or not shown_
-             ? 0
-             : static_cast<int>(shown_->text().tiles.size());
+  return parent.isValid() ? 0 : static_cast<int>(tiles_.size());
 }
 
 QVariant StatListModel::data(const QModelIndex& index, int role) const {
   if (not is_row_of(*this, index)) {
     return {};
   }
-  const StatText& tile =
-      shown_->text().tiles[static_cast<std::size_t>(index.row())];
+  const StatText& tile = tiles_[static_cast<std::size_t>(index.row())];
   switch (role) {
     case LabelRole:
       return tile.label;

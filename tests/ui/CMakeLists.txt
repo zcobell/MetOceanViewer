@@ -128,6 +128,7 @@ mov_add_test(
         test_menu.cpp
         test_menu_field.cpp
         test_modal_host.cpp
+        test_model_comparison.cpp
         test_month_calendar.cpp
         test_motion.cpp
         test_picker_field.cpp

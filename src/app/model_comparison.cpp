@@ -178,6 +178,7 @@ ModelComparison::ModelComparison(Sources sources, FetchProviders providers,
     end_renewal();
     Q_EMIT stateChanged();
   });
+  QObject::connect(query_, &Query::datumPicked, this, &ModelComparison::update);
   // Another session: its gauges are asked by its own answers first.
   QObject::connect(&sources.saved, &SavedAnswers::replaced, pairs_,
                    &RunPairs::forget_without);

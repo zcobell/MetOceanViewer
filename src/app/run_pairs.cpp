@@ -5,6 +5,7 @@
 
 #include <QObject>
 #include <algorithm>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -15,6 +16,8 @@
 #include "mov/core/time.hpp"
 #include "mov/view/layer_id.hpp"
 #include "mov/view/pairing.hpp"
+#include "mov/view/settings.hpp"
+#include "mov/view/station_ref.hpp"
 
 namespace mov::app {
 
@@ -68,6 +71,32 @@ void RunPairs::compare_with(view::LayerId run, Against against) {
     next.against_tide.erase(run);
   }
   set(std::move(next));
+}
+
+void RunPairs::pair_with(const view::ProjectStationRef& run,
+                         std::optional<view::StationRef> station) {
+  view::PairingInputs next = inputs_;
+  next.manual.insert_or_assign(run, std::move(station));
+  set(std::move(next));
+}
+
+void RunPairs::pair_by_rule(const view::ProjectStationRef& run) {
+  view::PairingInputs next = inputs_;
+  next.manual.erase(run);
+  set(std::move(next));
+}
+
+void RunPairs::set_tolerance(view::PairingTolerance tolerance) {
+  view::PairingInputs next = inputs_;
+  next.tolerance = tolerance.length();
+  set(std::move(next));
+}
+
+void RunPairs::set_default_tolerance(view::PairingTolerance tolerance) {
+  if (std::exchange(default_tolerance_, tolerance.length()) ==
+      inputs_.tolerance) {
+    set_tolerance(tolerance);
+  }
 }
 
 void RunPairs::note_without(const HasNone& answered) {

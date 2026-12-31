@@ -13,6 +13,9 @@ import QtQuick.Templates as T
 T.AbstractButton {
     id: control
 
+    // It lies on a sunken surface, whose color its own fill would be.
+    property bool onSunken: false
+
     implicitWidth: Math.max(control.implicitBackgroundWidth + control.leftInset + control.rightInset, control.implicitContentWidth + control.leftPadding + control.rightPadding)
     implicitHeight: Math.max(control.implicitBackgroundHeight + control.topInset + control.bottomInset, control.implicitContentHeight + control.topPadding + control.bottomPadding)
     horizontalPadding: Tokens.space3
@@ -50,7 +53,7 @@ T.AbstractButton {
         implicitWidth: Tokens.chipHeight
         implicitHeight: Tokens.chipHeight
         radius: height / 2
-        color: look.filled ? Tokens.surfaceSunken : "transparent"
+        color: !look.filled ? "transparent" : control.onSunken ? Tokens.surfaceSolid : Tokens.surfaceSunken
         border.color: look.filled ? "transparent" : Tokens.outlineControl
         border.width: Tokens.outlineWidth
 

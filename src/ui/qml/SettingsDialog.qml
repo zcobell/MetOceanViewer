@@ -230,6 +230,19 @@ DialogFrame {
                         onActivated: index => dialog.appState.displaySetting.chooseZone(index)
                     }
                 }
+                Setting {
+                    label: qsTr("Model runs")
+                    hint: qsTr("How far the gauge can be that a run's station is compared with. A session can have its own, in the list of gauges in Details.")
+
+                    ToleranceField {
+                        objectName: "pairingTolerance"
+                        Layout.fillWidth: true
+                        tolerance: dialog.appState.settingsPage.pairingTolerance
+                        least: dialog.appState.comparisonCard.pairs.minTolerance
+                        most: dialog.appState.comparisonCard.pairs.maxTolerance
+                        onChosen: meters => dialog.appState.settingsPage.pairingTolerance = meters
+                    }
+                }
             }
 
             // ---- Map -------------------------------------------------------

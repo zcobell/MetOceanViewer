@@ -5,6 +5,7 @@
 
 #include <QObject>
 #include <cstdint>
+#include <optional>
 
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/station_layers.hpp"
@@ -12,6 +13,8 @@
 #include "mov/core/units.hpp"
 #include "mov/view/layer_id.hpp"
 #include "mov/view/pairing.hpp"
+#include "mov/view/settings.hpp"
+#include "mov/view/station_ref.hpp"
 
 namespace mov::app {
 
@@ -65,6 +68,16 @@ class RunPairs : public QObject {
 
   /// Compares the water level of the run `run` with this of its gauges.
   void compare_with(view::LayerId run, Against against);
+  /// The partner of `run` is `station`, wherever it is; none for nullopt.
+  void pair_with(const view::ProjectStationRef& run,
+                 std::optional<view::StationRef> station);
+  /// Its partner is what is near again.
+  void pair_by_rule(const view::ProjectStationRef& run);
+  /// How far a gauge can be from a run's station.
+  void set_tolerance(view::PairingTolerance tolerance);
+  /// The one that a new session starts with. That of this session goes with it
+  /// while it is the one before: the user has not said otherwise here.
+  void set_default_tolerance(view::PairingTolerance tolerance);
   /// Another gauge is the partner then.
   void note_without(const HasNone& answered);
   /// Forgets what gauges were found without, so that they are asked again.
@@ -83,6 +96,7 @@ class RunPairs : public QObject {
   const ProjectLayerListModel* layers_;
   const StationLayers* networks_;
   view::PairingInputs inputs_;
+  core::Length default_tolerance_ = view::default_pairing_tolerance;
 };
 
 }  // namespace mov::app

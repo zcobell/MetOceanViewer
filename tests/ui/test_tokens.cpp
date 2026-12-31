@@ -629,6 +629,7 @@ TEST_CASE("The chart's sizes are the approved drawings'", "[ui][tokens]") {
   };
   CHECK(size("chartHeight") == 140.0);
   CHECK(size("chartPaneHeight") == 96.0);
+  CHECK(size("chartLowHeight") == 64.0);
   CHECK(size("chartPaneTitleHeight") == 34.0);
   CHECK(size("chartAxisHeight") == 22.0);
   CHECK(size("overviewHeight") == 64.0);

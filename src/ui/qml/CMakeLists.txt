@@ -44,6 +44,7 @@ qt_add_qml_module(
         CompareMemberRow.qml
         CompareMembers.qml
         CompareShown.qml
+        ComparisonBlock.qml
         DataButton.qml
         DataPanel.qml
         DetailsFrame.qml
@@ -73,9 +74,12 @@ qt_add_qml_module(
         MapPointerArea.qml
         MapStationLabel.qml
         MapZoomer.qml
+        MeasuresDialog.qml
         NetworkTree.qml
         NetworkTreeRow.qml
         OwnColorDialog.qml
+        PairButton.qml
+        PairPopover.qml
         ProjectMenu.qml
         ProjectRow.qml
         QueryBar.qml
@@ -98,6 +102,7 @@ qt_add_qml_module(
         ShortcutsDialog.qml
         SidePanel.qml
         StatTile.qml
+        StatisticsSection.qml
         StationChoiceList.qml
         StationDisc.qml
         StationHeading.qml
@@ -106,6 +111,7 @@ qt_add_qml_module(
         StationShown.qml
         StationsHereView.qml
         ToastArea.qml
+        ToleranceField.qml
         TopRow.qml
         UnitsButton.qml
         UnitsDialog.qml

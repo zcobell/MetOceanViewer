@@ -37,6 +37,9 @@ class SettingsPage : public QObject {
   Q_PROPERTY(
       QStringList tileCacheNames READ tileCacheNames NOTIFY changed FINAL)
   Q_PROPERTY(int tileCacheIndex READ tileCacheIndex NOTIFY changed FINAL)
+  /// How far a gauge can be from a run's station, in whole meters.
+  Q_PROPERTY(int pairingTolerance READ pairingTolerance WRITE
+                 setPairingTolerance NOTIFY changed FINAL)
   /// Where the last Clear is (TileCacheClear).
   Q_PROPERTY(TileCacheClear tileCacheClear READ tileCacheClear NOTIFY
                  tileCacheClearChanged FINAL)
@@ -60,6 +63,9 @@ class SettingsPage : public QObject {
   [[nodiscard]] int basemapIndex() const;
   [[nodiscard]] QStringList tileCacheNames() const;
   [[nodiscard]] int tileCacheIndex() const;
+  [[nodiscard]] int pairingTolerance() const;
+  /// One that is none of PairingTolerance's is logged and changes nothing.
+  void setPairingTolerance(int meters);
   [[nodiscard]] TileCacheClear tileCacheClear() const noexcept {
     return clear_;
   }

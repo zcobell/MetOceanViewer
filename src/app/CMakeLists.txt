@@ -64,6 +64,10 @@ mov_add_module(
         compare_undo.cpp
         compare_words.cpp
         compared_marks.cpp
+        comparison_card.cpp
+        comparison_models.cpp
+        comparison_reason.cpp
+        comparison_words.cpp
         data_state.cpp
         details.cpp
         details_chart.cpp
@@ -97,6 +101,7 @@ mov_add_module(
         no_keychain.cpp
         notification_list_model.cpp
         pair_fetch.cpp
+        pair_picker.cpp
         place_looks.cpp
         place_words.cpp
         position_text.cpp
@@ -111,6 +116,7 @@ mov_add_module(
         release_check.cpp
         run_options.cpp
         run_pairs.cpp
+        run_statistics.cpp
         run_words.cpp
         saved_answers.cpp
         saved_stations.cpp
@@ -167,6 +173,8 @@ mov_add_module(
         include/mov/app/compare_set.hpp
         include/mov/app/compare_undo.hpp
         include/mov/app/compare_words.hpp
+        include/mov/app/comparison_card.hpp
+        include/mov/app/comparison_models.hpp
         include/mov/app/data_state.hpp
         include/mov/app/details.hpp
         include/mov/app/display_setting.hpp
@@ -193,6 +201,7 @@ mov_add_module(
         include/mov/app/layer_key.hpp
         include/mov/app/model_comparison.hpp
         include/mov/app/pair_fetch.hpp
+        include/mov/app/pair_picker.hpp
         include/mov/app/place_looks.hpp
         include/mov/app/project_layer_list_model.hpp
         include/mov/app/query.hpp

@@ -608,7 +608,8 @@ void Details::show_state(ChartContent content, const ContentPolicy& policy) {
     drop_on_pool(std::move(shown));  // perhaps its last owner
     return;
   }
-  stats_.set(shown, tiles);
+  stats_.set(shown != nullptr ? shown->text().tiles : std::vector<StatText>{},
+             tiles);
   if (turn != shows_) {
     drop_on_pool(std::move(shown));  // perhaps its last owner
     return;

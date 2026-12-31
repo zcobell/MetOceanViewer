@@ -80,6 +80,21 @@ int SettingsPage::tileCacheIndex() const {
   return static_cast<int>(std::distance(menu.begin(), at));
 }
 
+int SettingsPage::pairingTolerance() const {
+  return preferences().pairing_tolerance.meters();
+}
+
+void SettingsPage::setPairingTolerance(int meters) {
+  const auto tolerance = view::PairingTolerance::make(meters);
+  if (not tolerance) {
+    qWarning("settings: no tolerance of %d m; nothing changed", meters);
+    return;
+  }
+  settings_->update([to = *tolerance](view::UserSettings& s) {
+    s.preferences.pairing_tolerance = to;
+  });
+}
+
 void SettingsPage::chooseBasemap(int row) {
   const auto r = checked_row(row, view::map_styles.size() + 1, "basemap");
   if (not r) {

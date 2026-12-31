@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -52,6 +53,12 @@ struct StatText {
   ChartColor color;
   friend bool operator==(const StatText&, const StatText&) = default;
 };
+
+/// `tiles` of `series` as the panel shows them.
+[[nodiscard]] std::vector<StatText> stat_texts(
+    std::span<const view::StatTile> tiles,
+    std::span<const view::ShownSeries> series, const QTimeZone& zone,
+    core::Time now);
 
 /// A display's text: the tiles, and what the chart's header and the footer
 /// say.

@@ -326,6 +326,9 @@ QtObject {
     // pane's under a title row. The time axis is under the last.
     readonly property int chartHeight: 140
     readonly property int chartPaneHeight: 96
+    // The least of the first pane's, where a table over the chart leaves it no
+    // more.
+    readonly property int chartLowHeight: 64
     readonly property int chartPaneTitleHeight: 34
     readonly property int chartAxisHeight: 22
     // The least distance between two value labels, and between the labels left
@@ -443,6 +446,7 @@ QtObject {
     readonly property int easing: Easing.OutCubic
     // Hovering this long shows a tooltip.
     readonly property int toolTipDelay: 600
+    readonly property int toolTipMaxWidth: 360
 
     // The color of a series, wherever it shows (line, chip, tile, readout,
     // legend): `series` is the app's chartColor, a value that says whose color
