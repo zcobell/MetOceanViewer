@@ -260,10 +260,9 @@ TEST_CASE("a peak is told by its height and its time, or why it is not",
         QStringLiteral("no peak within 6 h"));
 
   // The line under the table has the time of the observed one.
-  const auto noted = [](core::PeakWithheld withheld) {
-    return note({{.run = QStringLiteral("A"),
-                  .peak = std::move(withheld),
-                  .unit = meter}});
+  const auto noted = [](const core::PeakWithheld& withheld) {
+    return note(
+        {{.run = QStringLiteral("A"), .peak = withheld, .unit = meter}});
   };
   CHECK(noted(core::AtEdge{.observed = first, .modeled = last}) ==
         QStringLiteral("The observations are highest at an end of the time "

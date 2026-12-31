@@ -34,7 +34,6 @@ namespace core = mov::core;
 namespace view = mov::view;
 using core::ComparisonErrc;
 using mov::test::app::pensacola;
-using mov::test::app::run_of_five_days;
 using mov::test::app::RunRig;
 using mov::test::app::Usgs;
 using mov::test::providers::answer;

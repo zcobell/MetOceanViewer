@@ -12,7 +12,6 @@
 #include <QStringList>
 #include <chrono>
 #include <cstddef>
-#include <optional>
 #include <string_view>
 #include <utility>
 #include <variant>
@@ -104,13 +103,16 @@ struct DetailsRig {
   /// where one is, and where none is to be.
   [[nodiscard]] QString note() const {
     const auto* const shown = std::get_if<mov::app::Ready>(&details.state());
-    const auto subject = shown != nullptr ? mov::app::comparison_subject(
-                                                shown->arrival, *shown->shown)
-                                          : std::nullopt;
+    if (shown == nullptr or not comparison.pairing()) {
+      return {};
+    }
+    const auto subject =
+        mov::app::comparison_subject(shown->arrival, *shown->shown);
+    if (not subject) {
+      return {};
+    }
     const auto* const at =
-        subject and comparison.pairing()
-            ? std::get_if<view::ProjectStationRef>(&subject->station)
-            : nullptr;
+        std::get_if<view::ProjectStationRef>(&subject->station);
     return at != nullptr
                ? mov::app::reason_without_gauge(
                      comparison.gauge(), *at, subject->quantity, pairs.inputs(),

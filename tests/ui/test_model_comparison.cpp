@@ -440,7 +440,7 @@ TEST_CASE("The statistics beside the expanded chart are of the time chosen",
   CardRig rig{mov::test::app::answer_every_hour};
   rig.projects.remove(0);
   Screen screen{rig};
-  rig.select(mov::test::app::pensacola());
+  rig.select_gauge();
   REQUIRE(rig.settle());
   screen.frame();
   CHECK_FALSE(screen.shows("comparisonBlock"));
