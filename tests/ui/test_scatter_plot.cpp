@@ -238,13 +238,19 @@ TEST_CASE("A mark's card leads to the plot, and the plot back",
 
   const QQuickItem& back = *item_in(frame, "backButton");
   CHECK(text_of(back) == QStringLiteral("Back to Mark 2 of ivan_marks.csv"));
-  // Until the header is laid out it lies where Close is.
-  const QQuickItem& expand = *item_in(frame, "expandButton");
+  // Until the header is laid out it lies where Close is: they are to stand in
+  // their order, none over another.
+  const std::array<const QQuickItem*, 3> buttons{
+      &back, item_in(frame, "expandButton"),
+      item_in(frame, "detailsCloseButton")};
+  const auto apart = [](const QQuickItem* left, const QQuickItem* right) {
+    return left->isVisible() and right->isVisible() and left->width() > 0.0 and
+           left->mapToScene({left->width(), 0.0}).x() <=
+               right->mapToScene({0.0, 0.0}).x();
+  };
   REQUIRE(drive_until(
       [&] {
-        return back.isVisible() and back.width() > 0.0 and
-               back.mapToScene({back.width(), 0.0}).x() <=
-                   expand.mapToScene({0.0, 0.0}).x();
+        return apart(buttons[0], buttons[1]) and apart(buttons[1], buttons[2]);
       },
       5s));
   harness.click(back);
