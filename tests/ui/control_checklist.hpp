@@ -105,6 +105,20 @@ inline QQuickItem* item_in(const QQuickItem& item, const char* name) {
   return found;
 }
 
+/// item_in, for an item that may not be made yet: a ListView makes its rows
+/// when it is next laid out, not when its model gets them. It waits only for
+/// one that is not there, so it can be asked for inside a drive_until once it
+/// is.
+inline QQuickItem* made_item_in(const QQuickItem& item, const char* name) {
+  using namespace std::chrono_literals;
+  const auto is_made = [&] {
+    return find_visual_child(item, QString::fromLatin1(name)) != nullptr;
+  };
+  INFO("item " << name);
+  REQUIRE((is_made() or drive_until(is_made, 5s)));
+  return item_in(item, name);
+}
+
 /// Checklist item 3: `element` (QML of the design module, such as
 /// `ModalHost {}`) does not load without its required `property`, which
 /// names it to screen readers.
@@ -483,6 +497,27 @@ inline bool is_open(const QObject& popup) {
   using namespace std::chrono_literals;
   return drive_until(
       [&popup] { return not popup.property("visible").toBool(); }, 5s);
+}
+
+/// A click on `item` where the window shows it. A Row or a layout places its
+/// items when the next frame is made, not when one of them is shown, hidden or
+/// renamed: until then another button can be where `item` will be.
+inline void click_as_shown(QuickHarness& harness, const QQuickItem& item) {
+  using namespace std::chrono_literals;
+  QQuickWindow& window = harness.window();
+  int frames = 0;
+  const auto counting = QObject::connect(&window, &QQuickWindow::afterAnimating,
+                                         &window, [&frames] { ++frames; });
+  // afterAnimating comes before the layout, so the second one is after it.
+  const bool shown = drive_until(
+      [&] {
+        window.update();
+        return frames > 1;
+      },
+      5s);
+  QObject::disconnect(counting);
+  REQUIRE(shown);
+  harness.click(item);
 }
 
 /// Opens `popup` (its open()) and waits until it is open.

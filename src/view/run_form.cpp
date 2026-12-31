@@ -448,19 +448,6 @@ RunForm with_answers_of(const RunForm& form, const RunAnswers& given) {
   return without_mended(std::move(next), form);
 }
 
-RunForm seeded(RunForm form, const RunSeed& seed) {
-  if (not core::ascii::trim(seed.answers.crs.value).empty()) {
-    // Over what the file seemed to say: where it was listed, somebody said it.
-    form.run.crs.by = AnsweredBy::preset;
-  }
-  form.run = with_given(std::move(form.run), seed.answers, AnsweredBy::file);
-  if (auto* const ascii = std::get_if<AsciiRun>(&form.file);
-      ascii != nullptr and seed.station_file) {
-    ascii->station_file = seed.station_file;
-  }
-  return form;
-}
-
 RunForm answered_before(RunForm found, const RunForm& before) {
   found.run = before.run;
   found.axes = before.axes;

@@ -31,7 +31,7 @@ static_assert(core::indexed_by_enumerator(line_styles));
                                   : std::nullopt;
 }
 
-/// The style of a session's file, of either version.
+/// The style as a session's file has it.
 [[nodiscard]] constexpr LineStyle line_style_of(io::LineStyle style) noexcept {
   switch (style) {
     case io::LineStyle::long_dashes:

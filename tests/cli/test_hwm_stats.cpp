@@ -68,8 +68,17 @@ TEST_CASE("hwm-stats: through the origin, and what has no value",
   CHECK(contains(origin.out,
                  "Regression Line Intercept: 0 (through the origin)\n"));
   // One wet mark: no R2 and no standard deviation.
-  CHECK(contains(origin.out, "Correlation (R2):          n/a\n"));
+  CHECK(contains(origin.out, "R2, about zero:            n/a\n"));
   CHECK(contains(origin.out, "Standard Deviation:        n/a\n"));
+}
+
+TEST_CASE("hwm-stats: R2 is about zero only through the origin",
+          "[cli][hwm-stats]") {
+  const CliResult free = run(
+      {"hwm-stats", hwm("hwm_basic.csv"), "--units", "m", "--with-intercept"});
+  CHECK(free.code == 0);
+  CHECK(contains(free.out, "Correlation (R2):  "));
+  CHECK_FALSE(contains(free.out, "about zero"));
 }
 
 TEST_CASE("hwm-stats: the JSON report agrees with golden.py",

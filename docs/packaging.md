@@ -229,7 +229,7 @@ that hangs in a graphics driver does not reach its own 30 s:
 
 In each package it checks that `.movs` is
 registered and MetOceanViewer 4's `.mvs` is not. On Windows it first writes the
-`.mvs` entry that earlier test builds left, which the installer must delete.
+`.mvs` entries that earlier test builds left, which the installer must delete.
 
 Then it runs the packaged `metocean-data` offline, through the AppImage's
 two entry points (first argument, and a link named `metocean-data`), from
@@ -622,8 +622,10 @@ documentation; not yet run.*
   program, and when run silently they stop.
   It requires Windows 10 build 19045 (22H2) and offers to start the
   application. A session file is passed to the application as an
-  argument. The installer deletes the `.mvs` entry that test builds of v5 before Phase 6
-  made.
+  argument. The installer deletes the `.mvs` entries that test builds of v5 made: an
+  upgrade over one would keep offering the application for files that it does not
+  open. MetOceanViewer 4 registered nothing for `.mvs`. The entries can go once nobody
+  has such a build.
 - **MetOceanViewer 4** in Program Files stays as it is: it has another
   installer, and removing it needs an administrator. The user removes it in
   Settings, Apps, if they want it gone.

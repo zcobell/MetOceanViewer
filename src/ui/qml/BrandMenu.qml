@@ -34,9 +34,6 @@ Menu {
         command: menu.actions.addData
     }
     CommandRow {
-        command: menu.actions.importLegacySession
-    }
-    CommandRow {
         command: menu.actions.compareStations
     }
     CommandRow {

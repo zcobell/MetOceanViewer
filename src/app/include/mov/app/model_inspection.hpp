@@ -19,24 +19,17 @@
 /// the netCDF queue, the others on the pool.
 namespace mov::app {
 
-/// What is known of an output before it is looked into.
-struct KnownOfRun {
-  /// What the form starts with (view::RunSharing::proposed).
-  view::RunAnswers proposed = view::first_answers();
-  std::optional<view::RunSeed> seed{};
-};
-
-/// The form of the output at `path`, an ASCII one. Its first lines are read,
-/// and its station file when the seed names one.
+/// The form of the output at `path`, an ASCII one, whose first lines are read.
+/// It starts with `proposed` (view::RunSharing::proposed).
 [[nodiscard]] std::expected<view::RunForm, io::Error> inspect_ascii_run(
-    const std::filesystem::path& path, const KnownOfRun& known,
+    const std::filesystem::path& path, const view::RunAnswers& proposed,
     const io::ReadContext& ctx);
 
 /// The same of a netCDF file, and where its stations are. Longitude and
 /// latitude are tried first, and are the file's own answer when they fit. The
 /// coordinate system that is proposed comes after them.
 [[nodiscard]] std::expected<view::RunForm, io::Error> inspect_netcdf_run(
-    const std::filesystem::path& path, const KnownOfRun& known,
+    const std::filesystem::path& path, const view::RunAnswers& proposed,
     const io::ReadContext& ctx);
 
 /// Where the stations of the output at `path` are, if `question` is right.

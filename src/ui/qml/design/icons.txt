@@ -19,7 +19,6 @@ history
 save
 save_as
 upload_file
-file_open
 ios_share
 system_update
 logout

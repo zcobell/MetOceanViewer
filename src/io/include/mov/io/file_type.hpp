@@ -44,8 +44,9 @@ enum class FileType : std::uint8_t {
   /// A session of v5 (`.movs`, docs/phase6-design.md section 6.3), of whatever
   /// version.
   session,
-  /// A session of v4 (`.mvs`, docs/legacy-formats.md section 10;
-  /// `read_legacy_session`).
+  /// A session of v4 (`.mvs`), which nothing reads: it is told apart so that
+  /// the
+  /// user hears why.
   legacy_session,
   /// A text or binary file none of the text readers recognizes, an empty file
   /// included.

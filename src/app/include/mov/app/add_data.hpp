@@ -67,14 +67,6 @@ enum class LookState : std::uint8_t {
   not_responding,
 };
 
-/// A file to add, and what is known of it from where it was listed.
-struct NewFile {
-  QString path;
-  /// Of an output of ADCIRC. Such a file neither takes answers from the others
-  /// of the list nor gives any.
-  std::optional<view::RunSeed> seed = std::nullopt;
-};
-
 /// What AddData works with; each must outlive it.
 struct AddDataServices {
   NetcdfQueue& queue;
@@ -115,7 +107,6 @@ struct AddFile {
   /// order their reads end in. A folder's goes unused: ids are never
   /// given twice, so a gap is harmless.
   view::LayerId layer;
-  std::optional<view::RunSeed> seed = std::nullopt;
   /// What is asked of the user (AddStatus::needs_options), with the answers;
   /// kept while the file is read, which can lead back to it. None for a kind
   /// that nothing is asked of.
@@ -348,7 +339,6 @@ class AddData : public ToastSource {
   [[nodiscard]] Q_INVOKABLE static bool accepts(const QList<QUrl>& urls);
   /// Adds every local file of `urls`; other URLs are ignored.
   Q_INVOKABLE void addFiles(const QList<QUrl>& urls);
-  void add_files(const std::vector<NewFile>& files);
   /// Reads the file of row `row` with the options its form has, if they are
   /// complete.
   Q_INVOKABLE void add(int row);

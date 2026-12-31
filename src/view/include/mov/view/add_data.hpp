@@ -121,13 +121,13 @@ inline constexpr std::array file_kind_table{
                  .label = "MetOceanViewer session",
                  .reason = {},
                  .patterns = "*.movs"},
-    FileKindInfo{.type = io::FileType::legacy_session,
-                 .route = AddRoute::later,
-                 .label = "MetOceanViewer 4 session",
-                 .reason =
-                     "This version can't import sessions of MetOceanViewer 4 "
-                     "yet.",
-                 .patterns = {}},
+    FileKindInfo{
+        .type = io::FileType::legacy_session,
+        .route = AddRoute::unreadable,
+        .label = "MetOceanViewer 4 session",
+        .reason = "Sessions of MetOceanViewer 4 can't be opened, but you can "
+                  "add their data files themselves.",
+        .patterns = {}},
     FileKindInfo{.type = io::FileType::unrecognized_text,
                  .route = AddRoute::unreadable,
                  .label = "Unrecognized file",

@@ -1856,7 +1856,8 @@ Text detection tries ADCIRC ASCII first because the two-column rows of fort.62/7
 like IMEDS station lines; IMEDS by a first line that is a `%` comment naming IMEDS, else
 by structure; netCDF-4 behind an HDF5 user block (the signature at 512 · 2^k) is netCDF. A
 v5 session (`.movs`) is known by its first line, in a gzip file or as text, whatever its
-version; a v4 session (`.mvs`) by a dimension and a variable, as it has no attribute.
+version; a v4 session (`.mvs`) by a dimension and a variable, as it has no attribute. Nothing reads
+one: it is told apart so that the user hears why.
 `detect_file` returns an `Error`, not a "none" kind, for a file with netCDF magic bytes
 that netCDF-C cannot open (truncated, plain HDF5) and for an attribute over
 `max_att_bytes`. `file_type_of` is total over both `FileDetection` and
@@ -1944,32 +1945,6 @@ a snapshot copies no samples. The instants that a range was go with it as a
   `identify`), their writers `json_blocks.hpp`.
 
 ---
-
-### 5.12 v4 sessions — `legacy_session.hpp`, `legacy_path.hpp` (Phase 6 P6)
-
-The contract is in the headers, the format in `docs/legacy-formats.md` §10. Decisions behind them:
-
-- **A default is never passed off as the file's value.** No variable, or an empty text: the version did
-  not know the setting or had nothing to say, so the optional is empty. There and unusable: empty too,
-  and an entry in the row's `unusable`. Whoever needs v4's default writes the `value_or`. A calibration
-  with one half unusable is none. A row without a file is a `RowFault`, and the other rows stand.
-- **Damage costs the variable it is in.** An optional variable that is not v4's or cannot be read gives
-  one warning and an entry in every row; the session still reads. A cancellation and `too_large` end the
-  reading, and so does an error in the dimension or the file names.
-- **Paths are text until the end.** Whether a path may be opened is decided on the stored text by our own
-  rules, for both systems, not by `std::filesystem`, which knows only the system it runs on (and
-  libstdc++'s `generic_string` drops one of two leading slashes). A path on another server than the
-  session's is `NetworkFile`, a different alternative from `OpenableFile`, so an importer cannot open one
-  without having written the case. Server and share are the root of the session's folder however it is
-  spelt (`\\server\share`, `\\?\UNC\server\share`), so no `..` leaves them; a folder whose root is not
-  known has no relative files.
-- **One string per read** (`ReadLimits::string_slab_elements = 1`): netCDF-C copies a string before its
-  length can be asked, and rows of a small file can all refer to one long string. Numbers are read whole.
-  10,000 rows, the most that are read, take 1.3 s in a debug build.
-- **Chunks of more than 10,000 elements are refused** before a read (`too_large`): a chunk is read and
-  decompressed whole. A file of 249 KB with 100 rows and its time shifts in one chunk of 128 MiB took
-  75 s and 152 MiB when it was read number by number; it is refused in 7 ms, at 18 MiB.
-- **The time shift is rounded** to milliseconds; v4 cut, which made 4.1 h one millisecond short.
 
 ---
 
@@ -2168,8 +2143,8 @@ right operand's, the `shift_time` overflow limit off by one.
 | B11 | dflow, cf_time | N18 | imeds writer |
 | B12 | nc `find_*`, dflow | N19 | spans + hardening; `StationTable` |
 | B13, B14 | series_ops `extent` | N20 | hwm_file |
-| B15 | nc `put_*`; station_nc | B19 | atomic writes; nothing writes `.mvs`, and legacy_session reads what a failed save left |
-| B16, B26, N15, N21, N22 | retired with CRMS (D7) | B20, B21, B22 | legacy_session, legacy_path (B21: the handle test and ASan) |
+| B15 | nc `put_*`; station_nc | B19 | atomic writes; nothing writes `.mvs` |
+| B16, B26, N15, N21, N22 | retired with CRMS (D7) | B20, B21, B22 | retired with v4's sessions |
 | | | B17, B18, B23–B25 | later phases |
 
 ### 7.5 Fuzzing (D21)
@@ -2198,8 +2173,6 @@ is no nightly run.
 | `fuzz_parse_adcirc_ascii` (3-byte prefix: kind, station count, selection mask) | column lengths == axis length; times strictly increasing; a subset parse is a view of the full parse, or holds the same records plus at most one more when the whole dropped a cut-off record (a damaged line of an unselected station ends the whole's last record, not the subset's); only a reordered axis is skipped |
 | `fuzz_parse_adcirc_station_file` | `size() == count`; valid locations |
 | `fuzz_parse_hwm_csv` (1-byte unit prefix) | valid locations; finite `Wet` within bounds |
-| `fuzz_legacy_path` | a result on a server other than the session's is never `OpenableFile`, whatever the text and however the folder is spelt; no `..` left under a root; the file name is one plain name |
-| `fuzz_legacy_session` | the bytes choose, per variable of v4's writer, presence, type, shape, how much is written, texts and numbers: a file of v4's structure reads, and has no `skipped_variable`; every value keeps the header's promises; no allocation above 256 MB |
 | **`fuzz_station_netcdf_structure`** | the first byte picks a template (free schema, v5 orthogonal or incomplete (one time in three a daily file, SN §16; one daily template in two with `sublocation` rows, hostile one time in five: a
 leading blank, 129 bytes, invalid UTF-8, an embedded NUL), foreign orthogonal / incomplete / contiguous / indexed / single, legacy, ADCIRC, D-Flow); the rest spoil it (a missing variable, another type, a vocabulary attribute, a huge dimension on a chunked variable, a classic file, a decoy time-units variable, a data variable labeled `time`). The schema is written with netCDF-C, then `detect_file`, `inspect_station_netcdf`, `read_station_netcdf` and `read_daily_station_netcdf` (boundary and whole padding), and the ADCIRC and D-Flow inspect and read run with small `ReadLimits` (16384 elements, 4 KiB attributes, 4 MiB results). Law: no crash, UB or hang; no allocation over 256 MB (`__asan_default_options` sets `max_allocation_size_mb`); the tables are consistent (columns as long as times, times increasing, inspect equals read in origin, stations and schema, the file holds at least what a read returns; a daily read succeeds only where `read_station_netcdf` says `unsupported_cadence` with subject `local_calendar_day`, and agrees with the catalog; not
 every such file reads, since the daily read also checks the samples); `detect_file` agrees with the origin the reader reports and never names a station kind the reader refuses; **a template no byte spoiled is a valid file** that must read back as the ids, times and values written, and that netCDF-C must take whole (a template it refuses in part fails as the fuzzer's own bug). `MOV_FUZZ_TRACE=1` prints whether an input is exact; `MOV_FUZZ_SCRATCH` moves the file to a faster directory (on NFS an execution took about 60 ms instead of 15). Runs (about 16 executions per second): 180 s clean (2981 runs); 300 s found the legacy template's per-station units and datum, now counted as spoiled; 300 s clean (4984 runs, peak RSS 264 MB); 600 s clean (9119 runs, peak RSS 279 MB); a later run found the legacy template in a classic file, whose int64 times netCDF-C refused, so the file had no `time_station_0001` and `detect_file` rightly called it `unsupported_netcdf`: the template now writes int seconds there (seed `legacy_classic_clean`); then 300 s clean (4912 runs, peak RSS 267 MB) and 600 s more on that corpus clean (10053 runs, peak RSS 335 MB). P5b (daily templates, 2026-10-16): a 300 s run clean (4375 runs, peak RSS 263 MB); with the sublocation rows a run found netCDF-C 4.9.2 leaking the 8 bytes of a refused `_FillValue` of another type than its variable (`nc4_put_att`, the fuzzer's own writer): the writer now refuses those itself (seed `v5_fill_value_other_type`); then 331 s clean (4521 runs, 13 per second, peak RSS 221 MB), and 331 s clean again after the review round on v5 137db451 (4607 runs, 13 per second, 659 new units, peak RSS 285 MB). |
@@ -2251,7 +2224,6 @@ trigger is "iff any sample of the column is Dry" (§8.2); `VerticalDatum` includ
   may need it; Phase 3 shifts no provider series client-side).
 - Rotating grid-relative vector components by the meridian convergence (D28).
 - A column-wise vector derivation in core (§5.5).
-- The `.mvs` importer (Phase 6). Its reader is built: §5.12.
 - Fuzzing netCDF from memory bytes (v5.x; the structure fuzzer covers schemas).
 
 Resolved by the Phase 3 design (`docs/providers-design.md`; the core parts built in WP

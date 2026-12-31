@@ -28,7 +28,7 @@ constexpr int decimals = 2;
 
 /// What R² is called. In a fit through zero it is about zero, not about the
 /// mean of the heights, and so is another quantity.
-constexpr QStringView r_squared_through_zero = u"R²";
+constexpr QStringView r_squared_through_zero = u"R², about zero";
 constexpr QStringView r_squared_with_intercept = u"R²";
 
 [[nodiscard]] QString count(const QLocale& locale, std::size_t n) {

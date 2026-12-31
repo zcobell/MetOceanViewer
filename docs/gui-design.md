@@ -110,7 +110,7 @@ real-hardware runs (GH1, GH2) measure that, and G16 records their numbers.
 | Several stations compared at once (D59) | 5, after GM |
 | Options pane of Add data, ADCIRC, D-Flow FM, generic netCDF, HWM files | 6 |
 | Pairing (D51, D71), datum shift by hand (D52), skill statistics (D53), HWM layer and classes (D54), project colors overridden (D56) | 6 |
-| Sessions: `.movs` (D57), snapshot and restore (D78), the legacy `.mvs` importer | 6 |
+| Sessions: `.movs` (D57), snapshot and restore (D78) | 6 |
 | Screen-reader passes on each OS | 6 |
 | Tide predictions from a harmonics file (HE §9.2); they join the prediction type of §5.2 | with H9 |
 | Non-file drags (D66) | after parity |
@@ -1349,8 +1349,9 @@ task: immediate for a task still queued, at the next stop poll for the running o
 |---|---|
 | `station_netcdf`, `foreign_cf_netcdf`, `legacy_station_netcdf`, `imeds` | Read: netCDF on the queue, IMEDS on the pool. Added as a project layer with a name, station count, time span, the next palette slot, a visible switch and a menu (§6.6); its stations on the map, in search and in Details. |
 | `adcirc_netcdf`, `adcirc_ascii`, `hwm_csv` | Since Phase 6 read, with the options that the pane asks for. In Phase 4 listed as the next row's. |
-| `dflow_netcdf`; `session`, `legacy_session` (since Phase 6) | Listed as "arrives in a later version" with the reason. |
+| `dflow_netcdf`; `session` (since Phase 6) | Listed as "arrives in a later version" with the reason. |
 | `unrecognized_text`, `unsupported_netcdf`, `other_format_netcdf`, a read error | Listed as "can't be read", with `describe`'s reason. |
+| `legacy_session` (since Phase 6) | Listed as "can't be read", with what to do instead: its data files can be added themselves. |
 
 D55 applies: when every file loads with nothing to ask and no warning, the files are added
 silently and a success toast says so. Otherwise the dialog opens, showing the file list with
@@ -1364,9 +1365,10 @@ left, 52 px a row, and the pane of the selected file at the right.
   `RunFields.qml`), or how the file went, or, while it is under way, a bar. It scrolls where the window
   is low; the footer stays.
 - **Add** takes the file in the pane, **Add all** every one whose options are complete, but for those
-  with something in them that the user should see first (`docs/phase6-design.md` §2.7); it shows
-  only where another file waits. After Add the pane goes on to the next file that asks, and the focus
-  stays on Add, or goes to Done when nothing is left. Nothing in the dialog moves by itself.
+  with something in them that the user should see first (`docs/phase6-design.md` §2.7). Both buttons are
+  always there, and off while there is nothing for them, so that none comes to be where another was
+  pressed; a double click on Add adds one file. After Add the pane goes on to the next file that asks, and
+  the focus stays on Add, or goes to Done when nothing is left. Nothing in the dialog moves by itself.
 - The date of a run's start is a `CalendarField` (§6.4). `RunOptions` reads the day in it and writes the
   one chosen as "Sep 5, 2004", all in UTC. No day is off: a run may start before 1970 or after today.
 - What is wrong with an answer stands under its field with a mark, not only in color; the field has it
@@ -3000,7 +3002,8 @@ As built (G4b; the composite group):
   caption as the row's description. Focus and arrow keys work as in a `ChoiceBar` (`ChoiceOrder` has
   the one rule of which button is next). The base is not `ChoiceBar`'s, because a `T.TabBar` centers
   members of unequal height on one line. The list shows `currentIndex` and never sets it; its owner
-  takes `activated`. A disabled current row leaves the list without a tab stop, so the owner makes
+  takes `activated`. With `currentIndex` -1 nothing is chosen yet: Tab reaches the first enabled row,
+  which stays unchecked until the user chooses. A disabled current row leaves the list without a tab stop, so the owner makes
   another row current (`ExportDialog.chosenRow`).
 - **API.**
 
@@ -3232,7 +3235,7 @@ The approved mockup, described:
 
 - **Top row:**
   - **Brand card:** the app name, plus a menu button with New, Open, Open recent, Save,
-    Save as, Add data, Import MetOceanViewer 4 session, Export, Settings, Check for updates, About and
+    Save as, Add data, Export, Settings, Check for updates, About and
     Quit. The session items are disabled until Phase 6, and Export while there is
     no chart to export and no export to cancel. Quit asks first while an export is
     being saved (decision 129). D78 removes the unsaved-changes dot.
@@ -3305,8 +3308,8 @@ tests `tests/ui/test_shell.cpp`, `test_shell_commands.cpp`, `test_toast_area.cpp
   `Shortcut`s belong to the window and are inert while a modal popup holds the focus. The menu bar
   is not under the scrim, so all its items but Quit are disabled while a dialog is open
   (`OpenDialogs.anyOpen`). `BrandMenu` and `MacMenuBar` hold the same commands; the tests load
-  `MacMenuBar` on every OS and check. Disabled until their phase: the session commands and Import
-  legacy session (Phase 6). Export is enabled with a chart to export, or an export to cancel
+  `MacMenuBar` on every OS and check. Disabled until their phase: the session commands (Phase 6).
+  Export is enabled with a chart to export, or an export to cancel
   (`Shell.exportOffered`), and not while its save dialog is open (`ShellActions.canOpenExport`).
   Refresh is enabled while the card's button is on; its keys are the first of `QKeySequence::Refresh`. A key
   held down triggers its command once.

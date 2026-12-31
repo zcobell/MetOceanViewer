@@ -320,10 +320,10 @@ TEST_CASE("a session is told from a file that can't be read",
   CHECK(files[0].status == AddStatus::not_alone);
   CHECK_FALSE(files[0].message.isEmpty());
   CHECK(files[1].kind == io::FileType::legacy_session);
-  CHECK(files[1].status == AddStatus::later);
+  CHECK(files[1].status == AddStatus::unreadable);
   CHECK(files[1].message ==
-        QStringLiteral(
-            "This version can't import sessions of MetOceanViewer 4 yet."));
+        QStringLiteral("Sessions of MetOceanViewer 4 can't be opened, but you "
+                       "can add their data files themselves."));
   CHECK(rig.projects.count() == 0);
 }
 
