@@ -63,7 +63,7 @@ class ComparisonCard : public QObject {
   /// There is something to say of runs and gauges here.
   Q_PROPERTY(bool shown READ shown NOTIFY changed FINAL)
   /// It is a table, in the tiles' place; else only `reason`.
-  Q_PROPERTY(bool hasTable READ hasTable NOTIFY changed FINAL)
+  Q_PROPERTY(bool hasRuns READ hasRuns NOTIFY changed FINAL)
   Q_PROPERTY(mov::app::RunRowListModel* runs READ runs CONSTANT FINAL)
   /// The places of the runs' lines among the chart's series: their chips are
   /// the table's.
@@ -132,7 +132,7 @@ class ComparisonCard : public QObject {
   [[nodiscard]] bool shown() const noexcept {
     return said_.table or not said_.reason.isEmpty();
   }
-  [[nodiscard]] bool hasTable() const noexcept { return said_.table; }
+  [[nodiscard]] bool hasRuns() const noexcept { return said_.table; }
   [[nodiscard]] RunRowListModel* runs() noexcept { return &runs_; }
   [[nodiscard]] QList<int> lines() const { return said_.lines; }
   [[nodiscard]] QString pairText() const { return said_.pair; }
@@ -223,7 +223,7 @@ class ComparisonCard : public QObject {
   void show();
   /// Asks the pool for the statistics of `subject`, unless they are here or on
   /// their way.
-  void ask(const Key& of, StatisticsSubject subject);
+  void ask(const Key& of, const StatisticsSubject& subject);
   /// The window has been still, or the content is another one.
   void take_window();
   void take(const WayOut& way);
@@ -246,7 +246,9 @@ class ComparisonCard : public QObject {
   [[nodiscard]] std::vector<PairPicker::Run> runs_to_pair(
       const std::optional<ComparisonSubject>& shown) const;
 
-  // Of the table.
+  // Of the table, which is there; so are the numbers where they are asked for.
+  [[nodiscard]] const Table& table() const;
+  [[nodiscard]] const Shown& numbers() const;
   [[nodiscard]] Said said_now() const;
   /// The row of `run`, and what its button does.
   [[nodiscard]] std::pair<RunRow, WayOut> row_of(std::size_t run) const;

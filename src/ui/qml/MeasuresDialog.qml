@@ -32,7 +32,7 @@ DialogFrame {
         target: dialog.card
 
         function onChanged() {
-            if (!dialog.card.hasTable)
+            if (!dialog.card.hasRuns)
                 dialog.close();
         }
     }

@@ -224,7 +224,7 @@ struct Skill {
 inline constexpr std::chrono::milliseconds peak_reach = std::chrono::hours{6};
 
 /// Whether a peak of `quantity` is its lowest value: that of the air pressure.
-[[nodiscard]] bool peak_is_lowest(const QuantityId& quantity) noexcept;
+[[nodiscard]] bool peak_is_lowest(const QuantityId& quantity);
 
 /// A stretch without values that may hide a peak, by the values at its ends;
 /// nullopt where the time compared begins or ends first. It is longer than

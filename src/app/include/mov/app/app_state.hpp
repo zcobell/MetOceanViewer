@@ -291,6 +291,14 @@ class AppState : public QObject {
             .query = query_,
             .saved = saved_answers_};
   }
+  [[nodiscard]] ComparisonCard::Sources card_sources() noexcept {
+    return {.details = details_,
+            .comparison = model_comparison_,
+            .pairs = run_pairs_,
+            .query = query_,
+            .display = display_setting_,
+            .stations = stations()};
+  }
 
   /// The connections between the parts, once all stand.
   void connect_parts(const AppStateServices& services);

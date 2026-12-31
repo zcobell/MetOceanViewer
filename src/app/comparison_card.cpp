@@ -9,6 +9,7 @@
 #include <QString>
 #include <QStringList>
 #include <algorithm>
+#include <cassert>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -78,16 +79,15 @@ constexpr int measure_decimals = 3;
 [[nodiscard]] std::optional<QString> label_of_highest(view::TileKind kind,
                                                       view::SeriesRole role,
                                                       bool lowest) {
-  const QString predicted = QStringLiteral("Predicted");
-  const auto wanted = lowest ? view::TileKind::lowest : view::TileKind::highest;
-  if (kind == view::TileKind::peak_predicted) {
-    return predicted;
+  const bool is_highest =
+      kind == view::TileKind::peak_observed or
+      kind == (lowest ? view::TileKind::lowest : view::TileKind::highest);
+  if (kind == view::TileKind::peak_predicted or
+      (is_highest and role == view::SeriesRole::predicted)) {
+    return QStringLiteral("Predicted");
   }
-  if (kind != wanted and kind != view::TileKind::peak_observed) {
+  if (not is_highest) {
     return std::nullopt;
-  }
-  if (role == view::SeriesRole::predicted) {
-    return predicted;
   }
   return lowest ? QStringLiteral("Lowest observed")
                 : QStringLiteral("Highest observed");
@@ -214,9 +214,10 @@ std::optional<ComparisonCard::Table> ComparisonCard::table_of(
               .quantity = shown.quantity,
               .runs = {}};
   const std::vector<Beside>& beside = comparison_->beside();
-  if (const auto* const run = run_of(shown, comparison_->pairing())) {
+  const auto& pairing = comparison_->pairing();
+  if (const auto* const run = run_of(shown, pairing)) {
     const auto* const paired =
-        std::get_if<view::Paired>(&*comparison_->pairing());
+        pairing ? std::get_if<view::Paired>(&*pairing) : nullptr;
     const GaugeStatus& status = comparison_->gauge();
     const bool stands = std::holds_alternative<GaugeShown>(status) or
                         std::holds_alternative<GaugeAwaited>(status) or
@@ -334,8 +335,8 @@ void ComparisonCard::work_out() {
   if (shown_ and shown_->of != key) {
     shown_.reset();
   }
-  if (auto subject = subject_now(); key and subject) {
-    ask(*key, *std::move(subject));
+  if (const auto subject = subject_now(); key and subject) {
+    ask(*key, *subject);
   } else {
     ++asked_;
     under_way_.reset();
@@ -387,7 +388,7 @@ std::optional<StatisticsSubject> ComparisonCard::subject_now() const {
   return subject;
 }
 
-void ComparisonCard::ask(const Key& of, StatisticsSubject subject) {
+void ComparisonCard::ask(const Key& of, const StatisticsSubject& subject) {
   if (under_way_ == subject) {
     return;
   }
@@ -435,6 +436,16 @@ void ComparisonCard::setSameTimes(bool same) {
   Q_EMIT changed();
 }
 
+const ComparisonCard::Table& ComparisonCard::table() const {
+  assert(table_.has_value());
+  return *table_;
+}
+
+const ComparisonCard::Shown& ComparisonCard::numbers() const {
+  assert(shown_.has_value());
+  return *shown_;
+}
+
 std::span<const view::Comparison> ComparisonCard::comparisons() const {
   if (not table_ or not shown_ or not shown_->result) {
     return {};
@@ -443,7 +454,7 @@ std::span<const view::Comparison> ComparisonCard::comparisons() const {
 }
 
 const view::ShownSeries* ComparisonCard::observed_by(std::size_t run) const {
-  const StatisticsSubject& subject = shown_->subject;
+  const StatisticsSubject& subject = numbers().subject;
   return view::observed_series(*subject.gauge, subject.runs[run].against);
 }
 
@@ -464,7 +475,7 @@ int ComparisonCard::line_of(const Run& run) const {
   const auto line =
       std::ranges::find_if(series, [&](const ChartSeries& candidate) {
         return candidate.owner == view::StationRef{run.station} and
-               candidate.series->series().meta().quantity() == table_->quantity;
+               candidate.series->series().meta().quantity() == table().quantity;
       });
   return line != series.end() ? static_cast<int>(line - series.begin()) : -1;
 }
@@ -490,8 +501,8 @@ void ComparisonCard::put_measures(RunRow& row, std::size_t run,
 
 Reason ComparisonCard::reason_of_row(std::size_t run,
                                      const view::NotCompared& why) const {
-  const Run& of = table_->runs[run];
-  const StatisticsSubject& subject = shown_->subject;
+  const Run& of = table().runs[run];
+  const StatisticsSubject& subject = numbers().subject;
   const auto datum_of = [](const view::ShownSeries* series) {
     return series != nullptr ? series->series().meta().datum() : std::nullopt;
   };
@@ -499,21 +510,21 @@ Reason ComparisonCard::reason_of_row(std::size_t run,
   return reason_of(
       why,
       {.run = of.station,
-       .gauge = table_->gauge,
+       .gauge = table().gauge,
        .against = of.against,
-       .gauge_is_shown = station_of(ready()->arrival) == table_->gauge,
+       .gauge_is_shown = station_of(ready()->arrival) == table().gauge,
        .within = subject.within},
       {.run = layer_name(of.station.layer),
-       .gauge = facts_of(stations_, table_->gauge).name,
+       .gauge = facts_of(stations_, table().gauge).name,
        .run_datum = modeled != nullptr ? datum_of(view::modeled_series(
-                                             *modeled, table_->quantity))
+                                             *modeled, table().quantity))
                                        : std::nullopt,
        .gauge_datum = datum_of(observed_by(run))},
       pairs_->inputs(), times());
 }
 
 std::pair<RunRow, WayOut> ComparisonCard::row_of(std::size_t run) const {
-  const Run& of = table_->runs[run];
+  const Run& of = table().runs[run];
   const ProjectLayer* const layer = stations_.projects.find(of.station.layer);
   const std::optional<RunLook> look =
       layer != nullptr ? look_of(*layer) : std::nullopt;
@@ -531,7 +542,7 @@ std::pair<RunRow, WayOut> ComparisonCard::row_of(std::size_t run) const {
     row.waiting = true;
     return {std::move(row), WayOut{}};
   }
-  if (not shown_->result) {
+  if (not numbers().result) {
     row.reason = QStringLiteral("There was too little memory for the numbers.");
     return {std::move(row), WayOut{}};
   }
@@ -598,7 +609,7 @@ std::vector<MeasureRow> ComparisonCard::measure_rows() const {
       rows.push_back(std::move(row));
     }
   });
-  const bool lowest = core::peak_is_lowest(table_->quantity);
+  const bool lowest = core::peak_is_lowest(table().quantity);
   rows.push_back(measure_row(
       QStringLiteral("Peak height"),
       lowest ? QStringLiteral("Lowest model − lowest observed")
@@ -627,11 +638,12 @@ std::vector<StatText> ComparisonCard::highest_texts() const {
   if (comparisons().empty()) {
     return {};
   }
-  const std::vector<view::ShownSeries>& series = shown_->subject.gauge->series;
-  const bool lowest = core::peak_is_lowest(table_->quantity);
+  const std::vector<view::ShownSeries>& series =
+      numbers().subject.gauge->series;
+  const bool lowest = core::peak_is_lowest(table().quantity);
   const comparison_words::Times in = times();
   return core::filter_map(
-      shown_->result->gauge_tiles,
+      numbers().result->gauge_tiles,
       [&](const view::StatTile& tile) -> std::optional<StatText> {
         return label_of_highest(tile.kind, series[tile.series].role(), lowest)
             .transform([&](const QString& label) {
@@ -650,7 +662,7 @@ QString ComparisonCard::note_text() const {
       std::views::iota(std::size_t{0}, all.size()),
       [&](std::size_t i) -> std::optional<comparison_words::PeakOf> {
         return all[i] ? std::optional{comparison_words::PeakOf{
-                            .run = layer_name(table_->runs[i].station.layer),
+                            .run = layer_name(table().runs[i].station.layer),
                             .peak = all[i]->peak,
                             .unit = all[i]->skill.unit}}
                       : std::nullopt;
@@ -663,7 +675,7 @@ QString ComparisonCard::note_text() const {
   return comparison_words::note(
       QLocale{}, peaks,
       observed_by(static_cast<std::size_t>(measured - all.begin()))->notation(),
-      core::peak_is_lowest(table_->quantity), times());
+      core::peak_is_lowest(table().quantity), times());
 }
 
 QString ComparisonCard::window_text(const core::TimeRange& window) const {
@@ -675,7 +687,7 @@ QString ComparisonCard::window_text(const core::TimeRange& window) const {
 }
 
 QString ComparisonCard::subtitle_text() const {
-  const StationFacts gauge = facts_of(stations_, table_->gauge);
+  const StationFacts gauge = facts_of(stations_, table().gauge);
   QStringList parts{gauge.name == gauge.id
                         ? gauge.name
                         : QStringLiteral("%1 %2").arg(gauge.name, gauge.id)};
@@ -684,8 +696,8 @@ QString ComparisonCard::subtitle_text() const {
       parts << to_qstring(view::unit_line(observed->series().meta()));
     }
     parts << (window_ ? window_text(*window_)
-                      : days_text(shown_->subject.within, display_->time_zone(),
-                                  Years::named));
+                      : days_text(numbers().subject.within,
+                                  display_->time_zone(), Years::named));
   }
   return parts.join(QStringLiteral(" · "));
 }
@@ -705,19 +717,19 @@ ComparisonCard::Said ComparisonCard::said_now() const {
     return said;
   }
   said.lines = to_list(
-      table_->runs |
+      table().runs |
       std::views::transform([this](const Run& r) { return line_of(r); }) |
       std::views::filter([](int line) { return line >= 0; }));
   const auto distances =
-      core::to_vector(table_->runs | std::views::transform(&Run::distance));
+      core::to_vector(table().runs | std::views::transform(&Run::distance));
   const view::ShownSeries* const observed =
-      table_->series != nullptr
-          ? view::observed_series(*table_->series, table_->runs.front().against)
+      table().series != nullptr
+          ? view::observed_series(*table().series, table().runs.front().against)
           : nullptr;
   said.pair = comparison_words::where(
       QLocale{}, distances,
       observed != nullptr ? observed->series().meta().datum() : std::nullopt);
-  said.gauge = facts_of(stations_, table_->gauge).name;
+  said.gauge = facts_of(stations_, table().gauge).name;
   said.note = note_text();
   said.subtitle = subtitle_text();
   said.several_measured =
@@ -731,7 +743,7 @@ void ComparisonCard::show() {
   std::vector<RunRow> rows;
   std::vector<WayOut> ways;
   std::ranges::for_each(
-      std::views::iota(std::size_t{0}, table_ ? table_->runs.size() : 0),
+      std::views::iota(std::size_t{0}, table_ ? table().runs.size() : 0),
       [&](std::size_t run) {
         auto [row, way] = row_of(run);
         rows.push_back(std::move(row));
@@ -748,9 +760,9 @@ void ComparisonCard::show() {
   details.removeAll(QString{});
   said.details = details.join(QLatin1Char(' '));
   std::vector<StatText> tiles;
-  if (window_ and shown_ and shown_->result) {
+  if (window_ and shown_ and numbers().result) {
     const comparison_words::Times in = times();
-    tiles = stat_texts(shown_->result->tiles, shown_->subject.shown->series,
+    tiles = stat_texts(numbers().result->tiles, numbers().subject.shown->series,
                        in.zone, in.now);
   }
   ways_ = std::move(ways);

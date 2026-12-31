@@ -167,8 +167,11 @@ struct Hidden {
 class Note {
  public:
   Note(const QLocale& locale, view::LabelNotation notation, bool lowest,
-       const Times& times)
-      : locale_{locale}, notation_{notation}, lowest_{lowest}, times_{times} {}
+       Times times)
+      : locale_{locale},
+        notation_{notation},
+        lowest_{lowest},
+        times_{std::move(times)} {}
 
   /// Why the gauge can have missed the peaks of the runs of `hidden`.
   [[nodiscard]] QString of_gap(const Hidden& hidden) const {
@@ -278,11 +281,11 @@ QString signed_quantity(const QLocale& locale, double value,
                         view::LabelNotation notation, const core::Unit& unit) {
   const QString size =
       chart_words::quantity(locale, std::abs(value), notation, unit);
-  if (size == chart_words::quantity(locale, 0.0, notation, unit)) {
-    return size;
-  }
-  return value < 0.0 ? layer_words::below_zero(size)
-                     : locale.positiveSign() + size;
+  const bool is_none =
+      size == chart_words::quantity(locale, 0.0, notation, unit);
+  const QString sign = is_none ? QString{} : locale.positiveSign();
+  return value < 0.0 and not is_none ? layer_words::below_zero(size)
+                                     : sign + size;
 }
 
 QString ratio(const QLocale& locale, std::optional<double> value,
@@ -427,11 +430,13 @@ QString where(const QLocale& locale, std::span<const core::Length> distances,
   if (distances.empty()) {
     return {};
   }
-  const auto [nearest, farthest] = std::ranges::minmax(distances);
-  const QString far = distance(locale, farthest);
+  const QString far = distance(locale, std::ranges::max(distances));
+  const bool all_as_far =
+      std::ranges::all_of(distances, [&](const core::Length& length) {
+        return distance(locale, length) == far;
+      });
   const QString away =
-      (distance(locale, nearest) == far ? QStringLiteral("%1 away")
-                                        : QStringLiteral("up to %1 away"))
+      (all_as_far ? QStringLiteral("%1 away") : QStringLiteral("up to %1 away"))
           .arg(far);
   return on ? QStringLiteral("%1 · on %2")
                   .arg(away, to_qstring(core::to_string(*on)))

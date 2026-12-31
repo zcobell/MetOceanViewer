@@ -56,6 +56,28 @@ template <class Row>
   return QStringLiteral("%1: %2").arg(who, parts.join(QStringLiteral(", ")));
 }
 
+/// What the row has of the run's numbers.
+[[nodiscard]] QVariant number(const RunRow& row, int role) {
+  switch (role) {
+    case RunRowListModel::CountRole:
+      return row.count;
+    case RunRowListModel::BiasRole:
+      return row.bias;
+    case RunRowListModel::RmseRole:
+      return row.rmse;
+    case RunRowListModel::RSquaredRole:
+      return row.r_squared;
+    case RunRowListModel::PeakRole:
+      return row.peak;
+    case RunRowListModel::PeakTimingRole:
+      return row.peak_timing;
+    case RunRowListModel::PeakKnownRole:
+      return row.peak_known;
+    default:
+      return {};
+  }
+}
+
 }  // namespace
 
 // ---- RunRowListModel ----
@@ -103,20 +125,6 @@ QVariant RunRowListModel::data(const QModelIndex& index, int role) const {
       return row.against;
     case WaitingRole:
       return row.waiting;
-    case CountRole:
-      return row.count;
-    case BiasRole:
-      return row.bias;
-    case RmseRole:
-      return row.rmse;
-    case RSquaredRole:
-      return row.r_squared;
-    case PeakRole:
-      return row.peak;
-    case PeakTimingRole:
-      return row.peak_timing;
-    case PeakKnownRole:
-      return row.peak_known;
     case ReasonRole:
       return row.reason;
     case WayOutRole:
@@ -124,7 +132,7 @@ QVariant RunRowListModel::data(const QModelIndex& index, int role) const {
     case SentenceRole:
       return sentence(row);
     default:
-      return {};
+      return number(row, role);
   }
 }
 

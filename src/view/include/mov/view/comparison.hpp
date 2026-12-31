@@ -27,13 +27,13 @@ namespace mov::view {
 
 /// The series of `gauge` that a run is compared with: what was measured of the
 /// quantity, or the tide. Null without one.
-[[nodiscard]] const ShownSeries* observed_series(
-    const DisplayedSeries& gauge, const ComparedWith& against) noexcept;
+[[nodiscard]] const ShownSeries* observed_series(const DisplayedSeries& gauge,
+                                                 const ComparedWith& against);
 const ShownSeries* observed_series(DisplayedSeries&&,
                                    const ComparedWith&) = delete;
 /// The series of `run` that is compared. Null without one.
 [[nodiscard]] const ShownSeries* modeled_series(
-    const DisplayedSeries& run, const core::QuantityId& quantity) noexcept;
+    const DisplayedSeries& run, const core::QuantityId& quantity);
 const ShownSeries* modeled_series(DisplayedSeries&&,
                                   const core::QuantityId&) = delete;
 

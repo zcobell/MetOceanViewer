@@ -316,7 +316,7 @@ TEST_CASE("The pair is changed in the list under its button",
 
   SECTION("none") {
     screen.harness.click(*part("pairGauge1"));
-    CHECK_FALSE(rig.card.hasTable());
+    CHECK_FALSE(rig.card.hasRuns());
     CHECK(rig.card.wayOut() == QStringLiteral("Choose a gauge…"));
   }
   SECTION("against the predicted tide") {
@@ -325,7 +325,7 @@ TEST_CASE("The pair is changed in the list under its button",
     CHECK(part("pairAgainstTide")->property("checked").toBool());
   }
   SECTION("another tolerance, by Enter; what is none is not taken") {
-    QQuickItem* const field =
+    auto* const field =
         part("pairTolerance")->property("field").value<QQuickItem*>();
     REQUIRE(field != nullptr);
     CHECK(field->property("text").toString() == QStringLiteral("100"));

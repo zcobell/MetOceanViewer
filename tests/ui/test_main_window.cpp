@@ -1506,7 +1506,7 @@ TEST_CASE("Screenshots of a run beside its gauge", "[screenshot][run_window]") {
   auto does = std::make_shared<GaugeDoes>(GaugeDoes::hangs);
   PictureRig rig{gauge_that(does), mov::test::ui::gauge_time};
   mov::app::AppState& state = rig.state();
-  mov::app::Details& details = *state.details();
+  const mov::app::Details& details = *state.details();
   const auto add_run = [&state](auto table, const char* name) {
     return add_model_run(state, std::move(table), name);
   };

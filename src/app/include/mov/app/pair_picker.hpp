@@ -113,7 +113,8 @@ class PairPicker : public QAbstractListModel {
   };
   [[nodiscard]] const Run* chosen_run() const;
   /// The stations to choose from, before "None".
-  [[nodiscard]] std::vector<view::Nearby> stations(const Run& run) const;
+  [[nodiscard]] std::vector<view::Nearby> stations(
+      const Run& run, const core::QuantityId& quantity) const;
   [[nodiscard]] std::vector<Row> rows_now() const;
   [[nodiscard]] Row row_of(const view::Nearby& station,
                            const std::optional<view::Pairing>& pairing) const;

@@ -171,7 +171,7 @@ TEST_CASE("the table keeps its place while the gauge is fetched",
     return response;
   }};
   rig.select(station_of_run(rig.run));
-  REQUIRE(rig.until([&rig] { return rig.card.hasTable(); }));
+  REQUIRE(rig.until([&rig] { return rig.card.hasRuns(); }));
   REQUIRE(rig.rows().size() == 1);
   CHECK(rig.rows()[0].waiting);
   CHECK(rig.rows()[0].name == QStringLiteral("Fine mesh"));
@@ -186,7 +186,7 @@ TEST_CASE("a station with nothing beside it says nothing of runs",
   rig.select(pensacola());
   REQUIRE(rig.settle());
   CHECK_FALSE(rig.card.shown());
-  CHECK_FALSE(rig.card.hasTable());
+  CHECK_FALSE(rig.card.hasRuns());
   CHECK(rig.choices().isEmpty());
 }
 
@@ -201,7 +201,7 @@ TEST_CASE("why there is no table, and what helps", "[app][comparison]") {
         QStringLiteral("Far"));
     rig.select(station_of_run(far));
     REQUIRE(rig.until([&rig] { return not rig.card.reason().isEmpty(); }));
-    CHECK_FALSE(rig.card.hasTable());
+    CHECK_FALSE(rig.card.hasRuns());
     CHECK(rig.card.reason().startsWith(
         QStringLiteral("No gauge within 100 m. The nearest is Pensacola, ")));
     CHECK(rig.card.wayOut() == QStringLiteral("Pair with it"));
@@ -218,7 +218,7 @@ TEST_CASE("why there is no table, and what helps", "[app][comparison]") {
     CHECK(rig.choices() ==
           QStringList{QStringLiteral("Pensacola"), QStringLiteral("None")});
     rig.card.pairs()->choose(1);
-    CHECK_FALSE(rig.card.hasTable());
+    CHECK_FALSE(rig.card.hasRuns());
     CHECK(rig.card.wayOut() == QStringLiteral("Choose a gauge…"));
     int wanted = 0;
     QObject::connect(&rig.card, &ComparisonCard::pairsRequested, &rig.card,
@@ -289,7 +289,7 @@ TEST_CASE("why a run has no numbers, and what helps", "[app][comparison]") {
     CHECK(rig.rows()[0].way_out == QStringLiteral("Show the gauge on MLLW"));
     rig.card.takeWayOut(0);
     REQUIRE(rig.until([&rig] {
-      return rig.card.hasTable() and rig.rows()[0].reason.isEmpty() and
+      return rig.card.hasRuns() and rig.rows()[0].reason.isEmpty() and
              not rig.rows()[0].waiting;
     }));
     CHECK(sent_with(rig.fake, QStringLiteral("datum=MLLW")) > 0);
@@ -359,7 +359,7 @@ TEST_CASE("a gauge opens on what the run beside it has", "[app][comparison]") {
     REQUIRE(rig.until([&rig] {
       return rig.card.wayOut() == QStringLiteral("Show the wind speed");
     }));
-    CHECK_FALSE(rig.card.hasTable());
+    CHECK_FALSE(rig.card.hasRuns());
     rig.card.takeWayOut(-1);
     REQUIRE(rig.has_rows(1));
     CHECK(std::holds_alternative<core::coops::Meteorological>(product()));
@@ -402,7 +402,7 @@ TEST_CASE("the pair is changed in its list", "[app][comparison]") {
     REQUIRE(picker.tideOffered());
     picker.setAgainstTide(true);
     REQUIRE(rig.until([&rig] {
-      return rig.card.hasTable() and not rig.rows()[0].waiting and
+      return rig.card.hasRuns() and not rig.rows()[0].waiting and
              not rig.rows()[0].against.isEmpty();
     }));
     CHECK(rig.rows()[0].against ==
@@ -454,7 +454,7 @@ TEST_CASE("the statistics of the window", "[app][comparison]") {
   SECTION("a station without runs has its tiles of the window") {
     rig.projects.remove(0);
     REQUIRE(rig.until([&rig] {
-      return not rig.card.hasTable() and
+      return not rig.card.hasRuns() and
              rig.card.windowTiles()->rowCount({}) > 0 and rig.card.is_settled();
     }));
   }

@@ -53,8 +53,11 @@ namespace {
 [[nodiscard]] std::optional<core::coops::Datum> served_at(
     const view::PairingInputs& inputs, const RunAtGauge& at,
     std::optional<core::VerticalDatum> datum) {
-  const auto named = datum.and_then(&core::coops::from_vertical);
-  if (not named or not view::RunDatum::of(*datum)) {
+  if (not datum or not view::RunDatum::of(*datum)) {
+    return std::nullopt;
+  }
+  const auto named = core::coops::from_vertical(*datum);
+  if (not named) {
     return std::nullopt;
   }
   const auto choice =

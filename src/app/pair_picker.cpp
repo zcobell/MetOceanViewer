@@ -88,16 +88,17 @@ const PairPicker::Run* PairPicker::chosen_run() const {
   return found != runs_.end() ? &*found : nullptr;
 }
 
-std::vector<view::Nearby> PairPicker::stations(const Run& run) const {
+std::vector<view::Nearby> PairPicker::stations(
+    const Run& run, const core::QuantityId& quantity) const {
   const view::PairingInputs& inputs = pairs_->inputs();
   std::vector<view::Nearby> found =
-      view::within_reach(inputs, run.station, *quantity_);
+      view::within_reach(inputs, run.station, quantity);
   if (found.empty()) {
-    if (auto beyond = view::nearest_beyond(inputs, run.station, *quantity_)) {
+    if (auto beyond = view::nearest_beyond(inputs, run.station, quantity)) {
       found.push_back(*std::move(beyond));
     }
   }
-  const auto pairing = view::pairing_of(inputs, run.station, *quantity_);
+  const auto pairing = view::pairing_of(inputs, run.station, quantity);
   const view::Paired* const with = paired(pairing);
   if (with != nullptr and
       not std::ranges::contains(found, with->station, &view::Nearby::station)) {
@@ -138,7 +139,7 @@ std::vector<PairPicker::Row> PairPicker::rows_now() const {
       view::pairing_of(pairs_->inputs(), run->station, *quantity_);
   std::vector<Row> rows;
   std::ranges::transform(
-      stations(*run), std::back_inserter(rows),
+      stations(*run, *quantity_), std::back_inserter(rows),
       [&](const view::Nearby& station) { return row_of(station, pairing); });
   rows.push_back(
       {.station = std::nullopt,
@@ -151,7 +152,8 @@ std::vector<PairPicker::Row> PairPicker::rows_now() const {
 
 void PairPicker::choose(int row) {
   const Run* const run = chosen_run();
-  if (run == nullptr or row < 0 or std::cmp_greater_equal(row, rows_.size())) {
+  if (run == nullptr or not quantity_ or row < 0 or
+      std::cmp_greater_equal(row, rows_.size())) {
     return;
   }
   // By value: the pairs' signal makes other rows.

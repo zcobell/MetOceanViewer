@@ -308,7 +308,7 @@ ColumnLayout {
         objectName: "detailsStats"
         // A row that empties keeps its height. The comparison's table has the
         // gauge's highest values itself.
-        visible: panel.ready && tiles.count > 0 && !(panel.comparison?.hasTable ?? false)
+        visible: panel.ready && tiles.count > 0 && !(panel.comparison?.hasRuns ?? false)
         Layout.fillWidth: true
         spacing: Tokens.space2
 

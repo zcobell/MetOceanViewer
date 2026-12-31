@@ -258,7 +258,7 @@ std::expected<Matched, MatchError> matched(const ObsVsModel& pair,
   return std::unexpected{MatchError{StepTooLong{.step = *shortest}}};
 }
 
-bool peak_is_lowest(const QuantityId& quantity) noexcept {
+bool peak_is_lowest(const QuantityId& quantity) {
   return quantity == QuantityId{Quantity::air_pressure};
 }
 
@@ -437,7 +437,7 @@ bool at_edge(const Track& track, Time t) {
   });
 }
 
-Extreme peak_of(const ValueSummary& s, const QuantityId& quantity) noexcept {
+Extreme peak_of(const ValueSummary& s, const QuantityId& quantity) {
   return peak_is_lowest(quantity) ? s.min() : s.max();
 }
 

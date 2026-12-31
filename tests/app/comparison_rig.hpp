@@ -103,7 +103,7 @@ struct CardRig : RunRig {
   /// its reason.
   [[nodiscard]] bool has_rows(std::size_t runs) {
     return until([this, runs] {
-      return card.hasTable() and rows().size() == runs and card.is_settled() and
+      return card.hasRuns() and rows().size() == runs and card.is_settled() and
              std::ranges::none_of(rows(), &RunRow::waiting);
     });
   }

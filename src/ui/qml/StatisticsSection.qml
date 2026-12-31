@@ -56,7 +56,7 @@ ColumnLayout {
         Layout.margins: -scroller.room
 
         Repeater {
-            model: statistics.card.hasTable ? statistics.card.runs : null
+            model: statistics.card.hasRuns ? statistics.card.runs : null
 
             delegate: ColumnLayout {
                 id: run
@@ -102,7 +102,7 @@ ColumnLayout {
         }
 
         Repeater {
-            model: statistics.card.hasTable ? null : statistics.card.windowText !== "" ? statistics.card.windowTiles : statistics.tiles
+            model: statistics.card.hasRuns ? null : statistics.card.windowText !== "" ? statistics.card.windowTiles : statistics.tiles
 
             delegate: RowLayout {
                 id: tile
@@ -137,7 +137,7 @@ ColumnLayout {
     LinkButton {
         objectName: "statisticsMeasuresLink"
         Layout.leftMargin: -Tokens.space2
-        visible: statistics.card.hasTable
+        visible: statistics.card.hasRuns
         enabled: statistics.card.measures.count > 0
         text: qsTr("All measures")
         onClicked: statistics.measuresRequested()

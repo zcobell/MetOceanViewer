@@ -20,6 +20,7 @@
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
 #include "mov/core/to_vector.hpp"
+#include "mov/core/units.hpp"
 #include "mov/view/observed_choice.hpp"
 #include "mov/view/pairing.hpp"
 #include "mov/view/series_display.hpp"
@@ -32,7 +33,7 @@ namespace {
 /// The first of `shown` that `is` holds for; null without one.
 template <class Is>
 [[nodiscard]] const ShownSeries* first_that(const DisplayedSeries& shown,
-                                            Is is) noexcept {
+                                            Is is) {
   const auto found = std::ranges::find_if(shown.series, is);
   return found == shown.series.end() ? nullptr : &*found;
 }
@@ -61,7 +62,7 @@ template <class Is>
 }  // namespace
 
 const ShownSeries* observed_series(const DisplayedSeries& gauge,
-                                   const ComparedWith& against) noexcept {
+                                   const ComparedWith& against) {
   return std::visit(
       core::Overloaded{
           [&gauge](PredictedTide) {
@@ -80,7 +81,7 @@ const ShownSeries* observed_series(const DisplayedSeries& gauge,
 }
 
 const ShownSeries* modeled_series(const DisplayedSeries& run,
-                                  const core::QuantityId& quantity) noexcept {
+                                  const core::QuantityId& quantity) {
   return first_that(run, [&quantity](const ShownSeries& series) {
     return series.series().meta().quantity() == quantity;
   });
@@ -97,8 +98,10 @@ Comparison compare(const core::TimeSeries& observed,
     return std::unexpected{refused(can.error())};
   }
   // Which has a unit: else the two were refused.
-  auto pair = core::ObsVsModel::make({.observed = observed, .modeled = modeled},
-                                     *observed.meta().unit());
+  // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
+  const core::Unit unit = *observed.meta().unit();
+  auto pair =
+      core::ObsVsModel::make({.observed = observed, .modeled = modeled}, unit);
   if (not pair) {
     return std::unexpected{refused(pair.error())};
   }

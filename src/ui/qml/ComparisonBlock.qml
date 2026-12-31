@@ -253,7 +253,7 @@ Rectangle {
             }
             LinkButton {
                 objectName: "allMeasures"
-                visible: block.card.hasTable
+                visible: block.card.hasRuns
                 enabled: block.card.measures.count > 0
                 text: qsTr("All measures")
                 onClicked: block.measuresRequested()
@@ -263,7 +263,7 @@ Rectangle {
         TextLabel {
             objectName: "comparisonWindow"
             Layout.fillWidth: true
-            visible: text !== "" && block.card.hasTable
+            visible: text !== "" && block.card.hasRuns
             text: block.card.windowText === "" ? "" : qsTr("In the window: %1").arg(block.card.windowText)
             color: Tokens.textSecondary
             font.pixelSize: Tokens.captionSize
@@ -271,7 +271,7 @@ Rectangle {
 
         RowLayout {
             Layout.fillWidth: true
-            visible: block.card.hasTable
+            visible: block.card.hasRuns
             spacing: 0
             // Each row names its numbers.
             Accessible.ignored: true
