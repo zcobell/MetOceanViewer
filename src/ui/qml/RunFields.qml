@@ -346,7 +346,7 @@ ColumnLayout {
                     required property int index
                     required property string modelData
 
-                    glyph: index === 0 ? Icons.language : Icons.schedule
+                    glyph: index === 0 ? Icons.language : Icons.history
                     text: modelData
                     caption: fields.options.shiftHints[index] ?? ""
                 }
