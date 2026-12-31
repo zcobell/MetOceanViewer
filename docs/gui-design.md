@@ -110,7 +110,7 @@ real-hardware runs (GH1, GH2) measure that, and G16 records their numbers.
 | Several stations compared at once (D59) | 5, after GM |
 | Options pane of Add data, ADCIRC, D-Flow FM, generic netCDF, HWM files | 6 |
 | Pairing (D51, D71), datum shift by hand (D52), skill statistics (D53), HWM layer and classes (D54), project colors overridden (D56) | 6 |
-| Sessions: `.movs` (D57), snapshot and restore (D78), the legacy `.mvs` importer | 6 |
+| Sessions: `.movs` (D57), snapshot and restore (D78) | 6 |
 | Screen-reader passes on each OS | 6 |
 | Tide predictions from a harmonics file (HE §9.2); they join the prediction type of §5.2 | with H9 |
 | Non-file drags (D66) | after parity |
@@ -1328,8 +1328,7 @@ recent first, at most 10; favorites are capped at 500.
 Phase 4 accepts only the formats D74 lists. Phase 6 adds ADCIRC's outputs and files of high-water
 marks, and with them the options pane (`docs/phase6-design.md` §2, and §2.7 as built).
 
-**Entry points:** the Data panel button, the app menu (also Import MetOceanViewer 4 session, whose
-chooser shows `.mvs`), Ctrl ⇧ O, and a drop anywhere. Since
+**Entry points:** the Data panel button, the app menu, Ctrl ⇧ O, and a drop anywhere. Since
 Phase 6 also a file named on the command line or opened from the system
 (`ui::FilesToOpen`, `docs/phase6-design.md` §6.6).
 
@@ -1350,9 +1349,9 @@ task: immediate for a task still queued, at the next stop poll for the running o
 |---|---|
 | `station_netcdf`, `foreign_cf_netcdf`, `legacy_station_netcdf`, `imeds` | Read: netCDF on the queue, IMEDS on the pool. Added as a project layer with a name, station count, time span, the next palette slot, a visible switch and a menu (§6.6); its stations on the map, in search and in Details. |
 | `adcirc_netcdf`, `adcirc_ascii`, `hwm_csv` | Since Phase 6 read, with the options that the pane asks for. In Phase 4 listed as the next row's. |
-| `legacy_session` (since Phase 6) | Read on the queue: each file that it names joins the list, with its options and its looks (`docs/phase6-design.md` §7.1). |
 | `dflow_netcdf`; `session` (since Phase 6) | Listed as "arrives in a later version" with the reason. |
 | `unrecognized_text`, `unsupported_netcdf`, `other_format_netcdf`, a read error | Listed as "can't be read", with `describe`'s reason. |
+| `legacy_session` (since Phase 6) | Listed as "can't be read", with what to do instead: its data files can be added themselves. |
 
 D55 applies: when every file loads with nothing to ask and no warning, the files are added
 silently and a success toast says so. Otherwise the dialog opens, showing the file list with
@@ -1374,8 +1373,7 @@ left, 52 px a row, and the pane of the selected file at the right.
   one chosen as "Sep 5, 2004", all in UTC. No day is off: a run may start before 1970 or after today.
 - What is wrong with an answer stands under its field with a mark, not only in color; the field has it
   as its description, and it is announced when it comes.
-- Closing drops the files that still need options and those of a session that are not here, and a toast
-  says how many were not added, and why.
+- Closing drops the files that still need options, and a toast says how many were not added.
 
 **As built (G13, P8).**
 - `view::file_kind_table` (`mov/view/add_data.hpp`) is the table above: one row per
@@ -3233,7 +3231,7 @@ The approved mockup, described:
 
 - **Top row:**
   - **Brand card:** the app name, plus a menu button with New, Open, Open recent, Save,
-    Save as, Add data, Import MetOceanViewer 4 session, Export, Settings, Check for updates, About and
+    Save as, Add data, Export, Settings, Check for updates, About and
     Quit. The session items are disabled until Phase 6, and Export while there is
     no chart to export and no export to cancel. Quit asks first while an export is
     being saved (decision 129). D78 removes the unsaved-changes dot.
@@ -3306,8 +3304,8 @@ tests `tests/ui/test_shell.cpp`, `test_shell_commands.cpp`, `test_toast_area.cpp
   `Shortcut`s belong to the window and are inert while a modal popup holds the focus. The menu bar
   is not under the scrim, so all its items but Quit are disabled while a dialog is open
   (`OpenDialogs.anyOpen`). `BrandMenu` and `MacMenuBar` hold the same commands; the tests load
-  `MacMenuBar` on every OS and check. Disabled until their phase: the session commands and Import
-  legacy session (Phase 6). Export is enabled with a chart to export, or an export to cancel
+  `MacMenuBar` on every OS and check. Disabled until their phase: the session commands (Phase 6).
+  Export is enabled with a chart to export, or an export to cancel
   (`Shell.exportOffered`), and not while its save dialog is open (`ShellActions.canOpenExport`).
   Refresh is enabled while the card's button is on; its keys are the first of `QKeySequence::Refresh`. A key
   held down triggers its command once.

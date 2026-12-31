@@ -104,7 +104,7 @@ using RunRead = decltype(RunPlan::read);
   if (not read) {
     return std::nullopt;
   }
-  RunPlan plan{.read = *std::move(read), .later = later_of(form)};
+  RunPlan plan{.read = *std::move(read)};
   if (kind_of(form) == io::AdcircKind::elevation) {
     if (not form.run.datum) {
       return std::nullopt;
@@ -171,8 +171,7 @@ std::expected<core::SeriesSettings, core::SettingsError> settings_of(
   };
   return core::SeriesSettings::make(
       schema,
-      {.later = run->later,
-       .columns = core::to_vector(schema | std::views::transform(stated))});
+      {.columns = core::to_vector(schema | std::views::transform(stated))});
 }
 
 std::optional<LayerPlan> plan_of(const AddForm& form) {

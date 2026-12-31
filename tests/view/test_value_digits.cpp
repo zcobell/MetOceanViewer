@@ -264,16 +264,6 @@ TEST_CASE("a shift adds the digits of its amount and no others",
   CHECK(after(level, raised(0.12, core::LengthUnit::meter)) == three);
   CHECK(after(level, raised(0.1234, core::LengthUnit::meter)) ==
         ValueDigits{.decimals = 4, .computed = false});
-  // A product has no last digit of its own.
-  CHECK(view::adjusted_digits(three, level, {.scale = 1.05}) ==
-        ValueDigits{.decimals = 3, .computed = true});
-  CHECK(view::adjusted_digits(three, wind, {.scale = -0.01}) ==
-        ValueDigits{.decimals = 5, .computed = true});
-  CHECK(
-      view::adjusted_digits(
-          three, level,
-          {.scale = 1.05, .shift = raised(0.1234, core::LengthUnit::meter)}) ==
-      ValueDigits{.decimals = 4, .computed = true});
   // 0.4 ft is 0.12192 m: a tenth of a foot needs two decimals of a metre.
   CHECK(after(level, raised(0.4, core::LengthUnit::foot)) == three);
   CHECK(after(wind, core::PlainOffset{

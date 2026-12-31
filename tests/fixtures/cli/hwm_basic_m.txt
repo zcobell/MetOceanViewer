@@ -1,7 +1,7 @@
 Processed 8 high water marks. [Ignored 2 dry locations]
 Regression Line Slope:     1.137363
 Regression Line Intercept: 0 (through the origin)
-Correlation (R2):          0.968864
+R2, about zero:            0.968864
 Mean Error:                0.416667 m
 Standard Deviation:        0.944281 m
 

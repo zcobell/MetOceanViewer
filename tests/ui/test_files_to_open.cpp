@@ -111,17 +111,17 @@ TEST_CASE("The command line's words that are no options name files",
   // From the folder, wherever the tests run; an absolute path as it is; in
   // their order; no part of a name is taken for a URL's.
   CHECK(files_named({app, QStringLiteral("storm 100%.movs"), absolute,
-                     QStringLiteral("a#1?.mvs")},
+                     QStringLiteral("a#1?.nc")},
                     folder) ==
         QList<QUrl>{QUrl::fromLocalFile(folder.absoluteFilePath(
                         QStringLiteral("storm 100%.movs"))),
                     QUrl::fromLocalFile(absolute),
                     QUrl::fromLocalFile(
-                        folder.absoluteFilePath(QStringLiteral("a#1?.mvs")))});
-  CHECK(files_named({app, QStringLiteral("a#1?.mvs")}, folder)
+                        folder.absoluteFilePath(QStringLiteral("a#1?.nc")))});
+  CHECK(files_named({app, QStringLiteral("a#1?.nc")}, folder)
             .constFirst()
             .toLocalFile() ==
-        folder.absoluteFilePath(QStringLiteral("a#1?.mvs")));
+        folder.absoluteFilePath(QStringLiteral("a#1?.nc")));
 }
 
 TEST_CASE("The command line's options are told from its files",

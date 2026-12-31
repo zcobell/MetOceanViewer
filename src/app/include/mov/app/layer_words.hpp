@@ -40,12 +40,8 @@ namespace mov::app::layer_words {
 [[nodiscard]] QString length_of_time(const QLocale& locale,
                                      std::chrono::milliseconds time);
 
-/// The factor of a series: "× 1.05". Empty for none.
-[[nodiscard]] QString factor(const QLocale& locale,
-                             const core::ColumnSettings& settings);
-
-/// The factor and the shift of the series that `meta` says the file has:
-/// "raised 0.12 m", "× 1.05, +0.12 m, now MLLW", "+1 m/s". Empty for none.
+/// The shift of the series that `meta` says the file has: "raised 0.12 m",
+/// "+0.12 m, now MLLW", "+1 m/s". Empty for none.
 [[nodiscard]] QString shift(const QLocale& locale, const core::SeriesMeta& meta,
                             const core::ColumnSettings& settings,
                             core::UnitSystem units);
@@ -74,8 +70,8 @@ namespace mov::app::layer_words {
 /// has no datum to tell. Of a layer of marks, `facts`.
 [[nodiscard]] QString row_line(const QLocale& locale, const ProjectLayer& layer,
                                core::UnitSystem units);
-/// The layer's factors and shift, for its menu: "+0.12 m", "× 1.05, +0.12 m, 1
-/// h later"; empty for none.
+/// The layer's shift, for its menu: "+0.12 m", "+0.12 m, 1 h later"; empty for
+/// none.
 [[nodiscard]] QString menu_shift(const QLocale& locale,
                                  const ProjectLayer& layer,
                                  core::UnitSystem units);

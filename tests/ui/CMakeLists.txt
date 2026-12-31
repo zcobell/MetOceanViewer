@@ -191,8 +191,6 @@ mov_add_test(
         mov_ui_map
         mov_ui_test_qml
         mov_ui_test_qmlplugin
-        # Sessions of MetOceanViewer 4 for the Add data dialog.
-        mov_nc_fixtures
         mov::test_manual_time
         mov::test_providers
         Qt6::Quick

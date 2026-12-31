@@ -138,9 +138,6 @@ target_sources(
 # File-type detection.
 target_sources(mov_io PRIVATE file_type.cpp netcdf_kind.cpp json/session_header.cpp)
 
-# The sessions of v4 (docs/legacy-formats.md section 10).
-target_sources(mov_io PRIVATE legacy_path.cpp legacy_session.cpp)
-
 # The station netCDF format: the entry points (dispatch), the daily file
 # (daily: decision 34, SN 16), the v5 writer and
 # reader (open, samples), the foreign CF and legacy v4 readers, and what the

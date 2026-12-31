@@ -20,7 +20,6 @@
 #include "mov/io/projection.hpp"
 #include "mov/io/warning.hpp"
 #include "mov/test/must.hpp"
-#include "mov/view/add_form.hpp"
 #include "mov/view/run_answers.hpp"
 #include "mov/view/run_form.hpp"
 #include "mov/view/run_sharing.hpp"
@@ -355,69 +354,6 @@ TEST_CASE("what was answered for a run is shared, and then proposed",
         Answer{.value = DatumAnswer{VerticalDatum::navd88},
                .by = AnsweredBy::remembered});
   CHECK(proposed.start == mov::view::first_answers().start);
-}
-
-TEST_CASE("a file that came with its answers has them for its own",
-          "[view][run_form]") {
-  const mov::view::RunSeed seed{
-      .answers = {.crs = {.value = "26916"},
-                  .datum = Answer{.value = DatumAnswer{}},
-                  .units = Answer{.value = AdcircUnits::english}},
-      .station_file = "stations.txt"};
-  const RunForm form = seeded(form_of(ascii()), seed);
-  CHECK(form.run.crs ==
-        Answer{.value = std::string{"26916"}, .by = AnsweredBy::file});
-  CHECK(must(form.run.datum).by == AnsweredBy::file);
-  CHECK(units_of(form) ==
-        Answer{.value = AdcircUnits::english, .by = AnsweredBy::file});
-  CHECK(std::get<AsciiRun>(form.file).station_file == "stations.txt");
-  // What it did not say is asked, and what it said is not overwritten.
-  CHECK(state_of(form, RunQuestion::cold_start) == missing);
-  CHECK(with_answers_of(form, given_in(answered_ascii())).run.crs ==
-        form.run.crs);
-  // One that came with all of them asks nothing.
-  mov::view::RunSeed whole = seed;
-  whole.answers.start.value = {.date = "Sep 5, 2004", .time = "00:00"};
-  CHECK_FALSE(mov::view::asks(looked_at(seeded(form_of(ascii()), whole))));
-  CHECK(mov::view::asks(looked_at(form)));
-}
-
-TEST_CASE("only the user knows what an imported shift was for",
-          "[view][run_form]") {
-  using mov::view::ShiftMeant;
-  mov::view::RunSeed seed{.answers = {.crs = {.value = "4326"}}, .shift = -5h};
-  // A run that says all of itself, which would else be read unseen.
-  const RunForm silent = looked_at(form_of(netcdf(AdcircKind::wind)));
-  REQUIRE_FALSE(
-      mov::view::asks(looked_at(seeded(silent, {.answers = seed.answers}))));
-  RunForm form = looked_at(seeded(silent, seed));
-  CHECK(is_asked(form, RunQuestion::time_shift));
-  CHECK(state_of(form, RunQuestion::time_shift) == missing);
-  CHECK(mov::view::asks(form));
-  CHECK_FALSE(mov::view::may_go_unseen(form));
-  CHECK_FALSE(plan_of(mov::view::AddForm{form}).has_value());
-  CHECK(later_of(form) == 0h);
-
-  const auto later = [&form](ShiftMeant meant) {
-    form.shift =
-        mov::view::ImportedShift{.by = must(form.shift).by, .meant = meant};
-    CHECK(state_of(form, RunQuestion::time_shift) == answered);
-    CHECK(mov::view::may_go_unseen(form));
-    const auto plan = must(plan_of(mov::view::AddForm{form}));
-    return std::get<mov::view::RunPlan>(plan).later;
-  };
-  const Time first = must(cover_of(form)).first;
-  // v4 drew the first value at the start in the computer's time zone, and the
-  // shift after that. In Chicago, in summer, -5 h took the zone out again:
-  // what is left is the start in UTC.
-  constexpr auto chicago = 5h;
-  CHECK(first + later(ShiftMeant::time_zone) == first + chicago + *seed.shift);
-  // On a computer whose clock is in UTC it moved the run.
-  constexpr auto greenwich = 0h;
-  CHECK(first + later(ShiftMeant::the_run) == first + greenwich + *seed.shift);
-
-  // Looked into again, it is still answered.
-  CHECK(answered_before(seeded(silent, seed), form).shift == form.shift);
 }
 
 TEST_CASE("a file looked into again keeps its answers", "[view][run_form]") {

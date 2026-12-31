@@ -241,8 +241,7 @@ AppState::AppState(AppStateServices services)
                                 .timers = services.timer_source,
                                 .clock = services.clock,
                                 .display = display_setting_,
-                                .settings = services.settings_store,
-                                .range = query_}} {
+                                .settings = services.settings_store}} {
   connect_parts(services);
 }
 
