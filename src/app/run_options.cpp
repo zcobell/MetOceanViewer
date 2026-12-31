@@ -648,8 +648,8 @@ QStringList RunOptions::shiftNames() {
 }
 QStringList RunOptions::shiftHints() const {
   const view::ImportedShift* const shift = asked_shift();
-  const auto start = shift != nullptr ? view::start_of(*form())
-                                      : std::optional<core::Time>{};
+  const auto start =
+      shift != nullptr ? view::start_of(*form()) : std::optional<core::Time>{};
   if (not start) {
     return {QStringLiteral("The run is not shifted here."),
             QStringLiteral("The run is shifted here too.")};

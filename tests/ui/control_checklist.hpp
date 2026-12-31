@@ -507,8 +507,8 @@ inline void click_as_shown(QuickHarness& harness, const QQuickItem& item) {
   using namespace std::chrono_literals;
   QQuickWindow& window = harness.window();
   int frames = 0;
-  const auto counting = QObject::connect(
-      &window, &QQuickWindow::afterAnimating, &window, [&frames] { ++frames; });
+  const auto counting = QObject::connect(&window, &QQuickWindow::afterAnimating,
+                                         &window, [&frames] { ++frames; });
   // afterAnimating comes before the layout, so the second one is after it.
   const bool shown = drive_until(
       [&] {

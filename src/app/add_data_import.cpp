@@ -223,9 +223,8 @@ void AddData::on_looked_in(const std::vector<std::uint64_t>& keys,
     const io::LegacyPath& stored = file->listed->file;
     const auto& [path, station_file] = found[i];
     if (not path) {
-      file->message =
-          QStringLiteral("%1\nIt is not in “%2” either.")
-              .arg(import_words::not_here(stored), name);
+      file->message = QStringLiteral("%1\nIt is not in “%2” either.")
+                          .arg(import_words::not_here(stored), name);
       files_.changed(keys[i]);
       continue;
     }
