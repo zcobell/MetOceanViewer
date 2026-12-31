@@ -190,7 +190,8 @@ On Windows it stumbles over `tests/cli/qt/bench_rss.cpp`, which only Unix builds
 
 It gives no warnings, so MSVC's own (C4459, a local that hides a global name) still show only
 there or on Compiler Explorer, and it neither links nor runs. libc++ 18 is older than that of
-Xcode 16.4 and lacks a few things that Apple has; `src/` and `tests/` keep to what both have.
+Xcode 16.4: "constexpr variable cannot have non-literal type" for a `std::variant` (a constant
+`core::QuantityId` or `core::Unit`) is a finding of libc++ 18 alone, which Xcode 16.4 compiles.
 
 ## Qt and GUI tests
 
