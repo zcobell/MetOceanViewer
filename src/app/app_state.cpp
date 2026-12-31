@@ -7,10 +7,15 @@
 #include <utility>
 
 #include "mov/app/catalog_startup.hpp"
+#include "mov/app/chart.hpp"
+#include "mov/app/chart_content.hpp"
 #include "mov/app/compare_set.hpp"
+#include "mov/app/details.hpp"
 #include "mov/app/map_camera.hpp"
 #include "mov/app/network_tree_list_model.hpp"
 #include "mov/app/notification_list_model.hpp"
+#include "mov/app/project_layer_list_model.hpp"
+#include "mov/app/query.hpp"
 #include "mov/app/settings_file.hpp"
 #include "mov/app/settings_store.hpp"
 #include "mov/app/settings_toasts.hpp"
@@ -94,6 +99,14 @@ void tell_units(const DisplaySetting& display, ProjectLayerListModel& layers) {
   QObject::connect(&display, &DisplaySetting::unitsChanged, &layers, tell);
 }
 
+/// The Range field reads the time that a file's data span: their chart's.
+void tell_time_charted(Details& details, Query& query) {
+  QObject::connect(details.chart(), &Chart::contentChanged, &query,
+                   [&chart = *details.chart(), &query] {
+                     query.set_charted(chart.content().span());
+                   });
+}
+
 /// A removed project layer's stations can be neither selected nor compared.
 void forget_removed_layers(ProjectLayerListModel& layers, Selection& selection,
                            CompareSet& compared) {
@@ -127,7 +140,7 @@ void take_turns(ComparePanel& compare, HwmPlotPanel& plot) {
           .toasts = toasts,
           .clock = services.clock,
           .timers = services.timer_source,
-          .running = core::version_number()};
+          .running = core::running_version()};
 }
 
 }  // namespace
@@ -145,7 +158,12 @@ AppState::AppState(AppStateServices services)
                      .timers = services.timer_source},
                     services.map_cache_dir},
       display_setting_{services.settings_store, services.zones, services.clock},
-      query_{selection_, station_layers_, saved_answers_, services.clock,
+      run_pairs_{project_layers_, station_layers_},
+      query_{selection_,
+             {.layers = station_layers_,
+              .pairs = run_pairs_,
+              .saved = saved_answers_},
+             services.clock,
              display_setting_},
       map_scale_{display_setting_},
       selection_fetch_{
@@ -153,9 +171,12 @@ AppState::AppState(AppStateServices services)
           services.providers,
           services.clock,
           services.timer_source},
+      model_comparison_{comparison_sources(), services.providers,
+                        services.clock, services.timer_source},
       details_{{.selection = selection_,
                 .query = query_,
-                .display = display_setting_},
+                .display = display_setting_,
+                .comparison = model_comparison_},
                selection_fetch_,
                stations(),
                services.clock,
@@ -201,13 +222,7 @@ AppState::AppState(AppStateServices services)
       first_run_{services.settings_store},
       favorites_{services.settings_store, selection_, notifications_},
       recents_{services.settings_store, selection_},
-      station_search_{StationSearchServices{.stations = stations(),
-                                            .selection = selection_,
-                                            .compared = compare_.set(),
-                                            .camera = map_camera_,
-                                            .display = display_setting_,
-                                            .settings = services.settings_store,
-                                            .favorites = favorites_}},
+      station_search_{search_services(services.settings_store)},
       release_check_{services_of_release_check(services, notifications_)},
       settings_page_{services.settings_store, map_settings_,
                      services.tile_cache_clearer},
@@ -224,6 +239,7 @@ AppState::AppState(AppStateServices services)
                                 .projects = project_layers_,
                                 .toasts = notifications_,
                                 .timers = services.timer_source,
+                                .clock = services.clock,
                                 .display = display_setting_,
                                 .settings = services.settings_store}} {
   connect_parts(services);
@@ -239,6 +255,7 @@ void AppState::connect_parts(const AppStateServices& services) {
   remember_shown_types(station_layers_, services.settings_store);
   forget_removed_layers(project_layers_, selection_, compare_.set());
   tell_units(display_setting_, project_layers_);
+  tell_time_charted(details_, query_);
   count_in_view(map_camera_, station_layers_);
   take_turns(*comparePanel(), hwm_plot_);
 }

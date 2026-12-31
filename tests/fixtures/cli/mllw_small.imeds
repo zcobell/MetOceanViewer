@@ -1,6 +1,6 @@
 % IMEDS generic format
 % year month day hour min sec value
-MetOceanViewer    UTC    MLLW    unknown
+MetOceanViewer_water_level    UTC    MLLW    m
 NOAA_8413320    44.391700    -68.205000
 2015 07 01 00 00 00       2.605000
 2015 07 01 00 06 00       2.681000

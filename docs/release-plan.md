@@ -1,7 +1,8 @@
 # Release plan
 
 **Status: proposed 2026-12-29. Decided so far: no signing (plan §6, decision 165). Step 1 of §6 is
-done; nothing of it has run on GitHub.** How a version of MetOceanViewer v5
+done. The owner wants no alpha or beta yet: first come development builds, which are no releases
+(2026-12-30). Nothing has run on GitHub.** How a version of MetOceanViewer v5
 gets onto the GitHub release page with its packages. How the packages themselves are made is in
 [packaging.md](packaging.md).
 
@@ -39,16 +40,21 @@ The tag comes first, and not a release made on the GitHub page, because a publis
 seen at once: by visitors and by the application's update check. It would be without files for as long
 as the builds take.
 
+Before any tag there are **development builds**: a push to the branch `package-test` builds, tests and
+smoke-tests the same three packages, named `5.0.0-dev+<commit>`, and keeps them for 14 days as
+artifacts of the workflow run. No tag, no release page, no signing. Only a tag makes a release,
+and the build of a tag fails if it would be named `dev`.
+
 ## 3. What was missing, and what still is
 
 | # | Gap | State |
 |---|---|---|
 | 1 | The tag had to equal `project(VERSION)`, so no beta could be released | Done. The suffix is in the application's version, the file names and the update check's order ([packaging.md](packaging.md#version)). The update check asks for GitHub's latest release, which is never a pre-release: someone on a beta is told of 5.0.0, not of the next beta |
 | 2 | A release published on the GitHub page first made the workflow fail at its last step | Done (`tools/release.py`). A published release without files gets them; one that has files stays untouched |
-| 3 | A manual run needs the workflow on the default branch, and `master` has only v4 | The first run is a beta tag, which needs nothing on `master` |
-| 4 | The weekly run, the pull request runs and `live-api.yml`'s nightly run would have started once v5 is the default branch | Done: those triggers are out until the owner turns CI on. Tags and manual runs stay |
-| 5 | The macOS and Windows jobs have never run | Open. Repair what the first beta finds. Windows needs the most: the Qt layers have never been compiled with MSVC, nor the netCDF tests run on a real Windows |
-| 6 | The packages stay unsigned (decision 165), and users have to know how to open them the first time | Done in the release notes and the README, from one text (§4). Open: the DMG's window |
+| 3 | A manual run needs the workflow on the default branch, and `master` has only v4 | Done: a push to `package-test` does what a manual run does, and needs nothing on `master` |
+| 4 | The weekly run, the pull request runs and `live-api.yml`'s nightly run would have started once v5 is the default branch | Done: those triggers are out until the owner turns CI on. Tags, manual runs and pushes to `package-test` stay |
+| 5 | The macOS and Windows jobs have never run | Open. Repair what the first development build finds. Windows needs the most: the Qt layers have never been compiled with MSVC, nor the netCDF tests run on a real Windows |
+| 6 | The packages stay unsigned (decision 165), and users have to know how to open them the first time | Done in the release notes and the README, from one text, and in the DMG's window (§4) |
 | 7 | v4 reads `mov_release_revision.txt`, not the Releases API | When 5.0.0 is published, decide whether v4 users are told through that file |
 
 ## 4. No signing
@@ -59,12 +65,12 @@ The owner does not open signing accounts (decision 165), so the systems warn onc
   in System Settings › Privacy & Security, within about an hour. The application is still signed
   ad hoc, without an account, because Apple Silicon runs nothing without a signature.
 - **Windows** shows a SmartScreen warning: More info, then Run anyway. Where Windows 11's Smart App
-  Control is on, it may block the application with no way around; to be tested with the beta.
+  Control is on, it may block the application with no way around; to be tested with a development build.
 - **Linux** shows nothing; the AppImage has to be made executable.
 
 The release notes and the README say this (`packaging/first-start.md`), and name `SHA256SUMS.txt` and
-`gh attestation verify`, with which a download can be checked. The DMG's window does not say it yet
-(§7). To test in the first beta: whether macOS asks again for the keychain, where the map service's token is, after
+`gh attestation verify`, with which a download can be checked. The DMG's window says it for macOS
+(decision 170). To test with two development builds: whether macOS asks again for the keychain, where the map service's token is, after
 every update of an application without a lasting signature.
 
 The workflow's signing steps skip themselves without secrets. They stay as they are, unused.
@@ -78,15 +84,15 @@ job has to move to `macos-26` before then.
 
 ## 6. Order of work
 
-1. Done: gaps 1, 2, 4 and 6, with tests for the version rules, but for the DMG's window. This
-   needed no GitHub run.
+1. Done: gaps 1, 2, 4 and 6, with tests for the version rules. This needed no GitHub run.
 2. Rebuild the AppImage here with the merged Phase 6 work.
-3. With the owner's word: push `v5.0.0-beta.1`. Repair the macOS and Windows jobs until the draft is
-   complete; the draft stays unpublished meanwhile.
-4. The owner installs the DMG and the Windows installer from the draft, and publishes the beta or
-   deletes it.
-5. Clean the branch and merge it into `master` (§7).
-6. At 5.0.0: protect `v*` tags, tag, test the draft, publish.
+3. A development build: push `v5` to `package-test`. Repair the macOS and Windows jobs until all three
+   packages are there; each repair is another push.
+4. The owner installs the DMG and the Windows installer from the run's artifacts.
+5. Later, with the owner's word, `v5.0.0-alpha.1` or `v5.0.0-beta.1`: the first run of the release's
+   own jobs. The owner publishes the draft or deletes it.
+6. Clean the branch and merge it into `master` (§7).
+7. At 5.0.0: protect `v*` tags, tag, test the draft, publish.
 
 ## 7. Before the merge into `master` (owner, 2026-12-29)
 
@@ -116,5 +122,6 @@ that step 2 does not grow.
 ## 8. For the owner to decide
 
 1. The tag first and a draft to publish (§2), or everything public without a last look.
-2. Betas before 5.0.0, and whether others may see them.
-3. The DMG's window: a line of text on its background that names Open Anyway.
+2. Alphas or betas before 5.0.0, and whether others may see them. Not yet (2026-12-30); development
+   builds come first.
+3. Decided (decision 170) and done: the DMG's window says how to open the application the first time.

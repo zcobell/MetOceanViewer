@@ -23,6 +23,7 @@
 #include "mov/view/in_view.hpp"
 #include "mov/view/network_table.hpp"
 #include "mov/view/network_tree.hpp"
+#include "mov/view/pairing.hpp"
 
 namespace mov::app {
 
@@ -120,6 +121,14 @@ class StationLayers : public QObject {
     return std::get<SharedLayer<P>>(layers_);
   }
 
+  /// P's catalog cannot be read, and none is to come at once: what waits for it
+  /// goes on without. Emits gaugesChanged(). Nothing where a layer is
+  /// installed.
+  template <io::CatalogProvider P>
+  void set_unavailable();
+  /// The gauges of every network, or why there are none (yet).
+  [[nodiscard]] view::Gauges gauges() const;
+
   /// The payload of `network`'s installed layer; null before its first
   /// install. What a style layer draws is its row's network
   /// (view::layer_network).
@@ -165,6 +174,9 @@ class StationLayers : public QObject {
  Q_SIGNALS:
   /// A provider's layer was installed (C++ consumers).
   void installed(mov::core::DataSource source);
+  /// gauges() are others: a layer came, or none is to come. Before
+  /// installed(), so that whoever hears that finds the pairs up to date.
+  void gaugesChanged();
   void shownChanged();
   /// The counts may have changed (a recount).
   void countsChanged();
@@ -183,6 +195,8 @@ class StationLayers : public QObject {
   core::apply_types<core::map_types<io::CatalogProviders, SharedLayer>,
                     std::tuple>
       layers_;
+  /// No layer of it, and none is to come.
+  view::PerNetwork<bool> unavailable_;
   /// Each parented to this (QML never owns one).
   view::PerNetwork<LayerSource> sources_;
   core::TypeSet shown_;

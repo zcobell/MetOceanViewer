@@ -62,6 +62,11 @@ namespace {
 /// The calendar's day 0.
 [[nodiscard]] QDate epoch_day() { return QDate{1970, 1, 1}; }
 
+/// What the field reads of files' data while there are none on the chart.
+[[nodiscard]] QString times_of_files() {
+  return QStringLiteral("Times from file");
+}
+
 /// Why a date field's text gives no instant.
 enum class TextProblem : std::uint8_t {
   not_a_time,
@@ -157,6 +162,12 @@ RangeField::RangeOutcome RangeField::setCustomRange(qint64 startMs,
   return RangeOutcome::Accepted;
 }
 
+void RangeField::set_charted(std::optional<core::TimeRange> span) {
+  if (std::exchange(charted_, span) != span and of_files()) {
+    Q_EMIT rangeChanged();
+  }
+}
+
 std::optional<core::TimeRange> RangeField::covered() const {
   if (const auto theirs = session_instants()) {
     return theirs;
@@ -178,6 +189,21 @@ QString RangeField::bound_text(core::Time t, bool with_year) const {
   return zoned(ms_of(t)).toString(with_year
                                       ? QStringLiteral("MMM d, yyyy HH:mm")
                                       : QStringLiteral("MMM d, HH:mm"));
+}
+
+QString RangeField::dates_of(core::TimeRange range) const {
+  const auto year_of = [this](qint64 ms) { return zoned(ms).date().year(); };
+  const int current = year_of(ms_of(clock_->now()));
+  const bool this_year = year_of(ms_of(range.begin())) == current and
+                         year_of(ms_of(range.end()) - 1) == current;
+  return days_text(range, display_->time_zone(),
+                   this_year ? Years::left_out : Years::named);
+}
+
+QString RangeField::bounds_of(core::TimeRange range) const {
+  return QStringLiteral("%1 to %2 %3")
+      .arg(bound_text(range.begin(), true), bound_text(range.end(), true),
+           zoned(ms_of(range.end())).timeZoneAbbreviation());
 }
 
 view::DayLimits RangeField::limits_now() const {
@@ -206,36 +232,28 @@ int RangeField::rangeIndex() const {
 }
 
 QString RangeField::rangeText() const {
+  if (of_files()) {
+    return charted_ ? dates_of(*charted_) : times_of_files();
+  }
   const auto preset = view::preset_of(asked_range());
   if (preset and not session_instants()) {
     return to_qstring(view::info(*preset).label);
   }
   const auto range = covered();
-  if (not range) {
-    return to_qstring(view::custom_range_label);
-  }
-  const auto year_of = [this](qint64 ms) { return zoned(ms).date().year(); };
-  const int current = year_of(ms_of(clock_->now()));
-  const bool this_year = year_of(ms_of(range->begin())) == current and
-                         year_of(ms_of(range->end()) - 1) == current;
-  return days_text(*range, display_->time_zone(),
-                   this_year ? Years::left_out : Years::named);
+  return range ? dates_of(*range) : to_qstring(view::custom_range_label);
 }
 
 QString RangeField::rangeDescription() const {
-  QString name = rangeNames().at(rangeIndex());
+  if (of_files()) {
+    return charted_ ? bounds_of(*charted_) : times_of_files();
+  }
+  const QString name = rangeNames().at(rangeIndex());
   if (view::preset_of(asked_range()) and not session_instants()) {
     // No bounds: they move with the clock, and this text does not.
     return QStringLiteral("%1, up to now").arg(name);
   }
   const auto range = covered();
-  if (not range) {
-    return name;
-  }
-  return QStringLiteral("%1, %2 to %3 %4")
-      .arg(name, bound_text(range->begin(), true),
-           bound_text(range->end(), true),
-           zoned(ms_of(range->end())).timeZoneAbbreviation());
+  return range ? QStringLiteral("%1, %2").arg(name, bounds_of(*range)) : name;
 }
 
 QVariant RangeField::rangeStartMs() const {
@@ -250,7 +268,7 @@ QVariant RangeField::rangeEndMs() const {
 
 QString RangeField::rangeLimitNote() const {
   const auto range = covered();
-  if (not range) {
+  if (of_files() or not range) {
     return {};
   }
   const view::DayLimits limits = limits_now();

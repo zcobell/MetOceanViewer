@@ -200,8 +200,19 @@ TimeSeries derive(const StationTable& table, StationIndex station,
 bool has_value(const StationTable& table, StationIndex station,
                const DerivedColumn& column) {
   assert(station.value() < table.size());
-  const std::span<const Sample> u = table.column(station, column.u_);
-  const std::span<const Sample> v = table.column(station, column.v_);
+  return has_value(table, station, column,
+                   {.first = 0, .count = table.times(station).size()});
+}
+
+bool has_value(const StationTable& table, StationIndex station,
+               const DerivedColumn& column, const SampleSpan& samples) {
+  assert(station.value() < table.size());
+  const auto of_span = [&](ColumnIndex component) {
+    return table.column(station, component)
+        .subspan(samples.first, samples.count);
+  };
+  const std::span<const Sample> u = of_span(column.u_);
+  const std::span<const Sample> v = of_span(column.v_);
   // Computed as derive computes it: a calm has a speed and no direction.
   const auto some = [&](auto op) {
     return std::ranges::mismatch(u, v, [&](Sample a, Sample b) {

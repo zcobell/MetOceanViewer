@@ -16,6 +16,7 @@
 #include "mov/app/chart_content.hpp"
 #include "mov/app/project_layer.hpp"
 #include "mov/app/selection_fetch.hpp"
+#include "mov/core/quantity.hpp"
 #include "mov/core/series_settings.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/unit_system.hpp"
@@ -25,6 +26,7 @@
 #include "mov/view/saved_answer.hpp"
 #include "mov/view/series_display.hpp"
 #include "mov/view/station_ref.hpp"
+#include "mov/view/station_settings.hpp"
 
 namespace mov::app {
 
@@ -44,7 +46,9 @@ struct StatText {
   QString value;
   /// When it was measured, in the display zone (time_text); empty for the mean.
   QString when;
-  /// The color of the series it is of.
+  /// The series it is of, by its place in DisplayedSeries::series, and that
+  /// one's color.
+  std::size_t series = 0;
   ChartColor color;
   friend bool operator==(const StatText&, const StatText&) = default;
 };
@@ -115,14 +119,16 @@ class Displayed {
 /// A project station's series, in memory (docs/gui-design.md §4.7: a
 /// project station's Details come from memory, with no fetch): the layer's
 /// data, kept alive while shown, the station's position in it, and what the
-/// user says of the layer's series. Other settings are other series, so they
-/// are part of what a display is told by (Derivation).
+/// user says of the layer's series. Other settings are other series, and those
+/// of a run are not observed, so both are part of what a display is told by
+/// (Derivation).
 struct ProjectSeries {
   /// Never null.
   std::shared_ptr<const StationContent> layer;
   std::uint32_t station;
   /// They fit `layer`'s schema.
   core::SeriesSettings settings;
+  view::LayerRole role;
   friend bool operator==(const ProjectSeries&, const ProjectSeries&) = default;
 };
 
@@ -140,6 +146,11 @@ using SeriesSource =
 /// Every series of `raw`, as a session keeps them: of an NDBC file every
 /// column, whichever is shown.
 [[nodiscard]] std::vector<view::SeriesInput> all_inputs(const RawSeries& raw);
+
+/// Whether `answer` has a value of `quantity`: a gauge that was out of order
+/// sends its times without one.
+[[nodiscard]] bool has_value_of(const AnswerSource& answer,
+                                const core::QuantityId& quantity);
 
 /// What a fetch's display depends on besides its series: the unit system
 /// and zone, and the NDBC column chosen, which the query holds with the
@@ -216,7 +227,8 @@ using SeriesFrom = std::variant<ShareSeries, Derivation>;
 /// - A saved answer: as the fetch that it was.
 /// - A project station: each column of its table, a water level as observed
 ///   and its prediction as predicted (so a pair gets its residual), the
-///   others as they are; each with its layer's settings (core::adjusted),
+///   others as they are, and of a run all but a prediction as the run's;
+///   each with its layer's settings (core::adjusted),
 ///   which its label names (layer_words::legend_note).
 [[nodiscard]] std::shared_ptr<const view::DisplayedSeries> derive_series(
     const Derivation& of);

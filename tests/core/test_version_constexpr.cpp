@@ -12,12 +12,17 @@
 #include <functional>
 #include <optional>
 #include <string_view>
+#include <variant>
 
 #include "mov/core/version.hpp"
 #include "mov/test/must.hpp"
 
+using mov::core::Commit;
+using mov::core::DevelopmentBuild;
+using mov::core::parse_running_version;
 using mov::core::parse_version;
 using mov::core::PreRelease;
+using mov::core::RunningVersion;
 using mov::core::VersionNumber;
 using Stage = mov::core::PreRelease::Stage;
 
@@ -26,6 +31,11 @@ namespace {
 /// The version `text` names, which must be one.
 constexpr VersionNumber version_of(std::string_view text) {
   return mov::test::must(parse_version(text));
+}
+
+/// The version of a program that says `text`, which must be one.
+constexpr RunningVersion running(std::string_view text) {
+  return mov::test::must(parse_running_version(text));
 }
 
 }  // namespace
@@ -90,6 +100,9 @@ TEST_CASE("parse_version rejects any other suffix", "[core][version]") {
   STATIC_REQUIRE(parse_version("5.0.0-beta1") == std::nullopt);
   STATIC_REQUIRE(parse_version("5.0.0-Beta.1") == std::nullopt);
   STATIC_REQUIRE(parse_version("5.0.0-dev.1") == std::nullopt);
+  // A development build is no version that a tag, or GitHub, names.
+  STATIC_REQUIRE(parse_version("5.0.0-dev") == std::nullopt);
+  STATIC_REQUIRE(parse_version("5.0.0-dev+abc1234") == std::nullopt);
   STATIC_REQUIRE(parse_version("5.0.0-.1") == std::nullopt);
   STATIC_REQUIRE(parse_version("5.0.0.beta.1") == std::nullopt);
   STATIC_REQUIRE(parse_version("5.0.0-beta.1+build") == std::nullopt);
@@ -128,4 +141,62 @@ TEST_CASE("an update is newer, and a pre-release only for who runs one",
       version_of("5.0.0-beta.1").is_update_for(version_of("5.0.0-beta.1")));
   STATIC_REQUIRE_FALSE(
       version_of("5.0.0-alpha.9").is_update_for(version_of("5.0.0-beta.1")));
+}
+
+TEST_CASE("parse_running_version reads a version or a development build",
+          "[core][version]") {
+  STATIC_REQUIRE(std::get<VersionNumber>(running("5.0.0")) ==
+                 version_of("5.0.0"));
+  STATIC_REQUIRE(std::get<VersionNumber>(running("5.0.0-beta.1")) ==
+                 version_of("5.0.0-beta.1"));
+  STATIC_REQUIRE(std::get<DevelopmentBuild>(running("5.1.2-dev")) ==
+                 DevelopmentBuild{.major_version = 5,
+                                  .minor_version = 1,
+                                  .patch_version = 2,
+                                  .commit = std::nullopt});
+  STATIC_REQUIRE(std::get<DevelopmentBuild>(running("5.0.0-dev+0123abc")) ==
+                 DevelopmentBuild{.major_version = 5,
+                                  .minor_version = 0,
+                                  .patch_version = 0,
+                                  .commit = Commit::parse("0123abc")});
+}
+
+TEST_CASE("parse_running_version rejects anything else", "[core][version]") {
+  STATIC_REQUIRE(parse_running_version("") == std::nullopt);
+  STATIC_REQUIRE(parse_running_version("dev") == std::nullopt);
+  STATIC_REQUIRE(parse_running_version("5.0-dev") == std::nullopt);
+  STATIC_REQUIRE(parse_running_version("05.0.0-dev") == std::nullopt);
+  STATIC_REQUIRE(parse_running_version("5.0.0-dev.1") == std::nullopt);
+  STATIC_REQUIRE(parse_running_version("5.0.0-devel") == std::nullopt);
+  STATIC_REQUIRE(parse_running_version("5.0.0-dev+") == std::nullopt);
+  STATIC_REQUIRE(parse_running_version("5.0.0-dev+abc123") == std::nullopt);
+  STATIC_REQUIRE(parse_running_version("5.0.0-dev+abc12345") == std::nullopt);
+  STATIC_REQUIRE(parse_running_version("5.0.0-dev+ABC1234") == std::nullopt);
+  STATIC_REQUIRE(parse_running_version("5.0.0-dev+abc123g") == std::nullopt);
+  STATIC_REQUIRE(parse_running_version("5.0.0-beta.1+abc1234") == std::nullopt);
+  STATIC_REQUIRE(parse_running_version("5.0.0+abc1234") == std::nullopt);
+}
+
+TEST_CASE("a development build is told of releases only, its own included",
+          "[core][version]") {
+  // Called with values: GCC's -fsanitize=undefined does not take the address of
+  // an element of a static array for a constant that is not null.
+  static constexpr auto told_of_releases_only =
+      [](const RunningVersion& build) {
+        return version_of("5.0.0").is_update_for(build) and
+               version_of("5.0.1").is_update_for(build) and
+               not version_of("4.5.1").is_update_for(build) and
+               not version_of("5.0.0-rc.1").is_update_for(build) and
+               not version_of("6.0.0-beta.1").is_update_for(build);
+      };
+  STATIC_REQUIRE(told_of_releases_only(running("5.0.0-dev")));
+  STATIC_REQUIRE(told_of_releases_only(running("5.0.0-dev+abc1234")));
+}
+
+TEST_CASE("only a version without a pre-release is a finished one",
+          "[core][version]") {
+  STATIC_REQUIRE(is_finished(running("5.0.0")));
+  STATIC_REQUIRE_FALSE(is_finished(running("5.0.0-rc.1")));
+  STATIC_REQUIRE_FALSE(is_finished(running("5.0.0-dev")));
+  STATIC_REQUIRE_FALSE(is_finished(running("5.0.0-dev+abc1234")));
 }

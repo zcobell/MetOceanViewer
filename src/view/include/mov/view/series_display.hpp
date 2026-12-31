@@ -20,6 +20,7 @@
 #include "mov/view/dash.hpp"
 #include "mov/view/line_style.hpp"
 #include "mov/view/plot_series.hpp"
+#include "mov/view/series_origin.hpp"
 #include "mov/view/value_axis.hpp"
 #include "mov/view/value_digits.hpp"
 
@@ -37,9 +38,26 @@ enum class SeriesRole : std::uint8_t {
   predicted,
   /// Observed minus predicted, derived here.
   residual,
+  /// A series of a model run, whatever it is of: it was not measured.
+  model,
   /// Any other series (a met product, a USGS series, an NDBC column).
   other,
 };
+
+/// Whether a series of `role` comes of a measurement: it has no sample after
+/// now, where a prediction and a run go on.
+[[nodiscard]] constexpr bool is_measured(SeriesRole role) noexcept {
+  switch (role) {
+    case SeriesRole::observed:
+    case SeriesRole::residual:
+    case SeriesRole::other:
+      return true;
+    case SeriesRole::predicted:
+    case SeriesRole::model:
+      return false;
+  }
+  std::unreachable();  // the switch is total
+}
 
 /// The pattern of a series of `role` whose layer is drawn in `style`: a
 /// prediction has its own in any layer.
@@ -51,8 +69,8 @@ enum class SeriesRole : std::uint8_t {
 
 /// A shown series' color: an index into Tokens.seriesColors, which holds
 /// series_color_count colors. The observed, predicted and residual series
-/// have theirs (0, 1, 2); the other series take the rest in their order,
-/// starting over after the last, so that three wind series differ.
+/// have theirs (0, 1, 2); the other series and those of a run take the rest in
+/// their order, starting over after the last, so that three wind series differ.
 struct SeriesColor {
   std::uint8_t index;
   friend constexpr bool operator==(SeriesColor, SeriesColor) = default;
@@ -61,8 +79,8 @@ struct SeriesColor {
 /// The number of Tokens.seriesColors (tests/ui/test_tokens.cpp pins it).
 inline constexpr std::uint8_t series_color_count = 7;
 
-/// The color of a series of `role`; `other_index` counts the other series
-/// before it.
+/// The color of a series of `role`; `other_index` counts the series before it
+/// that have no color of their own (other, model).
 [[nodiscard]] constexpr SeriesColor series_color(
     SeriesRole role, std::size_t other_index) noexcept {
   constexpr std::uint8_t own = 3;  // observed, predicted, residual
@@ -73,6 +91,7 @@ inline constexpr std::uint8_t series_color_count = 7;
       return {1};
     case SeriesRole::residual:
       return {2};
+    case SeriesRole::model:
     case SeriesRole::other:
       break;
   }
@@ -82,7 +101,7 @@ inline constexpr std::uint8_t series_color_count = 7;
 
 /// A fetched series' part. Not a residual: display_series alone makes that,
 /// so a list holds at most one, and none beside a residual_error.
-enum class InputRole : std::uint8_t { observed, predicted, other };
+enum class InputRole : std::uint8_t { observed, predicted, model, other };
 
 [[nodiscard]] constexpr SeriesRole series_role(InputRole role) noexcept {
   switch (role) {
@@ -90,20 +109,13 @@ enum class InputRole : std::uint8_t { observed, predicted, other };
       return SeriesRole::observed;
     case InputRole::predicted:
       return SeriesRole::predicted;
+    case InputRole::model:
+      return SeriesRole::model;
     case InputRole::other:
       break;
   }
   return SeriesRole::other;
 }
-
-/// Where a series' values come from.
-enum class SeriesOrigin : std::uint8_t {
-  /// The provider or the file; or it is the residual.
-  given,
-  /// Computed from others that are shown too (core::derived_columns). It is
-  /// drawn as they are, but no data export holds it.
-  components,
-};
 
 /// What the user did to a series, in words; both empty for one as it was
 /// fetched or read.
@@ -126,7 +138,7 @@ struct SeriesInput {
   core::TimeSeries series;
   InputRole role;
   SeriesNote note{};
-  SeriesOrigin origin = SeriesOrigin::given;
+  SeriesOrigin origin{};
   /// The digits its values come with, where the values no longer say so
   /// (adjusted_digits); nullopt for those of the values.
   std::optional<ValueDigits> digits{};
@@ -138,14 +150,12 @@ struct SeriesInput {
 /// (its metadata always names the unit its values are in), and the
 /// PlotSeries the chart draws. Only make builds one, from the series alone,
 /// so plot() is always PlotSeries::make(series()): the line drawn cannot be
-/// another series', nor in other units. Its color and its first visibility
-/// follow from its role.
+/// another series', nor in other units. Its color follows from its role.
 class ShownSeries {
  public:
-  /// `series` as it is; `other_index` counts the other series before it
-  /// (series_color). O(n), up to about 15 ms for a year of minutes
-  /// (PlotSeries::make): run it on the pool. Its digits are those of its
-  /// values.
+  /// `series` as it is; `other_index` as series_color has it. O(n), up to
+  /// about 15 ms for a year of minutes (PlotSeries::make): run it on the pool.
+  /// Its digits are those of its values.
   [[nodiscard]] static ShownSeries make(core::TimeSeries series,
                                         SeriesRole role,
                                         std::size_t other_index);
@@ -154,8 +164,12 @@ class ShownSeries {
   /// `note` as SeriesInput has them.
   [[nodiscard]] static ShownSeries make(
       core::TimeSeries series, SeriesRole role, std::size_t other_index,
-      ValueDigits digits, SeriesOrigin origin = SeriesOrigin::given,
-      SeriesNote note = {});
+      ValueDigits digits, SeriesOrigin origin = {}, SeriesNote note = {});
+  /// The same series, not visible().
+  [[nodiscard]] ShownSeries hidden_at_first() && {
+    hidden_at_first_ = true;
+    return std::move(*this);
+  }
 
   ShownSeries(const ShownSeries&) = default;
   ShownSeries(ShownSeries&&) = default;
@@ -194,11 +208,13 @@ class ShownSeries {
   [[nodiscard]] const SeriesNote& note() const&& = delete;
 
   [[nodiscard]] SeriesRole role() const noexcept { return role_; }
-  [[nodiscard]] SeriesOrigin origin() const noexcept { return origin_; }
+  [[nodiscard]] const SeriesOrigin& origin() const& noexcept { return origin_; }
+  [[nodiscard]] const SeriesOrigin& origin() const&& = delete;
   [[nodiscard]] SeriesColor color() const noexcept { return color_; }
-  /// Drawn at first: every series but the residual.
+  /// Drawn until the user says otherwise: every series but the residual and
+  /// the components of a speed (display_series).
   [[nodiscard]] bool visible() const noexcept {
-    return role_ != SeriesRole::residual;
+    return role_ != SeriesRole::residual and not hidden_at_first_;
   }
 
   friend bool operator==(const ShownSeries&, const ShownSeries&) = default;
@@ -225,6 +241,7 @@ class ShownSeries {
   ValueDigits digits_;
   SeriesOrigin origin_;
   SeriesNote note_;
+  bool hidden_at_first_ = false;
 };
 
 /// The value a series is told by, and when: its highest, or of a residual the
@@ -268,8 +285,8 @@ enum class TileKind : std::uint8_t {
 /// One stat tile: a value of a shown series, in its unit.
 struct StatTile {
   TileKind kind;
-  /// The color of the series it is of, for its swatch.
-  SeriesColor swatch;
+  /// The series it is of, by its place in DisplayedSeries::series.
+  std::size_t series;
   double value;
   std::optional<core::Unit> unit;
   /// How the series' values are written (ShownSeries::notation).
@@ -281,8 +298,8 @@ struct StatTile {
 
 /// The panel's series, tiles and footer facts.
 struct DisplayedSeries {
-  /// The inputs in their order, then the residual of an observed and
-  /// predicted pair when it is defined (core::residual).
+  /// The inputs in display_series' order, then the residual of an observed
+  /// and predicted pair when it is defined (core::residual).
   std::vector<ShownSeries> series;
   /// Why an observed and predicted pair has no residual; none when `series`
   /// holds one, and without a pair.
@@ -306,6 +323,12 @@ struct DisplayedSeries {
 
 /// The series shown in `units` with their tiles. Total: a series whose
 /// unit does not convert is shown in its own unit.
+///
+/// They keep the inputs' order, but for a speed that is computed from two
+/// components (FromComponents), since people read a wind or a current by it: it
+/// stands in the place of the first of the two, with the direction computed
+/// from them after it, and the two come after all others and are hidden at
+/// first. A direction alone moves nothing.
 [[nodiscard]] DisplayedSeries display_series(std::vector<SeriesInput> inputs,
                                              core::UnitSystem units);
 
@@ -318,7 +341,8 @@ struct DisplayedSeries {
 /// ("Water level"), else its label, else "Values".
 [[nodiscard]] std::string quantity_title(const core::SeriesMeta& meta);
 
-/// The chart's unit line: "m above MLLW", "kn", or empty without a unit.
+/// The chart's unit line: "m above MLLW", "kn", "above MLLW" of a series whose
+/// unit nobody says, or empty when it has neither.
 [[nodiscard]] std::string unit_line(const core::SeriesMeta& meta);
 
 /// A time step as the footer words it: "6-min", "1-h", "30-s", "1-day";

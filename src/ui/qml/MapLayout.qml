@@ -55,19 +55,21 @@ QtObject {
 
     // ---- the toasts --------------------------------------------------------
 
-    // The room they are centered in. While Details is closed it is the window's
-    // middle, clear of the map's style menu at the left and of as much at the
-    // right. While it is open it is what the card leaves: right of the drawer,
-    // or over it when that leaves too little. In the least window the style menu
-    // then covers part of a toast while it is open: beside both there is no room
-    // for one.
+    // The room they are centered in. It is the free map right of the open
+    // drawer, up to Details or the window's edge, so that no toast lies over
+    // "Add data…" while there is room beside it. Where that is too little, it is
+    // over the drawer, up to Details. In the least window the style menu then
+    // covers part of a toast while it is open: beside both there is no room for
+    // one. Otherwise, with Details closed, it is the window's middle, clear of
+    // the style menu at the left and of as much at the right.
+    readonly property real toastsEnd: layout.detailsOpen ? layout.detailsX - Tokens.space2 : layout.windowWidth - Tokens.space4
+    readonly property bool toastsBesideDrawer: layout.drawerRight > layout.closedDrawerRight && layout.toastsEnd - layout.drawerRight - Tokens.space2 >= Tokens.toastRoomMinWidth
     readonly property real toastsLeft: {
-        if (!layout.detailsOpen)
-            return Tokens.toastSideRoom;
-        const room = layout.detailsX - layout.drawerRight - 2 * Tokens.space2;
-        return (room >= Tokens.toastRoomMinWidth ? layout.drawerRight : layout.closedDrawerRight) + Tokens.space2;
+        if (layout.toastsBesideDrawer)
+            return layout.drawerRight + Tokens.space2;
+        return layout.detailsOpen ? layout.closedDrawerRight + Tokens.space2 : Tokens.toastSideRoom;
     }
-    readonly property real toastsRight: layout.detailsOpen ? layout.detailsX - Tokens.space2 : layout.windowWidth - Tokens.toastSideRoom
+    readonly property real toastsRight: layout.detailsOpen || layout.toastsBesideDrawer ? layout.toastsEnd : layout.windowWidth - Tokens.toastSideRoom
     readonly property real toastsCenter: (layout.toastsLeft + layout.toastsRight) / 2
     readonly property real toastsMaximumWidth: Math.max(Tokens.toastRoomMinWidth, layout.toastsRight - layout.toastsLeft)
 

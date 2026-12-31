@@ -1300,6 +1300,27 @@ style A). The mockups are not in the repository.
      formats and their schemas, building, packaging, and adding a network, each shortened, beside the
      README. Every plan, design, research note and decision goes before the merge into `master`
      (`docs/release-plan.md` §7).
+169. **A file of the user's own that has nothing for the run's time does not hold the pair (decided
+     2026-12-30, owner; amends 134).** The nearest station of the user's own files is still taken
+     first. If its data lie outside the run's time, the next nearest candidate is tried, as with a
+     network's gauge. A partner that the user chose by hand stays, and the panel says why nothing
+     is drawn.
+170. **The disk image's window tells how to open the application the first time (decided 2026-12-30,
+     owner).** "macOS blocks the first start. Open it once, then: System Settings › Privacy &
+     Security › Open Anyway", as outlines in the background picture.
+171. **Two water levels share a plot in Compare (owner report 2026-12-30).** An IMEDS file's first two
+     header lines name the quantity and the unit where they are plain; what they name is shown locked
+     in "Units and datum…". Two stations of one file share an axis also when nothing names the unit;
+     two files without one stay apart.
+172. **A run's wind or current is shown by its speed (decided 2026-12-30, owner).** The highest, lowest
+     and mean values, the title and the top plot are the speed's, with the wind's direction below it.
+     The components come last and are off at first; their chips switch them on. A data export of the
+     speed holds the components that it is computed from.
+173. **A picture of a calendar opens a calendar (owner request 2026-12-30).** The start date of a run
+     in Add data has a button that opens one, at the field's own date, with steps of a year for old
+     storms. The start time has no clock, and From and To in the Range popover no calendar, because
+     nothing opened there. The Range button of a file's station stays disabled and reads the time
+     that its data span.
 
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 

@@ -249,6 +249,22 @@ TEST_CASE("a component that is Missing or Dry leaves no speed or direction",
   CHECK(column(table, "wind_direction") == expected);
 }
 
+TEST_CASE("a derived column names its components, u first",
+          "[core][vector_columns]") {
+  const std::vector<Column> one{values(std::array{1.0})};
+  const StationTable table =
+      table_of({{.token = "wind_v", .unit = mps, .per_station = one},
+                {.token = "air_pressure",
+                 .unit = Unit{mov::core::PressureUnit::hectopascal},
+                 .per_station = one},
+                {.token = "wind_u", .unit = mps, .per_station = one}});
+  const std::vector<DerivedColumn> derived = derived_columns(table);
+  REQUIRE(derived.size() == 2);
+  for (const DerivedColumn& column : derived) {
+    CHECK(column.components() == std::array{ColumnIndex{2}, ColumnIndex{0}});
+  }
+}
+
 TEST_CASE("the wind's come before the current's", "[core][vector_columns]") {
   const StationTable table = table_of(
       {{.token = "current_v", .unit = mps, .per_station = {{val(0.0)}}},
@@ -479,6 +495,15 @@ TEST_CASE("a derived column has a value where derive gives one",
       const TimeSeries all = mov::core::derive(table, StationIndex{0}, column);
       CHECK(mov::core::has_value(table, StationIndex{0}, column) ==
             std::ranges::any_of(all.samples(), &Sample::is_value));
+      for (std::size_t first = 0; first <= all.size(); ++first) {
+        for (std::size_t count = 0; first + count <= all.size(); ++count) {
+          CAPTURE(first, count);
+          CHECK(mov::core::has_value(table, StationIndex{0}, column,
+                                     {.first = first, .count = count}) ==
+                std::ranges::any_of(all.samples().subspan(first, count),
+                                    &Sample::is_value));
+        }
+      }
     }
   }
 }

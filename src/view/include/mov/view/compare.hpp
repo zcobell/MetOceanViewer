@@ -90,7 +90,8 @@ using SitsOut = std::variant<NoObservations, NoPredictions, ResidualUndefined>;
 /// The one series of `display` that `measure` draws, sharing the whole of it,
 /// or why there is none. Precondition: `display` is not null.
 ///
-/// - observed: the first observed series; else the first other one (a wind
+/// - observed: of a run's station its water level, else its first series; else
+///   the first observed series; else the first other one (a wind
 ///   speed, a wave height); else the prediction, which is all a gauge-less
 ///   prediction station has: is_stand_in() of it.
 /// - predicted: the prediction, with or without observations beside it.

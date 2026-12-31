@@ -12,6 +12,7 @@
 #include <QVariant>
 #include <cstddef>
 #include <memory>
+#include <optional>
 #include <utility>
 
 #include "mov/app/chart.hpp"
@@ -101,13 +102,24 @@ StatListModel::StatListModel(QObject* parent) : QAbstractListModel{parent} {}
 
 StatListModel::~StatListModel() = default;
 
-void StatListModel::set(std::shared_ptr<const Displayed> shown) {
+void StatListModel::set(std::shared_ptr<const Displayed> shown,
+                        std::optional<Recolored> recolored) {
   if (not shown and not shown_) {
     return;
   }
   beginResetModel();
   shown_ = std::move(shown);
+  recolored_ = recolored;
   endResetModel();
+}
+
+void StatListModel::recolor(std::optional<Recolored> recolored) {
+  if (std::exchange(recolored_, recolored) == recolored) {
+    return;
+  }
+  if (const int rows = rowCount({}); rows > 0) {
+    Q_EMIT dataChanged(index(0), index(rows - 1), {ColorRole});
+  }
 }
 
 int StatListModel::rowCount(const QModelIndex& parent) const {
@@ -130,7 +142,9 @@ QVariant StatListModel::data(const QModelIndex& index, int role) const {
     case WhenRole:
       return tile.when;
     case ColorRole:
-      return QVariant::fromValue(tile.color);
+      return QVariant::fromValue(
+          recolored_ and recolored_->series == tile.series ? recolored_->to
+                                                           : tile.color);
     default:
       return {};
   }

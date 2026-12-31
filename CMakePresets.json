@@ -20,7 +20,7 @@
         "MOV_WARNINGS_AS_ERRORS": "ON",
         "MOV_ENABLE_HARDENING": "ON",
         "MOV_REQUIRE_LOCALES": "ON",
-        "MOV_PRERELEASE": ""
+        "MOV_PRERELEASE": "dev"
       },
       "environment": {
         "VCPKG_KEEP_ENV_VARS": "$penv{VCPKG_KEEP_ENV_VARS};QT_ROOT_DIR"
@@ -291,6 +291,7 @@
         "MOV_BUILD_CHART_BENCH": "OFF",
         "MOV_SPLIT_DEBUG_INFO": "ON",
         "MOV_PRERELEASE": "$env{MOV_PRERELEASE}",
+        "MOV_RELEASE_BUILD": "$env{MOV_RELEASE_BUILD}",
         "MOV_REQUIRE_STATION_SNAPSHOTS": "ON"
       },
       "condition": {
@@ -314,6 +315,7 @@
         "MOV_BUILD_CHART_BENCH": "OFF",
         "MOV_SPLIT_DEBUG_INFO": "ON",
         "MOV_PRERELEASE": "$env{MOV_PRERELEASE}",
+        "MOV_RELEASE_BUILD": "$env{MOV_RELEASE_BUILD}",
         "MOV_REQUIRE_STATION_SNAPSHOTS": "ON"
       }
     },
@@ -332,6 +334,7 @@
         "MOV_BUILD_CHART_BENCH": "OFF",
         "MOV_SPLIT_DEBUG_INFO": "ON",
         "MOV_PRERELEASE": "$env{MOV_PRERELEASE}",
+        "MOV_RELEASE_BUILD": "$env{MOV_RELEASE_BUILD}",
         "MOV_REQUIRE_STATION_SNAPSHOTS": "ON",
         "CMAKE_MSVC_DEBUG_INFORMATION_FORMAT": "ProgramDatabase"
       }

@@ -27,6 +27,7 @@
 #include "mov/app/details_words.hpp"
 #include "mov/app/display_setting.hpp"
 #include "mov/app/menu_list_model.hpp"
+#include "mov/app/run_pairs.hpp"
 #include "mov/app/saved_answers.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/station_layers.hpp"
@@ -40,11 +41,13 @@
 #include "mov/core/time.hpp"
 #include "mov/io/station_catalog.hpp"
 #include "mov/view/civil_time.hpp"
+#include "mov/view/coops_choice.hpp"
 #include "mov/view/coops_menus.hpp"
 #include "mov/view/edit_effect.hpp"
 #include "mov/view/history_limit.hpp"
 #include "mov/view/menu_rows.hpp"
 #include "mov/view/network_table.hpp"
+#include "mov/view/pairing.hpp"
 #include "mov/view/query_state.hpp"
 #include "mov/view/range_preset.hpp"
 #include "mov/view/saved_answer.hpp"
@@ -53,6 +56,10 @@
 namespace mov::app {
 
 namespace {
+
+[[nodiscard]] bool is_of_file(const view::StationChoice& station) {
+  return std::holds_alternative<view::ProjectStation>(station);
+}
 
 /// A QML index as a row; nullopt for a negative one.
 [[nodiscard]] std::optional<std::size_t> row_from_qml_index(int index) {
@@ -81,18 +88,19 @@ void warn_no_such_row(const char* what) {
 
 }  // namespace
 
-Query::Query(const Selection& selection, const StationLayers& layers,
-             const SavedAnswers& saved, const Clock& clock,
+Query::Query(const Selection& selection, Sources sources, const Clock& clock,
              const DisplaySetting& display, QObject* parent)
     : RangeField{clock, display, parent},
       selection_{&selection},
-      layers_{&layers},
-      saved_{&saved} {
+      layers_{&sources.layers},
+      pairs_{&sources.pairs},
+      saved_{&sources.saved} {
   on_selection_changed();
   QObject::connect(selection_, &Selection::changed, this,
                    &Query::on_selection_changed);
   QObject::connect(layers_, &StationLayers::installed, this,
                    &Query::on_catalog_installed);
+  QObject::connect(pairs_, &RunPairs::changed, this, &Query::on_pairs_changed);
   QObject::connect(saved_, &SavedAnswers::replaced, this,
                    [this] { picked_since_opening_ = false; });
   QObject::connect(this, &Query::menusChanged, this, &Query::rangeNotesChanged);
@@ -108,16 +116,21 @@ void Query::refresh_menus() {
 }
 
 void Query::set_station(view::Relisted<view::StationChoice> station) {
+  const bool file_before = is_of_file(request_.station);
   request_.station = std::move(station.choice);
   gone_ = station.gone;
   refresh_menus();
   Q_EMIT menusChanged();
   Q_EMIT choiceChanged();
+  if (is_of_file(request_.station) != file_before) {
+    Q_EMIT rangeChanged();
+  }
 }
 
 void Query::on_selection_changed() {
   const std::optional<view::StationRef> selected = selection_->station();
   const auto given = std::exchange(next_, std::nullopt);
+  awaits_run_ = false;
   set_station(given and view::station_of(*given) == selected
                   ? listed(view::station_choice(*given))
                   : start_of(selected));
@@ -125,16 +138,51 @@ void Query::on_selection_changed() {
 }
 
 view::Relisted<view::StationChoice> Query::start_of(
-    const std::optional<view::StationRef>& selected) const {
+    const std::optional<view::StationRef>& selected) {
   const auto saved = selected.and_then([this](const view::StationRef& station) {
     return saved_choice_of(station);
   });
   if (saved) {
     return {.choice = view::station_choice(saved->choice), .gone = saved->gone};
   }
-  return {.choice = view::start_choice(selected, choice_catalog(*layers_),
-                                       picked_datum_),
+  return {.choice = beside_run(view::start_choice(
+              selected, choice_catalog(*layers_), picked_datum_)),
           .gone = std::nullopt};
+}
+
+view::StationChoice Query::beside_run(view::StationChoice start) {
+  awaits_run_ = false;
+  const auto* const coops = std::get_if<view::CoopsChoice>(&start);
+  const auto range = core::range_at(request_.range, clock().now());
+  if (coops == nullptr or coops->datum_by() != view::DatumBy::by_default or
+      not range) {
+    return start;
+  }
+  const view::DatumBeside beside = view::datum_beside(
+      pairs_->inputs(),
+      view::CatalogRef<core::provider::Coops>{.id = coops->station()}, *range);
+  awaits_run_ = std::holds_alternative<view::Undecided>(beside);
+  const auto* const datum = std::get_if<core::coops::Datum>(&beside);
+  if (datum == nullptr) {
+    return start;
+  }
+  const auto on_it =
+      view::CoopsChoice::wished(coops->station(), coops->caps(),
+                                {.product = coops->product().choice,
+                                 .datum = *datum,
+                                 .datum_by = view::DatumBy::follows_run});
+  return on_it ? view::StationChoice{*on_it} : start;
+}
+
+void Query::on_pairs_changed() {
+  if (not awaits_run_) {
+    return;
+  }
+  view::StationChoice choice = beside_run(request_.station);
+  if (choice != request_.station) {
+    set_station({.choice = std::move(choice), .gone = gone_});
+    Q_EMIT requestEdited();
+  }
 }
 
 std::optional<view::Relisted<view::MemberChoice>> Query::saved_choice_of(
@@ -161,6 +209,7 @@ void Query::start_with(view::MemberChoice made) {
     }
     return;
   }
+  awaits_run_ = false;
   // All that is chosen of a buoy is the column shown.
   const bool only_shown =
       std::holds_alternative<view::NdbcChoice>(given.choice);
@@ -185,6 +234,12 @@ void Query::on_catalog_installed(core::DataSource source) {
     return;
   }
   view::Relisted<view::StationChoice> relisted = listed(request_.station);
+  const auto* const waited =
+      std::get_if<view::CoopsUnlisted>(&request_.station);
+  if (waited != nullptr and not waited->wish) {
+    // It starts only now.
+    relisted.choice = beside_run(std::move(relisted.choice));
+  }
   if (relisted.choice == request_.station) {
     return;
   }
@@ -228,6 +283,8 @@ void Query::announce(view::EditEffect effect, void (Query::*notify)(),
       return;
   }
 }
+
+bool Query::of_files() const { return is_of_file(request_.station); }
 
 core::QueryRange Query::asked_range() const { return request_.range; }
 
@@ -277,9 +334,8 @@ view::DayLimits Query::day_limits(std::chrono::sys_days today) const {
 }
 
 QString Query::rangeNote() const {
-  return std::holds_alternative<view::ProjectStation>(request_.station)
-             ? QStringLiteral("A file's series cover their own times")
-             : QString{};
+  return of_files() ? QStringLiteral("A file's series cover their own times")
+                    : QString{};
 }
 
 QString Query::historyNote() const {

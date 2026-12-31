@@ -284,12 +284,21 @@ ColumnLayout {
         }
     }
 
-    RowLayout {
+    GridLayout {
+        id: chartHeading
+
+        // The chips go under the title where they have no room beside it.
+        readonly property bool stacked: titles.implicitWidth + chartHeading.columnSpacing + chips.inOneRow > chartHeading.width
+
         visible: panel.ready
         Layout.fillWidth: true
-        spacing: Tokens.space2
+        columns: chartHeading.stacked ? 1 : 2
+        columnSpacing: Tokens.space2
+        rowSpacing: Tokens.space2
 
         ColumnLayout {
+            id: titles
+
             Layout.fillWidth: true
             spacing: 0
 
@@ -304,36 +313,58 @@ ColumnLayout {
                 objectName: "unitsButton"
                 displaySetting: panel.display
                 text: panel.details.unitLine
+                chartZone: panel.details.chart.panel.zoneText
                 onSettingsRequested: section => panel.settingsRequested(section)
             }
         }
 
-        Repeater {
-            model: panel.details.series
+        Flow {
+            id: chips
 
-            delegate: Chip {
-                id: chip
+            readonly property real inOneRow: {
+                let width = -chips.spacing;
+                for (let i = 0; i < chips.children.length; ++i) {
+                    if (chips.children[i] !== chipsOfSeries)
+                        width += chips.children[i].implicitWidth + chips.spacing;
+                }
+                return Math.ceil(width);
+            }
 
-                required property int index
-                required property string label
-                required property chartColor seriesColor
-                required property int linePattern
-                required property bool shown
+            objectName: "seriesChips"
+            Layout.fillWidth: chartHeading.stacked
+            Layout.preferredWidth: chips.inOneRow
+            spacing: Tokens.space2
 
-                objectName: `seriesChip${chip.index}`
-                text: chip.label
-                checkable: true
-                checked: chip.shown
-                leftPadding: Tokens.space3 + swatch.width + Tokens.space1
-                onToggled: panel.showSeries(chip.index, chip.checked)
+            Repeater {
+                id: chipsOfSeries
 
-                SeriesSwatch {
-                    id: swatch
+                model: panel.details.series
 
-                    x: Tokens.space3
-                    anchors.verticalCenter: parent.verticalCenter
-                    color: Tokens.seriesColor(chip.seriesColor)
-                    linePattern: chip.linePattern
+                delegate: Chip {
+                    id: chip
+
+                    required property int index
+                    required property string label
+                    required property chartColor seriesColor
+                    required property int linePattern
+                    required property bool shown
+
+                    objectName: `seriesChip${chip.index}`
+                    width: Math.min(chip.implicitWidth, chips.width)
+                    text: chip.label
+                    checkable: true
+                    checked: chip.shown
+                    leftPadding: Tokens.space3 + swatch.width + Tokens.space1
+                    onToggled: panel.showSeries(chip.index, chip.checked)
+
+                    SeriesSwatch {
+                        id: swatch
+
+                        x: Tokens.space3
+                        anchors.verticalCenter: parent.verticalCenter
+                        color: Tokens.seriesColor(chip.seriesColor)
+                        linePattern: chip.linePattern
+                    }
                 }
             }
         }
@@ -372,6 +403,19 @@ ColumnLayout {
         wrapMode: Text.WordWrap
     }
 
+    TextLabel {
+        objectName: "detailsComparisonNote"
+        Layout.fillWidth: true
+        visible: text !== ""
+        transform: LagsBehind {
+            lag: panel.lag
+        }
+        text: panel.details.comparisonNote
+        color: Tokens.textSecondary
+        font.pixelSize: Tokens.captionSize
+        wrapMode: Text.WordWrap
+    }
+
     Rectangle {
         visible: panel.ready
         Layout.fillWidth: true
@@ -387,9 +431,14 @@ ColumnLayout {
 
         // What was asked for last is what is shown.
         readonly property bool current: !panel.details.refreshing && panel.details.notRefreshed === ""
+        // Of the age when it was last shown.
+        property real ageHeight: 0
 
         visible: panel.ready
         Layout.fillWidth: true
+        // While newer data are fetched Cancel is in the age's place, which can
+        // have had more lines: the card does not move.
+        Layout.minimumHeight: panel.details.refreshing ? footer.ageHeight : 0
         spacing: Tokens.space2
         transform: LagsBehind {
             lag: panel.lag
@@ -406,17 +455,38 @@ ColumnLayout {
         NumberLabel {
             objectName: "detailsSummary"
             Layout.fillWidth: true
-            text: panel.details.refreshing ? qsTr("Refreshing · %1").arg(panel.details.progressText) : panel.details.summary
+            // The age beside it wraps before this is cut short.
+            Layout.minimumWidth: Math.min(implicitWidth, footer.width / 2)
+            text: panel.details.refreshing ? panel.details.refreshingText : panel.details.summary
             color: Tokens.textSecondary
             font.pixelSize: Tokens.captionSize
         }
 
         TextLabel {
+            id: fetchAge
+
+            function keepHeight(): void {
+                if (fetchAge.visible)
+                    footer.ageHeight = fetchAge.height;
+            }
+
             objectName: "detailsFetchAge"
+            // In lines where the row has no room, and never wider than its
+            // text: in whole pixels, as the row would round a part down and
+            // wrap the last word.
+            Layout.fillWidth: true
+            Layout.preferredWidth: Math.ceil(implicitWidth)
+            Layout.maximumWidth: Math.ceil(implicitWidth)
             visible: !panel.details.refreshing
             text: panel.details.fetchAge
+            // Its end says how old the data are: none of it is cut off.
+            wrapMode: Text.Wrap
+            elide: Text.ElideNone
+            horizontalAlignment: Text.AlignRight
             color: Tokens.textTertiary
             font.pixelSize: Tokens.captionSize
+            onHeightChanged: keepHeight()
+            onVisibleChanged: keepHeight()
         }
 
         Button {

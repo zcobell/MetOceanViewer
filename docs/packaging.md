@@ -27,7 +27,7 @@ them it is skipped with a notice and the packages are unsigned (see
 | What | Where |
 |---|---|
 | Version, the single source of its numbers | `project(VERSION ...)` in `CMakeLists.txt` |
-| A pre-release of it (`beta.1`) | `MOV_PRERELEASE`, `cmake/Version.cmake` ([Version](#version)) |
+| What a build is of it (`dev`, `beta.1`, `none` for the release) | `MOV_PRERELEASE`, `cmake/Version.cmake` ([Version](#version)) |
 | Release tags, the draft release | `tools/release.py`, tested by `tools/test_release.py` (hook `release-self-test`) |
 | What users read before the first start | `packaging/first-start.md` ([The first start](#the-first-start)) |
 | Identity (plan §6.19), install layout, install rules | `cmake/Packaging.cmake` |
@@ -47,12 +47,23 @@ them it is skipped with a notice and the packages are unsigned (see
 
 ## Version
 
-`project(VERSION)` is numbers only. A beta's packages also have a pre-release:
-the CMake cache variable `MOV_PRERELEASE`, empty by default, or `alpha.<n>`,
-`beta.<n>` or `rc.<n>` with n from 1, of at most 9 digits. `cmake/Version.cmake` checks it and joins the
-two to `MOV_VERSION` (`5.0.0-beta.1`). The package presets take it from the
-environment variable of the same name, in which the workflow puts what the tag
-says. So a beta is a tag, not a change of the source.
+`project(VERSION)` is numbers only. What a build is of that version says the
+CMake cache variable `MOV_PRERELEASE`:
+
+| `MOV_PRERELEASE` | `MOV_VERSION` | Built by |
+|---|---|---|
+| `dev`, the default, or empty | `5.0.0-dev` | anyone, from any commit |
+| `dev+<commit>`, 7 digits of its hash | `5.0.0-dev+abc1234` | the workflow, without a tag |
+| `alpha.<n>`, `beta.<n>`, `rc.<n>`, n from 1, of at most 9 digits | `5.0.0-beta.1` | the workflow, for the tag `v5.0.0-beta.1` |
+| `none` | `5.0.0` | the workflow, for the tag `v5.0.0` |
+
+`cmake/Version.cmake` checks it and joins the two. The package presets take it from the
+environment variable of the same name, in which the workflow puts what
+`tools/release.py version` says. So a beta is a tag, not a change of the source, and no
+build calls itself 5.0.0 unless it is told to. The workflow also sets
+`MOV_RELEASE_BUILD` for a tag; a development build then stops the configure. The commit
+is given, never looked up, so a new commit rebuilds nothing. Only `version.cpp`, the
+Windows resources and the package names depend on it.
 
 | Where | 5.0.0-beta.1 shows as |
 |---|---|
@@ -62,10 +73,15 @@ says. So a beta is a tag, not a change of the source.
 | `VERSIONINFO`, the binary fields; the manifest's `assemblyIdentity` | `5.0.0.0`: numbers only |
 | Info.plist, `CFBundleShortVersionString` and `CFBundleVersion` | `5.0.0`: Apple allows numbers and periods only, so Finder does not tell a beta from its release |
 
-`mov::core::parse_version` reads a version back, and orders 5.0.0-beta.2 <
+A development build shows its version in the same places, the `+` included: file names on
+all three systems, Inno Setup and the User-Agent take it.
+
+`mov::core::parse_version` reads the version of a tag, and orders 5.0.0-beta.2 <
 5.0.0-beta.10 < 5.0.0-rc.1 < 5.0.0 as SemVer does. The update check asks GitHub for the
 latest release, which is never a pre-release: someone on a beta is told of 5.0.0, but
-not of the next beta. No program reads the version that a session or an exported file
+not of the next beta. A development build has no place in that order
+(`mov::core::DevelopmentBuild`, which `parse_running_version` reads): it may be older or newer than any
+beta. It is told of a release of its own numbers or higher ones, and never of a pre-release. No program reads the version that a session or an exported file
 names. The ctest `prerelease_version` checks the metadata files, and the smoke test
 that `metocean-data --version` prints the version in the package's name. The ctests
 `cli_version` and `package_version` hold the program and CPack to `MOV_VERSION`.
@@ -84,7 +100,7 @@ a binary needs at least the glibc it was linked against.
 
 ```sh
 MOV_DEV_IMAGE=appimage tools/dev/run.sh cmake --workflow --preset package-linux
-tools/dev/run.sh packaging/smoke-test.sh build/package-linux/packages/MetOceanViewer-5.0.0-linux-x86_64.AppImage
+tools/dev/run.sh packaging/smoke-test.sh build/package-linux/packages/MetOceanViewer-5.0.0-dev-linux-x86_64.AppImage
 ```
 
 The first run builds the image (a few minutes) and, in it, the vcpkg ports
@@ -92,7 +108,7 @@ and MapLibre (another compiler, so the dev image's binary cache does not
 apply). The CPack step downloads linuxdeploy, its Qt plugin and the AppImage
 runtime to `build/package-linux/_packaging-tools/` and checks their SHA-256.
 
-To build a beta's packages here, on any platform, set the variable, as in
+Packages built here are development builds. For another version set the variable, on any platform, as in
 `MOV_PRERELEASE=beta.1 MOV_DEV_IMAGE=appimage tools/dev/run.sh cmake --workflow --preset package-linux`.
 
 **macOS (DMG).** *Unverified.* On a Mac with Xcode 16.2+ and the native setup
@@ -100,7 +116,7 @@ of `tools/dev/README.md` (vcpkg, Qt in `QT_ROOT_DIR`):
 
 ```sh
 cmake --workflow --preset package-macos
-packaging/smoke-test.sh build/package-macos/packages/MetOceanViewer-5.0.0-macos-arm64.dmg
+packaging/smoke-test.sh build/package-macos/packages/MetOceanViewer-5.0.0-dev-macos-arm64.dmg
 ```
 
 CPack runs the DMG layout script through Finder, so the first run asks for
@@ -113,7 +129,7 @@ developer prompt with Inno Setup 6 installed, and Git Bash for the smoke test:
 
 ```sh
 cmake --workflow --preset package-windows
-packaging/smoke-test.sh build/package-windows/packages/MetOceanViewer-5.0.0-windows-x64.exe
+packaging/smoke-test.sh build/package-windows/packages/MetOceanViewer-5.0.0-dev-windows-x64.exe
 ```
 
 `cmake --install build/package-<platform> --prefix <dir>` gives the install
@@ -526,7 +542,11 @@ its `x86_64` file. GitHub shows the digest on the release page, or run
   it was not deployed.
 - **DMG.** CPack DragNDrop with an `/Applications` link, the background
   `dmg-background.png` (made from its SVG) and the icon positions of
-  `dmg-setup.applescript`, which runs through Finder.
+  `dmg-setup.applescript`, which runs through Finder. The background has the
+  window's text: "Drag MetOceanViewer to Applications", and below the icons
+  "macOS blocks the first start. Open it once, then: System Settings › Privacy
+  & Security › Open Anyway". It is drawn as outlines; the SVG has the words as
+  titles and says how to change them.
 - **Checks and signing** (`packaging/macos/sign.sh`). Before CPack makes the
   image (`CPACK_PRE_BUILD_SCRIPTS`), the script fails on a Mach-O file in the
   bundle that needs a newer macOS than the deployment target (`minos` of
@@ -616,10 +636,19 @@ documentation; not yet run.*
 | Trigger | What happens |
 |---|---|
 | tag `v<x.y.z>`, or with `-alpha.<n>`, `-beta.<n>`, `-rc.<n>` | release build: cold, then the source archive, the checksums, attestations and a draft GitHub Release, a pre-release if the tag has a suffix. Any other `v*` tag stops before the builds |
-| manual run (Actions, Package, Run workflow) | the packages as workflow artifacts, neither attested nor released. Also checks the bundled fonts against their upstream release. GitHub offers it once the workflow is on the default branch |
+| push to the branch `package-test` | a development build, `5.0.0-dev+<commit>`: the packages as workflow artifacts, kept for 14 days. Not signed, attested or released, and no job of it may write to the repository |
+| manual run (Actions, Package, Run workflow) | the same. Also checks the bundled fonts against their upstream release. GitHub offers it once the workflow is on the default branch |
 
-Nothing runs by itself: the weekly and the pull request runs were taken out on 2026-12-29,
+Download the packages from the run's page on GitHub (Actions, Package, the run, Artifacts), signed
+in to GitHub; each comes in a zip file. A second push to `package-test` waits for the running one.
+
+Nothing else runs by itself: the weekly and the pull request runs were taken out on 2026-12-29,
 until the owner turns CI on.
+
+The platforms do not wait for each other, so one that fails leaves the other two their packages.
+In a development build the packages are also made when a test fails or does not compile, and
+kept when the smoke test fails; the job is red all the same, and its logs are the artifact
+`logs-<platform>`. The build of a tag stops at the first failure.
 
 Each platform job configures, builds and tests (`ctest -LE gui`) before any
 secret is in its environment. It then packages, smoke-tests, and uploads the packages
@@ -632,7 +661,7 @@ and the split symbols (`symbols-<platform>`) as artifacts:
   libstdc++), again with Ubuntu 22.04's libstdc++ first on
   `LD_LIBRARY_PATH`, and in a bare `ubuntu:22.04` container (the glibc
   floor, the bundled libstdc++).
-- **macos** (macos-15, Xcode 16.2) and **windows** (windows-2022) use the
+- **macos** (macos-15, Xcode 16.4) and **windows** (windows-2022) use the
   CI toolchains and share the build-test jobs' vcpkg caches.
 - **files** (tags only) collects the packages, builds the [corresponding
   source](#corresponding-source) archive and writes `SHA256SUMS.txt` over all of them.
@@ -660,7 +689,9 @@ downloaded, and the Linux container starts with an empty `HOME`. A release
 therefore depends only on pinned sources, not on what an earlier build left
 behind. Allow 30-60 minutes per job for MapLibre; the Linux job also builds
 GCC in its image on every run (not measured on CI yet). Other runs use the
-caches; the Linux job caches Qt along with vcpkg and ccache.
+caches; the Linux job caches Qt along with vcpkg and ccache. Each job saves the ports it has built also
+when it fails later, so the next run does not build them again. The first run of a branch finds no
+cache; each job may take up to 350 minutes.
 
 **Provenance.** Check any file of a release with
 `gh attestation verify <file> --repo zcobell/MetOceanViewer`.
@@ -743,9 +774,9 @@ package-macos`.
 
 ## What the owner must do
 
-1. **First run.** The tag `v5.0.0-beta.1` ([release-plan.md](release-plan.md) §6). A manual
-   run needs the workflow on the default branch, which `master` does not have. The macOS
-   and Windows jobs have never run; the draft stays unpublished until they pass.
+1. **First run.** A push to `package-test` ([release-plan.md](release-plan.md) §6):
+   `git push origin v5:package-test`. A manual run needs the workflow on the default branch, which
+   `master` does not have. The macOS and Windows jobs have never run.
 2. **Signing: none** (plan §6.165). The steps for it stay in the workflow and skip themselves
    without the secrets above.
 3. **Windows.** Before a release, run `mov_io_netcdf_tests` once on a real Windows. HDF5
@@ -778,9 +809,10 @@ Values repeated across files; change them together.
 | The mutex `MetOceanViewer.Running` | `packaging/windows/running_mutex.cpp`, `AppMutex` in `installer.cmake` (the ctest `windows_installer_script` compares them), `smoke-test.sh` |
 | The names of a release's files | `packaging/CMakeLists.txt`, `packaging/linux/appimage.cmake`, `tools/source_archive.py`, and `files_of` in `tools/release.py`, which refuses any other |
 | Install layout | `cmake/Packaging.cmake` (`MOV_INSTALL_*`, `MOV_APP_PROJ_DATA_DIR`); repeated in the layout table above, `installer.iss` (`{app}\bin`, `plugins`, `qml`), `appimage.cmake` (`usr/plugins/geoservices`, `usr/qml/MapLibre/Location`, `usr/share/...`) and `smoke-test.sh` (`bin/metoceanviewer.exe`, `MetOceanViewer.app`) |
-| The forms of a pre-release | `cmake/Version.cmake`, `mov::core::parse_version`, `TAG` in `tools/release.py` |
+| The forms of a version | `cmake/Version.cmake`, `mov::core::parse_running_version`, `TAG` and `print_version` in `tools/release.py` |
 | Command-line tool name `metocean-data` | the target (`src/cli/CMakeLists.txt`), `TOOLS` in `src/ui/CMakeLists.txt`, the AppRun hook (`apprun-hooks/mov-runtime.sh.in`), `smoke-test.sh`, the symbol artifacts and signing root in `package.yml`, `docs/cli.md` |
-| DMG window geometry | `packaging/macos/dmg-setup.applescript` (window bounds, icon positions) and `dmg-background.svg` (660 x 400, arrow between the icons) |
+| DMG window geometry | `packaging/macos/dmg-setup.applescript` (window bounds, icon positions) and `dmg-background.svg` (660 x 400, arrow between the icons, text clear of them and their names) |
+| How macOS opens the application the first time | `packaging/first-start.md`, the same text in `README.md` (`tools/test_release.py` compares them), and the text in `dmg-background.svg` |
 | Bare Ubuntu 22.04 package list | `package.yml` (smoke test) and the list under [Linux](#linux) |
 | `lukka/get-cmake` pin | `ci.yml` and `package.yml` |
 | Qt license texts | `packaging/licenses/qt/` follows `QT_VERSION` (`tools/fetch_qt_licenses.py`) |

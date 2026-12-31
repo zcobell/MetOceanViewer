@@ -13,17 +13,22 @@
 // mov_app_startup (tests/app/CMakeLists.txt). Run them with the "[startup]"
 // filter.
 
+#include <QFuture>
 #include <QModelIndex>
 #include <QObject>
 #include <QString>
+#include <QtCore/QtGlobal>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <chrono>
 #include <cstddef>
+#include <expected>
 #include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string_view>
+#include <tuple>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -33,19 +38,30 @@
 #include "mov/app/catalog_refresher.hpp"
 #include "mov/app/catalog_startup.hpp"
 #include "mov/app/detail/keychain.hpp"
+#include "mov/app/provider_layer.hpp"
 #include "mov/app/secret_store.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/app/usgs_key.hpp"
 #include "mov/core/station.hpp"
 #include "mov/fetch/policy.hpp"
+#include "mov/fetch/thrown.hpp"
 #include "mov/io/station_catalog.hpp"
 #include "mov/providers/api_key.hpp"
 #include "mov/providers/network.hpp"
 #include "mov/test/manual_time.hpp"
+#include "mov/test/must.hpp"
 #include "mov/test/providers/fake_transport.hpp"
 #include "mov/test/providers/provider_test_support.hpp"
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/scratch_dir.hpp"
+#include "mov/view/pairing.hpp"
+
+// Qt's macros declare a function of the global namespace, which they cannot
+// from within another.
+// NOLINTBEGIN(misc-use-anonymous-namespace)
+static void drop_station_lists() { Q_CLEANUP_RESOURCE(mov_station_snapshots); }
+static void restore_station_lists() { Q_INIT_RESOURCE(mov_station_snapshots); }
+// NOLINTEND(misc-use-anonymous-namespace)
 
 namespace {
 
@@ -76,12 +92,14 @@ const mov::core::Time later =
 /// The startup over a RefreshRig, as AppState wires it.
 struct StartupRig : RefreshRig {
   StartupRig(mov::test::providers::FakeTransport::Script script,
-             mov::app::UsgsKeyStep key_step, mov::core::Time now = later)
+             mov::app::UsgsKeyStep key_step, mov::core::Time now = later,
+             mov::app::LayerBuilders build_layers = mov::app::layers_on_pool())
       : RefreshRig{std::move(script), now},
         startup{{.catalogs = store,
                  .clock = time,
                  .usgs_key_step = std::move(key_step),
-                 .on_usgs_key = mov::app::usgs_key_sink(*fake.network)},
+                 .on_usgs_key = mov::app::usgs_key_sink(*fake.network),
+                 .build_layers = std::move(build_layers)},
                 layers,
                 refresher} {
     QObject::connect(
@@ -118,6 +136,18 @@ Secret secret(std::string_view text) {
   }
   return *std::move(made);
 }
+
+/// The program without the station lists built into it, for as long as it
+/// lives.
+class WithoutSnapshots {
+ public:
+  WithoutSnapshots() { drop_station_lists(); }
+  WithoutSnapshots(const WithoutSnapshots&) = delete;
+  WithoutSnapshots& operator=(const WithoutSnapshots&) = delete;
+  WithoutSnapshots(WithoutSnapshots&&) = delete;
+  WithoutSnapshots& operator=(WithoutSnapshots&&) = delete;
+  ~WithoutSnapshots() { restore_station_lists(); }
+};
 
 /// The application's key step (stored_usgs_key) over a SecretStore whose
 /// keychain is a fake, with its own timers for the bound. Declared before
@@ -349,6 +379,44 @@ TEST_CASE("a fresh catalog is not refreshed", "[app][startup][.]") {
   REQUIRE(mov::test::drive_until([&] { return rig.startup.is_ready(); }, 60s));
   CHECK(not rig.refresher.state<Usgs>().running);
   CHECK(rig.fake.log->requests.empty());
+}
+
+TEST_CASE("a network without a station list ends the wait for its gauges",
+          "[app][startup][.]") {
+  const auto all_unavailable = [](const mov::app::StationLayers& layers) {
+    return std::apply(
+        [](const auto&... network) {
+          return (std::holds_alternative<mov::view::Unavailable>(network) and
+                  ...);
+        },
+        layers.gauges());
+  };
+  const auto starts = [](StartupRig& rig) {
+    rig.startup.start();
+    return mov::test::drive_until([&] { return rig.startup.is_ready(); }, 60s);
+  };
+  SECTION("which cannot be read") {
+    const WithoutSnapshots none;
+    StartupRig rig{offline, mov::app::no_usgs_key};
+    REQUIRE(starts(rig));
+    CHECK_FALSE(mov::test::must(rig.startup.load_report<Coops>()).has_value());
+    CHECK(all_unavailable(rig.layers));
+  }
+  SECTION("whose layer cannot be built") {
+    const auto fails = []<class P>() -> mov::app::LayerBuilder<P> {
+      return [](const std::shared_ptr<const mov::io::Catalog<P>>&) {
+        return QtFuture::makeReadyValueFuture(mov::app::LayerBuild<P>{
+            std::unexpected{mov::fetch::Thrown::out_of_memory}});
+      };
+    };
+    StartupRig rig{offline, mov::app::no_usgs_key, later,
+                   mov::app::LayerBuilders{fails.operator()<Coops>(),
+                                           fails.operator()<Usgs>(),
+                                           fails.operator()<Ndbc>()}};
+    REQUIRE(starts(rig));
+    CHECK_FALSE(mov::test::must(rig.startup.load_report<Coops>()).has_value());
+    CHECK(all_unavailable(rig.layers));
+  }
 }
 
 TEST_CASE("the startup destroyed right after start() leaves nothing behind",

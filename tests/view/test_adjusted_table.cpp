@@ -19,6 +19,7 @@
 #include "mov/core/units.hpp"
 #include "mov/test/must.hpp"
 #include "mov/view/adjusted_table.hpp"
+#include "mov/view/series_origin.hpp"
 #include "pairing_support.hpp"
 
 namespace core = mov::core;
@@ -64,6 +65,8 @@ TEST_CASE("a series is found by the quantity that the user states",
   const view::AdjustedSeries* const level = stated.find(t::water_level);
   REQUIRE(level != nullptr);
   CHECK(level->column() == core::ColumnIndex{0});
+  CHECK(level->origin() ==
+        view::SeriesOrigin{view::FromColumn{core::ColumnIndex{0}}});
   CHECK(level->meta().datum() == core::VerticalDatum::navd88);
   CHECK(stated.find(unknown) == nullptr);
 
@@ -88,6 +91,9 @@ TEST_CASE("a computed series is one of the layer's", "[view][adjusted]") {
   const view::AdjustedSeries* const computed = wind.find(wind_speed);
   REQUIRE(computed != nullptr);
   CHECK(computed->column() == std::nullopt);
+  CHECK(computed->origin() ==
+        view::SeriesOrigin{view::FromComponents{
+            {core::ColumnIndex{0}, core::ColumnIndex{1}}}});
 
   const core::TimeSeries values = wind.values(pensacola, *computed);
   CHECK(values.meta().quantity() == wind_speed);
@@ -108,6 +114,45 @@ TEST_CASE("a station without a measured value has none", "[view][adjusted]") {
   REQUIRE(level != nullptr);
   CHECK(read.has_value(pensacola, *level));
   CHECK_FALSE(read.has_value(dauphin, *level));
+}
+
+TEST_CASE("whether a station has a value in a range", "[view][adjusted]") {
+  // At each hour from first_time on, moved by a day: none, a value, none, none.
+  const auto table = t::table(
+      two_places(),
+      {{.quantity = t::water_level,
+        .values = {{std::nullopt, 0.5, std::nullopt, std::nullopt},
+                   {0.1, 0.2, 0.3, 0.4}}},
+       {.quantity = core::Quantity::wind_u,
+        .unit = core::Unit{core::SpeedUnit::meter_per_second},
+        .values = {{std::nullopt, 3.0, 3.0, std::nullopt},
+                   {3.0, 3.0, 3.0, 3.0}}},
+       {.quantity = core::Quantity::wind_v,
+        .unit = core::Unit{core::SpeedUnit::meter_per_second},
+        .values = {{4.0, 4.0, std::nullopt, 4.0}, {4.0, 4.0, 4.0, 4.0}}}},
+      4);
+  const view::AdjustedTable moved{
+      table, t::settings(*table, {.later = 24h, .columns = {{}, {}, {}}})};
+  const auto has = [&moved](core::StationIndex station,
+                            const core::QuantityId& quantity,
+                            std::chrono::hours from, std::chrono::hours to) {
+    const view::AdjustedSeries* const series = moved.find(quantity);
+    REQUIRE(series != nullptr);
+    return moved.has_value(
+        station, *series,
+        core::TimeRange::make(t::first_time + from, t::first_time + to)
+            .value());
+  };
+  for (const core::QuantityId& quantity : {t::water_level, wind_speed}) {
+    CAPTURE(core::token(quantity));
+    CHECK(has(pensacola, quantity, 24h, 28h));
+    CHECK(has(pensacola, quantity, 25h, 26h));
+    CHECK_FALSE(has(pensacola, quantity, 24h, 25h));  // the end is not in it
+    CHECK_FALSE(has(pensacola, quantity, 26h, 28h));
+    CHECK_FALSE(has(pensacola, quantity, 0h, 4h));  // as the file has them
+    CHECK_FALSE(has(pensacola, quantity, 28h, 99h));
+    CHECK(has(dauphin, quantity, 27h, 99h));
+  }
 }
 
 TEST_CASE("a station's times move with the layer", "[view][adjusted]") {

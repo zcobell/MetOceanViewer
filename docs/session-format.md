@@ -59,7 +59,7 @@ before it unpacks the next.
 
 | Object | Member | What |
 |---|---|---|
-| line 2 | `application` | the version of the program that wrote the file, `5.0.0` or `5.0.0-beta.1`: text for information, which no reader compares |
+| line 2 | `application` | the version of the program that wrote the file, `5.0.0`, `5.0.0-beta.1` or `5.0.0-dev`: text for information, which no reader compares |
 | | `saved` | when |
 | | `display` | `units`? (`metric`, `english`) and `zone` (`utc`, or as the setting `defaults/displayZone` has it): for information, a reader changes no setting for it |
 | | `work` | what the user has made |
@@ -121,9 +121,10 @@ own version, and draws the same numbers. For a column in a unit of length, state
 - a `stated.datum` of what can have none is dropped, like the column's own `datum`
   (`session_datum_dropped`).
 
-Settings that then do not fit (a rebase from another datum than the heights are on, a unit that the
-file itself says) are no damage, in any version. The reader leaves out the whole layer, with all that
-refers to it (`session_settings_unfit`), and never shows it as if nothing were set.
+Settings that then do not fit (a rebase from another datum than the heights are on, another unit than
+the one that the file itself says) are no damage, in any version. The reader leaves out the whole
+layer, with all that refers to it (`session_settings_unfit`), and never shows it as if nothing were
+set.
 
 ### 3.2 `view`
 

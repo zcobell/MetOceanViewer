@@ -53,7 +53,8 @@ using UpdateOutcome =
 
 /// What a check's result means for the running version.
 [[nodiscard]] UpdateOutcome classify_update(
-    const Result<fetch::github::Release>& result, core::VersionNumber current);
+    const Result<fetch::github::Release>& result,
+    const core::RunningVersion& running);
 
 /// Asks GitHub for the project's latest release. The Network must outlive
 /// it; `fetch` is a provider fetch: the Network's thread only, its Head

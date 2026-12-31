@@ -94,6 +94,11 @@ PictureStyle picture_style(QQmlEngine& engine, PictureTheme theme) {
           .toQObject();
   assert(chosen != nullptr);
   const QObject& palette = *chosen;
+  // A layer's line is of the color that its markers have on the map.
+  const QObject* const map = tokens_js.property(QStringLiteral("mapPalette"))
+                                 .callWithInstance(tokens_js, {dark})
+                                 .toQObject();
+  assert(map != nullptr);
   const auto size = [&tokens](const char* name) {
     return tokens.property(name).toDouble();
   };
@@ -104,6 +109,7 @@ PictureStyle picture_style(QQmlEngine& engine, PictureTheme theme) {
           .axis = color(palette, "axisLine"),
           .series_colors = colors(palette, "seriesColors"),
           .compare_slots = colors(palette, "compareSlots"),
+          .project_palette = colors(*map, "projectPalette"),
           .letter = color(palette, "compareSlotText"),
           .line_widths = {.observed = size("chartLineWidth"),
                           .other = size("chartSecondaryLineWidth")},

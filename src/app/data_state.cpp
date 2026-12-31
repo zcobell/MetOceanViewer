@@ -32,7 +32,8 @@ std::optional<ProjectSeries> series_of(const ProjectLayerListModel& layers,
   }
   return ProjectSeries{.layer = stations->data(),
                        .station = station.station,
-                       .settings = stations->set().series};
+                       .settings = stations->set().series,
+                       .role = stations->set().role};
 }
 
 Arrival up_to_date(Arrival arrival, const ProjectLayerListModel& layers) {

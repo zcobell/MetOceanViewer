@@ -15,6 +15,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -23,7 +24,9 @@
 #include "catalog_test_support.hpp"
 #include "mov/app/display_setting.hpp"
 #include "mov/app/menu_list_model.hpp"
+#include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/query.hpp"
+#include "mov/app/run_pairs.hpp"
 #include "mov/app/saved_answers.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/settings_store.hpp"
@@ -41,6 +44,8 @@
 #include "mov/view/saved_answer.hpp"
 #include "mov/view/settings.hpp"
 #include "mov/view/station_ref.hpp"
+#include "project_layer_fixtures.hpp"
+#include "run_pair_support.hpp"
 
 namespace {
 
@@ -136,7 +141,10 @@ struct Rig {
       : time{now},
         settings{settings_with(choice)},
         display{settings, zones, time},
-        query{selection, layers, saved, time, display} {}
+        query{selection,
+              {.layers = layers, .pairs = pairs, .saved = saved},
+              time,
+              display} {}
 
   mov::test::ManualTime time;
   mov::test::FakeZones zones{known_zones()};
@@ -144,6 +152,8 @@ struct Rig {
   mov::app::DisplaySetting display;
   mov::app::Selection selection;
   mov::app::StationLayers layers;
+  mov::app::ProjectLayerListModel projects;
+  mov::app::RunPairs pairs{projects, layers};
   mov::app::SavedAnswers saved;
   Query query;
 };
@@ -770,6 +780,88 @@ TEST_CASE("the datum picked last is where the next stations start",
   }
 }
 
+TEST_CASE("a gauge beside a run starts on the run's datum", "[app][query]") {
+  Rig rig;
+  mov::test::app::without_other_networks(rig.layers);
+  Query& q = rig.query;
+  const auto choice = [&q] {
+    const auto* const coops =
+        std::get_if<mov::view::CoopsChoice>(&q.request().station);
+    REQUIRE(coops != nullptr);
+    return *coops;
+  };
+  const auto add_the_run = [&rig] {
+    static_cast<void>(mov::test::app::add_run(
+        rig.projects, mov::test::app::run_of_five_days(),
+        QStringLiteral("Run")));
+  };
+  const auto pensacola = ref<Coops>("8729840");
+
+  SECTION("which is above NAVD88") {
+    add_the_run();
+    rig.layers.install<Coops>(layer_of<Coops>(coops_stations()));
+    rig.selection.select(pensacola);
+    CHECK(q.datumMenu()->chosenLabel() == "NAVD88");
+    CHECK(choice().datum_by() == mov::view::DatumBy::follows_run);
+    // Nobody picked it: the next station starts at its default.
+    CHECK_FALSE(q.picked_datum().has_value());
+  }
+  SECTION("also where the catalog comes later") {
+    add_the_run();
+    rig.selection.select(pensacola);
+    rig.layers.install<Coops>(layer_of<Coops>(coops_stations()));
+    CHECK(q.datumMenu()->chosenLabel() == "NAVD88");
+    CHECK(choice().datum_by() == mov::view::DatumBy::follows_run);
+  }
+  SECTION("but on the user's own, once they picked one") {
+    add_the_run();
+    rig.layers.install<Coops>(layer_of<Coops>(coops_stations()));
+    rig.selection.select(pensacola);
+    q.chooseDatum(row_of(*q.datumMenu(), "MLLW"));
+    rig.selection.select(ref<Coops>("8729108"));
+    rig.selection.select(pensacola);
+    CHECK(q.datumMenu()->chosenLabel() == "MLLW");
+    CHECK(choice().datum_by() == mov::view::DatumBy::user);
+  }
+  SECTION("and a run that comes later changes nothing") {
+    rig.layers.install<Coops>(layer_of<Coops>(coops_stations()));
+    rig.selection.select(pensacola);
+    add_the_run();
+    CHECK(q.datumMenu()->chosenLabel() == "MSL");
+    CHECK(choice().datum_by() == mov::view::DatumBy::by_default);
+  }
+}
+
+TEST_CASE("a gauge waits for the run beside it while that has no pair yet",
+          "[app][query]") {
+  Rig rig;
+  Query& q = rig.query;
+  static_cast<void>(mov::test::app::add_run(
+      rig.projects, mov::test::app::run_of_five_days(), QStringLiteral("Run")));
+  // Another network's station can be nearer to the run.
+  rig.layers.install<Coops>(layer_of<Coops>(coops_stations()));
+  rig.selection.select(ref<Coops>("8729840"));
+  CHECK(q.datumMenu()->chosenLabel() == "MSL");
+  int edits = 0;
+  QObject::connect(&q, &Query::requestEdited, &q, [&edits] { ++edits; });
+
+  SECTION("and takes its datum then, once") {
+    mov::test::app::without_other_networks(rig.layers);
+    CHECK(q.datumMenu()->chosenLabel() == "NAVD88");
+    CHECK(edits == 1);
+    rig.projects.remove(0);
+    CHECK(q.datumMenu()->chosenLabel() == "NAVD88");
+    CHECK(edits == 1);
+  }
+  SECTION("but keeps the one that the user picked meanwhile") {
+    q.chooseDatum(row_of(*q.datumMenu(), "MLLW"));
+    edits = 0;
+    mov::test::app::without_other_networks(rig.layers);
+    CHECK(q.datumMenu()->chosenLabel() == "MLLW");
+    CHECK(edits == 0);
+  }
+}
+
 TEST_CASE("the NDBC column emits displayChanged", "[app][query]") {
   Rig rig;
   Query& q = rig.query;
@@ -797,6 +889,63 @@ TEST_CASE("another zone: the range's texts again, no request", "[app][query]") {
   CHECK(q.rangeEndMs() == end);
   rig.display.chooseUnits(1);
   CHECK(s.range == 1);
+}
+
+TEST_CASE("the range of a file's station is the time that its data span",
+          "[app][query]") {
+  Rig rig{{.zone = zone("UTC")}};
+  const Query& q = rig.query;
+  const mov::core::Time first{
+      std::chrono::sys_days{std::chrono::year{2008} / 9 / 10}};
+  const auto storm = mov::core::TimeRange::make(first, first + 100h);
+  const auto lately = mov::core::TimeRange::make(
+      mov::test::app::mid_november() - 50h, mov::test::app::mid_november());
+  REQUIRE(storm);
+  REQUIRE(lately);
+  const Signals s{q};
+  // A gauge's is what was asked, whatever its chart spans.
+  rig.selection.select(ref<Coops>("8729840"));
+  rig.query.set_charted(*storm);
+  CHECK(q.rangeText() == "Last 3 days");
+  rig.query.set_charted(std::nullopt);
+  CHECK(s.range == 0);
+
+  rig.selection.select(mov::view::ProjectStationRef{
+      .layer = mov::view::LayerId{1}, .station = 0});
+  CHECK(s.range == 1);
+  // Nothing on the chart yet.
+  CHECK(q.rangeText() == "Times from file");
+  CHECK(q.rangeDescription() == "Times from file");
+
+  rig.query.set_charted(*storm);
+  CHECK(s.range == 2);
+  CHECK(q.rangeText() == "Sep 10 – 14, 2008");
+  CHECK(q.rangeDescription() == "Sep 10, 2008 00:00 to Sep 14, 2008 04:00 UTC");
+  rig.query.set_charted(*storm);
+  CHECK(s.range == 2);
+  // As a Custom range has it: this year's days without the year.
+  rig.query.set_charted(*lately);
+  CHECK_FALSE(q.rangeText().contains("20"));
+  // It stays off, with the reason.
+  CHECK(q.rangeNote() == "A file's series cover their own times");
+
+  rig.selection.select(ref<Coops>("8729840"));
+  CHECK(s.range == 4);
+  CHECK(q.rangeText() == "Last 3 days");
+}
+
+TEST_CASE("a range past today says nothing of a file's data", "[app][query]") {
+  Rig rig{{.zone = zone("UTC")}};
+  rig.layers.install<Coops>(layer_of<Coops>(coops_stations()));
+  rig.selection.select(ref<Coops>("8729840"));
+  const qint64 now = end_ms(rig.query);
+  REQUIRE(rig.query.setCustomRange(now, now + (3 * 86'400'000LL)) ==
+          Query::RangeOutcome::Accepted);
+  rig.selection.select(ref<Ndbc>("41002"));
+  REQUIRE_FALSE(rig.query.rangeLimitNote().isEmpty());
+  rig.selection.select(mov::view::ProjectStationRef{
+      .layer = mov::view::LayerId{1}, .station = 0});
+  CHECK(rig.query.rangeLimitNote().isEmpty());
 }
 
 TEST_CASE("adopt installs the USGS series and emits neither signal",

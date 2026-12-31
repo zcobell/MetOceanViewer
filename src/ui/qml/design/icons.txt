@@ -82,7 +82,8 @@ progress_activity
 # Details bar: the Parameter, Datum and Range fields; the calendar
 show_chart
 calendar_today
-schedule
+keyboard_double_arrow_left
+keyboard_double_arrow_right
 check
 check_circle
 info

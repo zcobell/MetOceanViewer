@@ -42,7 +42,6 @@ QtObject {
             "\ueaf3": "\udbba\udef3",
             "\ueb60": "\udbba\udf60",
             "\uef71": "\udbbb\udf71",
-            "\uefd6": "\udbbb\udfd6",
             "\uf083": "\udbbc\udc83",
             "\uf097": "\udbbc\udc97",
             "\uf09a": "\udbbc\udc9a",
@@ -81,6 +80,8 @@ QtObject {
     readonly property string info: "\ue88e"
     readonly property string ios_share: "\ue6b8"
     readonly property string keyboard: "\ue312"
+    readonly property string keyboard_double_arrow_left: "\ueac3"
+    readonly property string keyboard_double_arrow_right: "\ueac9"
     readonly property string language: "\uea07"
     readonly property string left_panel_close: "\uf717"
     readonly property string light_mode: "\ue518"
@@ -103,7 +104,6 @@ QtObject {
     readonly property string save: "\ue161"
     readonly property string save_as: "\ueb60"
     readonly property string scatter_plot: "\ue268"
-    readonly property string schedule: "\uefd6"
     readonly property string search: "\uef7a"
     readonly property string settings: "\ue8b8"
     readonly property string show_chart: "\ue6e1"

@@ -10,13 +10,15 @@
 #include <QtCore/QtGlobal>
 #include <algorithm>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <memory>
 #include <optional>
-#include <type_traits>
+#include <span>
 #include <utility>
 #include <variant>
+#include <vector>
 
 #include "mov/app/chart.hpp"
 #include "mov/app/chart_content.hpp"
@@ -27,8 +29,11 @@
 #include "mov/app/displayed.hpp"
 #include "mov/app/layer_color.hpp"
 #include "mov/app/message.hpp"
+#include "mov/app/model_comparison.hpp"
+#include "mov/app/pair_fetch.hpp"
 #include "mov/app/place_words.hpp"
 #include "mov/app/position_text.hpp"
+#include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/saved_answers.hpp"
 #include "mov/app/station_facts.hpp"
 #include "mov/core/geo.hpp"
@@ -38,6 +43,7 @@
 #include "mov/providers/take_finished.hpp"
 #include "mov/view/coops_menus.hpp"
 #include "mov/view/layer_id.hpp"
+#include "mov/view/query_state.hpp"
 #include "mov/view/series_display.hpp"
 
 namespace mov::app {
@@ -62,6 +68,16 @@ namespace {
       .arg(duration_cast<days>(age).count());
 }
 
+/// Any end without data as a state, for its message.
+[[nodiscard]] DetailsState as_state(const auto& why) {
+  return std::visit([](const auto& state) { return DetailsState{state}; }, why);
+}
+
+/// "Updated 3 min ago" within a sentence.
+[[nodiscard]] QString uncapitalized(const QString& text) {
+  return text.left(1).toLower() + text.sliced(1);
+}
+
 [[nodiscard]] ChartSubject subject_of(const Ready& ready) {
   return chart_subject(ready.arrival, ready.shown->series());
 }
@@ -75,6 +91,7 @@ Details::Details(DetailsSubject subject, SelectionFetch& fetch,
       query_{&subject.query},
       display_{&subject.display},
       fetch_{&fetch},
+      comparison_{&subject.comparison},
       sources_{sources},
       clock_{&clock},
       chart_{clock, chart_timers},
@@ -102,7 +119,11 @@ Details::Details(DetailsSubject subject, SelectionFetch& fetch,
   QObject::connect(&sources_.projects, &ProjectLayerListModel::settingsChanged,
                    this, &Details::on_layer_settings);
   QObject::connect(&sources_.projects, &ProjectLayerListModel::lineStyleChanged,
-                   this, &Details::on_line_style);
+                   this, &Details::recompose);
+  QObject::connect(comparison_, &ModelComparison::linesChanged, this,
+                   &Details::on_lines_changed);
+  QObject::connect(comparison_, &ModelComparison::stateChanged, this,
+                   &Details::on_comparison_changed);
   if (sources_.answers != nullptr) {
     QObject::connect(sources_.answers, &SavedAnswers::replaced, this,
                      &Details::headerChanged);
@@ -114,7 +135,14 @@ Details::~Details() = default;
 void Details::retry() { fetch_->ask_network(); }
 
 void Details::refresh() {
-  if (refreshNote().isEmpty()) {
+  if (not refreshNote().isEmpty()) {
+    return;
+  }
+  const Ready* const shown = ready();
+  if (shown != nullptr and
+      std::holds_alternative<ProjectArrival>(shown->arrival)) {
+    comparison_->refresh();
+  } else {
     fetch_->ask_network();
   }
 }
@@ -124,6 +152,7 @@ void Details::cancel() {
     end_refresh(std::nullopt);  // the fetch is over, and only its display waits
   }
   fetch_->cancel();
+  comparison_->cancel();
 }
 
 // ---- Events ----
@@ -195,16 +224,8 @@ void Details::end_without_data(DetailsState state) {
     set_state(std::move(state));
     return;
   }
-  end_refresh(std::visit(
-      []<class S>(const S& ended) -> std::optional<NotRefreshed> {
-        if constexpr (std::is_constructible_v<decltype(NotRefreshed::why),
-                                              const S&>) {
-          return NotRefreshed{.why = ended};
-        } else {
-          return std::nullopt;
-        }
-      },
-      state));
+  end_refresh(why_not_refreshed(state).transform(
+      [](WhyNotRefreshed why) { return NotRefreshed{.why = std::move(why)}; }));
 }
 
 void Details::end_refresh(std::optional<NotRefreshed> why) {
@@ -212,6 +233,7 @@ void Details::end_refresh(std::optional<NotRefreshed> why) {
   if (landed) {  // its display is of no use
     ++display_generation_;
     under_way_.reset();
+    drop_on_pool(std::exchange(held_, std::nullopt));
     landed_ = false;
   }
   refresh_ = std::monostate{};
@@ -225,6 +247,7 @@ void Details::end_refresh(std::optional<NotRefreshed> why) {
       not is_current(shown->arrival, shown->inputs)) {
     on_display_changed();
   }
+  recompose();  // lines that came while the display was under way
 }
 
 void Details::tell_refresh() {
@@ -240,6 +263,7 @@ void Details::on_selection_changed() {
   // station under way. Its last data are forgotten first and freed last:
   // the state and the chart share them until then.
   std::optional<LastReady> gone = std::exchange(last_, std::nullopt);
+  show_beside(std::nullopt);
   set_state(Loading{});
   drop_on_pool(std::move(gone));
   Q_EMIT headerChanged();
@@ -275,22 +299,39 @@ void Details::on_layer_settings(view::LayerId layer) {
   }
 }
 
-void Details::on_line_style(view::LayerId layer) {
-  const Ready* const shown = ready();
-  if (shown == nullptr or not is_of(shown->arrival, layer)) {
+void Details::on_lines_changed() {
+  if (comparing_) {
     return;
   }
-  // The series, their texts and the window are the same.
-  std::optional<ChartState> left = chart_.state();
-  chart_.set_content(
-      as_drawn(*shown),
-      left ? ContentPolicy{Restore{.state = *std::move(left)}} : Reset{});
+  std::optional<Ready> ready = std::exchange(held_, std::nullopt);
+  if (not ready) {
+    recompose();
+    return;
+  }
+  if (is_current(ready->arrival, ready->inputs)) {
+    install(*std::move(ready));
+    return;
+  }
+  DerivedSeries landed{.of = {.source = source_of(ready->arrival),
+                              .inputs = derivation_inputs(ready->inputs)},
+                       .series = ready->shown->shared()};
+  display(std::move(ready->arrival), landed);
+  drop_on_pool(std::pair{std::move(landed), std::move(ready)});
+}
+
+void Details::on_comparison_changed() {
+  if (comparing_) {
+    return;
+  }
+  tell_refresh();
+  Q_EMIT fetchAgeChanged();
 }
 
 void Details::on_layers_changed() {
   Q_EMIT headerChanged();
   // It names a project station's layer.
   Q_EMIT fetchAgeChanged();
+  recompose();  // runs' lines have their layers' names and colors
 }
 
 void Details::on_cancelled() {
@@ -380,7 +421,9 @@ void Details::display(Arrival arrival,
     return;  // its landing sees the new zone
   }
   const auto key = ++display_generation_;
+  drop_on_pool(std::exchange(held_, std::nullopt));
   under_way_ = wanted;
+  comparison_->set_units(inputs.choice.units);
   if (std::holds_alternative<Derivation>(*from)) {
     ++series_derived_;
   }
@@ -420,23 +463,32 @@ void Details::display(Arrival arrival,
           }
           return;
         }
-        install(
-            Ready{.shown = std::make_shared<const Displayed>(*std::move(shown)),
-                  .arrival = std::move(arrival),
-                  .inputs = inputs});
+        Ready made{
+            .shown = std::make_shared<const Displayed>(*std::move(shown)),
+            .arrival = std::move(arrival),
+            .inputs = inputs};
+        if (comparison_->lines()) {
+          install(std::move(made));
+        } else {
+          held_ = std::move(made);  // linesChanged installs it
+        }
       });
 }
 
 void Details::set_state(DetailsState state) {
   ++display_generation_;
   under_way_.reset();
+  drop_on_pool(std::exchange(held_, std::nullopt));
   if (ready() != nullptr and last_) {
-    last_->left = chart_.state();
+    last_->left = last_chart();
   }
   state_ = std::move(state);
+  if (std::holds_alternative<Empty>(state_)) {
+    show_beside(std::nullopt);
+  }
   refresh_ = std::monostate{};
   age_timer_->stop();
-  show_state(Reset{});
+  show_state(ChartContent{}, Reset{});
 }
 
 std::optional<Debut> Details::debut_of(const Ready& next) {
@@ -447,10 +499,23 @@ std::optional<Debut> Details::debut_of(const Ready& next) {
   return landed and not known ? chart_.new_debut() : debut_;
 }
 
+void Details::show_beside(std::optional<ComparisonSubject> subject) {
+  comparing_ = true;
+  comparison_->show(std::move(subject));
+  comparing_ = false;
+}
+
 void Details::install(Ready ready) {
+  drop_on_pool(std::exchange(held_, std::nullopt));
   debut_ = debut_of(ready);
-  const ContentPolicy policy = content_policy(last_chart(), subject_of(ready),
-                                              ready.shown->chart().series());
+  comparison_->set_units(ready.inputs.choice.units);
+  show_beside(comparison_subject(ready.arrival, *ready.shown));
+  const std::optional<LastChart> before = last_chart();
+  ChartContent content =
+      chart_of(ready, before ? before->content.series()
+                             : std::span<const ChartSeries>{});
+  const ContentPolicy policy =
+      content_policy(before, subject_of(ready), content.series());
   std::optional<LastReady> replaced =
       std::exchange(last_, LastReady{.ready = ready, .left = std::nullopt});
   state_ = std::move(ready);
@@ -458,35 +523,92 @@ void Details::install(Ready ready) {
     refresh_ = std::monostate{};
   }
   age_timer_->start(age_refresh);
-  show_state(policy);
+  show_state(std::move(content), policy);
   // Both hold whatever state a slot has made of it meanwhile: the chart no
   // longer shares `replaced`, and the footer's age is read anew.
   drop_on_pool(std::move(replaced));
   Q_EMIT fetchAgeChanged();
 }
 
-ChartContent Details::as_drawn(const Ready& ready) const {
-  return ready.shown->chart().with_debut(debut_).with_line(
-      sources_.projects.line_style(station_of(ready.arrival)));
+std::optional<ComparedRun> Details::compared_run(const Ready& ready) const {
+  const std::optional<std::size_t> series =
+      compared_series(ready.arrival, *ready.shown);
+  const auto* const project = std::get_if<ProjectArrival>(&ready.arrival);
+  const ProjectLayer* const layer =
+      project != nullptr ? sources_.projects.find(project->station.layer)
+                         : nullptr;
+  if (not series or layer == nullptr) {
+    return std::nullopt;
+  }
+  return look_of(*layer).transform([&series](RunLook look) {
+    return ComparedRun{.series = *series, .look = std::move(look)};
+  });
 }
 
-void Details::show_state(const ContentPolicy& policy) {
+ChartContent Details::chart_of(const Ready& ready,
+                               std::span<const ChartSeries> before) {
+  const ChartContent own = ready.shown->chart().with_debut(debut_).with_line(
+      sources_.projects.line_style(station_of(ready.arrival)));
+  return composed(
+      {.own = own,
+       .run = compared_run(ready),
+       .lines = comparison_->lines().value_or(std::vector<ChartSeries>{}),
+       .before = before,
+       .debut = debut_,
+       .late = chart_.new_debut()});
+}
+
+void Details::recompose() {
+  const Ready* const shown = ready();
+  // linesChanged comes for lines that are being made.
+  if (shown == nullptr or under_way_ or held_ or not comparison_->lines()) {
+    return;
+  }
+  const std::span<const ChartSeries> before = chart_.content().series();
+  ChartContent content = chart_of(*shown, before);
+  if (look_alike(content.series(), before)) {
+    return;
+  }
+  stats_.recolor(recolored(*shown));
+  std::optional<ChartState> state = chart_.state();
+  if (state) {
+    state->visible = kept_visibility(content.series(), before, state->visible);
+  }
+  put_on_chart(
+      std::move(content),
+      state ? ContentPolicy{Restore{.state = *std::move(state)}} : Reset{});
+}
+
+void Details::put_on_chart(ChartContent content, const ContentPolicy& policy) {
+  ChartContent before = chart_.content();
+  chart_.set_content(std::move(content), policy);
+  drop_on_pool(std::move(before));
+}
+
+std::optional<Recolored> Details::recolored(const Ready& ready) const {
+  return compared_run(ready).transform([](const ComparedRun& run) {
+    return Recolored{.series = run.series, .to = run.look.color};
+  });
+}
+
+void Details::show_state(ChartContent content, const ContentPolicy& policy) {
   const std::uint64_t turn = ++shows_;
   const Ready* const now = ready();
   // Held: a slot may replace the state.
   std::shared_ptr<const Displayed> shown =
       now != nullptr ? now->shown : nullptr;
+  const std::optional<Recolored> tiles =
+      now != nullptr ? recolored(*now) : std::nullopt;
   showing_ = true;
   // An empty chart stays as it is through a fetch's progress.
   if (shown != nullptr or not chart_.content().series().empty()) {
-    chart_.set_content(now != nullptr ? as_drawn(*now) : ChartContent{},
-                       policy);
+    put_on_chart(std::move(content), policy);
   }
   if (turn != shows_) {
     drop_on_pool(std::move(shown));  // perhaps its last owner
     return;
   }
-  stats_.set(shown);
+  stats_.set(shown, tiles);
   if (turn != shows_) {
     drop_on_pool(std::move(shown));  // perhaps its last owner
     return;
@@ -496,17 +618,14 @@ void Details::show_state(const ContentPolicy& policy) {
 }
 
 std::optional<LastChart> Details::last_chart() const {
-  if (not last_) {
-    return std::nullopt;
+  if (not last_ or ready() == nullptr) {
+    return last_.and_then(&LastReady::left);
   }
-  const std::optional<ChartState> state =
-      ready() != nullptr ? chart_.state() : last_->left;
-  if (not state) {
-    return std::nullopt;
-  }
-  return LastChart{.subject = subject_of(last_->ready),
-                   .content = last_->ready.shown->chart(),
-                   .state = *state};
+  return chart_.state().transform([this](ChartState state) {
+    return LastChart{.subject = subject_of(last_->ready),
+                     .content = chart_.content(),
+                     .state = std::move(state)};
+  });
 }
 
 // ---- The projection ----
@@ -547,6 +666,30 @@ std::optional<fetch::Units> known_units(
 }  // namespace
 
 std::optional<FetchProgress> Details::progress() const {
+  return own_progress().or_else([this] { return gauge_progress(); });
+}
+
+std::optional<FetchProgress> Details::gauge_progress() const {
+  return ready() != nullptr ? comparison_->progress() : std::nullopt;
+}
+
+std::optional<WhyNotRefreshed> Details::gauge_not_refreshed() const {
+  const PairHere* const here =
+      ready() != nullptr ? std::get_if<PairHere>(&comparison_->gauge_data())
+                         : nullptr;
+  const auto* const why =
+      here != nullptr ? std::get_if<WhyNotRefreshed>(&here->newer) : nullptr;
+  return why != nullptr ? std::optional{*why} : std::nullopt;
+}
+
+const FetchedArrival* Details::gauge_shown() const {
+  return ready() != nullptr and
+                 std::holds_alternative<GaugeShown>(comparison_->gauge())
+             ? comparison_->gauge_arrival()
+             : nullptr;
+}
+
+std::optional<FetchProgress> Details::own_progress() const {
   if (const Refreshing* const refresh = under_refresh()) {
     return refresh->progress;
   }
@@ -575,7 +718,17 @@ QString Details::progressText() const {
   return progress().transform(&progress_words).value_or(QString{});
 }
 
-bool Details::refreshing() const { return under_refresh() != nullptr; }
+QString Details::refreshingText() const {
+  const bool first = gauge_progress() and gauge_shown() == nullptr and
+                     under_refresh() == nullptr;
+  return (first ? QStringLiteral("Fetching · %1")
+                : QStringLiteral("Refreshing · %1"))
+      .arg(progressText());
+}
+
+bool Details::refreshing() const {
+  return under_refresh() != nullptr or gauge_progress().has_value();
+}
 
 QString Details::refreshNote() const {
   if (progress()) {
@@ -585,25 +738,38 @@ QString Details::refreshNote() const {
   if (shown == nullptr) {
     return canRetry() ? QString{} : QStringLiteral("No data are shown");
   }
-  return std::holds_alternative<ProjectArrival>(shown->arrival)
+  return std::holds_alternative<ProjectArrival>(shown->arrival) and
+                 not comparison_->can_refresh()
              ? data_from_a_file()
              : QString{};
 }
 
 QString Details::notRefreshed() const {
-  const auto* const ended = std::get_if<NotRefreshed>(&refresh_);
-  if (ended == nullptr) {
+  const auto said = [](const std::optional<Message>& why) {
+    return not_refreshed_words(why ? why->title : QString{});
+  };
+  if (const auto* const ended = std::get_if<NotRefreshed>(&refresh_)) {
+    return said(message_of(as_state(ended->why), sourceName(),
+                           view::published(query_->request().station)));
+  }
+  const std::optional<WhyNotRefreshed> gauge = gauge_not_refreshed();
+  if (not gauge) {
     return {};
   }
-  const auto why = message_of(std::visit(
-      [](const auto& state) { return DetailsState{state}; }, ended->why));
-  return not_refreshed_words(why ? why->title : QString{});
+  const FetchedArrival& arrival = *comparison_->gauge_arrival();
+  return said(message_of(as_state(*gauge),
+                         facts_of(sources_, arrival.station).label,
+                         view::published(arrival.request.station)));
 }
 
-std::optional<Message> Details::message() const { return message_of(state_); }
+std::optional<Message> Details::message() const {
+  return message_of(state_, sourceName(),
+                    view::published(query_->request().station));
+}
 
-std::optional<Message> Details::message_of(const DetailsState& state) const {
-  const QString provider = sourceName();
+std::optional<Message> Details::message_of(const DetailsState& state,
+                                           const QString& provider,
+                                           view::Published published) {
   return std::visit(
       core::Overloaded{
           [](const Empty&) -> std::optional<Message> {
@@ -619,8 +785,7 @@ std::optional<Message> Details::message_of(const DetailsState& state) const {
             return not_offered_words(n.problem, provider);
           },
           [&](const Failed& f) -> std::optional<Message> {
-            return failure_words(f.failure, provider,
-                                 view::published(query_->request().station));
+            return failure_words(f.failure, provider, published);
           },
           [&provider](const Stalled&) -> std::optional<Message> {
             return stalled_words(provider);
@@ -652,8 +817,11 @@ QString Details::messageDetails() const {
 bool Details::canRetry() const { return can_retry(state_); }
 
 Severity::Level Details::severity() const {
-  const auto* const ended = std::get_if<NotRefreshed>(&refresh_);
-  return ended == nullptr ? severity_of(state_) : severity_of(ended->why);
+  if (const auto* const ended = std::get_if<NotRefreshed>(&refresh_)) {
+    return severity_of(ended->why);
+  }
+  const std::optional<WhyNotRefreshed> gauge = gauge_not_refreshed();
+  return gauge ? severity_of(*gauge) : severity_of(state_);
 }
 
 StationFacts Details::header() const {
@@ -711,24 +879,76 @@ QString Details::observedNote() const {
                                              : QString{};
 }
 
+QString Details::comparisonNote() const {
+  if (ready() == nullptr) {
+    return {};
+  }
+  const auto name = [this](const view::StationRef& station) {
+    return facts_of(sources_, station).name;
+  };
+  return std::visit(
+      core::Overloaded{
+          [](const NothingToCompare&) { return QString{}; },
+          [](const GaugeShown&) { return QString{}; },
+          // Too short to say.
+          [](const GaugeInMemory&) { return QString{}; },
+          [](const ListsAwaited&) { return waiting_for_lists_words(); },
+          [](const NoGaugeNear& none) {
+            return no_gauge_near_words(none.within);
+          },
+          [](const ChosenGaugeGone& gone) { return pair_gone_words(gone.why); },
+          [this](const GaugeAwaited& gauge) {
+            const StationFacts facts = facts_of(sources_, gauge.station);
+            return fetching_gauge_words(facts.name, facts.label);
+          },
+          [&](const GaugeWithoutData& gauge) {
+            return gauge_without_words(name(gauge.station));
+          },
+          [this](const GaugeUnanswered& gauge) {
+            const StationFacts facts = facts_of(sources_, gauge.station);
+            const auto why = message_of(as_state(gauge.why), facts.label,
+                                        view::Published::at_once);
+            return gauge_failed_words(facts.name, why ? why->title : QString{});
+          },
+          [&](const GaugeOfAnotherTime& gauge) {
+            return gauge_of_another_time_words(name(gauge.station));
+          },
+          [&](const GaugeNotDrawn& gauge) {
+            return gauge_not_drawn_words(name(gauge.station));
+          }},
+      comparison_->gauge());
+}
+
+QString Details::age_of(const FetchedArrival& arrival) const {
+  const core::Time now = clock_->now();
+  return saved_in(arrival) != nullptr
+             ? QStringLiteral("Saved %1")
+                   .arg(time_text(QLocale{}, arrival.fetched,
+                                  display_->time_zone(), now))
+             : age_text(now - arrival.fetched);
+}
+
 QString Details::fetchAge() const {
   const Ready* shown = ready();
   if (shown == nullptr) {
     return {};
   }
   return std::visit(
-      core::Overloaded{[this](const ProjectArrival&) {
-                         return QStringLiteral("From %1").arg(sourceName());
-                       },
-                       [this](const FetchedArrival& arrival) {
-                         const core::Time now = clock_->now();
-                         return saved_in(arrival) != nullptr
-                                    ? QStringLiteral("Saved %1")
-                                          .arg(time_text(
-                                              QLocale{}, arrival.fetched,
-                                              display_->time_zone(), now))
-                                    : age_text(now - arrival.fetched);
-                       }},
+      core::Overloaded{
+          [this](const ProjectArrival&) {
+            const auto from = [this] {
+              return QStringLiteral("From %1").arg(sourceName());
+            };
+            const FetchedArrival* const gauge = gauge_shown();
+            if (gauge == nullptr) {
+              return from();
+            }
+            const StationFacts facts = facts_of(sources_, gauge->station);
+            return QStringLiteral("%1 · %2 (%3) %4")
+                .arg(from(), facts.name, facts.label,
+                     uncapitalized(age_of(*gauge)));
+          },
+          [this](const FetchedArrival& arrival) { return age_of(arrival); }},
       shown->arrival);
 }
 

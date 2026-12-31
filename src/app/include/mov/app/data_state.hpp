@@ -7,6 +7,7 @@
 #include <QtCore/QtTypes>
 #include <memory>
 #include <optional>
+#include <type_traits>
 #include <variant>
 
 #include "mov/app/displayed.hpp"
@@ -18,6 +19,7 @@
 #include "mov/view/query_state.hpp"
 #include "mov/view/saved_answer.hpp"
 #include "mov/view/station_ref.hpp"
+#include "mov/view/station_settings.hpp"
 
 /// The states of a station's data that Details (DetailsState, details.hpp) and
 /// the compared stations (MemberState, compare_data.hpp) share: on their way,
@@ -32,6 +34,29 @@ struct Loading {
   FetchProgress progress;
   friend constexpr bool operator==(const Loading&, const Loading&) = default;
 };
+
+/// What a fetch that got no data ended in.
+using Unanswered =
+    std::variant<Unlisted, NotOffered, Failed, Stalled, Cancelled>;
+
+/// What a fetch for newer data than those shown ended in, which are shown
+/// still. Of a Cancel the user knows.
+using WhyNotRefreshed = std::variant<Unlisted, NotOffered, Failed, Stalled>;
+
+/// `ended` as that; nullopt for any other state.
+template <class... States>
+[[nodiscard]] std::optional<WhyNotRefreshed> why_not_refreshed(
+    const std::variant<States...>& ended) {
+  return std::visit(
+      []<class S>(const S& state) -> std::optional<WhyNotRefreshed> {
+        if constexpr (std::is_constructible_v<WhyNotRefreshed, const S&>) {
+          return state;
+        } else {
+          return std::nullopt;
+        }
+      },
+      ended);
+}
 
 /// What a network answered, now or before the session was saved: the series, of
 /// which station, for which request, and when.
@@ -75,6 +100,11 @@ struct ProjectArrival {
   ProjectSeries raw;
   view::ProjectStationRef station;
 };
+
+/// Whether `project` is of a run, whose gauge is looked for.
+[[nodiscard]] inline bool is_of_run(const ProjectArrival& project) {
+  return project.raw.role == view::LayerRole::model;
+}
 
 /// Series as they arrived. Every display of them, in whatever units and zone,
 /// starts from this.

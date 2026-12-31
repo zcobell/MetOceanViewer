@@ -9,6 +9,8 @@
 #include <memory>
 #include <variant>
 
+#include "mov/core/meta.hpp"
+#include "mov/core/quantity.hpp"
 #include "mov/view/series_display.hpp"
 
 namespace mov::view {
@@ -31,6 +33,19 @@ const ShownSeries* first_of(std::initializer_list<SeriesRole> roles,
     }
   }
   return nullptr;
+}
+
+/// The series that a run's station is compared by: its water level, else its
+/// first; nullptr without a run's series.
+const ShownSeries* of_run(const DisplayedSeries& display) {
+  const auto level =
+      std::ranges::find_if(display.series, [](const ShownSeries& s) {
+        return s.role() == SeriesRole::model and
+               s.series().meta().quantity() ==
+                   core::QuantityId{core::Quantity::water_level};
+      });
+  return level != display.series.end() ? &*level
+                                       : first_of(SeriesRole::model, display);
 }
 
 /// Why `display`, which has no residual, has none. With a prediction it is
@@ -59,11 +74,15 @@ std::expected<std::shared_ptr<const ShownSeries>, SitsOut> member_series(
     return std::shared_ptr<const ShownSeries>{display, found};
   };
   switch (measure) {
-    case Measure::observed:
-      return series_or(first_of({SeriesRole::observed, SeriesRole::other,
-                                 SeriesRole::predicted},
-                                *display),
+    case Measure::observed: {
+      const ShownSeries* const run = of_run(*display);
+      return series_or(run != nullptr
+                           ? run
+                           : first_of({SeriesRole::observed, SeriesRole::other,
+                                       SeriesRole::predicted},
+                                      *display),
                        NoObservations{});
+    }
     case Measure::predicted:
       return series_or(first_of(SeriesRole::predicted, *display),
                        NoPredictions{});

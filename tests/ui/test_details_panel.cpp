@@ -15,26 +15,33 @@
 #include <QObject>
 #include <QQmlEngine>
 #include <QQuickItem>
+#include <QRectF>
 #include <QString>
 #include <QVariant>
 #include <QVariantMap>
+#include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <chrono>
 #include <cstdint>
 #include <memory>
+#include <ranges>
 #include <utility>
 #include <variant>
 
+#include "../app/project_layer_fixtures.hpp"
 #include "control_checklist.hpp"
 #include "mov/app/chart.hpp"
+#include "mov/app/chart_content.hpp"
 #include "mov/app/chart_surface.hpp"
 #include "mov/app/data_state.hpp"
 #include "mov/app/details.hpp"
 #include "mov/app/display_setting.hpp"
+#include "mov/app/model_comparison.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/provider_layer.hpp"
 #include "mov/app/query.hpp"
+#include "mov/app/run_pairs.hpp"
 #include "mov/app/saved_answers.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/selection_fetch.hpp"
@@ -57,6 +64,7 @@
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/quick_harness.hpp"
 #include "mov/view/display.hpp"
+#include "mov/view/layer_id.hpp"
 #include "mov/view/query_state.hpp"
 #include "mov/view/settings.hpp"
 #include "mov/view/station_ref.hpp"
@@ -127,13 +135,25 @@ struct Rig {
   mov::app::SettingsStore settings{in_utc()};
   mov::app::DisplaySetting display{settings, zones, time};
   mov::app::SavedAnswers saved;
-  mov::app::Query query{selection, layers, saved, time, display};
+  mov::app::RunPairs pairs{projects, layers};
+  mov::app::Query query{selection,
+                        {.layers = layers, .pairs = pairs, .saved = saved},
+                        time,
+                        display};
   mov::app::SelectionFetch fetch{
       {.selection = selection, .query = query, .saved = saved},
       providers.refs(),
       time,
       time};
-  Details details{{.selection = selection, .query = query, .display = display},
+  mov::app::ModelComparison comparison{
+      {.pairs = pairs, .layers = projects, .query = query, .saved = saved},
+      providers.refs(),
+      time,
+      time};
+  Details details{{.selection = selection,
+                   .query = query,
+                   .display = display,
+                   .comparison = comparison},
                   fetch,
                   {.catalogs = layers, .projects = projects},
                   time,
@@ -279,6 +299,123 @@ TEST_CASE("Details shows a station's data", "[ui][details]") {
   CHECK_FALSE(
       series.data(series.index(0), mov::app::SeriesListModel::VisibleRole)
           .toBool());
+}
+
+TEST_CASE("Details says why no gauge is beside a run", "[ui][details]") {
+  Rig rig{[](const HttpRequest& r) {
+    FakeResponse response = mov::test::providers::answer(r);
+    response.when = Hang{};
+    return response;
+  }};
+  const mov::view::LayerId run = mov::test::app::add_table(
+      rig.projects, mov::test::app::run_of_five_days(),
+      QStringLiteral("Fine mesh"));
+  rig.projects.setModel(0, true);
+  QuickHarness harness;
+  load(harness, rig);
+  rig.selection.select(
+      mov::view::ProjectStationRef{.layer = run, .station = 0});
+  rig.time.advance(0ms);
+  REQUIRE(mov::test::drive_until(
+      [&] { return rig.details.kind() == Details::Kind::Ready; }, 30s));
+  CHECK(text_of(harness, "detailsComparisonNote") ==
+        QStringLiteral("Waiting for the station lists."));
+  CHECK(shown(harness, "detailsComparisonNote"));
+
+  rig.layers.set_unavailable<mov::core::provider::Usgs>();
+  rig.layers.set_unavailable<mov::core::provider::Ndbc>();
+  CHECK(text_of(harness, "detailsComparisonNote") ==
+        QStringLiteral("Fetching Pensacola from NOAA CO-OPS."));
+  rig.time.advance(0ms);
+  CHECK(text_of(harness, "detailsSummary")
+            .startsWith(QStringLiteral("Fetching · ")));
+
+  static_cast<void>(
+      rig.fake.transport->complete_all(mov::test::providers::answer));
+  REQUIRE(mov::test::drive_until(
+      [&] {
+        static_cast<void>(
+            rig.fake.transport->complete_all(mov::test::providers::answer));
+        return not rig.details.refreshing() and
+               rig.details.chart()->content().series().size() > 1;
+      },
+      30s));
+  CHECK_FALSE(shown(harness, "detailsComparisonNote"));
+  CHECK(text_of(harness, "detailsFetchAge") ==
+        QStringLiteral("From Fine mesh · Pensacola (NOAA CO-OPS) updated "
+                       "just now"));
+}
+
+TEST_CASE("A run beside its gauge keeps the card's width", "[ui][details]") {
+  const QString name =
+      GENERATE(QStringLiteral("Fine mesh"),
+               QStringLiteral(
+                   "A fine mesh of the northern Gulf with a name that is much "
+                   "longer than the card is wide"));
+  CAPTURE(name.toStdString());
+  bool hangs = false;
+  Rig rig{[&hangs](const HttpRequest& r) {
+    return hangs ? FakeResponse{.when = Hang{}}
+                 : mov::test::providers::answer(r);
+  }};
+  const mov::view::LayerId run = mov::test::app::add_table(
+      rig.projects, mov::test::app::run_of_five_days(), name);
+  rig.projects.setModel(0, true);
+  rig.layers.set_unavailable<mov::core::provider::Usgs>();
+  rig.layers.set_unavailable<mov::core::provider::Ndbc>();
+  QuickHarness harness;
+  load(harness, rig);
+  rig.selection.select(
+      mov::view::ProjectStationRef{.layer = run, .station = 0});
+  rig.time.advance(0ms);
+  REQUIRE(mov::test::drive_until(
+      [&] {
+        rig.time.advance(0ms);
+        return rig.details.kind() == Details::Kind::Ready and
+               not rig.details.refreshing() and
+               rig.details.chart()->content().series().size() > 1;
+      },
+      30s));
+  const auto count =
+      static_cast<int>(rig.details.chart()->content().series().size());
+  const QQuickItem& panel = *mov::test::item_named(harness, "detailsPanel");
+  const auto fits = [&panel](const QQuickItem& item) {
+    const QRectF place = item.mapRectToItem(&panel, QRectF{{}, item.size()});
+    return place.width() > 0.0 and place.left() >= 0.0 and
+           place.right() <= panel.width() + 0.5;
+  };
+  CHECK(mov::test::drive_until(
+      [&] {
+        return std::ranges::all_of(std::views::iota(0, count),
+                                   [&](int index) {
+                                     return fits(series_chip(harness, index));
+                                   }) and
+               fits(*mov::test::item_named(harness, "detailsFetchAge")) and
+               not mov::test::item_named(harness, "detailsFetchAge")
+                       ->property("truncated")
+                       .toBool() and
+               fits(*mov::test::item_named(harness, "detailsStats")) and
+               fits(*mov::test::item_named(harness, "detailsChart"));
+      },
+      5s));
+
+  // The age, in two lines or more, gives way to Cancel, and nothing moves.
+  const auto height = [&harness, &panel] {
+    REQUIRE_FALSE(harness.window().grabWindow().isNull());
+    return panel.implicitHeight();
+  };
+  REQUIRE(mov::test::item_named(harness, "detailsFetchAge")
+              ->property("lineCount")
+              .toInt() > 1);
+  const double before = height();
+  hangs = true;
+  rig.details.refresh();
+  CHECK(shown(harness, "detailsCancelRefreshButton"));
+  CHECK_FALSE(shown(harness, "detailsFetchAge"));
+  CHECK(height() == before);
+  rig.details.cancel();
+  CHECK(shown(harness, "detailsFetchAge"));
+  CHECK(height() == before);
 }
 
 TEST_CASE("A tile shows the whole of a long time", "[ui][details]") {
@@ -510,6 +647,9 @@ TEST_CASE("Details keep their data while newer ones are fetched",
     return mov::test::item_named(harness, "detailsPanel")->implicitHeight();
   };
   const double before = height();
+  CHECK(mov::test::item_named(harness, "detailsFetchAge")
+            ->property("lineCount")
+            .toInt() == 1);  // the row has room for it
   const auto tiles_at = [&harness] {
     return mov::test::item_named(harness, "detailsStats")->mapToScene({}).y();
   };

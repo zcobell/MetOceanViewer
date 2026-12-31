@@ -232,7 +232,7 @@ ReadoutState sample_state(const core::Sample& sample, Time at,
   if (sample.is_value()) {
     return ReadoutState::value;
   }
-  if (at > now and role != view::SeriesRole::predicted) {
+  if (at > now and view::is_measured(role)) {
     return ReadoutState::no_sample;
   }
   return sample.is_dry() ? ReadoutState::dry : ReadoutState::missing;

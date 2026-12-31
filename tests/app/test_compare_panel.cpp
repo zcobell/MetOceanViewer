@@ -34,7 +34,9 @@
 #include "mov/app/compare_panel.hpp"
 #include "mov/app/compare_set.hpp"
 #include "mov/app/compare_undo.hpp"
+#include "mov/app/details.hpp"
 #include "mov/app/project_layer_list_model.hpp"
+#include "mov/app/query.hpp"
 #include "mov/app/range_field.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/station_fetch.hpp"
@@ -734,6 +736,21 @@ TEST_CASE("Show brings the days of a file, and the peak is of the range",
   CHECK(rig.text(0, ComparePanel::PeakRole) != whole);
 }
 
+TEST_CASE("the range of files' stations is the time that their chart spans",
+          "[app][compare_panel]") {
+  Rig rig;
+  rig.set_zone("UTC");
+  rig.landed(in_layer(rig.add_layer(QStringLiteral("run"))));
+  const mov::app::RangeField& range = *rig.panel.range();
+  CHECK(range.rangeText() == "Jul 1, 2015");
+  CHECK_FALSE(range.rangeNote().isEmpty());
+  // One made over the set has it too.
+  ComparePanel later{rig.services};
+  CHECK(later.range()->rangeText() == "Jul 1, 2015");
+  rig.landed(buoy(1));
+  CHECK(range.rangeText() == rig.query.rangeText());
+}
+
 TEST_CASE("Show asks for the last year of a file, not for all of it",
           "[app][compare_panel]") {
   Rig rig;
@@ -1060,6 +1077,24 @@ TEST_CASE("the candidate's row says who it is, and why Add is off",
 }
 
 // ---- AppState ----
+
+TEST_CASE("AppState's Range field reads the time of a selected file's data",
+          "[app][query]") {
+  mov::test::app::AppStateRig app{mov::test::app::active_stations};
+  const mov::app::Query& query = *app.state->query();
+  const QString preset = query.rangeText();
+  app.state->selection()->select(in_layer(mov::test::app::add_project(
+      *app.state->projectLayers(), "io/imeds/msl_small.imeds", "small.imeds")));
+  REQUIRE(mov::test::drive_until(
+      [&] {
+        app.time.advance(0ms);
+        return app.state->details()->has_chart();
+      },
+      30s));
+  CHECK(query.rangeText().contains("2015"));
+  app.state->selection()->clear();
+  CHECK(query.rangeText() == preset);
+}
 
 TEST_CASE("AppState's panel hears of the selection, the catalogs, the layers",
           "[app][compare_panel]") {

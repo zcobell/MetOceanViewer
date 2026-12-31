@@ -141,6 +141,7 @@ ColumnLayout {
             objectName: "compareUnits"
             displaySetting: content.display
             text: content.panel.unitLine
+            chartZone: content.panel.chart.panel.zoneText
             onSettingsRequested: section => content.settingsRequested(section)
         }
     }

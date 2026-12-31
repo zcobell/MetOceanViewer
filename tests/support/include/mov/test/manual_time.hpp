@@ -22,11 +22,11 @@ struct ManualTimeState;
 /// stands still and timers that fire only inside advance(), with no event
 /// loop. Being both the Clock and the TimerSource of the code under test,
 /// its readings and its timers agree. Linked as mov::test_manual_time.
-class ManualTime final : public app::TimerSource, public app::Clock {
+class ManualTime final : public mov::app::TimerSource, public mov::app::Clock {
  public:
   explicit ManualTime(core::Time start);
 
-  [[nodiscard]] std::unique_ptr<app::Timer> make_timer(
+  [[nodiscard]] std::unique_ptr<mov::app::Timer> make_timer(
       std::function<void()> on_fire) override;
 
   [[nodiscard]] core::Time now() const override;
