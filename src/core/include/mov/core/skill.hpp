@@ -98,10 +98,12 @@ class ObsVsModel {
 
 /// The longest step between two values that is filled in: the model is
 /// interpolated across it, and a series without a value for longer has a gap.
-/// An hour (decision 131), and a minute for runs whose time step does not
-/// divide the hour (0.7 s gives 3,600.1 s).
+/// An hour, which is what people are told, and a minute for runs whose time
+/// step does not divide the hour (0.7 s gives 3,600.1 s).
+inline constexpr std::chrono::milliseconds told_filled_step =
+    std::chrono::hours{1};
 inline constexpr std::chrono::milliseconds longest_filled_step =
-    std::chrono::minutes{61};
+    told_filled_step + std::chrono::minutes{1};
 
 /// The part of `asked` that the run covers, from its first sample to its last
 /// (which is in the range); nullopt when the run is at another time, or
@@ -135,8 +137,8 @@ struct TooFewTimes {
 };
 using MatchError = std::variant<StepTooLong, TooFewTimes>;
 
-/// The matched times of a pair, at least two, in time order. Only `matched`
-/// builds one.
+/// The matched times of a pair, at least two, in time order. Only `matched` and
+/// `at_times` build one.
 class Matched {
  public:
   [[nodiscard]] std::span<const MatchedValue> values() const& noexcept {
@@ -156,6 +158,8 @@ class Matched {
  private:
   friend std::expected<Matched, MatchError> matched(const ObsVsModel& pair,
                                                     const TimeRange& asked);
+  friend std::expected<Matched, TooFewTimes> at_times(
+      const Matched& m, std::span<const Time> times);
 
   Matched(std::vector<MatchedValue> values, QuantityId quantity, Unit unit)
       : values_{std::move(values)},
@@ -175,6 +179,15 @@ class Matched {
 /// outside still serves the interpolation. O(n log m).
 [[nodiscard]] std::expected<Matched, MatchError> matched(
     const ObsVsModel& pair, const TimeRange& asked);
+
+// Several runs beside one gauge can cover different times. Measured at the
+// times that all of them have, they can be compared with each other.
+
+/// The times that every one of `all` has, in order; none for no run.
+[[nodiscard]] std::vector<Time> common_times(std::span<const Matched> all);
+/// `m` at those of its times that are among `times`, which are in order.
+[[nodiscard]] std::expected<Matched, TooFewTimes> at_times(
+    const Matched& m, std::span<const Time> times);
 
 // ---- Measures ---------------------------------------------------------------
 
@@ -211,6 +224,9 @@ struct Skill {
 /// the model's is looked for: a month of spring tides must not give "14 days
 /// late".
 inline constexpr std::chrono::milliseconds peak_reach = std::chrono::hours{6};
+
+/// Whether a peak of `quantity` is its lowest value: that of the air pressure.
+[[nodiscard]] bool peak_is_lowest(const QuantityId& quantity);
 
 /// A stretch without values that may hide a peak, by the values at its ends;
 /// nullopt where the time compared begins or ends first. It is longer than

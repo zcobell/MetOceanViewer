@@ -27,6 +27,7 @@
 #include "mov/view/edit_effect.hpp"
 #include "mov/view/history_limit.hpp"
 #include "mov/view/network_table.hpp"
+#include "mov/view/pairing.hpp"
 #include "mov/view/query_state.hpp"
 
 namespace mov::app {
@@ -48,6 +49,9 @@ namespace mov::app {
 ///   run that comes later changes no choice. The range carries over.
 ///   SelectionFetch hears Selection::changed itself; here only the menus'
 ///   NOTIFYs and stationChanged() (the bar's popups close) are emitted.
+///   One that measures several things starts with what the runs beside it have,
+///   where they do not have its default: a run of winds beside a tide gauge has
+///   it start with its wind.
 /// - requestEdited(): the user edited the range, product, datum or USGS
 ///   series, or a newly installed CO-OPS catalog changed the selected
 ///   station's choice. SelectionFetch then compares requests
@@ -143,6 +147,13 @@ class Query : public RangeField {
   /// gets them from the catalog, if that is installed.
   void start_with(view::MemberChoice made);
 
+  /// Has heights shown on `datum`, as if the user had picked it: the selected
+  /// station's, where it serves that, and those of a gauge beside a run.
+  void show_on(core::coops::Datum datum);
+  /// Shows `what` of the selected station, as it is asked for beside a run.
+  /// Nothing changes where it does not have it.
+  void show_compared(const view::ComparedWith& what);
+
   /// Why the Range field is off for a project station; empty while it is not.
   [[nodiscard]] QString rangeNote() const override;
   [[nodiscard]] QString historyNote() const override;
@@ -162,6 +173,8 @@ class Query : public RangeField {
   void fetchAsked();
   /// The NDBC column changed: show again, fetch nothing.
   void displayChanged();
+  /// picked_datum() is another one.
+  void datumPicked();
   /// Another station is selected, or none.
   void stationChanged();
   // QML's NOTIFYs.
@@ -188,9 +201,20 @@ class Query : public RangeField {
   /// What station `selected` starts at, but for start_with.
   [[nodiscard]] view::Relisted<view::StationChoice> start_of(
       const std::optional<view::StationRef>& selected);
-  /// `start`, a station's own defaults, on the datum of the run beside it; says
-  /// in awaits_run_ whether that is not known yet.
+  /// `start`, a station's own defaults, as the run beside it leads it: with
+  /// what the run has, where the defaults show something else, and on its
+  /// datum. Says in awaits_run_ whether that is not known yet.
   [[nodiscard]] view::StationChoice beside_run(view::StationChoice start);
+  /// `start`, or what is asked for the first quantity of the runs beside the
+  /// station when they do not have that of `start`.
+  [[nodiscard]] view::StationChoice with_run_quantity(
+      view::StationChoice start) const;
+  /// What is asked of the selected station for `what`, in the range set;
+  /// nullopt where it does not have it.
+  [[nodiscard]] std::optional<view::MemberChoice> choice_for(
+      const view::StationRef& station, const view::ComparedWith& what) const;
+  /// The user picked `datum`.
+  void pick_datum(std::optional<core::coops::Datum> datum);
   /// A station that awaits a run starts anew once that is known.
   void on_pairs_changed();
   /// The user chose, unless `effect` says that there was no such row: the note

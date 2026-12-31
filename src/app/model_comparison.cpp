@@ -178,6 +178,7 @@ ModelComparison::ModelComparison(Sources sources, FetchProviders providers,
     end_renewal();
     Q_EMIT stateChanged();
   });
+  QObject::connect(query_, &Query::datumPicked, this, &ModelComparison::update);
   // Another session: its gauges are asked by its own answers first.
   QObject::connect(&sources.saved, &SavedAnswers::replaced, pairs_,
                    &RunPairs::forget_without);
@@ -489,6 +490,12 @@ std::optional<std::vector<ChartSeries>> ModelComparison::lines() const {
 }
 
 // ---- The gauge --------------------------------------------------------------
+
+bool ModelComparison::gauge_stands() const noexcept {
+  return std::holds_alternative<GaugeShown>(gauge_) or
+         std::holds_alternative<GaugeAwaited>(gauge_) or
+         std::holds_alternative<GaugeInMemory>(gauge_);
+}
 
 GaugeStatus ModelComparison::status_now() const {
   if (not pairing_) {

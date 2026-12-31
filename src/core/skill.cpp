@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <expected>
 #include <functional>
+#include <iterator>
 #include <numeric>
 #include <optional>
 #include <ranges>
@@ -30,6 +31,7 @@
 #include "mov/core/series_ops.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/core/units.hpp"
 
 namespace mov::core {
@@ -256,6 +258,39 @@ std::expected<Matched, MatchError> matched(const ObsVsModel& pair,
   return std::unexpected{MatchError{StepTooLong{.step = *shortest}}};
 }
 
+bool peak_is_lowest(const QuantityId& quantity) {
+  return quantity == QuantityId{Quantity::air_pressure};
+}
+
+std::vector<Time> common_times(std::span<const Matched> all) {
+  if (all.empty()) {
+    return {};
+  }
+  return std::accumulate(
+      all.begin() + 1, all.end(),
+      to_vector(all.front().values() |
+                std::views::transform(&MatchedValue::time)),
+      [](const std::vector<Time>& common, const Matched& next) {
+        std::vector<Time> both;
+        std::ranges::set_intersection(
+            common, next.values() | std::views::transform(&MatchedValue::time),
+            std::back_inserter(both));
+        return both;
+      });
+}
+
+std::expected<Matched, TooFewTimes> at_times(const Matched& m,
+                                             std::span<const Time> times) {
+  auto values =
+      to_vector(m.values() | std::views::filter([times](const MatchedValue& v) {
+                  return std::ranges::binary_search(times, v.time);
+                }));
+  if (values.size() < 2) {
+    return std::unexpected{TooFewTimes{.matched = values.size()}};
+  }
+  return Matched{std::move(values), m.quantity(), m.unit()};
+}
+
 // ---- measures ----
 
 namespace {
@@ -402,9 +437,8 @@ bool at_edge(const Track& track, Time t) {
   });
 }
 
-Extreme peak_of(const ValueSummary& s, const QuantityId& quantity) noexcept {
-  constexpr std::array lowest{Quantity::air_pressure};
-  return is_one_of(quantity, lowest) ? s.min() : s.max();
+Extreme peak_of(const ValueSummary& s, const QuantityId& quantity) {
+  return peak_is_lowest(quantity) ? s.min() : s.max();
 }
 
 // The peak that begins with `first`, the first of its values in `track`. Up

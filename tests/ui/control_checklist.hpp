@@ -405,6 +405,14 @@ inline QList<QQuickItem*> container_items(QObject& group) {
   return items;
 }
 
+/// What screen readers hear for `item`.
+inline QString accessible_name(QQuickItem& item) {
+  QAccessibleInterface* const node =
+      QAccessible::queryAccessibleInterface(&item);
+  REQUIRE(node != nullptr);
+  return node->text(QAccessible::Name);
+}
+
 /// What screen readers hear after `item`'s name: its accessible
 /// description (the harness's tree shows names only).
 inline QString accessible_description(QQuickItem& item) {

@@ -29,6 +29,7 @@
 #include "mov/test/must.hpp"
 #include "mov/view/camera_position.hpp"
 #include "mov/view/display.hpp"
+#include "mov/view/pairing.hpp"
 #include "mov/view/saved_station.hpp"
 #include "mov/view/settings.hpp"
 #include "mov/view/state_key.hpp"
@@ -300,6 +301,7 @@ TEST_CASE("the user's settings as the file's text", "[view][settings]") {
                         {"defaults/displayZone", "System"},
                         {"defaults/hwmBreaksFeet", ""},
                         {"defaults/hwmBreaksMeters", ""},
+                        {"defaults/pairingToleranceMeters", "100"},
                         {"defaults/units", "metric"},
                         {"map/basemap", "followTheme"},
                         {"map/satelliteLabels", "true"},
@@ -446,6 +448,31 @@ TEST_CASE("a Satellite basemap is read with or without its labels",
   CHECK(bad.settings.preferences.basemap.satellite_labels());
   CHECK(bad.problems == std::vector{rejected("map/satelliteLabels", "off",
                                              ValueFault::unreadable)});
+}
+
+TEST_CASE("a gauge is looked for within 1 m to 10 km of a run's station",
+          "[view][settings]") {
+  constexpr const char* key = "defaults/pairingToleranceMeters";
+  const auto read = [key](const char* value) {
+    return parse_user_settings({{key, value}});
+  };
+  CHECK(UserSettings{}.preferences.pairing_tolerance.length() ==
+        mov::view::default_pairing_tolerance);
+  for (const std::int32_t meters : {1, 250, 10'000}) {
+    const auto tolerance = mov::view::PairingTolerance::make(meters);
+    REQUIRE(tolerance.has_value());
+    UserSettings settings;
+    settings.preferences.pairing_tolerance = *tolerance;
+    CHECK(parse_user_settings(serialize_user_settings(settings)).settings ==
+          settings);
+  }
+  for (const char* value : {"0", "10001", "-5"}) {
+    CHECK(read(value).settings == UserSettings{});
+    CHECK(read(value).problems ==
+          std::vector{rejected(key, value, ValueFault::out_of_range)});
+  }
+  CHECK(read("100 m").problems ==
+        std::vector{rejected(key, "100 m", ValueFault::unreadable)});
 }
 
 TEST_CASE("the tile cache is 64 to 2047 MiB", "[view][settings]") {

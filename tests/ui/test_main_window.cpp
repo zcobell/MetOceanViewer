@@ -62,6 +62,7 @@
 
 #include "../app/chart_test_support.hpp"
 #include "../app/project_layer_fixtures.hpp"
+#include "../app/run_pair_support.hpp"
 #include "control_checklist.hpp"
 #include "maplibre_provider.hpp"
 #include "mov/app/add_data.hpp"
@@ -75,6 +76,7 @@
 #include "mov/app/compare_chart_feed.hpp"
 #include "mov/app/compare_panel.hpp"
 #include "mov/app/compare_set.hpp"
+#include "mov/app/comparison_card.hpp"
 #include "mov/app/details.hpp"
 #include "mov/app/display_setting.hpp"
 #include "mov/app/export.hpp"
@@ -1414,12 +1416,14 @@ TEST_CASE("Screenshots of the chart", "[screenshot][chart_window]") {
 namespace {
 
 // What the gauge at Pensacola does while the pictures of a run are taken.
-enum class GaugeDoes : std::uint8_t { answers, hangs, refuses };
+enum class GaugeDoes : std::uint8_t { answers, hangs, refuses, stops };
 
 // Its water level and its prediction over the days of run_of_five_days, every
 // six minutes: a surge a little lower and later than the run's, on its tide.
+// One that `stops` measures nothing after 50 hours, while the water still
+// rises.
 [[nodiscard]] mov::test::providers::FakeResponse gauge_beside_run(
-    const mov::test::providers::HttpRequest& r) {
+    const mov::test::providers::HttpRequest& r, bool stops = false) {
   if (not mov::test::providers::is_coops(r)) {
     return mov::test::providers::answer(r);
   }
@@ -1429,7 +1433,8 @@ enum class GaugeDoes : std::uint8_t { answers, hangs, refuses };
   const auto start = std::chrono::sys_days{std::chrono::year{2020} / 9 / 14};
   QStringList rows;
   std::ranges::transform(
-      std::views::iota(0, 1201), std::back_inserter(rows), [&](int step) {
+      std::views::iota(0, stops and not predictions ? 501 : 1201),
+      std::back_inserter(rows), [&](int step) {
         const double t = step / 10.0;
         const double tide = 0.33 * std::sin(2.0 * std::numbers::pi * t / 12.42);
         const double surge = 1.45 * std::exp(-std::pow((t - 56.0) / 17.0, 2)) +
@@ -1452,6 +1457,65 @@ enum class GaugeDoes : std::uint8_t { answers, hangs, refuses };
       body.arg(rows.join(QLatin1Char(','))).toUtf8());
 }
 
+// The gauge as `does` has it at each request.
+[[nodiscard]] mov::test::providers::FakeTransport::Script gauge_that(
+    std::shared_ptr<const GaugeDoes> does) {
+  return [does = std::move(does)](const mov::test::providers::HttpRequest& r) {
+    auto response = gauge_beside_run(r, *does == GaugeDoes::stops);
+    if (*does == GaugeDoes::hangs) {
+      response.when = mov::test::providers::Hang{};
+    }
+    return *does == GaugeDoes::refuses
+               ? mov::test::providers::json(
+                     mov::test::providers::bytes_of(
+                         "io/coops/error_datum_not_at_station.json"),
+                     400)
+               : response;
+  };
+}
+
+// `table` as the model run `name`.
+mov::view::LayerId add_model_run(
+    mov::app::AppState& state,
+    std::shared_ptr<const mov::core::StationTable> table, const char* name) {
+  mov::app::ProjectLayerListModel& projects = *state.projectLayers();
+  const mov::view::LayerId layer = mov::test::app::add_table(
+      projects, std::move(table), QString::fromLatin1(name));
+  projects.setModel(projects.rowCount({}) - 1, true);
+  return layer;
+}
+
+// Saves `name`-light.png and `name`-dark.png.
+void shoot_both(PictureRig& rig, const std::string& name) {
+  using Theme = mov::app::Appearance::Theme;
+  rig.shoot((name + "-light.png").c_str());
+  rig.set_theme(Theme::Dark);
+  rig.shoot((name + "-dark.png").c_str());
+  rig.set_theme(Theme::Light);
+}
+
+// Runs the loop until `count` lines are on the chart, and what is compared of
+// them has its numbers.
+[[nodiscard]] bool wait_for_lines(mov::app::AppState& state,
+                                  std::size_t count) {
+  mov::app::Details& details = *state.details();
+  return mov::test::drive_until(
+      [&] {
+        return details.kind() == mov::app::Details::Kind::Ready and
+               details.chart()->content().series().size() == count and
+               not details.refreshing() and
+               state.comparisonCard()->is_settled();
+      },
+      30s);
+}
+
+// The five days of the run at Pensacola.
+void fetch_days_of_run(PictureRig& rig) {
+  const mov::core::TimeRange days = mov::test::app::five_days();
+  rig.fetch_range(days.begin().time_since_epoch().count(),
+                  days.end().time_since_epoch().count());
+}
+
 }  // namespace
 
 // Saves, as above, a run's station with what stands beside it, in light and
@@ -1463,44 +1527,15 @@ enum class GaugeDoes : std::uint8_t { answers, hangs, refuses };
 // - gauge-runs-{light,dark}.png: the gauge selected, with two runs beside it.
 TEST_CASE("Screenshots of a run beside its gauge", "[screenshot][run_window]") {
   auto does = std::make_shared<GaugeDoes>(GaugeDoes::hangs);
-  PictureRig rig{
-      [does](const mov::test::providers::HttpRequest& r) {
-        auto response = gauge_beside_run(r);
-        if (*does == GaugeDoes::hangs) {
-          response.when = mov::test::providers::Hang{};
-        }
-        return *does == GaugeDoes::refuses
-                   ? mov::test::providers::json(
-                         mov::test::providers::bytes_of(
-                             "io/coops/error_datum_not_at_station.json"),
-                         400)
-                   : response;
-      },
-      mov::test::ui::gauge_time};
+  PictureRig rig{gauge_that(does), mov::test::ui::gauge_time};
   mov::app::AppState& state = rig.state();
-  mov::app::ProjectLayerListModel& projects = *state.projectLayers();
-  mov::app::Details& details = *state.details();
-  const auto add_run = [&projects](auto table, const char* name) {
-    const mov::view::LayerId layer = mov::test::app::add_table(
-        projects, std::move(table), QString::fromLatin1(name));
-    projects.setModel(projects.rowCount({}) - 1, true);
-    return layer;
+  const mov::app::Details& details = *state.details();
+  const auto add_run = [&state](auto table, const char* name) {
+    return add_model_run(state, std::move(table), name);
   };
-  using Theme = mov::app::Appearance::Theme;
-  const auto both = [&rig](const std::string& name) {
-    rig.shoot((name + "-light.png").c_str());
-    rig.set_theme(Theme::Dark);
-    rig.shoot((name + "-dark.png").c_str());
-    rig.set_theme(Theme::Light);
-  };
-  const auto lines = [&details](std::size_t count) {
-    return mov::test::drive_until(
-        [&] {
-          return details.kind() == mov::app::Details::Kind::Ready and
-                 details.chart()->content().series().size() == count and
-                 not details.refreshing();
-        },
-        30s);
+  const auto both = [&rig](const std::string& name) { shoot_both(rig, name); };
+  const auto lines = [&state](std::size_t count) {
+    return wait_for_lines(state, count);
   };
   rig.window().resize(1280, 1000);
 
@@ -1532,14 +1567,73 @@ TEST_CASE("Screenshots of a run beside its gauge", "[screenshot][run_window]") {
   static_cast<void>(
       add_run(mov::test::app::run_of_five_days(2.0, 0.2), "Shifted mesh"));
   rig.select(coops("8729840"));
-  const qint64 first =
-      std::chrono::sys_time<std::chrono::milliseconds>{
-          std::chrono::sys_days{std::chrono::year{2020} / 9 / 14}}
-          .time_since_epoch()
-          .count();
-  rig.fetch_range(first, first + 5 * qint64{86'400'000});
+  fetch_days_of_run(rig);
   REQUIRE(lines(5));
   both("gauge-runs");
+}
+
+// Saves, as above, the comparison of two runs with their gauge, which stops
+// before their highest values:
+// - comparison-stops-{light,dark}.png: Details, with what that leaves open;
+// - comparison-small.png: the same in the smallest window;
+// - comparison-measures-{light,dark}.png: "All measures";
+// - comparison-pairs-{light,dark}.png: the gauges to choose from;
+// - comparison-window-{light,dark}.png: the expanded chart, its statistics
+//   those of the window.
+TEST_CASE("Screenshots of the model comparison", "[screenshot][run_window]") {
+  PictureRig rig{gauge_that(std::make_shared<GaugeDoes>(GaugeDoes::stops)),
+                 mov::test::ui::gauge_time};
+  mov::app::AppState& state = rig.state();
+  QQuickWindow& window = rig.window();
+  window.resize(1280, 1000);
+  static_cast<void>(
+      add_model_run(state, mov::test::app::run_of_five_days(), "Fine mesh"));
+  static_cast<void>(add_model_run(
+      state, mov::test::app::run_of_five_days(2.0, -0.3), "Coarse mesh"));
+  rig.select(coops("8729840"));
+  fetch_days_of_run(rig);
+  REQUIRE(wait_for_lines(state, 5));
+  CHECK_FALSE(state.comparisonCard()->note().isEmpty());
+  shoot_both(rig, "comparison-stops");
+
+  window.resize(960, 600);
+  rig.shoot("comparison-small.png");
+  // The table and the whole chart, with its time axis, are in the card.
+  auto* const chart = qobject_cast<QQuickItem*>(named(window, "detailsChart"));
+  auto* const block =
+      qobject_cast<QQuickItem*>(named(window, "comparisonBlock"));
+  auto* const card = qobject_cast<QQuickItem*>(named(window, "detailsFrame"));
+  REQUIRE((chart != nullptr and block != nullptr and card != nullptr));
+  CHECK(block->property("low").toBool());
+  CHECK(chart->mapToItem(card, QPointF{0.0, chart->height()}).y() <=
+        card->height());
+  CHECK(block->mapToItem(card, QPointF{0.0, 0.0}).y() >= 0.0);
+  window.resize(1280, 1000);
+
+  QObject& measures = *named(window, "measuresDialog");
+  REQUIRE(QMetaObject::invokeMethod(&measures, "open"));
+  REQUIRE(mov::test::wait_until_opened(measures));
+  shoot_both(rig, "comparison-measures");
+  REQUIRE(QMetaObject::invokeMethod(&measures, "close"));
+  REQUIRE(mov::test::wait_until_closed(measures));
+
+  QObject& pairs = *named(window, "pairPopover");
+  REQUIRE(QMetaObject::invokeMethod(&pairs, "open"));
+  REQUIRE(mov::test::wait_until_opened(pairs));
+  shoot_both(rig, "comparison-pairs");
+  REQUIRE(QMetaObject::invokeMethod(&pairs, "close"));
+  REQUIRE(mov::test::wait_until_closed(pairs));
+
+  QObject& expanded = *named(window, "expandedChart");
+  REQUIRE(QMetaObject::invokeMethod(&expanded, "open"));
+  REQUIRE(mov::test::wait_until_opened(expanded));
+  state.comparisonCard()->setOfWindow(true);
+  state.details()->chart()->zoomAt(0.3, 0.4);
+  REQUIRE(mov::test::drive_until(
+      [&state] { return not state.comparisonCard()->timeText().isEmpty(); },
+      5s));
+  REQUIRE(wait_for_lines(state, 5));
+  shoot_both(rig, "comparison-window");
 }
 
 // Saves, as above, the expanded chart over the recorded gauge, with its

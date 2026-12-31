@@ -11,10 +11,10 @@
 
 #include <QString>
 
+#include "mov/app/data_state.hpp"
 #include "mov/app/message.hpp"
 #include "mov/app/station_fetch.hpp"
 #include "mov/core/provider/query.hpp"
-#include "mov/core/units.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/view/coops_menus.hpp"
 #include "mov/view/pairing.hpp"
@@ -27,6 +27,11 @@ namespace mov::app {
 [[nodiscard]] Message failure_words(const fetch::Failure& failure,
                                     const QString& provider,
                                     view::Published published);
+/// What a fetch from `provider` ended in without data. A Cancelled one has the
+/// words of a download that the user stopped.
+[[nodiscard]] Message unanswered_words(const Unanswered& ended,
+                                       const QString& provider,
+                                       view::Published published);
 /// Why observations published once_verified are missing, in one sentence.
 [[nodiscard]] QString not_yet_verified_words();
 /// A fetch under way: "Step 1 of 2 · 3 of 5 requests", or what it waits for in
@@ -42,8 +47,6 @@ namespace mov::app {
 /// "Fetching Pensacola from NOAA CO-OPS.".
 [[nodiscard]] QString fetching_gauge_words(const QString& gauge,
                                            const QString& provider);
-/// "No gauge within 100 m to compare with.".
-[[nodiscard]] QString no_gauge_near_words(core::Length tolerance);
 /// "Pensacola has no data for the run's time.".
 [[nodiscard]] QString gauge_without_words(const QString& gauge);
 /// "Pensacola: Couldn't reach NOAA CO-OPS.", of `why` as a message says it.

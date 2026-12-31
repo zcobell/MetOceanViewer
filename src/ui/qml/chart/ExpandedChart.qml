@@ -37,8 +37,14 @@ DialogFrame {
     // enabled.
     property bool exportOffered: false
 
+    // The statistics of Details, whose time can be the window's here; null shows
+    // none.
+    property ComparisonCard comparison: null
+
     // The export button was pressed.
     signal exportRequested
+    // "All measures" is wanted.
+    signal measuresRequested
 
     width: (dialog.parent?.width ?? 0) - 2 * dialog.margins
     height: (dialog.parent?.height ?? 0) - 2 * dialog.margins
@@ -130,7 +136,7 @@ DialogFrame {
 
         ChartLegend {
             anchors.top: parent.top
-            anchors.bottom: parent.bottom
+            anchors.bottom: statistics.top
             anchors.left: parent.left
             anchors.margins: Tokens.space4
             width: Tokens.legendWidth - 2 * Tokens.space4
@@ -138,6 +144,23 @@ DialogFrame {
             surface: dialog.chart.expanded
             heading: dialog.comparing ? qsTr("Stations") : qsTr("Series")
             hint: own.showsTable ? content.tableHint() : content.chartHint
+        }
+
+        Loader {
+            id: statistics
+
+            objectName: "statisticsSlot"
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: statistics.active ? Tokens.space4 : 0
+            anchors.left: parent.left
+            anchors.leftMargin: Tokens.space4
+            width: Tokens.legendWidth - 2 * Tokens.space4
+            height: statistics.active ? statistics.implicitHeight : 0
+            active: dialog.comparison !== null
+            sourceComponent: StatisticsSection {
+                card: dialog.comparison
+                onMeasuresRequested: dialog.measuresRequested()
+            }
         }
 
         Rectangle {

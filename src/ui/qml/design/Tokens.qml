@@ -267,6 +267,17 @@ QtObject {
     // the loading bar.
     readonly property int detailsBadgeSize: 40
     readonly property int statTileHeight: 76
+    // The comparison's table in Details: its columns n, Bias, RMSE, R², Peak.
+    readonly property list<int> comparisonColumns: [44, 66, 62, 42, 112]
+    // "All measures": the table and its column of names at least; the room that
+    // the runs' columns share, and one of them at least and at most.
+    readonly property int measuresMinWidth: 700
+    readonly property int measuresNameWidth: 260
+    readonly property int measuresRunsWidth: 440
+    readonly property int measuresRunMinWidth: 96
+    readonly property int measuresRunMaxWidth: 144
+    // The list of runs or tiles beside the expanded chart, before it scrolls.
+    readonly property int statisticsMaxHeight: 240
     readonly property int progressBarHeight: 6
     // A scroll indicator's thumb.
     readonly property int scrollIndicatorWidth: 4
@@ -326,6 +337,9 @@ QtObject {
     // pane's under a title row. The time axis is under the last.
     readonly property int chartHeight: 140
     readonly property int chartPaneHeight: 96
+    // The least of the first pane's, where a table over the chart leaves it no
+    // more.
+    readonly property int chartLowHeight: 64
     readonly property int chartPaneTitleHeight: 34
     readonly property int chartAxisHeight: 22
     // The least distance between two value labels, and between the labels left
@@ -455,6 +469,7 @@ QtObject {
     readonly property int easing: Easing.OutCubic
     // Hovering this long shows a tooltip.
     readonly property int toolTipDelay: 600
+    readonly property int toolTipMaxWidth: 360
 
     // The color of a series, wherever it shows (line, chip, tile, readout,
     // legend): `series` is the app's chartColor, a value that says whose color

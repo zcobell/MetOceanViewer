@@ -72,6 +72,20 @@ TEST_CASE("An open ToolTip is announced, its markup as plain text",
         "  ToolTip \"<b>Water level</b>\"\n");
 }
 
+TEST_CASE("A long ToolTip takes more lines", "[ui][controls]") {
+  QuickHarness harness;
+  static_cast<void>(load_controls(harness, tool_tip_on_box));
+  QObject* const tip = tool_tip(harness);
+  const double line = tip->property("implicitHeight").toDouble();
+  REQUIRE(tip->setProperty(
+      "text", QStringLiteral("Highest observed ").repeated(20).trimmed()));
+  REQUIRE(tip->setProperty("visible", true));
+  REQUIRE(drive_until([tip] { return opened(*tip); }, 5s));
+  CHECK(tip->property("width").toDouble() ==
+        token(harness, "toolTipMaxWidth").toDouble());
+  CHECK(tip->property("height").toDouble() > 2.0 * line);
+}
+
 TEST_CASE("ToolTip sits centered above its parent", "[ui][controls]") {
   QuickHarness harness;
   static_cast<void>(load_controls(harness, tool_tip_on_box));
