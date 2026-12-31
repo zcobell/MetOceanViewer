@@ -3,50 +3,36 @@
 
 #include "mov/ui/chart/chart_image.hpp"
 
-#include <QBuffer>
-#include <QByteArray>
 #include <QColor>
-#include <QFont>
 #include <QGuiApplication>
-#include <QIODevice>
-#include <QImage>
 #include <QJSValue>
 #include <QList>
 #include <QLocale>
-#include <QMarginsF>
 #include <QObject>
 #include <QPageLayout>
-#include <QPageSize>
 #include <QPainter>
-#include <QPdfWriter>
 #include <QQmlEngine>
-#include <QSize>
-#include <QSizeF>
 #include <QString>
 #include <QVariant>
 #include <algorithm>
-#include <array>
 #include <cassert>
 #include <cmath>
 #include <cstddef>
-#include <expected>
 #include <utility>
 
 #include "mov/app/chart_picture.hpp"
 #include "mov/app/image_page.hpp"
+#include "mov/app/plot_picture.hpp"
+#include "mov/core/stop_token.hpp"
 #include "mov/ui/chart/chart_painter.hpp"
+#include "mov/ui/chart/picture_file.hpp"
+#include "mov/ui/chart/plot_painter.hpp"
 #include "mov/view/export.hpp"
 
 namespace mov::ui {
 
 namespace {
 
-constexpr double inches_per_meter = 39.37007874015748;
-
-constexpr double png_scale = 2.0;
-/// Wide enough for a title and a legend, which the panel's chart (472) is not,
-/// and the same on every screen.
-constexpr double png_width = 960.0;
 /// 16 to 9 for one or two panes, a slide's shape, and for each further pane
 /// what keeps it legible.
 constexpr double png_height = 540.0;
@@ -55,21 +41,8 @@ constexpr double png_pane_height = 150.0;
 /// file: 256 MB in memory (QImageReader::allocationLimit).
 constexpr double png_max_height = 8192.0;
 
-constexpr int pdf_dpi = 300;
-constexpr double points_per_inch = 72.0;
-/// In points: what the picture's own margin lacks of half an inch.
-constexpr double pdf_margin =
-    (0.5 - (app::picture_margin_px / app::logical_dpi)) * points_per_inch;
-
-/// The territories that print on US Letter: Unicode CLDR 48,
-/// common/supplemental/supplementalData.xml, <paperSize type="US-Letter">. All
-/// others print on A4.
-constexpr std::array letter_territories{
-    QLocale::Belize,       QLocale::Canada,     QLocale::Chile,
-    QLocale::Colombia,     QLocale::CostaRica,  QLocale::Guatemala,
-    QLocale::Mexico,       QLocale::Nicaragua,  QLocale::Panama,
-    QLocale::Philippines,  QLocale::PuertoRico, QLocale::ElSalvador,
-    QLocale::UnitedStates, QLocale::Venezuela};
+/// 4 to 3: the plot's square, and the column beside it.
+constexpr double plot_png_height = 720.0;
 
 [[nodiscard]] QColor color(const QObject& palette, const char* name) {
   return palette.property(name).value<QColor>();
@@ -78,27 +51,50 @@ constexpr std::array letter_territories{
   return palette.property(name).value<QList<QColor>>();
 }
 
-}  // namespace
+/// Tokens, and its colors of one theme. The engine owns them.
+struct ThemeColors {
+  const QObject& tokens;
+  const QObject& chart;
+  const QObject& map;
+};
 
-PictureStyle picture_style(QQmlEngine& engine, PictureTheme theme) {
+[[nodiscard]] ThemeColors colors_of(QQmlEngine& engine, PictureTheme theme) {
   const auto tokens_js = engine.singletonInstance<QJSValue>(
       QStringLiteral("MetOceanViewer.Design"), QStringLiteral("Tokens"));
   assert(tokens_js.isQObject());
   const QObject& tokens = *tokens_js.toQObject();
   const bool dark =
       theme == PictureTheme::shown and tokens.property("dark").toBool();
-  const QObject* const chosen =
+  const QObject* const chart =
       tokens_js.property(QStringLiteral("palette"))
           .callWithInstance(tokens_js,
                             {dark, tokens.property("highContrast").toBool()})
           .toQObject();
-  assert(chosen != nullptr);
-  const QObject& palette = *chosen;
-  // A layer's line is of the color that its markers have on the map.
+  assert(chart != nullptr);
+  // A mark or a layer's line is of the color that its markers have on the map.
   const QObject* const map = tokens_js.property(QStringLiteral("mapPalette"))
                                  .callWithInstance(tokens_js, {dark})
                                  .toQObject();
   assert(map != nullptr);
+  return {.tokens = tokens, .chart = *chart, .map = *map};
+}
+
+/// The opaque color that `color` has on `ground`.
+[[nodiscard]] QColor laid_on(const QColor& ground, const QColor& color) {
+  const auto mixed = [share = color.alphaF()](float under, float over) {
+    return std::lerp(under, over, share);
+  };
+  return QColor::fromRgbF(mixed(ground.redF(), color.redF()),
+                          mixed(ground.greenF(), color.greenF()),
+                          mixed(ground.blueF(), color.blueF()));
+}
+
+}  // namespace
+
+PictureStyle picture_style(QQmlEngine& engine, PictureTheme theme) {
+  const ThemeColors theme_colors = colors_of(engine, theme);
+  const QObject& tokens = theme_colors.tokens;
+  const QObject& palette = theme_colors.chart;
   const auto size = [&tokens](const char* name) {
     return tokens.property(name).toDouble();
   };
@@ -109,7 +105,7 @@ PictureStyle picture_style(QQmlEngine& engine, PictureTheme theme) {
           .axis = color(palette, "axisLine"),
           .series_colors = colors(palette, "seriesColors"),
           .compare_slots = colors(palette, "compareSlots"),
-          .project_palette = colors(*map, "projectPalette"),
+          .project_palette = colors(theme_colors.map, "projectPalette"),
           .letter = color(palette, "compareSlotText"),
           .line_widths = {.observed = size("chartLineWidth"),
                           .other = size("chartSecondaryLineWidth")},
@@ -122,112 +118,99 @@ PictureStyle picture_style(QQmlEngine& engine, PictureTheme theme) {
                     .letter_px = tokens.property("overlineSize").toInt()}};
 }
 
-std::expected<QByteArray, app::ExportError> paint_png(
-    const app::ChartPicture& picture, const PictureStyle& style,
-    const core::StopToken& stop) {
-  QImage image{picture.size.toSize(), QImage::Format_RGB32};
-  if (image.isNull()) {
-    return std::unexpected{app::ImageExportError::paint_begin_failed};
-  }
-  const int dots_per_meter = static_cast<int>(
-      std::lround(picture.scale * app::logical_dpi * inches_per_meter));
-  image.setDotsPerMeterX(dots_per_meter);
-  image.setDotsPerMeterY(dots_per_meter);
-  image.fill(style.surface);
-  {
-    QPainter painter;
-    if (not painter.begin(&image)) {
-      return std::unexpected{app::ImageExportError::paint_begin_failed};
-    }
-    if (not ChartPainter{style, PictureMedium::pixels}.paint(painter, picture,
-                                                             stop)) {
-      return std::unexpected{app::export_cancelled()};
-    }
-  }
-  QByteArray bytes;
-  QBuffer buffer{&bytes};
-  if (not buffer.open(QIODevice::WriteOnly) or not image.save(&buffer, "PNG")) {
-    return std::unexpected{app::ImageExportError::encode_failed};
-  }
-  return bytes;
+PlotStyle plot_style(QQmlEngine& engine, PictureTheme theme) {
+  const ThemeColors theme_colors = colors_of(engine, theme);
+  const QObject& tokens = theme_colors.tokens;
+  PictureStyle picture = picture_style(engine, theme);
+  return {
+      .accent = color(theme_colors.chart, "textAccent"),
+      .band = laid_on(picture.surface, color(theme_colors.chart, "accentSoft")),
+      .classes = colors(theme_colors.map, "hwmClasses"),
+      .edge = color(theme_colors.map, "hwmEdge"),
+      .edge_width = tokens.property("outlineWidth").toDouble(),
+      .disc_radius = tokens.property("plotDiscRadius").toDouble(),
+      .band_dashes = tokens.property("plotBandDashes").value<QList<qreal>>(),
+      .picture = std::move(picture)};
 }
 
-QPageLayout pdf_page(const QLocale& locale) {
-  const bool letter =
-      std::ranges::contains(letter_territories, locale.territory());
-  return {QPageSize{letter ? QPageSize::Letter : QPageSize::A4},
-          QPageLayout::Landscape,
-          QMarginsF{pdf_margin, pdf_margin, pdf_margin, pdf_margin},
-          QPageLayout::Point};
+app::ImageBytes paint_png(const app::ChartPicture& picture,
+                          const PictureStyle& style,
+                          const core::StopToken& stop) {
+  return png_bytes(picture.size, picture.scale, style.surface,
+                   [&](QPainter& painter) {
+                     return ChartPainter{style, PictureMedium::pixels}.paint(
+                         painter, picture, stop);
+                   });
 }
 
-std::expected<QByteArray, app::ExportError> paint_pdf(
-    const app::ChartPicture& picture, const PictureStyle& style,
-    const QPageLayout& page, const core::StopToken& stop) {
-  QByteArray bytes;
-  QBuffer buffer{&bytes};
-  if (not buffer.open(QIODevice::WriteOnly)) {
-    return std::unexpected{app::ImageExportError::encode_failed};
-  }
-  QPdfWriter writer{&buffer};
-  writer.setResolution(
-      static_cast<int>(std::lround(picture.scale * app::logical_dpi)));
-  writer.setPageLayout(page);
-  writer.setTitle(picture.title);
-  writer.setCreator(app::made_by());
-  QPainter painter;
-  if (not painter.begin(&writer)) {
-    return std::unexpected{app::ImageExportError::paint_begin_failed};
-  }
-  if (not ChartPainter{style, PictureMedium::page}.paint(painter, picture,
-                                                         stop)) {
-    return std::unexpected{app::export_cancelled()};
-  }
-  if (not painter.end()) {
-    return std::unexpected{app::ImageExportError::encode_failed};
-  }
-  return bytes;
+app::ImageBytes paint_pdf(const app::ChartPicture& picture,
+                          const PictureStyle& style, const QPageLayout& page,
+                          const core::StopToken& stop) {
+  return pdf_bytes(picture.title, picture.scale, page, [&](QPainter& painter) {
+    return ChartPainter{style, PictureMedium::page}.paint(painter, picture,
+                                                          stop);
+  });
 }
 
 app::ImagePage image_page(QQmlEngine& engine, view::ImageFormat format,
                           std::size_t panes, const QLocale& locale) {
-  const auto page_of = [](const PictureStyle& style, QSizeF size,
-                          double max_height, double dpi,
-                          app::PaintThread paint_on, auto paint) {
-    return app::ImagePage{
-        .size = size,
-        .max_height = max_height,
-        .dpi = dpi,
-        .line_widths = style.line_widths,
-        .text_size =
-            [faces = style.faces, scale = dpi / app::logical_dpi](
-                const QString& text, app::PictureFont font) {
-              return picture_text_size(faces, scale, text, font);
-            },
-        .paint = std::move(paint),
-        .paint_on = paint_on};
-  };
   if (format == view::ImageFormat::png) {
     const double further =
         panes > 2 ? png_pane_height * static_cast<double>(panes - 2) : 0.0;
-    const double height = std::min(png_height + further, png_max_height);
     const PictureStyle style = picture_style(engine, PictureTheme::shown);
-    return page_of(
-        style, QSizeF{png_width, height} * png_scale,
-        png_max_height * png_scale, png_scale * app::logical_dpi,
-        app::PaintThread::pool,
+    return page_for<app::ChartPicture>(
+        png_sheet(std::min(png_height + further, png_max_height),
+                  png_max_height),
+        style,
         [style](const app::ChartPicture& picture, const core::StopToken& stop) {
           return paint_png(picture, style, stop);
         });
   }
   const PictureStyle style = picture_style(engine, PictureTheme::light);
   const QPageLayout page = pdf_page(locale);
-  const QSizeF size = page.paintRectPixels(pdf_dpi).size();
-  return page_of(style, size, size.height(), pdf_dpi, app::PaintThread::gui,
-                 [style, page](const app::ChartPicture& picture,
+  return page_for<app::ChartPicture>(
+      pdf_sheet(page), style,
+      [style, page](const app::ChartPicture& picture,
+                    const core::StopToken& stop) {
+        return paint_pdf(picture, style, page, stop);
+      });
+}
+
+app::ImageBytes paint_plot_png(const app::PlotPicture& picture,
+                               const PlotStyle& style,
                                const core::StopToken& stop) {
-                   return paint_pdf(picture, style, page, stop);
-                 });
+  return png_bytes(picture.size, picture.scale, style.picture.surface,
+                   [&](QPainter& painter) {
+                     return paint_plot(painter, picture, style, stop);
+                   });
+}
+
+app::ImageBytes paint_plot_pdf(const app::PlotPicture& picture,
+                               const PlotStyle& style, const QPageLayout& page,
+                               const core::StopToken& stop) {
+  return pdf_bytes(picture.title, picture.scale, page, [&](QPainter& painter) {
+    return paint_plot(painter, picture, style, stop);
+  });
+}
+
+app::PlotPage plot_page(QQmlEngine& engine, view::ImageFormat format,
+                        const QLocale& locale) {
+  if (format == view::ImageFormat::png) {
+    const PlotStyle style = plot_style(engine, PictureTheme::shown);
+    return page_for<app::PlotPicture>(
+        png_sheet(plot_png_height, plot_png_height), style.picture,
+        [style](const app::PlotPicture& picture, const core::StopToken& stop) {
+          return paint_plot_png(picture, style, stop);
+        });
+  }
+  const PlotStyle style = plot_style(engine, PictureTheme::light);
+  const QPageLayout page = pdf_page(locale);
+  return page_for<app::PlotPicture>(
+      pdf_sheet(page), style.picture,
+      [style, page](const app::PlotPicture& picture,
+                    const core::StopToken& stop) {
+        return paint_plot_pdf(picture, style, page, stop);
+      });
 }
 
 }  // namespace mov::ui

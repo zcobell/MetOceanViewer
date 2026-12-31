@@ -17,10 +17,10 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <string>
 #include <variant>
 #include <vector>
 
-#include "mov/app/chart_picture.hpp"
 #include "mov/app/clock.hpp"
 #include "mov/app/export_source.hpp"
 #include "mov/app/image_page.hpp"
@@ -62,9 +62,26 @@ struct ExportServices {
   std::function<core::StopToken(core::StopToken)> watch_stop = {};
 };
 
+/// A text to save as a file of its own, which has no choice of format, series
+/// or range: a table of marks, or of statistics.
+struct TextToSave {
+  /// To propose in the save dialog: a legal name on every system, without a
+  /// folder.
+  std::string file_name;
+  /// Makes the text on a pool thread, so it owns or shares what it needs.
+  std::function<std::string()> text;
+};
+/// An image to save that is of none of Export's two charts.
+struct ImageToSave {
+  /// As TextToSave's.
+  std::string file_name;
+  ImageJob image;
+};
+
 /// Saves the series of the Details chart or of the comparison as a file, or
-/// that chart as an image (docs/chart-design.md §6.4), one export at a time.
-/// For its dialog, in this order:
+/// that chart as an image; or a text, or an image of something else, that
+/// another object of `app` made ready. One export at a time, whatever it is of.
+/// For the export dialog, in this order:
 ///
 ///   refusal(...)     for each format: why it cannot hold the chart, or ""
 ///   leftOut(...)     the compared stations that a file would not have
@@ -74,6 +91,9 @@ struct ExportServices {
 ///                    the file to propose in the save dialog
 ///   saveTo(file)     the save dialog was accepted, or
 ///   dropProposal()   it was dismissed
+///
+/// For a TextToSave or an ImageToSave only the last two steps: their owner
+/// knows whether there is anything to save, and proposes it.
 ///
 /// One save dialog at a time: a propose() while one is open replaces what that
 /// one will write.
@@ -92,10 +112,10 @@ struct ExportServices {
 /// - The samples are shaped on the global pool. CSV and IMEDS are written in
 ///   the same task; a station netCDF file is then written on the netCDF queue,
 ///   behind the reads already there.
-/// - An image is of the visible series and window, as ImagePageSource gives
-///   the page at propose(). It is laid out on its own pool. A PNG is
-///   painted and written in the same task. A PDF is painted on the GUI thread,
-///   in one go, and written on the pool.
+/// - A chart's image is of the visible series and window, as ImagePageSource
+///   gives the page at propose(). An image is laid out on its own pool. A PNG
+///   is painted and written in the same task. A PDF is painted on the GUI
+///   thread, in one go, and written on the pool.
 /// - An export still under way after progress_delay shows a toast with Cancel,
 ///   which becomes the toast it ends in (export_toast). A quick one shows that
 ///   one only.
@@ -188,6 +208,10 @@ class Export : public ToastSource {
   /// with nothing taken, while busy and for what refusal() refuses.
   [[nodiscard]] Q_INVOKABLE QUrl propose(Scope scope, Format format,
                                          Series series, Range range);
+  /// The same for a text or an image that is ready to be made. Empty, with
+  /// nothing taken, while busy.
+  [[nodiscard]] QUrl propose(TextToSave text);
+  [[nodiscard]] QUrl propose(ImageToSave image);
   /// Writes the proposal to `file`. Only a local file: any other URL ends in an
   /// error toast, and so does a call without a proposal, which is a bug of the
   /// caller's.
@@ -213,15 +237,11 @@ class Export : public ToastSource {
  private:
   /// Read by the task, raised by Cancel and the destructor.
   using StopFlag = std::shared_ptr<std::atomic<bool>>;
-  /// An image to make: the picture to lay out and what paints it.
-  struct ImageTask {
-    PictureInputs inputs;
-    ImagePainter paint;
-    PaintThread paint_on;
-  };
+  /// TextToSave::text.
+  using TextMaker = std::function<std::string()>;
   /// What propose() took.
   struct Proposal {
-    std::variant<view::DataPlan, ImageTask> task;
+    std::variant<view::DataPlan, TextMaker, ImageJob> task;
     view::MemberNotes notes;
   };
 
@@ -234,8 +254,7 @@ class Export : public ToastSource {
   };
   /// A PDF's picture on its way from the pool to the GUI thread.
   struct LaidOutPdf {
-    ChartPicture picture;
-    ImagePainter paint;
+    ImageJob::Paint paint;
   };
   /// What a task of the pool did: wrote the file, or made the table for the
   /// queue or the picture for the GUI thread.
@@ -257,8 +276,11 @@ class Export : public ToastSource {
   [[nodiscard]] static PoolStage shape_and_write(
       const view::DataPlan& plan, const std::filesystem::path& file,
       const core::StopToken& stop);
+  [[nodiscard]] static PoolStage make_and_write(
+      const TextMaker& text, const std::filesystem::path& file,
+      const core::StopToken& stop);
   [[nodiscard]] static PoolStage lay_out_and_write(
-      const ImageTask& image, const std::filesystem::path& file,
+      const ImageJob& image, const std::filesystem::path& file,
       const core::StopToken& stop);
   /// Why there is no plan: the scope has nothing now, or the request cannot be
   /// carried out.
@@ -278,9 +300,11 @@ class Export : public ToastSource {
       const std::expected<view::ExportPlan, Refused>& planned);
   /// The chart of `of` as it is now, to be painted. `plan` and `notes` are of
   /// its state now.
-  [[nodiscard]] ImageTask image_task(const ExportSource& of,
+  [[nodiscard]] ImageJob chart_image(const ExportSource& of,
                                      const view::ImagePlan& plan,
                                      const view::MemberNotes& notes) const;
+  /// Takes `proposal` for saveTo; where to propose a file of this name.
+  [[nodiscard]] QUrl take(Proposal proposal, const std::string& file_name);
   void start(Proposal proposal, std::filesystem::path file);
   /// Runs `task` on `pool`, then on_pool_stage. The pool may be done
   /// before the continuation is attached: then the export goes on, and may end,

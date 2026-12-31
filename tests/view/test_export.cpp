@@ -1849,7 +1849,8 @@ TEST_CASE("a layer's name is made safe for a file", "[view][export]") {
   CHECK(named("x\xE2\x80\xAEvsc") == "marks-x_vsc.csv");
   CHECK(named("Fort-de-France, \xC3\x89") ==
         "marks-Fort-de-France, \xC3\x89.csv");
-  CHECK(named("a \xFF" "b") == "marks-a _b.csv");
+  CHECK(named("a \xFF"
+              "b") == "marks-a _b.csv");
   CHECK(named("...") == "marks.csv");
   CHECK(named("") == "marks.csv");
   CHECK(named(std::string(300, 'a')) ==

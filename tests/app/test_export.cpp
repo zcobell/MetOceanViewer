@@ -7,6 +7,8 @@
 // written. The pool and the netCDF queue are held where a test needs an order
 // of events; it waits only through drive_until.
 
+#include <QByteArray>
+#include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
 #include <QList>
@@ -14,6 +16,7 @@
 #include <QObject>
 #include <QString>
 #include <QStringList>
+#include <QThread>
 #include <QThreadPool>
 #include <QTimeZone>
 #include <QUrl>
@@ -26,6 +29,7 @@
 #include <expected>
 #include <filesystem>
 #include <memory>
+#include <new>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -53,6 +57,7 @@
 #include "mov/app/read_error.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/app/toast.hpp"
+#include "mov/app/write_error.hpp"
 #include "mov/core/datum.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/station.hpp"
@@ -1182,6 +1187,148 @@ TEST_CASE("an action of an earlier export's toast does nothing",
   pool.release();
   rig.finish();
   CHECK(std::filesystem::exists(dir / "b.csv"));
+}
+
+// ---- A text or an image that is ready to be made ----------------------------
+
+namespace {
+
+[[nodiscard]] app::TextToSave marks_text(std::string text = "a,b\r\n1,2\r\n") {
+  return {.file_name = "marks-Ivan.csv",
+          .text = [text = std::move(text)] { return text; }};
+}
+
+/// An image of nothing in particular, painted on `thread`.
+[[nodiscard]] app::ImageToSave some_image(app::PaintThread thread) {
+  return {
+      .file_name = "scatter-Ivan.png",
+      .image = {
+          .lay_out = [thread]()
+              -> std::expected<app::ImageJob::Paint, app::ImageExportError> {
+            return [thread](const core::StopToken& stop) -> app::ImageBytes {
+              const bool on_gui = QThread::currentThread() ==
+                                  QCoreApplication::instance()->thread();
+              if (stop.stop_requested()) {
+                return std::unexpected{app::export_cancelled()};
+              }
+              return on_gui == (thread == app::PaintThread::gui)
+                         ? QByteArray{"an image"}
+                         : QByteArray{"on the wrong thread"};
+            };
+          },
+          .paint_on = thread}};
+}
+
+/// Proposes the text (0), or the image painted on the pool (1) or on the GUI
+/// thread (2).
+[[nodiscard]] QUrl propose_ready(Export& file, int kind) {
+  return kind == 0   ? file.propose(marks_text())
+         : kind == 1 ? file.propose(some_image(app::PaintThread::pool))
+                     : file.propose(some_image(app::PaintThread::gui));
+}
+
+}  // namespace
+
+TEST_CASE("a text or an image made elsewhere is saved as an export is",
+          "[app][export]") {
+  const ScratchDir dir;
+  // Neither needs a chart.
+  Rig rig{ChartContent{}};
+  const int kind = GENERATE(0, 1, 2);
+  const QUrl proposed = propose_ready(rig.file(), kind);
+  CHECK(proposed.fileName() == (kind == 0
+                                    ? QStringLiteral("marks-Ivan.csv")
+                                    : QStringLiteral("scatter-Ivan.png")));
+  rig.file().saveTo(url_of(dir / "saved"));
+  CHECK(rig.file().busy());
+  rig.finish();
+  CHECK(read_bytes(dir / "saved") ==
+        (kind == 0 ? "a,b\r\n1,2\r\n" : "an image"));
+  REQUIRE(rig.rows() == 1);
+  CHECK(rig.kind() == Toast::Kind::success);
+  CHECK(rig.body().contains(QStringLiteral("saved")));
+  // The next one is proposed beside it, whatever it is of.
+  CHECK(rig.file().propose(marks_text()) == url_of(dir / "marks-Ivan.csv"));
+}
+
+TEST_CASE("a ready text or image is one of the exports of which there is one",
+          "[app][export]") {
+  const ScratchDir dir;
+  GlobalPool pool{1};
+  Rig rig;
+  pool.hold(1);
+  REQUIRE_FALSE(rig.file().propose(marks_text()).isEmpty());
+  rig.file().saveTo(url_of(dir / "a.csv"));
+  const int kind = GENERATE(0, 1, 2);
+  CHECK(propose_ready(rig.file(), kind).isEmpty());
+  CHECK(rig.file()
+            .propose(Scope::Station, Format::Csv, Series::Shown, Range::Whole)
+            .isEmpty());
+  // So there is nothing to save.
+  rig.file().saveTo(url_of(dir / "b.csv"));
+  pool.release();
+  rig.finish();
+  CHECK(entry_names(dir.path()) == std::vector<std::string>{"a.csv"});
+  // Nor after the dialog was dismissed.
+  REQUIRE_FALSE(propose_ready(rig.file(), kind).isEmpty());
+  rig.file().dropProposal();
+  rig.file().saveTo(url_of(dir / "c.csv"));
+  CHECK_FALSE(rig.file().busy());
+}
+
+TEST_CASE("cancel at every poll of a ready text or image", "[app][export]") {
+  const int kind = GENERATE(0, 1, 2);
+  const int polls = [&] {
+    const ScratchDir dir;
+    Rig rig;
+    REQUIRE_FALSE(propose_ready(rig.file(), kind).isEmpty());
+    rig.file().saveTo(url_of(dir / "target"));
+    rig.finish();
+    REQUIRE(rig.kind() == Toast::Kind::success);
+    return rig.meeting.polls();
+  }();
+  // Before and after it is made, and around the fsync.
+  REQUIRE(polls >= 4);
+  for (int at = 0; at < polls; ++at) {
+    CAPTURE(kind, polls, at);
+    const ScratchDir dir;
+    write_bytes(dir / "target", "old");
+    Rig rig{content_from(gauge_specs()), at};
+    REQUIRE_FALSE(propose_ready(rig.file(), kind).isEmpty());
+    rig.file().saveTo(url_of(dir / "target"));
+    REQUIRE(mov::test::drive_until([&] { return rig.meeting.arrived(); }, 30s));
+    rig.file().cancel();
+    rig.meeting.go_on();
+    check_cancelled(rig, dir);
+  }
+}
+
+TEST_CASE("a ready text or image that cannot be made says why",
+          "[app][export]") {
+  const ScratchDir dir;
+  write_bytes(dir / "target", "old");
+  Rig rig;
+  const bool is_text = GENERATE(true, false);
+  const QUrl proposed =
+      is_text ? rig.file().propose(app::TextToSave{
+                    .file_name = "marks.csv",
+                    .text = []() -> std::string { throw std::bad_alloc{}; }})
+              : rig.file().propose(app::ImageToSave{
+                    .file_name = "scatter.png",
+                    .image = {.lay_out =
+                                  [] {
+                                    return std::unexpected{
+                                        app::ImageExportError::no_room};
+                                  },
+                              .paint_on = app::PaintThread::pool}});
+  REQUIRE_FALSE(proposed.isEmpty());
+  rig.file().saveTo(url_of(dir / "target"));
+  rig.finish();
+  REQUIRE(rig.rows() == 1);
+  CHECK(rig.kind() == Toast::Kind::error);
+  CHECK(rig.body().contains(is_text ? QStringLiteral("memory")
+                                    : QStringLiteral("no room")));
+  CHECK(read_bytes(dir / "target") == "old");
 }
 
 // ---- Errors -----------------------------------------------------------------

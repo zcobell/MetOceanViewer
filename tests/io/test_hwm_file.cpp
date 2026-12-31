@@ -516,7 +516,8 @@ TEST_CASE("written marks have no noise of the conversion", "[io][hwm][csv]") {
        .ground = m(-1e-12),
        .observed = m(1.0),
        .modeled = Wet{.elevation = m(1.0)}}};
-  CHECK(format_hwm_csv(level, LengthUnit::meter).ends_with("\r\n0,0,0,1,1,0\r\n"));
+  CHECK(format_hwm_csv(level, LengthUnit::meter)
+            .ends_with("\r\n0,0,0,1,1,0\r\n"));
 }
 
 TEST_CASE("written marks read back as the marks they were", "[io][hwm][csv]") {

@@ -48,7 +48,8 @@ import MetOceanViewer.Design
 // - Export (chart-design §7.4): the dialog (ExportDialog), opened by the button
 //   in Details, by the expanded chart's, over which it opens, and by the Export
 //   command; it asks Main.qml for the save dialog
-//   (saveFileRequested).
+//   (saveFileRequested). The scatter plot and a layer's marks have no such
+//   dialog, only the save dialog (savePlot, saveMarks).
 // - A project layer's dialogs, which its menu in the Data panel asks for
 //   (RenameDialog, UnitsDialog, ShiftDialog), and that of a layer of high-water
 //   marks (ClassesDialog).
@@ -185,7 +186,32 @@ Item {
             return classesDialog.edit(layer);
         case ProjectMenu.ScatterPlot:
             return shell.appState.hwmPlot.open(layer);
+        case ProjectMenu.ExportMarks:
+            return shell.saveMarks(layer);
         }
+    }
+
+    // Save the scatter plot that is open, in one of Export.Format.
+    function savePlot(format: int) {
+        if (!shell.exportsAlready())
+            shell.askWhere(shell.appState.hwmExport.proposePlot(format), format === Export.Png ? qsTr("PNG image (%1)").arg("*.png") : qsTr("PDF (%1)").arg("*.pdf"));
+    }
+    // Save a layer's high-water marks.
+    function saveMarks(layer: layerKey) {
+        if (!shell.exportsAlready())
+            shell.askWhere(shell.appState.hwmExport.proposeMarks(layer), qsTr("CSV (%1)").arg("*.csv"));
+    }
+    // One export at a time: another one's save dialog is open, or it is being
+    // saved, which the export dialog shows and can cancel.
+    function exportsAlready(): bool {
+        if (shell.appState.exporter.busy)
+            shell.openExport();
+        return shell.choosingExportFile || shell.appState.exporter.busy;
+    }
+    // Opens the save dialog on a proposal; none is empty.
+    function askWhere(file: url, nameFilter: string) {
+        if (file.toString() !== "")
+            shell.saveFileRequested(file, nameFilter);
     }
 
     // Opens the export dialog, one at a time with its save dialog. Not every
@@ -482,6 +508,8 @@ Item {
                 expandedChart.open();
         }
         onExportRequested: shell.openExport()
+        onSavePlotRequested: format => shell.savePlot(format)
+        onSaveMarksRequested: shell.saveMarks(shell.appState.hwmPlot.layer)
         onRefreshRequested: shell.cardShown.refresh()
         onClearCompareRequested: byKeyboard => compareContent.clear(byKeyboard)
         pinned: [
@@ -677,6 +705,8 @@ Item {
         panel: shell.appState.hwmPlot
         focusFallback: shell.focusFallback
         onClassesRequested: shell.actOnLayer(ProjectMenu.Classes, shell.appState.hwmPlot.layer)
+        onSavePlotRequested: format => shell.savePlot(format)
+        onSaveMarksRequested: shell.saveMarks(shell.appState.hwmPlot.layer)
     }
     // A mark was selected, or the layer has gone; after this signal's other
     // slots, as the expanded chart.

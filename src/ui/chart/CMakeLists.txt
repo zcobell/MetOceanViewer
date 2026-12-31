@@ -4,8 +4,8 @@
 # mov_ui_chart: the lines of the chart for LineLayer.qml, which draws them, part
 # of the ui layer: LineFeeder, their list models, and the placing and clipping of
 # their points (line_geometry.hpp); the timers that give the chart one drawing a
-# frame (frame_timers.hpp); the chart as an image, painted (chart_painter.hpp,
-# chart_image.hpp); and the discs of the scatter plot of high-water marks
+# frame (frame_timers.hpp); the chart and the plot as images, painted
+# (chart_painter.hpp, plot_painter.hpp, chart_image.hpp, picture_file.hpp); and the discs of the scatter plot of high-water marks
 # (mark_discs.hpp). As with mov_ui_map, ../qml_types/ registers the types, from
 # the metatypes extracted here.
 add_library(
@@ -17,6 +17,8 @@ add_library(
     line_feeder.cpp
     line_geometry.cpp
     mark_discs.cpp
+    picture_file.cpp
+    plot_painter.cpp
     # AUTOMOC finds a header only beside its source file or listed here.
     include/mov/ui/chart/line_feeder.hpp
     include/mov/ui/chart/mark_discs.hpp

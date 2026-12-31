@@ -19,6 +19,8 @@
 #include "mov/app/chart_words.hpp"
 #include "mov/app/hover.hpp"
 #include "mov/app/hwm_legend.hpp"
+#include "mov/app/hwm_plot_keys.hpp"
+#include "mov/app/hwm_plot_shown.hpp"
 #include "mov/app/hwm_plot_surface.hpp"
 #include "mov/app/hwm_plot_types.hpp"
 #include "mov/app/hwm_plot_words.hpp"
@@ -249,7 +251,7 @@ bool HwmPlotPanel::choosePointed() {
 HwmPlotMark HwmPlotPanel::described(
     const std::optional<view::Selected>& what) const {
   const std::optional<std::uint32_t> place = mark_of(what);
-  if (not place or not layer_ or not axes_) {
+  if (not place or not layer_ or not content_) {
     return {};
   }
   const std::optional<HwmAt> found =
@@ -259,7 +261,8 @@ HwmPlotMark HwmPlotPanel::described(
   }
   const core::HighWaterMark& mark = *found->mark;
   const auto* const wet = std::get_if<core::Wet>(&mark.modeled);
-  const std::optional<view::PlotPlace> at = axes_->place(mark);
+  const view::HwmAxes& axes = content_->axes;
+  const std::optional<view::PlotPlace> at = axes.place(mark);
   if (wet == nullptr or not at) {
     return {};
   }
@@ -268,10 +271,10 @@ HwmPlotMark HwmPlotPanel::described(
           .at = point_of(*at),
           .hwm_class = HwmClass{found->category},
           .name = hwm_words::name(locale, *place),
-          .observed = hwm_words::height(locale, mark.observed, axes_->unit),
-          .modeled = hwm_words::height(locale, wet->elevation, axes_->unit),
+          .observed = hwm_words::height(locale, mark.observed, axes.unit),
+          .modeled = hwm_words::height(locale, wet->elevation, axes.unit),
           .error = hwm_words::error(locale, wet->elevation - mark.observed,
-                                    axes_->unit)};
+                                    axes.unit)};
 }
 
 void HwmPlotPanel::announce() {
@@ -296,8 +299,8 @@ void HwmPlotPanel::update_marks() {
   }
 }
 
-HwmPlotPanel::Shown HwmPlotPanel::shown_of(const HwmLayer& layer,
-                                           const view::HwmPlot& plot) const {
+HwmPlotShown HwmPlotPanel::shown_of(const HwmLayer& layer,
+                                    const view::HwmPlot& plot) const {
   const QLocale locale;
   const core::LengthUnit unit = core::units_of(layers_.units()).length;
   const view::HwmPlotSettings& settings = layer.plot_settings();
@@ -309,21 +312,19 @@ HwmPlotPanel::Shown HwmPlotPanel::shown_of(const HwmLayer& layer,
       plot.stats ? QString{}
                  : hwm_plot_words::problem(locale, plot.stats.error(),
                                            settings.intercept);
-  const QString equation =
-      plot.stats ? hwm_plot_words::equation(locale, plot.stats->fit, unit)
-                 : QString{};
+  const HwmPlotKeys keys =
+      hwm_plot_keys::keys(locale, plot, settings.band, unit);
   return {.title = row->name,
           .facts = facts,
           .unit = to_qstring(core::symbol(unit)),
           .statistics = hwm_plot_words::statistics(locale, layer.data()->totals,
                                                    plot, unit),
           .problem = problem,
-          .equation = equation,
+          .keys = keys,
           .lines = lines_of(locale, plot),
           .legend = legend_of(locale, layer.payload(), unit),
           .description = QStringLiteral("%1. %2").arg(
-              facts, plot.stats ? QStringLiteral("Regression, %1").arg(equation)
-                                : problem),
+              facts, plot.stats ? keys.regression : problem),
           .settings = settings};
 }
 
@@ -334,24 +335,21 @@ void HwmPlotPanel::update() {
     close();
     return;
   }
-  Shown shown;
-  std::optional<HwmPlotContent> content;
-  if (plotted == nullptr) {
-    axes_.reset();
-  } else {
+  HwmPlotShown shown;
+  content_.reset();
+  if (plotted != nullptr) {
     const view::HwmPlot plot =
         view::hwm_plot(plotted->data()->totals, plotted->plot_settings(),
                        core::units_of(layers_.units()).length);
-    axes_ = plot.axes;
     shown = shown_of(*plotted, plot);
-    content = plot.axes.transform([plotted](const view::HwmAxes& axes) {
+    content_ = plot.axes.transform([plotted](const view::HwmAxes& axes) {
       return HwmPlotContent{.data = plotted->data(),
                             .payload = plotted->shared_payload(),
                             .axes = axes};
     });
   }
-  card_.show(content);
-  expanded_.show(std::move(content));
+  card_.show(content_);
+  expanded_.show(content_);
   if (shown != shown_) {
     shown_ = std::move(shown);
     Q_EMIT changed();

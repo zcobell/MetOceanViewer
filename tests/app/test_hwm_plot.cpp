@@ -192,7 +192,7 @@ TEST_CASE("the plot tells the layer, its statistics and the regression",
   CHECK(rig.statistic("Slope") == "1.01");
   CHECK(rig.statistic("Intercept") == "0");
   CHECK(rig.statistic("Average error") == QStringLiteral("+0.10 m"));
-  CHECK(rig.plot.equation() == "y = 1.01 x");
+  CHECK(rig.plot.keys().regression == QStringLiteral("Regression, y = 1.01 x"));
   CHECK(rig.plot.problem().isEmpty());
   CHECK(rig.plot.description() ==
         QStringLiteral("5 marks · 1 dry. Regression, y = 1.01 x"));
@@ -244,7 +244,8 @@ TEST_CASE("without a regression the plot says why", "[app][hwm_plot]") {
     Rig rig{std::move(marks)};
     rig.plot.open(rig.id);
     rig.plot.setThroughZero(through_zero);
-    CHECK(rig.plot.equation().isEmpty() == not rig.plot.problem().isEmpty());
+    CHECK(rig.plot.keys().regression.isEmpty() ==
+          not rig.plot.problem().isEmpty());
     CHECK(rig.plot.description().contains(rig.plot.problem()));
     CHECK(rig.statistic("Marks") != "");
     return rig.plot.problem();
@@ -297,7 +298,8 @@ TEST_CASE("the layer keeps how it is plotted", "[app][hwm_plot]") {
   CHECK(rig.plot.lines().band_lower.size() == 2);
 
   rig.plot.setThroughZero(false);
-  CHECK(rig.plot.equation() == QStringLiteral("y = 0.90 x + 0.38"));
+  CHECK(rig.plot.keys().regression ==
+        QStringLiteral("Regression, y = 0.90 x + 0.38"));
   CHECK(rig.statistic("Intercept") == "0.38 m");
   rig.plot.setBand(3);
   CHECK(rig.plot.band() == 3);

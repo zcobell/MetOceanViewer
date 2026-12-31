@@ -202,14 +202,7 @@ AppState::AppState(AppStateServices services)
                     .here = stations_here_}},
       hover_{map_pointer_},
       map_marks_{selection_, hover_, compare_.set(), stations(), map_camera_},
-      export_{{.station = station_source(details_, stations()),
-               .compare = compare_.export_source(),
-               .netcdf = services.netcdf,
-               .image_page = std::move(services.image_page),
-               .image_pool = services.image_pool,
-               .toasts = notifications_,
-               .clock = services.clock,
-               .timers = services.timer_source}},
+      export_{export_services(services)},
       quit_guard_{export_},
       catalog_refresher_{services.catalogs, station_layers_, notifications_,
                          services.timer_source},
@@ -235,6 +228,11 @@ AppState::AppState(AppStateServices services)
       hwm_card_{project_layers_, selection_},
       hwm_walk_{project_layers_, selection_},
       hwm_plot_{project_layers_, selection_, hover_, services.timer_source},
+      hwm_export_{{.layers = project_layers_,
+                   .plot = hwm_plot_,
+                   .clock = services.clock},
+                  std::move(services.plot_page),
+                  export_},
       add_data_{AddDataServices{.queue = services.netcdf,
                                 .projects = project_layers_,
                                 .toasts = notifications_,
@@ -247,6 +245,17 @@ AppState::AppState(AppStateServices services)
 }
 
 AppState::~AppState() = default;
+
+ExportServices AppState::export_services(AppStateServices& services) {
+  return {.station = station_source(details_, stations()),
+          .compare = compare_.export_source(),
+          .netcdf = services.netcdf,
+          .image_page = std::move(services.image_page),
+          .image_pool = services.image_pool,
+          .toasts = notifications_,
+          .clock = services.clock,
+          .timers = services.timer_source};
+}
 
 void AppState::connect_parts(const AppStateServices& services) {
   tell_settings_faults(services.settings_report, services.settings_writer,

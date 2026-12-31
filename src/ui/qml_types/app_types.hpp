@@ -44,8 +44,10 @@
 #include "mov/app/hwm_breaks.hpp"
 #include "mov/app/hwm_card.hpp"
 #include "mov/app/hwm_classes_form.hpp"
+#include "mov/app/hwm_export.hpp"
 #include "mov/app/hwm_legend.hpp"
 #include "mov/app/hwm_options.hpp"
+#include "mov/app/hwm_plot_keys.hpp"
 #include "mov/app/hwm_plot_panel.hpp"
 #include "mov/app/hwm_plot_surface.hpp"
 #include "mov/app/hwm_plot_types.hpp"
@@ -302,11 +304,25 @@ struct HwmPlotDiscsForeign {
   QML_FOREIGN(mov::app::HwmPlotDiscs)
   QML_VALUE_TYPE(hwmPlotDiscs)
 };
+/// What its lines are, in words.
+struct HwmPlotKeysForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::HwmPlotKeys)
+  QML_VALUE_TYPE(hwmPlotKeys)
+};
 /// A row of the statistics beside it.
 struct HwmStatisticForeign {
   Q_GADGET
   QML_FOREIGN(mov::app::HwmStatistic)
   QML_VALUE_TYPE(hwmStatistic)
+};
+
+/// What can be saved of a layer of marks (AppState::hwmExport).
+struct HwmExportForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::HwmExport)
+  QML_NAMED_ELEMENT(HwmExport)
+  QML_UNCREATABLE("Created by the composition")
 };
 
 /// The limits of error classes as they are typed: the "Classes…" dialog's and

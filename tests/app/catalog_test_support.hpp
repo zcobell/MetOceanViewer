@@ -219,6 +219,8 @@ struct AppStateRig {
             .netcdf = netcdf,
             .image_page = [](mov::view::ImageFormat,
                              std::size_t) { return mov::app::ImagePage{}; },
+            .plot_page =
+                [](mov::view::ImageFormat) { return mov::app::PlotPage{}; },
             .image_pool = image_pool,
             .home_country = std::nullopt})} {}
 

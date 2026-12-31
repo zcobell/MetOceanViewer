@@ -22,6 +22,7 @@
 #include "mov/app/hover.hpp"
 #include "mov/app/hwm_card.hpp"
 #include "mov/app/hwm_classes_form.hpp"
+#include "mov/app/hwm_export.hpp"
 #include "mov/app/hwm_plot_panel.hpp"
 #include "mov/app/hwm_walk.hpp"
 #include "mov/app/image_page.hpp"
@@ -112,6 +113,8 @@ struct AppStateServices {
   /// The page and the painter of an exported image: ui's, over QImage and
   /// QPdfWriter.
   ImagePageSource image_page;
+  /// The same of a scatter plot.
+  PlotPageSource plot_page;
   /// Where images are painted (ExportServices::image_pool).
   QThreadPool& image_pool;
   /// The home country (system_country): first in the Data panel (decision
@@ -180,6 +183,8 @@ class AppState : public QObject {
   Q_PROPERTY(mov::app::HwmWalk* hwmWalk READ hwmWalk CONSTANT FINAL)
   /// The scatter plot of a layer of high-water marks.
   Q_PROPERTY(mov::app::HwmPlotPanel* hwmPlot READ hwmPlot CONSTANT FINAL)
+  /// What can be saved of a layer of high-water marks.
+  Q_PROPERTY(mov::app::HwmExport* hwmExport READ hwmExport CONSTANT FINAL)
   Q_PROPERTY(mov::app::AddData* addData READ addData CONSTANT FINAL)
 
  public:
@@ -247,6 +252,7 @@ class AppState : public QObject {
   [[nodiscard]] HwmCard* hwmCard() noexcept { return &hwm_card_; }
   [[nodiscard]] HwmWalk* hwmWalk() noexcept { return &hwm_walk_; }
   [[nodiscard]] HwmPlotPanel* hwmPlot() noexcept { return &hwm_plot_; }
+  [[nodiscard]] HwmExport* hwmExport() noexcept { return &hwm_export_; }
   [[nodiscard]] AddData* addData() noexcept { return &add_data_; }
   /// The selected station's fetch (§4.3); Details shows it.
   [[nodiscard]] SelectionFetch& selection_fetch() noexcept {
@@ -282,6 +288,9 @@ class AppState : public QObject {
             .settings = settings,
             .favorites = favorites_};
   }
+
+  /// What export_ needs, once details_ and compare_ are there.
+  [[nodiscard]] ExportServices export_services(AppStateServices& services);
 
   [[nodiscard]] ModelComparison::Sources comparison_sources() noexcept {
     return {.pairs = run_pairs_,
@@ -336,6 +345,7 @@ class AppState : public QObject {
   HwmCard hwm_card_;
   HwmWalk hwm_walk_;
   HwmPlotPanel hwm_plot_;
+  HwmExport hwm_export_;
   AddData add_data_;
 };
 

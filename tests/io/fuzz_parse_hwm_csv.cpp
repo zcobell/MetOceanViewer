@@ -111,7 +111,8 @@ bool near(core::Length a, core::Length b, core::LengthUnit unit) {
 // A wet value this near the threshold may be written as it.
 bool all_but_dry(core::WetDry value, core::LengthUnit unit) {
   const auto* const wet = std::get_if<core::Wet>(&value);
-  return wet != nullptr and wet->elevation.as(unit) < core::dry_threshold + 1e-8;
+  return wet != nullptr and
+         wet->elevation.as(unit) < core::dry_threshold + 1e-8;
 }
 
 bool same_mark(const core::HighWaterMark& was, const core::HighWaterMark& is,

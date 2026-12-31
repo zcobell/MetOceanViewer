@@ -2031,8 +2031,10 @@ The tables:
   older than a day.
 
 **Images (K13).** A *picture* is the layout, an *image* the file made of it.
-`mov/app/image_page.hpp` is `app`'s side; `mov/ui/chart/chart_image.hpp` and `chart_painter.hpp` are
-`ui`'s. `app` never sees `QImage` or `QPdfWriter`, only bytes.
+`mov/app/image_page.hpp` is `app`'s side; `mov/ui/chart/chart_image.hpp`, `chart_painter.hpp` and
+`picture_file.hpp` are `ui`'s. `app` never sees `QImage` or `QPdfWriter`, only bytes. Export takes any
+picture as an `ImageJob` (`app::chart_job` makes the chart's); the scatter plot of high-water marks
+is the other one (`docs/phase6-design.md` §8).
 1. At the press Export asks `ui` for an `ImagePage` (`ExportServices::image_page`, with the format
    and the number of panes): the page's size and resolution, the lines' widths, how wide a
    text is, and a function that paints a picture into a file's bytes. All are plain values.

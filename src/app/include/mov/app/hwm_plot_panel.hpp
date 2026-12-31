@@ -13,6 +13,8 @@
 #include <optional>
 
 #include "mov/app/hwm_legend.hpp"
+#include "mov/app/hwm_plot_keys.hpp"
+#include "mov/app/hwm_plot_shown.hpp"
 #include "mov/app/hwm_plot_surface.hpp"
 #include "mov/app/hwm_plot_types.hpp"
 #include "mov/app/hwm_plot_words.hpp"
@@ -75,8 +77,11 @@ class HwmPlotPanel : public QObject {
                  changed FINAL)
   /// Why there is no regression; empty where there is one.
   Q_PROPERTY(QString problem READ problem NOTIFY changed FINAL)
-  /// "y = 1.10 x"; empty without a regression.
-  Q_PROPERTY(QString equation READ equation NOTIFY changed FINAL)
+  /// The names of the axes, and of what the classes are of.
+  Q_PROPERTY(QString observedName READ observedName CONSTANT FINAL)
+  Q_PROPERTY(QString modeledName READ modeledName CONSTANT FINAL)
+  Q_PROPERTY(QString differenceName READ differenceName CONSTANT FINAL)
+  Q_PROPERTY(mov::app::HwmPlotKeys keys READ keys NOTIFY changed FINAL)
   Q_PROPERTY(mov::app::HwmPlotLines lines READ lines NOTIFY changed FINAL)
   Q_PROPERTY(
       QList<mov::app::HwmLegendRow> legend READ legend NOTIFY changed FINAL)
@@ -148,7 +153,16 @@ class HwmPlotPanel : public QObject {
     return shown_.statistics;
   }
   [[nodiscard]] QString problem() const { return shown_.problem; }
-  [[nodiscard]] QString equation() const { return shown_.equation; }
+  [[nodiscard]] static QString observedName() {
+    return hwm_plot_keys::observed();
+  }
+  [[nodiscard]] static QString modeledName() {
+    return hwm_plot_keys::modeled();
+  }
+  [[nodiscard]] static QString differenceName() {
+    return hwm_plot_keys::difference();
+  }
+  [[nodiscard]] HwmPlotKeys keys() const { return shown_.keys; }
   [[nodiscard]] HwmPlotLines lines() const { return shown_.lines; }
   [[nodiscard]] QList<HwmLegendRow> legend() const { return shown_.legend; }
   [[nodiscard]] QString description() const { return shown_.description; }
@@ -159,6 +173,14 @@ class HwmPlotPanel : public QObject {
   [[nodiscard]] HwmPlotMark pointed() const { return pointed_; }
   [[nodiscard]] HwmPlotMark chosen() const { return chosen_; }
   [[nodiscard]] bool walking() const noexcept { return walking_; }
+  /// All of these texts and lines, for an image.
+  [[nodiscard]] const HwmPlotShown& shown() const& noexcept { return shown_; }
+  [[nodiscard]] const HwmPlotShown& shown() const&& = delete;
+  /// What the surfaces draw; nullopt without a plot or a wet mark.
+  [[nodiscard]] const std::optional<HwmPlotContent>& content() const& noexcept {
+    return content_;
+  }
+  [[nodiscard]] const std::optional<HwmPlotContent>& content() const&& = delete;
   [[nodiscard]] HwmPlotSurface* card() noexcept { return &card_; }
   [[nodiscard]] HwmPlotSurface* expanded() noexcept { return &expanded_; }
 
@@ -173,26 +195,12 @@ class HwmPlotPanel : public QObject {
   void announced(const QString& text);
 
  private:
-  struct Shown {
-    QString title;
-    QString facts;
-    QString unit;
-    QList<HwmStatistic> statistics;
-    QString problem;
-    QString equation;
-    HwmPlotLines lines;
-    QList<HwmLegendRow> legend;
-    QString description;
-    view::HwmPlotSettings settings;
-    friend bool operator==(const Shown&, const Shown&) = default;
-  };
-
   void plot(std::optional<view::LayerId> layer);
   /// Null without one.
   [[nodiscard]] const HwmLayer* plotted_layer() const noexcept;
   /// What of `layer` is told and drawn of `plot`.
-  [[nodiscard]] Shown shown_of(const HwmLayer& layer,
-                               const view::HwmPlot& plot) const;
+  [[nodiscard]] HwmPlotShown shown_of(const HwmLayer& layer,
+                                      const view::HwmPlot& plot) const;
   /// The mark of the plotted layer that `what` is; nullopt for any other.
   [[nodiscard]] std::optional<std::uint32_t> mark_of(
       const std::optional<view::Selected>& what) const;
@@ -211,8 +219,8 @@ class HwmPlotPanel : public QObject {
   Selection& selection_;
   Hover& hover_;
   std::optional<view::LayerId> layer_;
-  std::optional<view::HwmAxes> axes_;
-  Shown shown_;
+  std::optional<HwmPlotContent> content_;
+  HwmPlotShown shown_;
   HwmPlotMark pointed_;
   HwmPlotMark chosen_;
   bool walking_ = false;

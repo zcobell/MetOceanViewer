@@ -98,6 +98,7 @@ TEST_CASE("QML takes an AppState and app's value type", "[ui][qml_types]") {
                             .mapbox_check = mapbox_check,
                             .netcdf = netcdf,
                             .image_page = {},
+                            .plot_page = {},
                             .image_pool = image_pool,
                             .home_country = std::nullopt}};
   mov::test::PointSink sink;

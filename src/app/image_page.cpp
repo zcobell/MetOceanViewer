@@ -30,20 +30,19 @@ namespace {
   return QString::fromStdString(fetch::printable(text.toStdString()));
 }
 
-/// "MetOceanViewer 5.0.0 · made Dec 25, 2026, 09:12 UTC". In UTC, since the
-/// chart's zone table need not reach as far as now.
-[[nodiscard]] QString made_line(const QLocale& locale, core::Time made) {
-  return QStringLiteral("%1 · made %2")
-      .arg(made_by(),
-           chart_words::moment(locale, made, view::ZoneOffsets::utc(),
-                               chart_words::Year::named));
-}
-
 }  // namespace
 
 QString made_by() {
   return QStringLiteral("MetOceanViewer %1")
       .arg(QCoreApplication::applicationVersion());
+}
+
+// In UTC, since the chart's zone table need not reach as far as now.
+QString made_line(const QLocale& locale, core::Time made) {
+  return QStringLiteral("%1 · made %2")
+      .arg(made_by(),
+           chart_words::moment(locale, made, view::ZoneOffsets::utc(),
+                               chart_words::Year::named));
 }
 
 QString source_line(const StationFacts& station) {
@@ -88,6 +87,16 @@ PictureInputs picture_inputs(const Chart& chart, const view::Viewport& viewport,
           .legend_notes = std::move(words.legend_notes),
           .text_size = page.text_size,
           .locale = locale};
+}
+
+ImageJob chart_job(PictureInputs inputs, const ImagePage& page) {
+  return image_job<ChartPicture>(
+      [inputs = std::move(inputs)]() -> std::optional<ChartPicture> {
+        ChartPicture picture = chart_picture(inputs);
+        return picture.panes.empty() ? std::nullopt
+                                     : std::optional{std::move(picture)};
+      },
+      page);
 }
 
 }  // namespace mov::app

@@ -23,12 +23,15 @@
 #include <expected>
 #include <filesystem>
 #include <functional>
+#include <ios>
 #include <iterator>
 #include <memory>
 #include <optional>
 #include <ostream>
 #include <ranges>
 #include <span>
+#include <string>
+#include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -151,9 +154,13 @@ namespace {
       [](io::Error error) { return WriteError{std::move(error)}; });
 }
 
-/// Replaces `file` with an image's bytes, atomically.
+[[nodiscard]] std::string_view text_of(const QByteArray& bytes) {
+  return {bytes.constData(), static_cast<std::size_t>(bytes.size())};
+}
+
+/// Replaces `file` with `bytes`, atomically.
 [[nodiscard]] Written write_bytes(const std::filesystem::path& file,
-                                  const QByteArray& bytes,
+                                  std::string_view bytes,
                                   const core::StopToken& stop) {
   if (stop.stop_requested()) {
     return cancelled();
@@ -161,8 +168,8 @@ namespace {
   io::remove_abandoned_writes(file);
   return written_or(io::file_written(io::write_file_atomic(
       file,
-      [&bytes](std::ostream& out) -> std::expected<void, io::FileError> {
-        out.write(bytes.constData(), bytes.size());
+      [bytes](std::ostream& out) -> std::expected<void, io::FileError> {
+        out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
         return {};  // write_file_atomic asks the stream
       },
       stop)));
@@ -288,28 +295,46 @@ QUrl Export::propose(Scope scope, Format format, Series series, Range range) {
   if (not planned) {
     return {};
   }
-  proposal_ = Proposal{
-      .task = std::visit(
-          core::Overloaded{
-              [](const view::DataPlan& data)
-                  -> std::variant<view::DataPlan, ImageTask> { return data; },
-              [&](const view::ImagePlan& image)
-                  -> std::variant<view::DataPlan, ImageTask> {
-                return image_task(source(scope), image, planned->notes());
-              }},
-          planned->task()),
-      .notes = planned->notes()};
+  using Task = decltype(Proposal::task);
+  return take({.task = std::visit(
+                   core::Overloaded{
+                       [](const view::DataPlan& data) -> Task { return data; },
+                       [&](const view::ImagePlan& image) -> Task {
+                         return chart_image(source(scope), image,
+                                            planned->notes());
+                       }},
+                   planned->task()),
+               .notes = planned->notes()},
+              planned->file_name());
+}
+
+QUrl Export::propose(TextToSave text) {
+  return take({.task = std::move(text.text), .notes = {}}, text.file_name);
+}
+
+QUrl Export::propose(ImageToSave image) {
+  return take({.task = std::move(image.image), .notes = {}}, image.file_name);
+}
+
+QUrl Export::take(Proposal proposal, const std::string& file_name) {
+  proposal_.reset();
+  if (busy()) {
+    return {};
+  }
+  // Not assigned: of the move assignment of its variant GCC warns at -O3.
+  proposal_.emplace(std::move(proposal));
   // It may be gone since, with the drive it was on.
   const QDir folder = QFileInfo{folder_}.isDir() ? QDir{folder_} : QDir::home();
   // Not a QUrl of the text: a "#" or "%" in the folder's name is no syntax.
   return QUrl::fromLocalFile(
-      folder.filePath(QString::fromStdString(planned->file_name())));
+      folder.filePath(QString::fromStdString(file_name)));
 }
 
-Export::ImageTask Export::image_task(const ExportSource& of,
-                                     const view::ImagePlan& plan,
-                                     const view::MemberNotes& notes) const {
-  ImagePage page = services_.image_page(plan.format(), picture_panes(of.chart));
+ImageJob Export::chart_image(const ExportSource& of,
+                             const view::ImagePlan& plan,
+                             const view::MemberNotes& notes) const {
+  const ImagePage page =
+      services_.image_page(plan.format(), picture_panes(of.chart));
   PictureInputs inputs =
       picture_inputs(of.chart,
                      // The plan's window is the chart's, read a moment ago.
@@ -319,9 +344,7 @@ Export::ImageTask Export::image_task(const ExportSource& of,
   // Whoever gets the image has neither the dialog nor the toast.
   std::ranges::transform(notes.skipped, std::back_inserter(inputs.title_lines),
                          not_shown_line);
-  return {.inputs = std::move(inputs),
-          .paint = std::move(page.paint),
-          .paint_on = page.paint_on};
+  return chart_job(std::move(inputs), page);
 }
 
 void Export::dropProposal() { proposal_.reset(); }
@@ -357,7 +380,7 @@ void Export::start(Proposal proposal, std::filesystem::path file) {
   progress_timer_->start(progress_delay);
   Q_EMIT busyChanged();
   Q_EMIT savingChanged();
-  QThreadPool& pool = std::holds_alternative<ImageTask>(proposal.task)
+  QThreadPool& pool = std::holds_alternative<ImageJob>(proposal.task)
                           ? services_.image_pool
                           : *QThreadPool::globalInstance();
   run_on(pool,
@@ -367,7 +390,10 @@ void Export::start(Proposal proposal, std::filesystem::path file) {
                core::Overloaded{[&](const view::DataPlan& data) {
                                   return shape_and_write(data, file, token);
                                 },
-                                [&](const ImageTask& image) {
+                                [&](const TextMaker& text) {
+                                  return make_and_write(text, file, token);
+                                },
+                                [&](const ImageJob& image) {
                                   return lay_out_and_write(image, file, token);
                                 }},
                task);
@@ -419,27 +445,36 @@ Export::PoolStage Export::shape_and_write(const view::DataPlan& plan,
       prepared);
 }
 
-Export::PoolStage Export::lay_out_and_write(const ImageTask& image,
+Export::PoolStage Export::make_and_write(const TextMaker& text,
+                                         const std::filesystem::path& file,
+                                         const core::StopToken& stop) {
+  if (stop.stop_requested()) {
+    return cancelled();
+  }
+  return write_bytes(file, text(), stop);
+}
+
+Export::PoolStage Export::lay_out_and_write(const ImageJob& image,
                                             const std::filesystem::path& file,
                                             const core::StopToken& stop) {
   if (stop.stop_requested()) {
     return cancelled();
   }
-  ChartPicture picture = chart_picture(image.inputs);
-  if (picture.panes.empty()) {
-    return std::unexpected{ImageExportError::no_room};
+  auto paint = image.lay_out();
+  if (not paint) {
+    return std::unexpected{paint.error()};
   }
   if (stop.stop_requested()) {
     return cancelled();
   }
   if (image.paint_on == PaintThread::gui) {
-    return LaidOutPdf{.picture = std::move(picture), .paint = image.paint};
+    return LaidOutPdf{.paint = *std::move(paint)};
   }
-  const auto bytes = image.paint(picture, stop);
+  const ImageBytes bytes = (*paint)(stop);
   if (not bytes) {
     return std::unexpected{bytes.error()};
   }
-  return write_bytes(file, *bytes, stop);
+  return write_bytes(file, text_of(*bytes), stop);
 }
 
 void Export::on_pool_stage(PoolStage stage) {
@@ -462,10 +497,9 @@ void Export::paint_pdf(const LaidOutPdf& pdf) {
     return;
   }
   // Without the token: a Cancel is an event of this thread, and waits.
-  auto paint = [&pdf] { return pdf.paint(pdf.picture, {}); };
+  auto paint = [&pdf] { return pdf.paint({}); };
   // As on the pool, a throw is an end too, not an export that never ends.
-  auto on_throw = [](fetch::Thrown thrown) noexcept
-      -> std::expected<QByteArray, ExportError> {
+  auto on_throw = [](fetch::Thrown thrown) noexcept -> ImageBytes {
     return std::unexpected{WriteError{thrown}};
   };
   auto bytes = fetch::guarded(paint, on_throw);
@@ -476,7 +510,7 @@ void Export::paint_pdf(const LaidOutPdf& pdf) {
   run_on(services_.image_pool,
          [bytes = *std::move(bytes), file = running_->file,
           token = running_->token]() -> PoolStage {
-           return write_bytes(file, bytes, token);
+           return write_bytes(file, text_of(bytes), token);
          });
 }
 

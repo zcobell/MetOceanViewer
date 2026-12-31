@@ -132,12 +132,12 @@ QtObject {
     // Text and icons in the accent color: a secondary button's label on
     // accentSoft, a checked icon button's icon. Not `accent`, on which
     // white text must pass, so it cannot lighten in the dark theme.
-    readonly property color textAccent: tokens.dark ? "#4c9aff" : "#1567e3"
+    readonly property color textAccent: tokens._shown.textAccent
 
     // ---- accent and state --------------------------------------------------
 
     readonly property color accent: tokens.dark ? "#2676d8" : "#1f6feb"
-    readonly property color accentSoft: tokens.dark ? Qt.rgba(0.30, 0.60, 1.0, 0.16) : Qt.rgba(0.12, 0.44, 0.92, 0.10)
+    readonly property color accentSoft: tokens._shown.accentSoft
     readonly property color focusRing: tokens._shownMap.selectionRing
     readonly property color positive: tokens.dark ? "#3fb68b" : "#12805c"
     readonly property color warning: tokens.dark ? "#e0a33a" : "#b26b00"

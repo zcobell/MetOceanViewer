@@ -80,6 +80,7 @@
 #include "mov/test/quick_harness.hpp"
 #include "mov/ui/chart/chart_image.hpp"
 #include "mov/ui/chart/chart_painter.hpp"
+#include "mov/ui/chart/picture_file.hpp"
 #include "mov/view/compare_slot.hpp"
 #include "mov/view/dash.hpp"
 #include "mov/view/export.hpp"

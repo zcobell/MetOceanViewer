@@ -76,6 +76,10 @@ CompositionRoot::CompositionRoot(app::AppServicesOptions options,
               [this](view::ImageFormat format, std::size_t panes) {
                 return image_page(engine_, format, panes, QLocale{});
               },
+          .plot_page =
+              [this](view::ImageFormat format) {
+                return plot_page(engine_, format, QLocale{});
+              },
           .image_pool = image_pool_,
           .home_country = services_.home_country(),
       }} {

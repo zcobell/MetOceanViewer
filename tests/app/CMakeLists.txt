@@ -54,7 +54,9 @@ mov_add_test(
         test_export.cpp
         test_export_words.cpp
         test_first_run.cpp
+        test_hwm_export.cpp
         test_hwm_plot.cpp
+        test_plot_picture.cpp
         test_geo_point.cpp
         test_layer_forms.cpp
         test_layer_settings.cpp

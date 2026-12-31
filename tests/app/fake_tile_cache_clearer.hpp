@@ -14,14 +14,15 @@ namespace mov::test {
 
 /// A TileCacheClearer that answers when told: each clear() is held, with
 /// the cache it was given, until finish() answers the oldest.
-class FakeTileCacheClearer final : public app::TileCacheClearer {
+class FakeTileCacheClearer final : public mov::app::TileCacheClearer {
  public:
-  void clear(const app::TileCacheLocation& cache, Done done) override {
+  void clear(const mov::app::TileCacheLocation& cache, Done done) override {
     asked.push_back(cache);
     pending_.push_back(std::move(done));
   }
   /// Answers the oldest clear() held with `outcome`; false if none is.
-  bool finish(std::expected<void, app::TileCacheClearFailure> outcome = {}) {
+  bool finish(
+      std::expected<void, mov::app::TileCacheClearFailure> outcome = {}) {
     if (pending_.empty()) {
       return false;
     }
@@ -31,7 +32,7 @@ class FakeTileCacheClearer final : public app::TileCacheClearer {
     return true;
   }
 
-  std::vector<app::TileCacheLocation> asked;
+  std::vector<mov::app::TileCacheLocation> asked;
 
  private:
   std::vector<Done> pending_;

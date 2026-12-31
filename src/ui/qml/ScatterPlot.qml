@@ -209,7 +209,7 @@ Item {
 
         objectName: "modeledName"
         visible: own.lines.plotted
-        name: qsTr("Modeled")
+        name: plot.panel.modeledName
     }
 
     AxisName {
@@ -217,7 +217,7 @@ Item {
 
         objectName: "observedName"
         visible: own.lines.plotted
-        name: qsTr("Observed")
+        name: plot.panel.observedName
         x: square.x + square.width - width
         y: square.y + square.height + Tokens.chartAxisHeight
     }
@@ -486,7 +486,7 @@ Item {
                 }
 
                 Repeater {
-                    model: [[qsTr("Observed"), readout.mark.observed], [qsTr("Modeled"), readout.mark.modeled], [qsTr("Error"), readout.mark.error]]
+                    model: [[plot.panel.observedName, readout.mark.observed], [plot.panel.modeledName, readout.mark.modeled], [qsTr("Error"), readout.mark.error]]
 
                     delegate: Item {
                         id: value

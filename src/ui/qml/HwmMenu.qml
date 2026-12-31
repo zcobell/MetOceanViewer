@@ -5,7 +5,7 @@ import QtQuick
 import MetOceanViewer.Design
 
 // The menu of the row of a layer of high-water marks: its scatter
-// plot, its name and its classes; then Zoom to and Remove. Its marks have the
+// plot, its name and its classes; its marks as a file; then Zoom to and Remove. Its marks have the
 // colors of their classes, and it is no series: ProjectMenu is for stations.
 Menu {
     id: menu
@@ -39,6 +39,12 @@ Menu {
         onTriggered: menu.actionRequested(ProjectMenu.Classes)
     }
     MenuSeparator {}
+    MenuRow {
+        objectName: "exportMarks"
+        glyph: Icons.download
+        text: qsTr("Export marks as CSV…")
+        onTriggered: menu.actionRequested(ProjectMenu.ExportMarks)
+    }
     MenuRow {
         objectName: "zoomTo"
         glyph: Icons.recenter

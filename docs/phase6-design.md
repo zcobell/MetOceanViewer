@@ -1453,16 +1453,37 @@ instants v4 drew; a wind row; missing files found in another folder; a hostile s
 - **The scatter plot** as PNG and PDF, through `ChartPainter` and `ImagePage` with a page of its
   own (CH §6.4).
 
-**The seam to build first (P17).** `app::Export` has no way in for the last three. As Phase 5 left
-it, `propose(scope, ...)` and `saveTo()` know two fixed scopes, the selected station and the compare
-set; `view::plan_export` shapes their series and nothing else; `ExportSource::chart` is a
-`const Chart&`; and `write_bytes`, which writes atomically and can be cancelled, is private to
-`src/app/export.cpp`. P17 adds two entries beside the scopes, behind the same one save at a time,
-the same toasts and the same folder:
-- a **text** ready to write, with its proposed name: the statistics and the marks, each worded by a
-  pure function of `view`;
-- an **image source that is no `Chart`**: what makes an `ImagePage` of a size and a theme, which the
-  scatter plot has as well as the chart.
+**The seam, as built.** `app::Export` plans its two charts itself (`propose(scope, ...)`). What is no
+chart comes ready to be made, from an object that knows what there is to save. Two more overloads of
+`propose` take it, behind the same one save at a time, the same toasts and the same folder; `saveTo()`
+is the same for all:
+- `TextToSave`: a proposed name and a function that makes the text, which runs on the pool, so that
+  many marks do not stop the window. The statistics and the marks are texts;
+- `ImageToSave`: a proposed name and an `ImageJob`: what lays a picture out, and the thread that may
+  paint it. `image_job()` makes one of any kind of picture and its `PageFor<Picture>`; the chart's
+  images go through it too, so `Export` knows no picture.
+
+`app::HwmExport` (`AppState::hwmExport`) proposes both files of a layer of marks:
+- **Marks**: `marks-<layer>.csv`, `io::format_hwm_csv`, beside its reader in `io`. Heights are in the
+  file's own unit, not the one shown, with at most nine decimals, on which the classes compare them. A
+  mark where the model is dry has ADCIRC's -99999, and its sixth cell is empty.
+- **The plot**: `scatter-<layer>.png` or `.pdf`. `app::plot_picture` lays out what the plot in the
+  window has: the name and the counts, the axes in the units shown, the band, the lines, the
+  statistics, the lines' meanings and the classes with their counts. The words are
+  `hwm_plot_words`' and `hwm_plot_keys`', for the window and the image alike. The rings of the selected mark and of the
+  one pointed at are the window's alone. A PNG is 960 by 720 logical pixels at 2 to one, in the theme
+  shown; a PDF is the chart's page, in light colors. Of discs of one class within half a logical pixel
+  one is drawn.
+
+A layer's name in a file's name is data from outside: `view::layer_file_name` makes it a legal part of
+one on every system, as `view` does a station's. A cell of text in a CSV that a spreadsheet would take
+for a formula begins with `'` (`io::csv_text`, the one rule for every CSV we write, the command line's
+too); a number that we write is none, so `-0.7` stays as it is.
+
+The ways to it: the export button of the plot's card and of the expanded plot has a menu (Plot as PNG
+image…, Plot as PDF…, Marks as CSV…), and the layer's menu has Export marks as CSV…. There is no
+export dialog, since there is nothing else to choose. While another file is being saved they open the
+export dialog, which can cancel that one.
 
 **The composed chart of P10** has series of several stations, each with its own in
 `view::ChartedSeries`. In a file of several stations a layer's has the layer's name behind its own

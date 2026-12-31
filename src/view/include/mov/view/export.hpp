@@ -580,12 +580,13 @@ struct NamedLayer {
   std::string_view name;
   std::string_view file;
 };
-/// The file name to propose for what is made of a layer, `<what>-<its name>.
-/// <extension>`: "marks-ivan_marks.csv" of a layer "ivan_marks.txt". The name
-/// loses the extension of the layer's file and is made safe as file_stem does,
-/// so the whole is legal on Windows, macOS and Linux; `<what>.<extension>` where
-/// nothing of it is left. Two layers can give one name: the save dialog asks
-/// before it overwrites. Precondition: `what` and `extension` are plain words.
+/// The file name to propose for what is made of a layer,
+/// `<what>-<its name>.<extension>`: "marks-ivan_marks.csv" of a layer
+/// "ivan_marks.txt". The name loses the extension of the layer's file and is
+/// made safe as file_stem does, so the whole is legal on Windows, macOS and
+/// Linux; `<what>.<extension>` where nothing of it is left. Two layers can give
+/// one name: the save dialog asks before it overwrites. Precondition: `what`
+/// and `extension` are plain words.
 [[nodiscard]] std::string layer_file_name(std::string_view what,
                                           const NamedLayer& layer,
                                           std::string_view extension);

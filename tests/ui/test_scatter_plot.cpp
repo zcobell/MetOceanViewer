@@ -15,6 +15,7 @@
 #include <QQuickItem>
 #include <QRectF>
 #include <QString>
+#include <QUrl>
 #include <algorithm>
 #include <array>
 #include <catch2/catch_test_macros.hpp>
@@ -24,6 +25,7 @@
 #include <cstdint>
 #include <limits>
 #include <optional>
+#include <tuple>
 #include <vector>
 
 #include "../app/hwm_fixtures.hpp"
@@ -32,6 +34,8 @@
 #include "mov/app/app_state.hpp"
 #include "mov/app/compare.hpp"
 #include "mov/app/compare_panel.hpp"
+#include "mov/app/export.hpp"
+#include "mov/app/hwm_export.hpp"
 #include "mov/app/hwm_legend.hpp"
 #include "mov/app/hwm_plot_panel.hpp"
 #include "mov/app/hwm_plot_surface.hpp"
@@ -43,6 +47,7 @@
 #include "mov/app/selection.hpp"
 #include "mov/app/side_panel_state.hpp"
 #include "mov/core/hwm.hpp"
+#include "mov/test/global_pool.hpp"
 #include "mov/test/map_view.hpp"
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/quick_harness.hpp"
@@ -523,4 +528,109 @@ TEST_CASE("Selecting a mark in the expanded plot closes it",
   CHECK(
       drive_until([&] { return not dialog.property("visible").toBool(); }, 5s));
   CHECK(item_in(rig.frame(), "hwmPanel")->isVisible());
+}
+
+// ---- Export ----
+
+TEST_CASE("The plot and its marks are saved from the plot's menus",
+          "[ui][scatter_plot][export]") {
+  PlotRig rig;
+  rig.open();
+  QuickHarness& harness = rig.harness();
+  const bool expanded = GENERATE(false, true);
+  CAPTURE(expanded);
+  const QQuickItem& button =
+      expanded ? *item_in(*part(rig.open_expanded(), "contentItem"),
+                          "exportPlotButton")
+               : *item_in(rig.frame(), "exportPlotButton");
+  CHECK(button.isVisible());
+  CHECK(text_of(button) == QStringLiteral("Export"));
+  auto* const menu = button.findChild<QObject*>("hwmExportMenu");
+  REQUIRE(menu != nullptr);
+  const QObject& shell = rig.shell.shell();
+  int asked = 0;
+  for (const auto& [row, says, file, filter] :
+       {std::tuple{"exportPlotPng", "Plot as PNG image…", "scatter-Ivan.png",
+                   "PNG image (*.png)"},
+        std::tuple{"exportPlotPdf", "Plot as PDF…", "scatter-Ivan.pdf",
+                   "PDF (*.pdf)"},
+        std::tuple{"exportMarks", "Marks as CSV…", "marks-Ivan.csv",
+                   "CSV (*.csv)"}}) {
+    CAPTURE(row);
+    click_as_shown(harness, button);
+    REQUIRE(wait_until_opened(*menu));
+    const auto* const entry = menu->findChild<QQuickItem*>(row);
+    REQUIRE(entry != nullptr);
+    CHECK(text_of(*entry) == QString::fromUtf8(says));
+    CHECK(entry->isEnabled());
+    click_as_shown(harness, *entry);
+    CHECK(rig.shell.counter("saveFileRequests") == ++asked);
+    CHECK(shell.property("lastSaveFile").toUrl().fileName() ==
+          QString::fromUtf8(file));
+    CHECK(shell.property("lastSaveFilter").toString() ==
+          QString::fromUtf8(filter));
+    REQUIRE(drive_until([&] { return not menu->property("visible").toBool(); },
+                        5s));
+  }
+}
+
+TEST_CASE("A layer's marks are saved from its menu",
+          "[ui][scatter_plot][export]") {
+  PlotRig rig;
+  rig.shell.state().sidePanel()->setOpen(true);
+  QQuickItem* row = nullptr;
+  REQUIRE(drive_until(
+      [&] {
+        row = rig.harness().find(QStringLiteral("projectRow0"));
+        return row != nullptr;
+      },
+      5s));
+  auto* const menu = row->findChild<QObject*>("hwmMenu");
+  REQUIRE(menu != nullptr);
+  auto* const entry = menu->findChild<QObject*>("exportMarks");
+  REQUIRE(entry != nullptr);
+  CHECK(text_of(*entry) == QStringLiteral("Export marks as CSV…"));
+  REQUIRE(QMetaObject::invokeMethod(entry, "triggered"));
+  REQUIRE(drive_until(
+      [&] { return rig.shell.counter("saveFileRequests") == 1; }, 5s));
+  CHECK(rig.shell.shell().property("lastSaveFile").toUrl().fileName() ==
+        QStringLiteral("marks-Ivan.csv"));
+  // Its plot need not be open.
+  CHECK_FALSE(rig.panel().active());
+}
+
+TEST_CASE("While a file is saved, the plot's menu leads to the way to stop it",
+          "[ui][scatter_plot][export]") {
+  PlotRig rig;
+  rig.open();
+  mov::app::Export& exporter = *rig.shell.state().exporter();
+  GlobalPool pool{1};
+  pool.hold(1);
+  REQUIRE_FALSE(rig.shell.state().hwmExport()->proposeMarks(rig.id).isEmpty());
+  exporter.saveTo(QUrl::fromLocalFile(
+      QString::fromStdString((rig.dir / "marks.csv").string())));
+  REQUIRE(exporter.busy());
+  const QQuickItem& button = *item_in(rig.frame(), "exportPlotButton");
+  auto* const menu = button.findChild<QObject*>("hwmExportMenu");
+  click_as_shown(rig.harness(), button);
+  REQUIRE(wait_until_opened(*menu));
+  click_as_shown(rig.harness(), *menu->findChild<QQuickItem*>("exportPlotPng"));
+  CHECK(rig.shell.counter("saveFileRequests") == 0);
+  QObject* const dialog = popup_named(rig.harness(), "exportDialog");
+  CHECK(wait_until_opened(*dialog));
+  CHECK(exporter.busy());
+  pool.release();
+  CHECK(drive_until([&] { return not exporter.busy(); }, 30s));
+}
+
+TEST_CASE("Of marks that are all dry there is a file, but no image",
+          "[ui][scatter_plot][export]") {
+  PlotRig rig{ShellWindow::usual, {app::observed_mark(1.0, std::nullopt)}};
+  rig.panel().open(rig.id);
+  const QQuickItem& button = *item_in(rig.frame(), "exportPlotButton");
+  auto* const menu = button.findChild<QObject*>("hwmExportMenu");
+  REQUIRE(menu != nullptr);
+  CHECK_FALSE(menu->findChild<QQuickItem*>("exportPlotPng")->isEnabled());
+  CHECK_FALSE(menu->findChild<QQuickItem*>("exportPlotPdf")->isEnabled());
+  CHECK(menu->findChild<QQuickItem*>("exportMarks")->isEnabled());
 }

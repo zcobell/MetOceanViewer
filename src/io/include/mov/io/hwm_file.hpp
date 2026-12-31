@@ -61,10 +61,10 @@ parse_hwm_csv(std::string_view text, core::LengthUnit unit,
 read_hwm_csv(const std::filesystem::path& path, core::LengthUnit unit,
              const ReadContext& ctx);
 
-/// `marks` as such a file, which parse_hwm_csv reads: v4's six columns, under
-/// a header that names `unit`, rows ended by CRLF.
+/// `marks` as such a file, which parse_hwm_csv reads: v4's six columns
+/// (longitude, latitude, ground, observed, modeled and modeled - observed)
+/// under a header that names `unit`, rows ended by CRLF:
 ///
-///   longitude,latitude,ground (m),observed (m),modeled (m),modeled - observed (m)
 ///   -90.1,29.9,0.5,1,1.5,0.5
 ///   -90.3,30,0,1,-99999,
 ///

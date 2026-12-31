@@ -27,6 +27,11 @@ struct HwmPlotContent {
                          const HwmPlotContent&) = default;
 };
 
+/// The discs of `content` on a plot of `side` pixels, in the order to draw them
+/// in (view::hwm_drawing_order). n log n in the marks.
+[[nodiscard]] QList<HwmPlotDiscs> discs_of(const HwmPlotContent& content,
+                                           double side);
+
 /// One drawing of the scatter plot, the Details card's or the expanded one: its
 /// size in, its discs out, and what is under the pointer. All that is the same
 /// at every size is HwmPlotPanel's, which owns both surfaces and gives them
