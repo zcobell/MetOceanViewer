@@ -209,7 +209,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data,
   // A plot's, which ends on whole steps.
   const auto whole = view::on_whole_steps(
       mov::core::ValueRange{.min = a, .max = b}, tick_intervals(space));
-  require(whole.has_value());
+  if (not whole) {
+    std::abort();
+  }
   check_range(whole->range);
   require(whole->range.contains(a) and whole->range.contains(b));
   check_ticks(whole->range, space);
