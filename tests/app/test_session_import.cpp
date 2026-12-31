@@ -145,14 +145,18 @@ struct Rig {
 
   /// Holds the queue, so that what comes stays under way, until `go` is true.
   void hold_queue(std::shared_ptr<const std::atomic<bool>> go) {
+    const auto held = std::make_shared<std::atomic<bool>>(false);
     static_cast<void>(queue.read(
-        [go = std::move(go)](
-            const io::ReadContext& ctx) -> std::expected<bool, io::Error> {
+        [go = std::move(go),
+         held](const io::ReadContext& ctx) -> std::expected<bool, io::Error> {
+          *held = true;
           while (not *go and not ctx.stop.stop_requested()) {
             std::this_thread::yield();
           }
           return true;
         }));
+    // A detection posted before this runs would go ahead of it.
+    REQUIRE(mov::test::drive_until([&] { return held->load(); }, 30s));
   }
   /// Drops `session` as storm.mvs, beside the folder of the files.
   void open(const SessionNc& session) {
