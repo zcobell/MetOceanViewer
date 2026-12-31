@@ -3,13 +3,17 @@
 
 #pragma once
 
+#include <cstddef>
 #include <optional>
 #include <span>
 #include <variant>
+#include <vector>
 
 #include "mov/app/chart.hpp"
 #include "mov/app/chart_content.hpp"
 #include "mov/app/data_state.hpp"
+#include "mov/app/displayed.hpp"
+#include "mov/app/model_comparison.hpp"
 #include "mov/core/provider/coops.hpp"
 #include "mov/core/provider/query.hpp"
 #include "mov/core/provider/usgs.hpp"
@@ -73,8 +77,9 @@ struct LastChart {
 ///
 /// This is the function's truth table; docs/chart-design.md §6.2 lists the
 /// causes a user knows.
-/// "As it was" is per series, by role, quantity and label: one that was not
-/// there before starts as it does on a new chart. A window at its full span
+/// "As it was" is per series, told by its station, role, quantity and label (a
+/// run by its station, not by its layer's name): one that was not there before
+/// starts as it does on a new chart. A window at its full span
 /// stays at the full span of the new content.
 ///
 /// The rule does not depend on whether a fetch has cleared the chart
@@ -82,5 +87,39 @@ struct LastChart {
 [[nodiscard]] ContentPolicy content_policy(const std::optional<LastChart>& last,
                                            const ChartSubject& next,
                                            std::span<const ChartSeries> series);
+
+/// The series of `shown`, those of `arrival`, that a run's comparison is of, by
+/// its place in DisplayedSeries::series: the first of that quantity. nullopt
+/// for any station but a run's.
+[[nodiscard]] std::optional<std::size_t> compared_series(
+    const Arrival& arrival, const Displayed& shown);
+
+/// The compared series of a run, and how it is drawn.
+struct ComparedRun {
+  std::size_t series;
+  RunLook look;
+};
+
+/// What Details' chart is composed of.
+struct ChartParts {
+  /// The station's own series, with their debut.
+  const ChartContent& own;
+  /// Of a run's station.
+  std::optional<ComparedRun> run;
+  /// Beside them (ModelComparison::lines).
+  std::vector<ChartSeries> lines;
+  /// What the chart shows now, or last did.
+  std::span<const ChartSeries> before;
+  /// Of the station's own data, which the lines share that come with them; and
+  /// of a line that comes later.
+  std::optional<Debut> debut;
+  Debut late;
+};
+
+/// The chart's content: the station's own series, then the lines. A run's
+/// compared series stands for its run, in the look of its layer; the color it
+/// has no use for goes to the gauge's line, where that has none of its own
+/// (SeriesRole::other). A line that was there `before` keeps its debut.
+[[nodiscard]] ChartContent composed(ChartParts parts);
 
 }  // namespace mov::app

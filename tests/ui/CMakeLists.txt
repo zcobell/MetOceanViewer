@@ -126,6 +126,7 @@ mov_add_test(
         test_about_dialog.cpp
         test_also_here_row.cpp
         test_button.cpp
+        test_calendar_field.cpp
         test_card.cpp
         test_check_box.cpp
         test_chip.cpp
@@ -228,16 +229,17 @@ endif()
 # In parts of about a minute or less: the chart's motion, whose clock has to be
 # there before Qt's (mov/test/manual_animation.hpp), the review pictures (of the
 # chart, of compared stations, then the others), the map's stillness, its layers,
-# its keys, and the rest.
+# its keys, the date pickers, and the rest.
 mov_add_test(
     mov_ui_tests
     GUI
-    PARTS chart_motion chart_window compare_window screenshot map-still map-layers map-keys
+    PARTS chart_motion run_window chart_window compare_window screenshot map-still map-layers map-keys date-pickers
     SOURCES
         main.cpp
         test_main_window.cpp
         test_map_layers.cpp
         test_map_keys.cpp
+        test_date_pickers.cpp
         test_mapbox_tiles.cpp
         test_chart_image.cpp
         test_chart_interaction_pixels.cpp
@@ -263,12 +265,12 @@ mov_add_test(
         Qt6::GuiPrivate
 )
 mov_stage_maplibre_runtime(mov_ui_tests)
-# For the slowest part, the pictures: 86 s with the others beside it on six
-# cores. The coverage and the ASan builds are about twice as slow.
+# For the slowest part, the chart's pictures: 250 s with the others beside it on
+# eight cores. The coverage and the ASan builds are about twice as slow.
 get_target_property(ui_tests mov_ui_tests MOV_CTEST_NAMES)
-set(ui_tests_timeout 300)
+set(ui_tests_timeout 450)
 if(MOV_ENABLE_COVERAGE OR MOV_ENABLE_SANITIZER_ADDRESS)
-    set(ui_tests_timeout 600)
+    set(ui_tests_timeout 900)
 endif()
 set_tests_properties(${ui_tests} PROPERTIES TIMEOUT ${ui_tests_timeout})
 # The chart's pixels ("[chart_pixels]") at a device pixel ratio of 2 (a Retina

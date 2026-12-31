@@ -216,14 +216,25 @@ TEST_CASE("a file's stations have no range to ask for",
       .layer = mov::test::app::add_project(
           rig.projects, "io/imeds/msl_small.imeds", QStringLiteral("run")),
       .station = 0};
+  rig.told = 0;
   rig.add(station);
+  CHECK(rig.told == 1);
   CHECK(rig.field.rangeNote() == "The data come from a file");
+  // It has the time of its data, whatever range the set would have.
+  const core::Time storm{
+      std::chrono::sys_days{std::chrono::year{2008} / 9 / 10}};
+  rig.field.set_charted(core::TimeRange::make(storm, storm + 30h).value());
+  CHECK(rig.told == 2);
+  CHECK(rig.field.rangeText() == "Sep 10 – 11, 2008");
   // Beside a gauge the range is what the chart shows, on any day the file can
   // have data on.
   rig.add(buoy(1));
+  CHECK(rig.told == 3);
+  CHECK(rig.field.rangeText() == rig.query.rangeText());
   CHECK(rig.field.rangeNote().isEmpty());
   CHECK_FALSE(rig.field.earliestDay().isValid());
   CHECK(rig.field.boundProblem(ms(test_now() + 72h)).isEmpty());
   rig.set.toggle(buoy(1));
+  CHECK(rig.field.rangeText() == "Sep 10 – 11, 2008");
   CHECK_FALSE(rig.field.rangeNote().isEmpty());
 }

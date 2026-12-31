@@ -50,6 +50,8 @@ struct PictureStyle {
   /// By view::SeriesColor, and by view::CompareSlot.
   QList<QColor> series_colors;
   QList<QColor> compare_slots;
+  /// By view::PaletteSlot, for the runs that are compared.
+  QList<QColor> project_palette;
   /// A station's letter, on its slot's color.
   QColor letter;
   view::LineWidths line_widths;

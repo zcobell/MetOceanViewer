@@ -19,8 +19,10 @@
 #include "mov/app/details.hpp"
 #include "mov/app/display_setting.hpp"
 #include "mov/app/displayed.hpp"
+#include "mov/app/model_comparison.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/query.hpp"
+#include "mov/app/run_pairs.hpp"
 #include "mov/app/saved_answers.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/selection_fetch.hpp"
@@ -72,6 +74,7 @@ struct DetailsRig {
   [[nodiscard]] bool settle() {
     return mov::test::drive_until(
         [this] {
+          time.advance(0ms);  // what is asked in the next turn
           return details.kind() != mov::app::Details::Kind::Loading and
                  not details.refreshing();
         },
@@ -104,7 +107,11 @@ struct DetailsRig {
   mov::app::SettingsStore settings{view::UserSettings{}};
   mov::app::DisplaySetting display{settings, zones, time};
   mov::app::SavedAnswers saved;
-  mov::app::Query query{selection, layers, saved, time, display};
+  mov::app::RunPairs pairs{projects, layers};
+  mov::app::Query query{selection,
+                        {.layers = layers, .pairs = pairs, .saved = saved},
+                        time,
+                        display};
 
   /// The display inputs now.
   [[nodiscard]] mov::app::DisplayInputs inputs() const {
@@ -122,8 +129,16 @@ struct DetailsRig {
       providers.refs(),
       time,
       time};
+  mov::app::ModelComparison comparison{
+      {.pairs = pairs, .layers = projects, .query = query, .saved = saved},
+      providers.refs(),
+      time,
+      time};
   mov::app::Details details{
-      {.selection = selection, .query = query, .display = display},
+      {.selection = selection,
+       .query = query,
+       .display = display,
+       .comparison = comparison},
       fetch,
       {.catalogs = layers, .projects = projects, .answers = &saved},
       time,

@@ -36,4 +36,13 @@ QFuture<DisplayResult> display_on_pool(SeriesFrom from,
       });
 }
 
+QFuture<DerivedResult> derive_on_pool(Derivation of) {
+  return providers::run_guarded(
+      *QThreadPool::globalInstance(),
+      [of = std::move(of)]() -> DerivedResult { return derive_series(of); },
+      [](fetch::Thrown thrown) noexcept -> DerivedResult {
+        return std::unexpected{thrown};
+      });
+}
+
 }  // namespace mov::app

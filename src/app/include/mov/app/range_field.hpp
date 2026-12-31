@@ -62,12 +62,12 @@ class RangeField : public QObject {
   /// "Dec 19"; one that ends at midnight ends the day before). Unless both
   /// are in the current year, the last has its year, and the first too when
   /// they differ ("Aug 25 – 31, 2005", "Dec 19, 2025 – Jan 25, 2026").
-  /// Of a preset with the instants of a session, those days. rangeDescription
-  /// has the times.
+  /// Of a preset with the instants of a session, those days; of files' data
+  /// (of_files) the days that they have. rangeDescription has the times.
   Q_PROPERTY(QString rangeText READ rangeText NOTIFY rangeChanged FINAL)
   /// The range in full, for the field's tooltip and screen readers: a
   /// preset's name and that it ends now, or a Custom range's bounds, or those
-  /// of a session, with their times, years and zone.
+  /// of a session or of files' data, with their times, years and zone.
   Q_PROPERTY(
       QString rangeDescription READ rangeDescription NOTIFY rangeChanged FINAL)
   /// The instants the range covers when read, in milliseconds since the
@@ -155,6 +155,11 @@ class RangeField : public QObject {
   /// never in a binding.
   Q_INVOKABLE [[nodiscard]] int latestDay() const;
 
+  /// The time that the chart spans now, nullopt while it is empty. Files' data
+  /// come with their own, which the field reads then (of_files); for data that
+  /// were asked for it says what was asked, whatever the chart spans.
+  void set_charted(std::optional<core::TimeRange> span);
+
   [[nodiscard]] static QStringList rangeNames();
   [[nodiscard]] int rangeIndex() const;
   [[nodiscard]] QString rangeText() const;
@@ -177,6 +182,9 @@ class RangeField : public QObject {
   RangeField(const Clock& clock, const DisplaySetting& display,
              QObject* parent);
 
+  /// Whether all the data shown are of files: nobody asked for them over a
+  /// range, and there is none to choose.
+  [[nodiscard]] virtual bool of_files() const = 0;
   /// The range shown, as it was asked for.
   [[nodiscard]] virtual core::QueryRange asked_range() const = 0;
   /// The instants of asked_range() where they are not now's: those that an open
@@ -210,11 +218,16 @@ class RangeField : public QObject {
   [[nodiscard]] std::chrono::sys_days day_at(qint64 ms) const;
   /// Why a day with `problem` cannot be asked.
   [[nodiscard]] QString note_of(view::DayProblem problem) const;
+  /// The days of `range`, with their years unless both are in this one.
+  [[nodiscard]] QString dates_of(core::TimeRange range) const;
+  /// "Sep 10, 2008 00:00 to Sep 14, 2008 06:00 UTC".
+  [[nodiscard]] QString bounds_of(core::TimeRange range) const;
   /// "Dec 19, 21:12", or with its year.
   [[nodiscard]] QString bound_text(core::Time t, bool with_year) const;
 
   const Clock* clock_;
   const DisplaySetting* display_;
+  std::optional<core::TimeRange> charted_;
 };
 
 }  // namespace mov::app

@@ -129,6 +129,25 @@ TEST_CASE("a series' label says how it was moved", "[view][series_display]") {
         view::SeriesNote{.moved = "observed raised 0.12 m"});
 }
 
+TEST_CASE("the series of a run are not measured, and take colors in turn",
+          "[view][series_display]") {
+  const auto level =
+      at_mllw(series(core::Quantity::water_level, {0.5, 1.25, 0.75}));
+  const auto waves = series(core::Quantity::wave_height, {1.0, 2.0, 3.0});
+  const view::DisplayedSeries shown =
+      view::display_series({{.series = level, .role = InputRole::model},
+                            {.series = waves, .role = InputRole::model}},
+                           core::UnitSystem::metric);
+  REQUIRE(shown.series.size() == 2);
+  CHECK(shown.series[0].role() == SeriesRole::model);
+  CHECK(view::series_label(shown.series[0]) == "Water level");
+  // Behind the colors of what is observed, predicted and their difference.
+  CHECK(shown.series[0].color() == view::SeriesColor{3});
+  CHECK(shown.series[1].color() == view::SeriesColor{4});
+  REQUIRE_FALSE(shown.tiles.empty());
+  CHECK(shown.tiles[0].kind != TileKind::peak_observed);
+}
+
 TEST_CASE("a gauge: observed, predicted, the residual and the pair's tiles",
           "[view][series_display]") {
   const auto observed = at_mllw(
@@ -154,8 +173,8 @@ TEST_CASE("a gauge: observed, predicted, the residual and the pair's tiles",
   CHECK(shown.tiles[0].kind == TileKind::peak_observed);
   CHECK(shown.tiles[0].value == 1.25);
   CHECK(shown.tiles[0].at == t0 + 6min);
-  CHECK(shown.tiles[0].swatch == view::SeriesColor{0});
-  CHECK(shown.tiles[2].swatch == view::SeriesColor{2});
+  CHECK(shown.tiles[0].series == 0);
+  CHECK(shown.tiles[2].series == 2);
   CHECK(shown.tiles[1].kind == TileKind::peak_predicted);
   CHECK(shown.tiles[1].value == 1.5);
   // Residuals 0, 0.25, Missing, -0.75: the largest is the negative one.
@@ -421,8 +440,12 @@ TEST_CASE("each series has its color; the others differ",
   CHECK(wind.series[0].color() == view::SeriesColor{3});
   CHECK(wind.series[1].color() == view::SeriesColor{4});
   CHECK(wind.series[2].color() == view::SeriesColor{5});
-  CHECK(wind.tiles.front().swatch == view::SeriesColor{3});
+  CHECK(wind.tiles.front().series == 0);
 
+  STATIC_REQUIRE(view::is_measured(SeriesRole::observed));
+  STATIC_REQUIRE(view::is_measured(SeriesRole::other));
+  STATIC_REQUIRE_FALSE(view::is_measured(SeriesRole::predicted));
+  STATIC_REQUIRE_FALSE(view::is_measured(SeriesRole::model));
   STATIC_REQUIRE(view::series_color(SeriesRole::observed, 5) ==
                  view::SeriesColor{0});
   STATIC_REQUIRE(view::series_color(SeriesRole::predicted, 0) ==
@@ -540,7 +563,7 @@ TEST_CASE("a computed speed is shown for its components",
     // What the panel says is the speed's.
     REQUIRE(current.tiles.size() == 3);
     CHECK(current.tiles.front().value == 5.0);
-    CHECK(current.tiles.front().swatch == current.series.front().color());
+    CHECK(current.tiles.front().series == 0);
   }
   SECTION("a wind has its direction below the speed") {
     const view::DisplayedSeries wind =

@@ -18,15 +18,13 @@ enum class LayerRole : std::uint8_t { model, observations };
 /// 2.2). Its data do not have them, so changing one reads and copies nothing.
 ///
 /// Any role goes with any color and any series, so there is no make here: what
-/// can be wrong is in `series`, which checks itself against the file. That is
-/// also the part a station's series depend on, so a display's identity has it
-/// alone (app::ProjectSeries): a new color derives nothing again.
+/// can be wrong is in `series`, which checks itself against the file. That and
+/// the role are what a station's series depend on, so a display's identity has
+/// these two (app::ProjectSeries): a new color derives nothing again.
 struct StationSettings {
   LayerRole role;
   LayerColor color;
-  /// How the charts draw its lines. A run's water level has the role `observed`
-  /// (InputRole, SeriesRole) as a gauge's has, so it is as wide as an observed
-  /// line; `role` above does not change that.
+  /// How the charts draw its lines.
   LineStyle line;
   core::SeriesSettings series;
   friend bool operator==(const StationSettings&,

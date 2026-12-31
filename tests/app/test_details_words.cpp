@@ -18,12 +18,14 @@
 #include "mov/core/cancelled.hpp"
 #include "mov/core/provider/query.hpp"
 #include "mov/core/time.hpp"
+#include "mov/core/units.hpp"
 #include "mov/fetch/describe.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/fetch/policy.hpp"
 #include "mov/fetch/steps.hpp"
 #include "mov/io/wire/origin.hpp"
 #include "mov/view/coops_menus.hpp"
+#include "mov/view/pairing.hpp"
 #include "mov/view/query_state.hpp"
 
 namespace {
@@ -197,6 +199,27 @@ TEST_CASE("a stall, a query not offered and an unlisted station",
         QStringLiteral("NOAA CO-OPS doesn't list this station."));
   CHECK(mov::app::unlisted_words(UnlistedReason::offers_nothing).title ==
         QStringLiteral("NOAA CO-OPS offers no data for this station."));
+}
+
+TEST_CASE("why a run has no gauge beside it", "[app][details]") {
+  using view::WhyGone;
+  const QString gauge = QStringLiteral("Pensacola");
+  CHECK(mov::app::waiting_for_lists_words() ==
+        QStringLiteral("Waiting for the station lists."));
+  CHECK(mov::app::fetching_gauge_words(gauge, QStringLiteral("NOAA CO-OPS")) ==
+        QStringLiteral("Fetching Pensacola from NOAA CO-OPS."));
+  CHECK(mov::app::no_gauge_near_words(
+            mov::core::Length::in(100.0, mov::core::LengthUnit::meter)) ==
+        QStringLiteral("No gauge within 100 m to compare with."));
+  CHECK(mov::app::gauge_without_words(gauge) ==
+        QStringLiteral("Pensacola has no data for the run's time."));
+  CHECK(mov::app::gauge_failed_words(gauge, QStringLiteral("Why.")) ==
+        QStringLiteral("Pensacola: Why."));
+  for (const WhyGone why : {WhyGone::layer_removed, WhyGone::used_as_run,
+                            WhyGone::no_catalog, WhyGone::not_in_catalog}) {
+    CHECK(mov::app::pair_gone_words(why).contains(
+        QStringLiteral("the gauge you chose"), Qt::CaseInsensitive));
+  }
 }
 
 TEST_CASE("the words of a fetch's progress", "[app][details]") {

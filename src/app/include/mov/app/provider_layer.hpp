@@ -10,6 +10,7 @@
 
 #include "mov/fetch/thrown.hpp"
 #include "mov/io/station_catalog.hpp"
+#include "mov/view/pairing.hpp"
 #include "mov/view/search.hpp"
 #include "mov/view/station_payload.hpp"
 
@@ -36,6 +37,8 @@ struct ProviderLayer {
   /// The catalog's stations as search compares them (search_index_of,
   /// §4.8).
   view::SearchIndex search;
+  /// The gauges by where they are, to pair with runs' stations.
+  view::SharedGauges<P> gauges;
 };
 
 template <io::CatalogProvider P>

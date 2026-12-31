@@ -20,6 +20,7 @@
 #include <cstddef>
 #include <optional>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 #include "catalog_test_support.hpp"
@@ -40,6 +41,7 @@
 #include "mov/view/in_view.hpp"
 #include "mov/view/network_table.hpp"
 #include "mov/view/network_tree.hpp"
+#include "mov/view/pairing.hpp"
 #include "mov/view/settings.hpp"
 #include "mov/view/type_states.hpp"
 #include "mov/view/type_visibility.hpp"
@@ -206,6 +208,31 @@ TEST_CASE("one map source per catalog provider, by its token",
   CHECK(layers.source(QStringLiteral("bom")) == nullptr);
   CHECK(layers.source(QString{}) == nullptr);
   CHECK(&layers.source<Usgs>() == layers.source(QStringLiteral("usgs")));
+}
+
+TEST_CASE("the gauges of a network are pending, there, or not to come",
+          "[app][layers]") {
+  StationLayers layers;
+  int told = 0;
+  QObject::connect(&layers, &StationLayers::gaugesChanged, &layers,
+                   [&told] { ++told; });
+  const auto coops = [&layers] {
+    return std::get<mov::view::NetworkGauges<Coops>>(layers.gauges());
+  };
+  CHECK(std::holds_alternative<mov::view::Pending>(coops()));
+  layers.set_unavailable<Coops>();
+  CHECK(std::holds_alternative<mov::view::Unavailable>(coops()));
+  CHECK(told == 1);
+  CHECK(std::holds_alternative<mov::view::Pending>(
+      std::get<mov::view::NetworkGauges<Usgs>>(layers.gauges())));
+
+  // A refresh can bring it after all, and a failure takes nothing away.
+  layers.install<Coops>(
+      mov::test::app::layer_of<Coops>(mov::test::app::coops_stations()));
+  CHECK(std::holds_alternative<mov::view::SharedGauges<Coops>>(coops()));
+  CHECK(told == 2);
+  layers.set_unavailable<Coops>();
+  CHECK(std::holds_alternative<mov::view::SharedGauges<Coops>>(coops()));
 }
 
 TEST_CASE("installing null takes a layer away", "[app][layers]") {

@@ -38,6 +38,7 @@
 #include "mov/app/details.hpp"
 #include "mov/app/display_setting.hpp"
 #include "mov/app/displayed.hpp"
+#include "mov/app/model_comparison.hpp"
 #include "mov/app/project_layer.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/query.hpp"
@@ -917,8 +918,18 @@ struct HeldDisplay {
           pool.hold(1);
         }
       });
+  mov::app::ModelComparison comparison{{.pairs = rig.pairs,
+                                        .layers = rig.projects,
+                                        .query = rig.query,
+                                        .saved = rig.saved},
+                                       rig.providers.refs(),
+                                       rig.time,
+                                       rig.time};
   Details details{
-      {.selection = rig.selection, .query = rig.query, .display = rig.display},
+      {.selection = rig.selection,
+       .query = rig.query,
+       .display = rig.display,
+       .comparison = comparison},
       rig.fetch,
       {.catalogs = rig.layers, .projects = rig.projects, .answers = &rig.saved},
       rig.time,
@@ -1331,9 +1342,11 @@ TEST_CASE("a computed speed takes the stated unit and the time, and no shift",
   const auto series_of = [&](core::SeriesSettings settings) {
     return mov::app::derive_series(
                {.source =
-                    mov::app::ProjectSeries{.layer = *built,
-                                            .station = 0,
-                                            .settings = std::move(settings)},
+                    mov::app::ProjectSeries{
+                        .layer = *built,
+                        .station = 0,
+                        .settings = std::move(settings),
+                        .role = mov::view::LayerRole::observations},
                 .inputs = {.units = mov::core::UnitSystem::metric,
                            .column = std::nullopt}})
         ->series;

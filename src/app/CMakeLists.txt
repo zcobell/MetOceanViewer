@@ -90,11 +90,13 @@ mov_add_module(
         mapbox_token.cpp
         mapbox_token_check.cpp
         menu_list_model.cpp
+        model_comparison.cpp
         model_inspection.cpp
         netcdf_queue.cpp
         network_tree_list_model.cpp
         no_keychain.cpp
         notification_list_model.cpp
+        pair_fetch.cpp
         place_looks.cpp
         place_words.cpp
         position_text.cpp
@@ -108,6 +110,7 @@ mov_add_module(
         refresh_toasts.cpp
         release_check.cpp
         run_options.cpp
+        run_pairs.cpp
         run_words.cpp
         saved_answers.cpp
         saved_stations.cpp
@@ -188,6 +191,8 @@ mov_add_module(
         include/mov/app/network_tree_list_model.hpp
         include/mov/app/notification_list_model.hpp
         include/mov/app/layer_key.hpp
+        include/mov/app/model_comparison.hpp
+        include/mov/app/pair_fetch.hpp
         include/mov/app/place_looks.hpp
         include/mov/app/project_layer_list_model.hpp
         include/mov/app/query.hpp
@@ -195,6 +200,7 @@ mov_add_module(
         include/mov/app/quit_guard.hpp
         include/mov/app/release_check.hpp
         include/mov/app/run_options.hpp
+        include/mov/app/run_pairs.hpp
         include/mov/app/saved_answers.hpp
         include/mov/app/saved_stations.hpp
         include/mov/app/selected_file.hpp

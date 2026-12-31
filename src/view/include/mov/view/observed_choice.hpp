@@ -56,7 +56,7 @@ struct NotOffered {
 /// It has the series, and nothing of it at the time asked for.
 struct NotThen {
   /// Of its series, the days of the one that comes nearest to that time;
-  /// without a last day where it still reports.
+  /// without a last day where it still reports. Of a file's station, its days.
   core::ValidRange days;
   friend constexpr bool operator==(const NotThen&, const NotThen&) = default;
 };

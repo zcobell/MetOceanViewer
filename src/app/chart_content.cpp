@@ -21,6 +21,7 @@
 #include "mov/core/time.hpp"
 #include "mov/core/to_vector.hpp"
 #include "mov/view/axis_key.hpp"
+#include "mov/view/layer_color.hpp"
 #include "mov/view/line_style.hpp"
 #include "mov/view/series_display.hpp"
 #include "mov/view/zone_offsets.hpp"
@@ -62,10 +63,23 @@ view::LinePattern pattern_of(const ChartSeries& series) {
 }
 
 bool same_series(const ChartSeries& a, const ChartSeries& b) {
-  return a.owner == b.owner and a.label == b.label and
+  const auto is_run = [](const ChartSeries& s) {
+    return std::holds_alternative<view::LayerColor>(s.color.kind());
+  };
+  return a.owner == b.owner and
+         (a.label == b.label or (is_run(a) and is_run(b))) and
          a.series->role() == b.series->role() and
          a.series->series().meta().quantity() ==
              b.series->series().meta().quantity();
+}
+
+bool look_alike(std::span<const ChartSeries> a,
+                std::span<const ChartSeries> b) {
+  return std::ranges::equal(
+      a, b, [](const ChartSeries& x, const ChartSeries& y) {
+        return x.series == y.series and x.owner == y.owner and
+               x.color == y.color and x.label == y.label and x.line == y.line;
+      });
 }
 
 std::vector<bool> kept_visibility(std::span<const ChartSeries> next,

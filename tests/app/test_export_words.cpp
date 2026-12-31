@@ -328,7 +328,7 @@ TEST_CASE("the toast of a written file", "[app][export][messages]") {
                     {.slot = slot(2), .station = named("872", "")}},
       .out_of_view = {{.slot = slot(1), .station = named("871", "Bay")}},
       .computed = {"Wind speed", "Wind direction"},
-      .altered = {{.slot = slot(1),
+      .altered = {{.of = slot(1),
                    .station = named("871", "Bay"),
                    .series = "Water level",
                    .note = {.moved = "raised 0.12 m",
@@ -365,6 +365,26 @@ TEST_CASE("the toast of a written file", "[app][export][messages]") {
                        "by the user"));
   CHECK(lines[6].contains(QStringLiteral("12")));
   CHECK(lines[7].contains(QStringLiteral("water_level")));
+}
+
+TEST_CASE("a change of one station of several names it",
+          "[app][export][messages]") {
+  const auto line = [](const view::AlteredOf& of) {
+    return mov::app::altered_lines(
+        {.skipped = {},
+         .stand_ins = {},
+         .out_of_view = {},
+         .computed = {},
+         .altered = {{.of = of,
+                      .station = named("871", "Bay (Fine mesh)"),
+                      .series = "Water level",
+                      .note = {.moved = "raised 0.12 m", .stated = ""}}}});
+  };
+  CHECK(line(view::OnlyStation{}) ==
+        QStringList{QStringLiteral("Water level: raised 0.12 m")});
+  CHECK(line(view::OneOfSeveral{}) ==
+        QStringList{
+            QStringLiteral("Bay (Fine mesh), Water level: raised 0.12 m")});
 }
 
 TEST_CASE("the toast of a file that may not have reached the disk",

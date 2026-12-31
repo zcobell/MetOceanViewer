@@ -14,8 +14,10 @@
 #include "mov/app/message.hpp"
 #include "mov/app/station_fetch.hpp"
 #include "mov/core/provider/query.hpp"
+#include "mov/core/units.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/view/coops_menus.hpp"
+#include "mov/view/pairing.hpp"
 #include "mov/view/query_state.hpp"
 
 namespace mov::app {
@@ -33,6 +35,27 @@ namespace mov::app {
 /// "Not refreshed: Couldn't reach NOAA CO-OPS": the data from before are shown
 /// still, for `why`.
 [[nodiscard]] QString not_refreshed_words(const QString& why);
+// Why a run's station has no gauge beside it, or not yet.
+
+/// "Waiting for the station lists.": one that is still to come can have it.
+[[nodiscard]] QString waiting_for_lists_words();
+/// "Fetching Pensacola from NOAA CO-OPS.".
+[[nodiscard]] QString fetching_gauge_words(const QString& gauge,
+                                           const QString& provider);
+/// "No gauge within 100 m to compare with.".
+[[nodiscard]] QString no_gauge_near_words(core::Length tolerance);
+/// "Pensacola has no data for the run's time.".
+[[nodiscard]] QString gauge_without_words(const QString& gauge);
+/// "Pensacola: Couldn't reach NOAA CO-OPS.", of `why` as a message says it.
+[[nodiscard]] QString gauge_failed_words(const QString& gauge,
+                                         const QString& why);
+/// "The data of Pensacola are of another time.": the run's chart has none.
+[[nodiscard]] QString gauge_of_another_time_words(const QString& gauge);
+/// "The data of Pensacola could not be shown.": the memory ran out.
+[[nodiscard]] QString gauge_not_drawn_words(const QString& gauge);
+/// Why the station that the user chose is not there.
+[[nodiscard]] QString pair_gone_words(view::WhyGone why);
+
 /// Why a project station's data are not asked for: "The data come from a file".
 [[nodiscard]] QString data_from_a_file();
 /// Why data can't be refreshed now: they are being fetched already.

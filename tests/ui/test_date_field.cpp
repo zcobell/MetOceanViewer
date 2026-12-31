@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Zach Cobell
 
 // The house DateField (src/ui/qml/design/DateField.qml; docs/gui-design.md
-// §6.4): the checklist, its calendar mark, and the outlines of a field the
+// §6.4): the checklist, that it has no picture, and the outlines of a field the
 // calendar edits and of a field whose text is not a time, with the error
 // as its description.
 
@@ -10,6 +10,7 @@
 #include <QObject>
 #include <QQuickItem>
 #include <QString>
+#include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 
 #include "control_checklist.hpp"
@@ -42,7 +43,8 @@ QQuickItem* field_outline(const QQuickItem& field) {
 
 }  // namespace
 
-TEST_CASE("DateField is a text field named by its label", "[ui][controls]") {
+TEST_CASE("DateField is a text field named by its label, without a picture",
+          "[ui][controls]") {
   QuickHarness harness;
   static_cast<void>(load_controls(harness, two_fields));
   CHECK(harness.accessibility_tree().toStdString() ==
@@ -50,7 +52,11 @@ TEST_CASE("DateField is a text field named by its label", "[ui][controls]") {
         "  EditableText \"From\"\n"
         "  EditableText \"To\"\n");
   QQuickItem* const from = item_named(harness, "from");
-  CHECK(icon_of(harness, *from, "calendar_today")->isVisible());
+  // It would look like a button that opens a calendar.
+  CHECK(std::ranges::none_of(from->findChildren<QQuickItem*>(),
+                             [](const QQuickItem* item) {
+                               return item->property("glyph").isValid();
+                             }));
   CHECK(accessible_description(*from).isEmpty());
 }
 
@@ -77,8 +83,6 @@ TEST_CASE("A DateField's outlines: the calendar's field, a wrong time",
     CHECK(field_outline(*from)->isVisible());
     CHECK(border_of(*field_outline(*from))->property("color").value<QColor>() ==
           token_color(harness, "accent"));
-    CHECK(color_of(*icon_of(harness, *from, "calendar_today")) ==
-          token_color(harness, "textAccent"));
     REQUIRE(from->setProperty("invalid", true));
     CHECK_FALSE(field_outline(*from)->isVisible());
     CHECK(border_of(*item_in(*from, "fieldBackground"))

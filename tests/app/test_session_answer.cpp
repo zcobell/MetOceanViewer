@@ -94,6 +94,7 @@ using mov::test::app::saved_river;
     case view::InputRole::predicted:
       return io::AnswerRole::predicted;
     case view::InputRole::other:
+    case view::InputRole::model:  // a run is read from its file, not answered
       return io::AnswerRole::other;
   }
   std::unreachable();

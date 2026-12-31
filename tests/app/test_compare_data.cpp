@@ -38,6 +38,8 @@
 #include "catalog_test_support.hpp"
 #include "compare_data_rig.hpp"
 #include "details_rig.hpp"
+#include "mov/app/chart.hpp"
+#include "mov/app/chart_content.hpp"
 #include "mov/app/compare_data.hpp"
 #include "mov/app/compare_set.hpp"
 #include "mov/app/compare_undo.hpp"
@@ -69,6 +71,7 @@
 #include "mov/view/saved_answer.hpp"
 #include "mov/view/station_ref.hpp"
 #include "project_layer_fixtures.hpp"
+#include "run_pair_support.hpp"
 #include "saved_answer_support.hpp"
 
 namespace {
@@ -1037,6 +1040,33 @@ TEST_CASE("the selected station's member takes Details' series",
     REQUIRE(rig.land());
     CHECK(rig.fetched(id).requested == settled_range().range);
   }
+}
+
+TEST_CASE("a seed has the gauge's own series, and none of the runs beside it",
+          "[app][compare_data][runs]") {
+  Rig rig{answer};
+  mov::test::app::without_other_networks(rig.layers);
+  static_cast<void>(mov::test::app::add_run(rig.projects,
+                                            mov::test::app::run_of_five_days(),
+                                            QStringLiteral("Fine mesh")));
+  rig.selection.select(pensacola());
+  mov::test::app::choose_range(rig, {.range = mov::test::app::five_days()});
+  rig.turn();
+  REQUIRE(mov::test::drive_until(
+      [&rig] {
+        rig.turn();
+        return rig.details.chart()->content().series().size() == 4;
+      },
+      30s));
+  const std::size_t sent = rig.sent();
+  const MemberId id = rig.landed(pensacola());
+  CHECK(rig.sent() == sent);
+  const Ready taken = rig.ready(id);
+  CHECK(taken.shown == std::get<Ready>(rig.details.state()).shown);
+  CHECK(taken.shown->series().series.size() == 3);
+  CHECK(std::ranges::all_of(
+      taken.shown->chart().series(),
+      [](const mov::app::ChartSeries& s) { return s.owner == pensacola(); }));
 }
 
 TEST_CASE("Details' series are no seed once they are out of date",

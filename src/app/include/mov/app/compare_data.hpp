@@ -60,10 +60,6 @@ struct Displaying {
 using MemberState = std::variant<Waiting, Fetching, Displaying, Ready, Unlisted,
                                  NotOffered, Failed, Stalled, Cancelled>;
 
-/// What a member that got no data ended in.
-using Unanswered =
-    std::variant<Unlisted, NotOffered, Failed, Stalled, Cancelled>;
-
 /// `state` when it is such an end, else nullopt.
 [[nodiscard]] std::optional<Unanswered> unanswered(const MemberState& state);
 

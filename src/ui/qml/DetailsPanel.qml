@@ -403,6 +403,19 @@ ColumnLayout {
         wrapMode: Text.WordWrap
     }
 
+    TextLabel {
+        objectName: "detailsComparisonNote"
+        Layout.fillWidth: true
+        visible: text !== ""
+        transform: LagsBehind {
+            lag: panel.lag
+        }
+        text: panel.details.comparisonNote
+        color: Tokens.textSecondary
+        font.pixelSize: Tokens.captionSize
+        wrapMode: Text.WordWrap
+    }
+
     Rectangle {
         visible: panel.ready
         Layout.fillWidth: true
@@ -418,9 +431,14 @@ ColumnLayout {
 
         // What was asked for last is what is shown.
         readonly property bool current: !panel.details.refreshing && panel.details.notRefreshed === ""
+        // Of the age when it was last shown.
+        property real ageHeight: 0
 
         visible: panel.ready
         Layout.fillWidth: true
+        // While newer data are fetched Cancel is in the age's place, which can
+        // have had more lines: the card does not move.
+        Layout.minimumHeight: panel.details.refreshing ? footer.ageHeight : 0
         spacing: Tokens.space2
         transform: LagsBehind {
             lag: panel.lag
@@ -437,17 +455,38 @@ ColumnLayout {
         NumberLabel {
             objectName: "detailsSummary"
             Layout.fillWidth: true
-            text: panel.details.refreshing ? qsTr("Refreshing · %1").arg(panel.details.progressText) : panel.details.summary
+            // The age beside it wraps before this is cut short.
+            Layout.minimumWidth: Math.min(implicitWidth, footer.width / 2)
+            text: panel.details.refreshing ? panel.details.refreshingText : panel.details.summary
             color: Tokens.textSecondary
             font.pixelSize: Tokens.captionSize
         }
 
         TextLabel {
+            id: fetchAge
+
+            function keepHeight(): void {
+                if (fetchAge.visible)
+                    footer.ageHeight = fetchAge.height;
+            }
+
             objectName: "detailsFetchAge"
+            // In lines where the row has no room, and never wider than its
+            // text: in whole pixels, as the row would round a part down and
+            // wrap the last word.
+            Layout.fillWidth: true
+            Layout.preferredWidth: Math.ceil(implicitWidth)
+            Layout.maximumWidth: Math.ceil(implicitWidth)
             visible: !panel.details.refreshing
             text: panel.details.fetchAge
+            // Its end says how old the data are: none of it is cut off.
+            wrapMode: Text.Wrap
+            elide: Text.ElideNone
+            horizontalAlignment: Text.AlignRight
             color: Tokens.textTertiary
             font.pixelSize: Tokens.captionSize
+            onHeightChanged: keepHeight()
+            onVisibleChanged: keepHeight()
         }
 
         Button {

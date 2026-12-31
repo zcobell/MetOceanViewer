@@ -21,6 +21,7 @@
 #include <ranges>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "mov/app/displayed.hpp"
 #include "mov/app/project_layer.hpp"
@@ -77,7 +78,8 @@ gauges_without_a_word() {
       core::SeriesSettings::as_read(content->table->schema());
   return {.layer = std::move(content),
           .station = station,
-          .settings = std::move(settings)};
+          .settings = std::move(settings),
+          .role = mov::view::LayerRole::observations};
 }
 
 /// A run's table: Pensacola and Dauphin Island, four hours of 2020 each, of
@@ -149,11 +151,18 @@ table_of_values_above_msl() {
   return std::make_shared<const core::StationTable>(*std::move(table));
 }
 
-/// A run's water level at Pensacola, above NAVD88: five days of September 2020,
+/// Where a run has its station.
+struct RunPlace {
+  const char* name = "Pensacola";
+  double lat = 30.4044;
+  double lon = -87.2112;
+};
+
+/// A run's water level at `place`, above NAVD88: five days of September 2020,
 /// hourly, of a surge on a tide, `later` than the first run's by so many hours
 /// and `higher` than it, in metres.
 [[nodiscard]] inline std::shared_ptr<const core::StationTable> run_of_five_days(
-    double later = 0.0, double higher = 0.0) {
+    double later = 0.0, double higher = 0.0, const RunPlace& place = {}) {
   using namespace std::chrono_literals;
   constexpr std::int64_t samples = 121;
   constexpr double pi = std::numbers::pi;
@@ -179,11 +188,48 @@ table_of_values_above_msl() {
                        std::views::transform([start](std::int64_t hour) {
                          return start + (hour * 1h);
                        }))},
-      {{.station = {.id = core::StationKey::make("Pensacola").value(),
-                    .name = core::StationText::make("Pensacola").value(),
-                    .location =
-                        core::Location::make({.lat = 30.4044, .lon = -87.2112})
-                            .value(),
+      {{.station = {.id = core::StationKey::make(place.name).value(),
+                    .name = core::StationText::make(place.name).value(),
+                    .location = core::Location::make(
+                                    {.lat = place.lat, .lon = place.lon})
+                                    .value(),
+                    .native = std::nullopt,
+                    .source = std::nullopt},
+        .axis = 0}});
+  REQUIRE(table);
+  return std::make_shared<const core::StationTable>(*std::move(table));
+}
+
+/// A run of `series` at `place`, hourly over `range`. Each series is one
+/// higher than the one before it.
+[[nodiscard]] inline std::shared_ptr<const core::StationTable> run_of(
+    const std::vector<core::SeriesMeta>& series, const RunPlace& place,
+    const core::TimeRange& range) {
+  using namespace std::chrono_literals;
+  const auto hours = std::views::iota(std::int64_t{0},
+                                      ((range.end() - range.begin()) / 1h) + 1);
+  std::vector<core::Variable> columns;
+  std::ranges::transform(
+      series, std::back_inserter(columns), [&](const core::SeriesMeta& meta) {
+        const auto place_of = static_cast<double>(columns.size());
+        return core::Variable{
+            .meta = meta,
+            .per_station = {core::to_vector(
+                hours | std::views::transform([place_of](std::int64_t hour) {
+                  return core::finite_or_missing(
+                      1.0 + place_of + (0.1 * static_cast<double>(hour % 6)));
+                }))}};
+      });
+  auto table = core::StationTable::make(
+      std::move(columns),
+      {core::to_vector(hours | std::views::transform([&](std::int64_t hour) {
+                         return range.begin() + (hour * 1h);
+                       }))},
+      {{.station = {.id = core::StationKey::make(place.name).value(),
+                    .name = core::StationText::make(place.name).value(),
+                    .location = core::Location::make(
+                                    {.lat = place.lat, .lon = place.lon})
+                                    .value(),
                     .native = std::nullopt,
                     .source = std::nullopt},
         .axis = 0}});

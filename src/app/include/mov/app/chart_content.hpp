@@ -66,8 +66,14 @@ struct ChartSeries {
 
 /// Whether two contents' series are the same one, perhaps in other units or
 /// over another time, or shifted by the user: of the same station, role,
-/// quantity and label.
+/// quantity and label. A run is told by its station: its label is its layer's
+/// name, which the user can change.
 [[nodiscard]] bool same_series(const ChartSeries& a, const ChartSeries& b);
+
+/// Whether they are drawn alike: the same series in the same order, colors,
+/// styles and labels.
+[[nodiscard]] bool look_alike(std::span<const ChartSeries> a,
+                              std::span<const ChartSeries> b);
 
 /// Each series of `next` as visible as the same one was in `before`, and one
 /// that was not there as it starts. `visible` has a flag for each of

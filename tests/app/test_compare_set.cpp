@@ -31,6 +31,7 @@
 #include "mov/app/display_setting.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/query.hpp"
+#include "mov/app/run_pairs.hpp"
 #include "mov/app/saved_answers.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/settings_store.hpp"
@@ -582,7 +583,12 @@ TEST_CASE("a station added before the query has heard that it is selected",
   QObject::connect(&selection, &mov::app::Selection::changed, &selection,
                    [&] { on_selected(); });
   const mov::app::SavedAnswers saved;
-  const mov::app::Query query{selection, layers, saved, time, display};
+  const mov::app::RunPairs pairs{projects, layers};
+  const mov::app::Query query{
+      selection,
+      {.layers = layers, .pairs = pairs, .saved = saved},
+      time,
+      display};
   CompareSet set{query, {.catalogs = layers, .projects = projects}};
 
   selection.select(pensacola());

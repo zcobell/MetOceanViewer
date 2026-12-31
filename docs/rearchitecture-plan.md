@@ -1316,6 +1316,11 @@ style A). The mockups are not in the repository.
      and mean values, the title and the top plot are the speed's, with the wind's direction below it.
      The components come last and are off at first; their chips switch them on. A data export of the
      speed holds the components that it is computed from.
+173. **A picture of a calendar opens a calendar (owner request 2026-12-30).** The start date of a run
+     in Add data has a button that opens one, at the field's own date, with steps of a year for old
+     storms. The start time has no clock, and From and To in the Range popover no calendar, because
+     nothing opened there. The Range button of a file's station stays disabled and reads the time
+     that its data span.
 
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 

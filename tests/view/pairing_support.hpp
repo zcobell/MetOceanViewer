@@ -212,6 +212,15 @@ inline constexpr core::QuantityId water_level{core::Quantity::water_level};
   return layer(id, LayerRole::observations, as_read(table(places, columns)));
 }
 
+/// Observations of one hour, on 13 September of `year`.
+[[nodiscard]] inline mov::view::PairingLayer observations_in(
+    int year, std::uint32_t id, const std::vector<core::Location>& places,
+    const std::vector<TestColumn>& columns = {level()}) {
+  mov::view::PairingLayer made = run_in(year, id, places, columns);
+  made.role = LayerRole::observations;
+  return made;
+}
+
 [[nodiscard]] constexpr ProjectStationRef station(std::uint32_t layer,
                                                   std::uint32_t i = 0) {
   return {.layer = LayerId{layer}, .station = i};

@@ -26,6 +26,7 @@
 #include <variant>
 #include <vector>
 
+#include "mov/app/clock.hpp"
 #include "mov/app/hwm_options.hpp"
 #include "mov/app/place_looks.hpp"
 #include "mov/app/project_layer.hpp"
@@ -80,6 +81,7 @@ struct AddDataServices {
   ProjectLayerListModel& projects;
   NotificationListModel& toasts;
   TimerSource& timers;
+  const Clock& clock;
   /// The units a file of marks is asked for in.
   const DisplaySetting& display;
   /// The classes that a layer of marks starts with.

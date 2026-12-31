@@ -26,8 +26,10 @@
 #include "mov/core/overloaded.hpp"
 #include "mov/view/compare_slot.hpp"
 #include "mov/view/dash.hpp"
+#include "mov/view/layer_color.hpp"
 #include "mov/view/letter_column.hpp"
 #include "mov/view/line_style.hpp"
+#include "mov/view/palette.hpp"
 #include "mov/view/series_display.hpp"
 
 namespace mov::ui {
@@ -327,6 +329,18 @@ QColor ChartPainter::color_of(const app::ChartColor& color) const {
                        [this](view::CompareSlot s) {
                          return style_.compare_slots.value(
                              static_cast<qsizetype>(s.index()));
+                       },
+                       [this](const view::LayerColor& layer) {
+                         return std::visit(
+                             core::Overloaded{
+                                 [this](view::PaletteSlot s) {
+                                   return style_.project_palette.value(
+                                       static_cast<qsizetype>(s.index()));
+                                 },
+                                 [](view::OwnColor own) {
+                                   return QColor{own.red, own.green, own.blue};
+                                 }},
+                             layer);
                        }},
       color.kind());
 }

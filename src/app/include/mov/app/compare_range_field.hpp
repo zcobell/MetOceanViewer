@@ -31,6 +31,8 @@ class Query;
 ///   the longest history among them, and past today when one's parameter has
 ///   predictions (decision 121). A member whose data end sooner says so in its
 ///   row. A file's station can have data on any day: with one, all are offered.
+/// - With files' stations only it is off too, and says why: it reads the time
+///   that their data span (set_charted).
 /// - Over a session's instants (CompareData::session_instants) it shows those,
 ///   and never now's.
 /// - "Fetch range" with the range that is there asks again for the members that
@@ -55,6 +57,7 @@ class CompareRangeField final : public RangeField {
   [[nodiscard]] QString historyNote() const override;
 
  protected:
+  [[nodiscard]] bool of_files() const override;
   [[nodiscard]] core::QueryRange asked_range() const override;
   [[nodiscard]] std::optional<core::TimeRange> session_instants()
       const override;

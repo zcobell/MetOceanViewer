@@ -6,11 +6,13 @@
 #include <QFuture>
 #include <QThreadPool>
 #include <expected>
+#include <memory>
 #include <type_traits>
 #include <utility>
 
 #include "mov/app/displayed.hpp"
 #include "mov/fetch/thrown.hpp"
+#include "mov/view/series_display.hpp"
 
 /// A display made and freed off the GUI thread: what Details does for the
 /// selected station and CompareData for each member.
@@ -25,6 +27,13 @@ using DisplayResult = std::expected<Displayed, fetch::Thrown>;
 /// call.
 [[nodiscard]] QFuture<DisplayResult> display_on_pool(SeriesFrom from,
                                                      DisplayContext context);
+
+/// Series alone, for a line in a chart whose texts are another station's.
+using DerivedResult =
+    std::expected<std::shared_ptr<const view::DisplayedSeries>, fetch::Thrown>;
+
+/// derive_series on the global pool, a pool head as display_on_pool's.
+[[nodiscard]] QFuture<DerivedResult> derive_on_pool(Derivation of);
 
 /// Drops `old`, usually the last owner of a display, on the pool: freeing a
 /// year of minutes takes up to 4.5 ms (docs/chart-design.md §5.1). Call it once

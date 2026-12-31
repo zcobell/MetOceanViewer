@@ -54,6 +54,81 @@ namespace mov::view {
 
 namespace {
 
+/// A station of a layer, by its own name and its layer's: "Shell Beach (Fine
+/// mesh)", or the layer's alone where the file only repeats its id.
+NamedStation with_layer(const ExportStation& station) {
+  const NamedStation& own = station.named();
+  if (station.layer().empty()) {
+    return own;
+  }
+  const bool nameless = own.name.empty() or own.name.view() == own.id.view();
+  return {.id = own.id,
+          .name = nameless ? station.layer()
+                           // Texts of a file make another.
+                           : core::StationText::make(
+                                 std::format("{} ({})", own.name.view(),
+                                             station.layer().view()))
+                                 .value()};
+}
+
+/// `id` as none of `taken` has it: with its layer behind it, and then a number.
+core::StationKey apart_from(std::span<const ExportStation> taken,
+                            const core::StationKey& id,
+                            const core::StationText& layer) {
+  const auto is_free = [taken](const core::StationKey& key) {
+    return std::ranges::none_of(taken, [&key](const ExportStation& other) {
+      return other.named().id == key;
+    });
+  };
+  if (is_free(id)) {
+    return id;
+  }
+  const auto key = [](std::string text) {
+    // Of texts of a file, and not empty.
+    return core::StationKey::make(std::move(text)).value();
+  };
+  core::StationKey of_layer =
+      layer.empty() ? id : key(std::format("{}_{}", id.view(), layer.view()));
+  if (is_free(of_layer)) {
+    return of_layer;
+  }
+  const auto numbered = [&](std::size_t n) {
+    return key(std::format("{}_{}", of_layer.view(), n));
+  };
+  // One more than are taken: one of them is free.
+  const auto numbers = std::views::iota(std::size_t{2}, taken.size() + 3);
+  return numbered(*std::ranges::find_if(
+      numbers, [&](std::size_t n) { return is_free(numbered(n)); }));
+}
+
+}  // namespace
+
+std::vector<ExportStation> stations_of(const DetailsSnapshot& chart) {
+  std::vector<ExportStation> stations;
+  // A loop: distinct in the chart's order, which no algorithm keeps.
+  for (const ChartedSeries& s : chart.series) {
+    if (not std::ranges::contains(
+            stations, s.station.ref(),
+            [](const ExportStation& station) { return station.ref(); })) {
+      stations.push_back(s.station);
+    }
+  }
+  if (stations.size() < 2) {
+    return stations;
+  }
+  std::vector<ExportStation> apart;
+  apart.reserve(stations.size());
+  // A loop: each is named apart from those before it.
+  for (const ExportStation& station : stations) {
+    NamedStation named = with_layer(station);
+    named.id = apart_from(apart, named.id, station.layer());
+    apart.push_back(station.called(std::move(named)));
+  }
+  return apart;
+}
+
+namespace {
+
 using SharedSeries = std::shared_ptr<const ShownSeries>;
 
 // ---- What goes into the file, whatever its format ----
@@ -93,7 +168,7 @@ struct Wanted {
 using Window = std::optional<core::TimeRange>;
 
 /// All that `chart` spans.
-Extent whole(const StationSnapshot& /*chart*/) { return EverySample{}; }
+Extent whole(const DetailsSnapshot& /*chart*/) { return EverySample{}; }
 Extent whole(const CompareSnapshot& chart) {
   return chart.span ? Extent{*chart.span} : EverySample{};
 }
@@ -108,7 +183,7 @@ Samples samples_of(const DataExport& request, const Snapshot& chart) {
 }
 
 /// The samples that give a series its place in an image of `chart`.
-std::optional<Samples> drawn_samples(const StationSnapshot& /*chart*/) {
+std::optional<Samples> drawn_samples(const DetailsSnapshot& /*chart*/) {
   return std::nullopt;
 }
 std::optional<Samples> drawn_samples(const CompareSnapshot& chart) {
@@ -133,7 +208,8 @@ std::optional<TimeSpan> ends_of(const ShownSeries& shown,
 /// A station that goes into the file, with the series it gives (at least
 /// one).
 struct Contributor {
-  /// Its place in the compare set; nullopt for the Details station.
+  /// Its place in the compare set; nullopt for a station of the Details
+  /// chart.
   std::optional<CompareSlot> slot;
   ExportStation station;
   std::vector<SharedSeries> series;
@@ -164,13 +240,9 @@ bool all_computed(std::span<const SharedSeries> series) {
 
 /// Whether one of `asked` is computed from `s`.
 bool brings(std::span<const SharedSeries> asked, const SharedSeries& s) {
-  const auto* const own = std::get_if<FromColumn>(&s->origin());
-  return own != nullptr and
-         std::ranges::any_of(asked, [own](const SharedSeries& one) {
-           const auto* const from = std::get_if<FromComponents>(&one->origin());
-           return from != nullptr and
-                  std::ranges::contains(from->columns, own->column);
-         });
+  return std::ranges::any_of(asked, [&s](const SharedSeries& one) {
+    return is_computed_from(one->origin(), s->origin());
+  });
 }
 
 /// The series of `asked` with the components that they bring of `all`, which
@@ -227,31 +299,53 @@ std::vector<SharedSeries> with_samples(std::vector<SharedSeries> series,
   return series;
 }
 
-Selection select(const StationSnapshot& chart, const Wanted& wanted) {
-  std::vector<SharedSeries> asked = with_components(
-      core::to_vector(chart.series |
-                      std::views::filter([&](const ChartedSeries& s) {
-                        return s.shown or wanted.series == SeriesChoice::all;
-                      }) |
+/// The series of `station` that are asked for, with the components that they
+/// bring: of its own alone, as another file has columns of the same places.
+std::vector<SharedSeries> asked_of(const DetailsSnapshot& chart,
+                                   const ExportStation& station,
+                                   const Wanted& wanted) {
+  const auto is_own = [&station](const ChartedSeries& s) {
+    return s.station.ref() == station.ref();
+  };
+  const auto is_asked = [&wanted](const ChartedSeries& s) {
+    return s.shown or wanted.series == SeriesChoice::all;
+  };
+  return with_components(
+      core::to_vector(chart.series | std::views::filter(is_own) |
+                      std::views::filter(is_asked) |
                       std::views::transform(&ChartedSeries::series)),
-      core::to_vector(chart.series |
+      core::to_vector(chart.series | std::views::filter(is_own) |
                       std::views::transform(&ChartedSeries::series)),
       wanted);
+}
+
+Selection select(const DetailsSnapshot& chart, const Wanted& wanted) {
+  std::vector<Contributor> asked = core::to_vector(
+      stations_of(chart) | std::views::transform([&](ExportStation& station) {
+        std::vector<SharedSeries> series = asked_of(chart, station, wanted);
+        return Contributor{.slot = std::nullopt,
+                           .station = std::move(station),
+                           .series = std::move(series)};
+      }));
+  const auto series_asked = core::to_vector(
+      asked | std::views::transform(&Contributor::series) | std::views::join);
   Selection selection{
       .offered = chart.series.size(),
-      .asked = asked.size(),
-      .only_computed = not wanted.computed and all_computed(asked),
+      .asked = series_asked.size(),
+      .only_computed = not wanted.computed and all_computed(series_asked),
       .contributors = {},
       .skipped = {},
       .stand_ins = {},
       .computed = {}};
-  std::vector<SharedSeries> series = with_samples(
-      without_computed(std::move(asked), wanted, selection.computed), wanted);
-  if (not series.empty()) {
-    selection.contributors.push_back(Contributor{.slot = std::nullopt,
-                                                 .station = chart.station,
-                                                 .series = std::move(series)});
-  }
+  selection.contributors = core::filter_map(
+      asked, [&](Contributor& station) -> std::optional<Contributor> {
+        station.series =
+            with_samples(without_computed(std::move(station.series), wanted,
+                                          selection.computed),
+                         wanted);
+        return station.series.empty() ? std::nullopt
+                                      : std::optional{std::move(station)};
+      });
   return selection;
 }
 
@@ -343,7 +437,7 @@ Selection select(const CompareSnapshot& chart, const Wanted& wanted) {
 }
 
 /// What a chart calls it when all of it is hidden.
-constexpr NothingReason hidden_in(const StationSnapshot& /*chart*/) {
+constexpr NothingReason hidden_in(const DetailsSnapshot& /*chart*/) {
   return NothingReason::all_hidden;
 }
 constexpr NothingReason hidden_in(const CompareSnapshot& /*chart*/) {
@@ -448,7 +542,8 @@ Problem duplicate_station(DataFormat format,
     if (a == b) {
       continue;
     }
-    // Both have one: a contributor without is the Details chart's only one.
+    // Both have one: those without are the Details chart's, whose ids differ
+    // (stations_of).
     const std::optional<CompareSlot> first = a->slot;
     const std::optional<CompareSlot> second = b->slot;
     if (first and second) {
@@ -726,7 +821,7 @@ std::vector<PlannedTable> table_per_key(
   return tables;
 }
 
-/// The set's stations are in slots; the Details station is not.
+/// The set's stations are in slots; those of Details are not.
 bool is_compare(std::span<const Contributor> contributors) {
   return contributors.front().slot.has_value();
 }
@@ -743,6 +838,9 @@ std::string name_alone(const ShownSeries& shown) {
 /// The series of `contributors` that the user shifted, or stated something of.
 std::vector<AlteredSeries> altered_of(
     std::span<const Contributor> contributors) {
+  const AlteredOf in_details = contributors.size() > 1
+                                   ? AlteredOf{OneOfSeveral{}}
+                                   : AlteredOf{OnlyStation{}};
   std::vector<AlteredSeries> altered;
   // A loop: a station's series each, some of them left out.
   for (const Contributor& c : contributors) {
@@ -750,8 +848,8 @@ std::vector<AlteredSeries> altered_of(
         c.series | std::views::filter([](const SharedSeries& s) {
           return not s->note().empty();
         }),
-        std::back_inserter(altered), [&c](const SharedSeries& s) {
-          return AlteredSeries{.slot = c.slot,
+        std::back_inserter(altered), [&](const SharedSeries& s) {
+          return AlteredSeries{.of = c.slot ? AlteredOf{*c.slot} : in_details,
                                .station = c.station.named(),
                                .series = name_alone(*s),
                                .note = s->note()};
@@ -800,7 +898,7 @@ DataPlan::Tables tables_of(DataFormat format,
                            std::span<const Contributor> contributors) {
   switch (format) {
     case DataFormat::csv:
-      return CsvPlan{is_compare(contributors)
+      return CsvPlan{contributors.size() > 1 or is_compare(contributors)
                          ? table_per_key(contributors)
                          : std::vector<PlannedTable>{one_table(contributors)}};
     case DataFormat::imeds:
@@ -934,6 +1032,7 @@ std::string_view role_in_name(SeriesRole role) {
     case SeriesRole::residual:
       return "-residual";
     case SeriesRole::observed:
+    case SeriesRole::model:
     case SeriesRole::other:
       break;
   }
@@ -994,7 +1093,7 @@ std::optional<TimeSpan> ends_of(std::span<const Contributor> contributors,
 }
 
 /// The members of an image, all with a line somewhere, that have no value in
-/// its window; none for a station.
+/// its window; none for the stations of Details.
 std::vector<NamedMember> out_of(core::TimeRange window,
                                 std::span<const Contributor> contributors) {
   const Samples in_window{.extent = window, .values_only = true};

@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <cassert>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -37,6 +38,7 @@
 #include "mov/view/network_table.hpp"
 #include "mov/view/observed_choice.hpp"
 #include "mov/view/query_state.hpp"
+#include "mov/view/series_origin.hpp"
 #include "mov/view/station_ref.hpp"
 #include "mov/view/station_settings.hpp"
 
@@ -95,6 +97,17 @@ template <io::CatalogProvider P>
   return quantity != nullptr ? layer.stations().find(*quantity) : nullptr;
 }
 
+/// The days that `range` touches.
+[[nodiscard]] core::ValidRange days_of(const core::TimeRange& range) {
+  using std::chrono::floor;
+  using Days = std::chrono::days;
+  // The end is the first time that is not in it.
+  return core::ValidRange::make(
+             {.first = floor<Days>(range.begin()),
+              .last = floor<Days>(range.end() - std::chrono::milliseconds{1})})
+      .value();
+}
+
 /// What is looked for: a partner for a run's station.
 struct Wanted {
   core::Location at;
@@ -140,6 +153,8 @@ struct LayerSource {
 
   const PairingLayer* layer;
   const AdjustedSeries* series;
+  /// The run's; nullopt for a run without a time.
+  std::optional<core::TimeRange> time;
 
   [[nodiscard]] const core::PointIndex& index() const {
     return layer->placed.places().index();
@@ -149,9 +164,16 @@ struct LayerSource {
   }
   [[nodiscard]] std::optional<std::variant<PairedBy, NotThen>> as(
       std::uint32_t i) const {
-    return layer->stations().has_value(core::StationIndex{i}, *series)
-               ? std::optional{std::variant<PairedBy, NotThen>{step}}
-               : std::nullopt;
+    using Out = std::optional<std::variant<PairedBy, NotThen>>;
+    const AdjustedTable& stations = layer->stations();
+    const core::StationIndex station{i};
+    const bool ever = stations.has_value(station, *series);
+    if (not ever or not time or stations.has_value(station, *series, *time)) {
+      return ever ? Out{step} : std::nullopt;
+    }
+    return stations.times(station).transform([](const core::TimeRange& range) {
+      return std::variant<PairedBy, NotThen>{NotThen{.days = days_of(range)}};
+    });
   }
   [[nodiscard]] StationRef ref(std::uint32_t i) const {
     return ProjectStationRef{.layer = layer->id, .station = i};
@@ -235,7 +257,7 @@ void for_each_source(const PairingInputs& inputs, const Wanted& wanted, F f) {
                                              ? series_of(layer, wanted.what)
                                              : nullptr;
     if (series != nullptr) {
-      f(LayerSource{.layer = &layer, .series = series});
+      f(LayerSource{.layer = &layer, .series = series, .time = wanted.range});
     }
   }
   const std::optional<GaugeSeries> asked = asked_of_gauges(wanted.what);
@@ -550,6 +572,33 @@ namespace {
   return stations;
 }
 
+/// Whether `run` is a shown run with a series of `quantity`.
+[[nodiscard]] bool compares(const PairingLayer& run,
+                            const core::QuantityId& quantity) {
+  return run.role == LayerRole::model and run.shown and
+         run.stations().find(quantity) != nullptr;
+}
+
+/// Whether a station of `run` that has no pair yet can have `observed`.
+[[nodiscard]] bool may_stand_beside(const PairingInputs& inputs,
+                                    const PairingLayer& run,
+                                    const StationRef& observed,
+                                    const core::QuantityId& quantity) {
+  if (not compares(run, quantity)) {
+    return false;
+  }
+  const Chosen found =
+      look_up(inputs, observed, compared_with(inputs, run.id, quantity));
+  const auto* const at = std::get_if<core::Location>(&found);
+  return at != nullptr and
+         std::ranges::any_of(
+             stations_to_ask(inputs, run, observed, *at), [&](std::uint32_t i) {
+               const std::optional<Pairing> pairing = pairing_of(
+                   inputs, {.layer = run.id, .station = i}, quantity);
+               return pairing and std::holds_alternative<Undecided>(*pairing);
+             });
+}
+
 [[nodiscard]] std::vector<RunStation> stations_beside(
     const PairingInputs& inputs, const PairingLayer& run,
     const StationRef& observed, core::Location at,
@@ -585,8 +634,7 @@ std::vector<RunBeside> runs_beside(const PairingInputs& inputs,
   }
   return core::filter_map(
       inputs.layers, [&](const PairingLayer& run) -> std::optional<RunBeside> {
-        if (run.role != LayerRole::model or not run.shown or
-            run.stations().find(quantity) == nullptr) {
+        if (not compares(run, quantity)) {
           return std::nullopt;
         }
         const ComparedWith against = compared_with(inputs, run.id, quantity);
@@ -616,19 +664,36 @@ const RunStation& drawn_station(
 }
 
 std::vector<core::QuantityId> compared_quantities(const AdjustedTable& run) {
-  std::vector<core::QuantityId> quantities = core::filter_map(
-      run.series(),
-      [](const AdjustedSeries& series) -> std::optional<core::QuantityId> {
-        const core::QuantityId& quantity = series.meta().quantity();
-        return says_what(quantity) and not core::is_direction(quantity)
-                   ? std::optional{quantity}
-                   : std::nullopt;
-      });
-  std::ranges::stable_partition(quantities, [](const core::QuantityId& q) {
-    const auto* const registered = std::get_if<core::Quantity>(&q);
-    return registered != nullptr and is_observed(*registered);
-  });
-  return quantities;
+  enum class Rank : std::uint8_t { observed, other, component };
+  const auto is_component = [&run](const AdjustedSeries& series) {
+    return std::ranges::any_of(run.series(), [&series](const auto& other) {
+      return not core::is_direction(other.meta().quantity()) and
+             is_computed_from(other.origin(), series.origin());
+    });
+  };
+  const auto rank_of = [&is_component](const AdjustedSeries& series) {
+    const auto* const registered =
+        std::get_if<core::Quantity>(&series.meta().quantity());
+    if (registered != nullptr and is_observed(*registered)) {
+      return Rank::observed;
+    }
+    return is_component(series) ? Rank::component : Rank::other;
+  };
+  const auto of_rank = [&](Rank rank) {
+    return core::to_vector(
+        run.series() | std::views::filter([&, rank](const auto& series) {
+          const core::QuantityId& quantity = series.meta().quantity();
+          return says_what(quantity) and not core::is_direction(quantity) and
+                 rank_of(series) == rank;
+        }) |
+        std::views::transform([](const AdjustedSeries& series) {
+          return series.meta().quantity();
+        }));
+  };
+  return core::to_vector(std::array{of_rank(Rank::observed),
+                                    of_rank(Rank::other),
+                                    of_rank(Rank::component)} |
+                         std::views::join);
 }
 
 std::vector<core::QuantityId> quantities_beside(const PairingInputs& inputs,
@@ -704,6 +769,27 @@ std::optional<ObservedChoice> observed_choice(
                  .runs = datums_beside(inputs, partner, what)});
           }},
       partner);
+}
+
+DatumBeside datum_beside(const PairingInputs& inputs, const StationRef& gauge,
+                         const core::TimeRange& range) {
+  constexpr core::QuantityId water_level{core::Quantity::water_level};
+  const std::vector<RunBeside> runs = runs_beside(inputs, gauge, water_level);
+  const std::optional<ObservedChoice> asked =
+      runs.empty() ? std::nullopt
+                   : observed_choice(inputs, gauge, runs.front().against, range,
+                                     std::nullopt);
+  const auto* const choice =
+      asked ? std::get_if<CoopsChoice>(&asked->first) : nullptr;
+  if (choice != nullptr and choice->datum_by() == DatumBy::follows_run) {
+    return choice->datum().datum;
+  }
+  const bool undecided =
+      std::holds_alternative<CatalogRef<core::provider::Coops>>(gauge) and
+      std::ranges::any_of(inputs.layers, [&](const PairingLayer& run) {
+        return may_stand_beside(inputs, run, gauge, water_level);
+      });
+  return undecided ? DatumBeside{Undecided{}} : DatumBeside{NoDatumBeside{}};
 }
 
 std::optional<core::TimeRange> run_times(const PairingInputs& inputs,

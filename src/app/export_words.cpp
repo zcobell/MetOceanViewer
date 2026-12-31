@@ -258,12 +258,14 @@ template <class Member, class Line>
   return to_list(members | std::views::transform(line));
 }
 
+[[nodiscard]] QString name_of(const view::NamedStation& station) {
+  return station.name.empty() ? id_of(station.id) : shown(station.name.view());
+}
+
 /// "D Shell Beach".
 [[nodiscard]] QString called(view::CompareSlot slot,
                              const view::NamedStation& station) {
-  return QStringLiteral("%1 %2").arg(
-      letter(slot),
-      station.name.empty() ? id_of(station.id) : shown(station.name.view()));
+  return QStringLiteral("%1 %2").arg(letter(slot), name_of(station));
 }
 
 [[nodiscard]] QString out_of_view_line(const view::NamedMember& member) {
@@ -280,9 +282,18 @@ template <class Member, class Line>
   done.removeAll(QString{});
   const QString line = QStringLiteral("%1: %2").arg(
       shown(altered.series), done.join(QStringLiteral("; ")));
-  return altered.slot ? QStringLiteral("%1, %2").arg(
-                            called(*altered.slot, altered.station), line)
-                      : line;
+  const auto of_station = [&line](const QString& station) {
+    return QStringLiteral("%1, %2").arg(station, line);
+  };
+  return std::visit(
+      core::Overloaded{[&](view::OnlyStation) { return QString{line}; },
+                       [&](view::OneOfSeveral) {
+                         return of_station(name_of(altered.station));
+                       },
+                       [&](view::CompareSlot slot) {
+                         return of_station(called(slot, altered.station));
+                       }},
+      altered.of);
 }
 
 /// " 1 station was left out.", or `several` with their number in it; "" for
@@ -488,11 +499,6 @@ QString no_snapshot(const NoSnapshot& why) {
           [](UnitsChanging) {
             return QStringLiteral(
                 "The units are changing. This takes a moment.");
-          },
-          [](SeveralStations) {
-            return QStringLiteral(
-                "The chart has series of several stations, and a file of it "
-                "names only one.");
           }},
       why);
 }

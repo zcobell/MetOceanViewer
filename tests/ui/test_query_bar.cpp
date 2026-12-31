@@ -35,9 +35,11 @@
 #include "mov/app/details.hpp"
 #include "mov/app/display_setting.hpp"
 #include "mov/app/menu_list_model.hpp"
+#include "mov/app/model_comparison.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/provider_layer.hpp"
 #include "mov/app/query.hpp"
+#include "mov/app/run_pairs.hpp"
 #include "mov/app/saved_answers.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/selection_fetch.hpp"
@@ -154,13 +156,25 @@ struct Rig {
   mov::app::ProjectLayerListModel projects;
   mov::app::DisplaySetting display{settings, zones, time};
   mov::app::SavedAnswers saved;
-  mov::app::Query query{selection, layers, saved, time, display};
+  mov::app::RunPairs pairs{projects, layers};
+  mov::app::Query query{selection,
+                        {.layers = layers, .pairs = pairs, .saved = saved},
+                        time,
+                        display};
   mov::app::SelectionFetch fetch{
       {.selection = selection, .query = query, .saved = saved},
       providers.refs(),
       time,
       time};
-  Details details{{.selection = selection, .query = query, .display = display},
+  mov::app::ModelComparison comparison{
+      {.pairs = pairs, .layers = projects, .query = query, .saved = saved},
+      providers.refs(),
+      time,
+      time};
+  Details details{{.selection = selection,
+                   .query = query,
+                   .display = display,
+                   .comparison = comparison},
                   fetch,
                   {.catalogs = layers, .projects = projects},
                   time,
@@ -506,7 +520,10 @@ TEST_CASE("A run's wind is named by its speed, in the zone of its times",
   CHECK(title->property("text").toString() == QStringLiteral("Wind speed"));
   REQUIRE(mov::test::drive_until(
       [title] { return not title->property("truncated").toBool(); }, 5s));
-  CHECK(field(harness, "seriesChips")->y() >= title->height());
+  // Their wrap comes with a later layout than the title's width.
+  const QQuickItem* const chips = field(harness, "seriesChips");
+  CHECK(mov::test::drive_until(
+      [title, chips] { return chips->y() >= title->height(); }, 5s));
 }
 
 TEST_CASE("A failed fetch keeps the Details bar", "[ui][details][query-bar]") {

@@ -676,7 +676,8 @@ TEST_CASE("Every line color stands out from the card",
       INFO("theme " << theme.name << ", high contrast " << high_contrast);
       tokens.set("dark", theme.dark);
       tokens.set("highContrast", high_contrast);
-      for (const char* const list : {"seriesColors", "compareSlots"}) {
+      for (const char* const list :
+           {"seriesColors", "compareSlots", "projectPalette"}) {
         const QList<QColor> colors = tokens.colors(list);
         for (qsizetype i = 0; i < colors.size(); ++i) {
           check_at_least(colors[i], std::string{list} + std::to_string(i),
@@ -786,13 +787,17 @@ TEST_CASE("Each kind of series color is looked up in its own palette",
       Row{.color = mov::test::must(mov::view::CompareSlot::make(1)),
           .palette = "compareSlots",
           .index = 1},
+      Row{.color = mov::view::LayerColor{mov::test::must(
+              mov::view::PaletteSlot::make(1))},
+          .palette = "projectPalette",
+          .index = 1},
       // None there: the fallback.
       Row{.color = mov::view::SeriesColor{99},
           .palette = "seriesColors",
           .index = 0},
   };
   // Another kind needs a row here, which needs a case in Tokens.seriesColor.
-  static_assert(std::variant_size_v<ChartColor::Kind> == 2);
+  static_assert(std::variant_size_v<ChartColor::Kind> == 3);
   const QByteArray colored = R"(
 import QtQuick
 import MetOceanViewer.Design
@@ -814,6 +819,15 @@ Item {
               .value<QList<QColor>>()
               .at(row.index));
   }
+
+  // A layer's color of the user's own is in no list.
+  QuickHarness harness;
+  const ChartColor own = mov::view::LayerColor{
+      mov::view::OwnColor{.red = 0x12, .green = 0x34, .blue = 0x56}};
+  static_cast<void>(mov::test::require_loaded(harness.load_source(
+      colored, {{QStringLiteral("seriesColor"), QVariant::fromValue(own)}})));
+  CHECK(harness.root().property("shown").value<QColor>() ==
+        QColor{0x12, 0x34, 0x56});
 }
 
 TEST_CASE("The series colors: one for each view::SeriesColor", "[ui][tokens]") {

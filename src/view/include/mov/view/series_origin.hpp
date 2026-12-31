@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <variant>
 
@@ -31,6 +32,15 @@ using SeriesOrigin = std::variant<FromProvider, FromColumn, FromComponents>;
 
 [[nodiscard]] constexpr bool is_computed(const SeriesOrigin& origin) noexcept {
   return std::holds_alternative<FromComponents>(origin);
+}
+
+/// Whether `computed` is, from `column`: two series of one station.
+[[nodiscard]] constexpr bool is_computed_from(
+    const SeriesOrigin& computed, const SeriesOrigin& column) noexcept {
+  const auto* const from = std::get_if<FromComponents>(&computed);
+  const auto* const own = std::get_if<FromColumn>(&column);
+  return from != nullptr and own != nullptr and
+         std::ranges::contains(from->columns, own->column);
 }
 
 }  // namespace mov::view

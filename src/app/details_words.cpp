@@ -3,10 +3,12 @@
 
 #include "mov/app/details_words.hpp"
 
+#include <QLocale>
 #include <QString>
 #include <algorithm>
 #include <chrono>
 #include <optional>
+#include <utility>
 #include <variant>
 
 #include "mov/app/message.hpp"
@@ -17,6 +19,7 @@
 #include "mov/core/overloaded.hpp"
 #include "mov/core/provider/coops.hpp"
 #include "mov/core/provider/query.hpp"
+#include "mov/core/units.hpp"
 #include "mov/fetch/describe.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/fetch/gate.hpp"
@@ -24,6 +27,7 @@
 #include "mov/io/error.hpp"
 #include "mov/view/coops_menus.hpp"
 #include "mov/view/menu_rows.hpp"
+#include "mov/view/pairing.hpp"
 #include "mov/view/query_state.hpp"
 
 namespace mov::app {
@@ -183,6 +187,50 @@ struct Words {
 
 QString not_refreshed_words(const QString& why) {
   return QStringLiteral("Not refreshed: %1").arg(why);
+}
+
+QString waiting_for_lists_words() {
+  return QStringLiteral("Waiting for the station lists.");
+}
+
+QString fetching_gauge_words(const QString& gauge, const QString& provider) {
+  return QStringLiteral("Fetching %1 from %2.").arg(gauge, provider);
+}
+
+QString no_gauge_near_words(core::Length tolerance) {
+  return QStringLiteral("No gauge within %1 m to compare with.")
+      .arg(QLocale{}.toString(tolerance.as(core::LengthUnit::meter), 'f', 0));
+}
+
+QString gauge_without_words(const QString& gauge) {
+  return QStringLiteral("%1 has no data for the run's time.").arg(gauge);
+}
+
+QString gauge_failed_words(const QString& gauge, const QString& why) {
+  return QStringLiteral("%1: %2").arg(gauge, why);
+}
+
+QString gauge_of_another_time_words(const QString& gauge) {
+  return QStringLiteral("The data of %1 are of another time.").arg(gauge);
+}
+
+QString gauge_not_drawn_words(const QString& gauge) {
+  return QStringLiteral("The data of %1 could not be shown.").arg(gauge);
+}
+
+QString pair_gone_words(view::WhyGone why) {
+  switch (why) {
+    case view::WhyGone::layer_removed:
+      return QStringLiteral("The file of the gauge you chose was removed.");
+    case view::WhyGone::used_as_run:
+      return QStringLiteral("The gauge you chose is used as a model run.");
+    case view::WhyGone::no_catalog:
+      return QStringLiteral(
+          "The station list with the gauge you chose can't be read.");
+    case view::WhyGone::not_in_catalog:
+      return QStringLiteral("The gauge you chose is not listed any more.");
+  }
+  std::unreachable();  // the switch is total
 }
 
 QString data_from_a_file() {

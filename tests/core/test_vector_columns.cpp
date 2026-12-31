@@ -495,6 +495,15 @@ TEST_CASE("a derived column has a value where derive gives one",
       const TimeSeries all = mov::core::derive(table, StationIndex{0}, column);
       CHECK(mov::core::has_value(table, StationIndex{0}, column) ==
             std::ranges::any_of(all.samples(), &Sample::is_value));
+      for (std::size_t first = 0; first <= all.size(); ++first) {
+        for (std::size_t count = 0; first + count <= all.size(); ++count) {
+          CAPTURE(first, count);
+          CHECK(mov::core::has_value(table, StationIndex{0}, column,
+                                     {.first = first, .count = count}) ==
+                std::ranges::any_of(all.samples().subspan(first, count),
+                                    &Sample::is_value));
+        }
+      }
     }
   }
 }
