@@ -149,8 +149,7 @@ TEST_CASE("MonthCalendar: the turning buttons, then the grid, one tab stop",
   CHECK(grid->hasActiveFocus());
   tab(rig.harness);
   CHECK_FALSE(grid->hasActiveFocus());
-  // The buttons turn the month.
-  rig.harness.click(*previous);
+  // The buttons turn the month. The check above has clicked `previous`.
   CHECK(rig.title() == QStringLiteral("November 2026"));
   rig.harness.click(*next);
   rig.harness.click(*next);

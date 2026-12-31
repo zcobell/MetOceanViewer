@@ -344,9 +344,8 @@ inline QQuickItem* icon_of(QuickHarness& harness, const QObject& control,
 /// shows at Tokens.hoverOpacity, pressed at Tokens.pressedOpacity, and
 /// not at all once the pointer leaves.
 inline void check_state_layer(QuickHarness& harness, const QQuickItem& button) {
-  const auto* const layer =
-      button.findChild<QQuickItem*>(QStringLiteral("stateLayer"));
-  REQUIRE(layer != nullptr);
+  // Not that of a control in a popup of the button's.
+  const QQuickItem* const layer = item_in(button, "stateLayer");
   CHECK(layer->opacity() == 0.0);
   harness.hover(button);
   CHECK(layer->opacity() == token(harness, "hoverOpacity").toDouble());
