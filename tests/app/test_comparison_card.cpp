@@ -5,6 +5,7 @@
 // table beside a gauge and beside a run, what stands there without one, how
 // the pair is changed, and the statistics of the window.
 
+#include <QAbstractItemModel>
 #include <QList>
 #include <QObject>
 #include <QString>
@@ -642,6 +643,28 @@ TEST_CASE("numbers never stand under another time than theirs",
     REQUIRE(rig.until([&rig] { return rig.card.is_settled(); }));
     CHECK(rig.card.timeText() != first);
   }
+}
+
+TEST_CASE("a reason stays the same while the lines are made anew",
+          "[app][comparison]") {
+  CardRig rig;
+  static_cast<void>(
+      add_level(rig, core::VerticalDatum::mllw, QStringLiteral("On MLLW")));
+  rig.select_gauge();
+  REQUIRE(rig.has_rows(2));
+  const QString helps = rig.rows()[1].way_out;
+  REQUIRE(helps == QStringLiteral("Show the gauge on MLLW"));
+  bool same = true;
+  QObject::connect(rig.card.runs(), &QAbstractItemModel::dataChanged, &rig.card,
+                   [&] { same = same and rig.rows()[1].way_out == helps; });
+  rig.settings.update([](view::UserSettings& s) {
+    s.preferences.display.units = core::UnitSystem::english;
+  });
+  REQUIRE(rig.until([&rig] {
+    return rig.card.is_settled() and
+           rig.rows()[0].rmse.endsWith(QStringLiteral(" ft"));
+  }));
+  CHECK(same);
 }
 
 TEST_CASE("the numbers are not settled while the gauge is awaited",

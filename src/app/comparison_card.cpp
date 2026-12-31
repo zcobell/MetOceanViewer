@@ -496,9 +496,17 @@ Reason ComparisonCard::reason_of_row(std::size_t run,
   const auto datum_of = [](const view::ShownSeries* series) {
     return series != nullptr ? series->series().meta().datum() : std::nullopt;
   };
+  // Both datums as the numbers have them: the lines can be newer.
   const view::ShownSeries* const modeled =
-      of.series != nullptr ? view::modeled_series(*of.series, table().quantity)
-                           : nullptr;
+      numbers()
+          .subject.compared
+          .transform([run](const StatisticsSubject::AtGauge& at) {
+            const auto& series = at.runs[run].run;
+            return series != nullptr
+                       ? view::modeled_series(*series, at.quantity)
+                       : nullptr;
+          })
+          .value_or(nullptr);
   return reason_of(why,
                    {.run = of.station,
                     .gauge = table().gauge,
