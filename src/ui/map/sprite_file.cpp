@@ -29,6 +29,8 @@
 #include <algorithm>
 #include <cmath>
 #include <expected>
+#include <filesystem>
+#include <system_error>
 
 namespace mov::ui {
 
@@ -180,6 +182,18 @@ namespace {
   return not existing.isNull() and existing.size() == size;
 }
 
+/// Makes `directory` and those above it. True when it is there, whoever made
+/// it: sprites are stored side by side, all of them in a first start's missing
+/// directory. Not QDir::mkpath, which on Windows fails when another thread
+/// makes one of several missing directories first.
+[[nodiscard]] bool made_directory(const QString& directory) {
+  const std::filesystem::path path =
+      QFileInfo{directory}.filesystemAbsoluteFilePath();
+  std::error_code error;
+  std::filesystem::create_directories(path, error);
+  return std::filesystem::is_directory(path, error);
+}
+
 /// Deletes the other files of `stem` in `directory`: older renderings
 /// (`<stem>-<hash>.png`) and QSaveFile temporaries (`<stem>-<hash>.png.*`).
 /// Best effort: a file that cannot be deleted stays.
@@ -204,7 +218,7 @@ std::expected<QString, SpriteWriteError> store_sprite(const QImage& image,
     return std::unexpected{SpriteWriteError{
         .path = directory, .reason = QStringLiteral("no image to store")}};
   }
-  if (not QDir{}.mkpath(directory)) {
+  if (not made_directory(directory)) {
     return std::unexpected{SpriteWriteError{
         .path = directory,
         .reason = QStringLiteral("cannot create the directory")}};

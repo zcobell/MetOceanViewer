@@ -16,10 +16,12 @@
 #include <QQuickWindow>
 #include <QRectF>
 #include <QString>
+#include <QStringList>
 #include <QVariant>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <cstdint>
+#include <ranges>
 #include <utility>
 #include <vector>
 
@@ -28,6 +30,7 @@
 #include "mov/app/chart.hpp"
 #include "mov/app/chart_content.hpp"
 #include "mov/app/chart_surface.hpp"
+#include "mov/app/to_list.hpp"
 #include "mov/core/time.hpp"
 #include "mov/test/design.hpp"
 #include "mov/test/manual_time.hpp"
@@ -188,6 +191,13 @@ class ChartViewRig {
 /// The gauge's three days with all three series shown: two panes.
 [[nodiscard]] inline app::ChartContent whole_gauge() {
   return all_shown(chart::gauge_specs());
+}
+
+/// The items' own texts, in their order.
+[[nodiscard]] inline QStringList texts(const QList<QQuickItem*>& items) {
+  return app::to_list(items | std::views::transform([](const QQuickItem* item) {
+                        return item->property("text").toString();
+                      }));
 }
 
 }  // namespace mov::test::chart_view

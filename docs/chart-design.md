@@ -975,7 +975,8 @@ cursor is always inside the window: once a pan, a zoom or new content leaves it 
 - **`app::zone_offsets(QTimeZone, TimeRange)`** runs on the pool with the derivation. It takes
   the offset at the start from `offsetData` and the `transitions(from, to)` over the span ± 1
   day. When `hasTransitions()` is false, it builds one entry. Each period's abbreviation comes from
-  Qt; when Qt gives none, or a numeric one, it is `UTC−05:00`, since Windows may not give "CDT". The
+  Qt if it is one, three to six Latin letters (`app::clock_name`); else it is `UTC−05:00`. Windows
+  and macOS give "GMT-3" or a zone's long name also where the tz database has an abbreviation. The
   table is built for the content's span (§6.1), and `covers()` is that span ± 1 day. The function is
   total: an invalid zone is UTC, and a span longer than 5,000 years, whose changes no table holds,
   has the setting at its start throughout. The content takes the table alone: the chart asks nothing
@@ -1041,7 +1042,7 @@ cursor is always inside the window: once a pan, a zoom or new content leaves it 
     step, the ticks and their x.
 - **Wording.** `app` words each label with `QLocale` by kind (`HH:mm`, `MMM d`, `MMM yyyy`,
   `yyyy`), from `ZoneOffsets::local`. The zone's abbreviation for the window ("CDT";
-  "CST/CDT" when the window crosses a transition) comes from `clock_at` and `changes_inside`,
+  "CST/CDT" when the window crosses a transition, "UTC−03/−04" in a zone without names) comes from `clock_at` and `changes_inside`,
   so no `QTimeZone` call runs per frame.
 
 ### 5.6 Axis keys, panes, autoscale, value ticks
@@ -2273,8 +2274,8 @@ The units and the zone are in the chart's content.
   - No cycle: value ticks and the zone's name depend on the pane heights and the window, not on the
     width. A frame whose labels need another gutter is followed by one more, and the plots show
     once the first gutter is known.
-  - The names on both sides of a clock change are cut off past `Tokens.chartZoneMaxWidth`, 64 px
-    ("AEDT/AEST" fits, "UTC−05:00/UTC−04:00" does not). One name is never cut off: "UTC+05:3"
+  - The names of a window with clock changes are cut off past `Tokens.chartZoneMaxWidth`, 104 px,
+    which the widest two, "UTC+10:30/+11:00", do not reach. One name is never cut off: "UTC+05:3"
     would be another zone.
 - **Overlays:**
   - `GridLines` in opaque `Tokens.gridLine`, since gridlines cross;

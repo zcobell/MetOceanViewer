@@ -204,6 +204,31 @@ TEST_CASE("the zone's names in a window", "[app][chart][chart_words]") {
                           clocks_back("MSK", "MSK")) == QStringLiteral("MSK"));
 }
 
+TEST_CASE("the offsets of a zone without names are told short",
+          "[app][chart][chart_words]") {
+  const auto told = [](std::chrono::seconds before,
+                       std::chrono::seconds after) {
+    const core::Time change = fall_back;
+    const auto window = range(change - 2h, change + 2h);
+    const auto clock = [](std::chrono::seconds offset) {
+      return view::ClockSetting{.offset = offset,
+                                .abbreviation = app::offset_name(offset)};
+    };
+    const auto zone = view::ZoneOffsets::make(
+        range(change - 48h, change + 48h), clock(before),
+        {view::Transition{.at = change, .clock = clock(after)}});
+    REQUIRE(zone.has_value());
+    return words::zone_names(window, *zone).toStdString();
+  };
+  CHECK(told(11h, 10h) == "UTC+11/+10");
+  CHECK(told(-3h, -4h) == "UTC−03/−04");
+  CHECK(told(1h, 0h) == "UTC+01/+00");
+  // Minutes in one are told in both.
+  CHECK(told(11h, 10h + 30min) == "UTC+11:00/+10:30");
+  // One offset has its name.
+  CHECK(told(3h, 3h) == "UTC+03:00");
+}
+
 TEST_CASE("the window in words", "[app][chart][chart_words]") {
   const auto zone = cst();
   const auto text = [&](core::Time begin, core::Time end) {

@@ -5,6 +5,7 @@
 
 #include <QDir>
 #include <QEvent>
+#include <QFileInfo>
 #include <QFileOpenEvent>
 #include <QGuiApplication>
 #include <QList>
@@ -47,9 +48,12 @@ struct Words {
           .after = {std::ranges::next(end, 1, words.end()), words.end()}};
 }
 
-/// `file`'s path in the one form in which two are compared.
+/// The one path of `file`, by whatever name of a folder it was reached; of a
+/// file that is not there, the path as it was given.
 [[nodiscard]] QString path_of(const QUrl& file) {
-  return QDir::cleanPath(file.toLocalFile());
+  const QString path = file.toLocalFile();
+  const QString real = QFileInfo{path}.canonicalFilePath();
+  return real.isEmpty() ? QDir::cleanPath(path) : real;
 }
 
 /// As Main.qml's onClosing does for its question.
@@ -83,11 +87,11 @@ QStringList options_in(const QStringList& arguments) {
 FilesToOpen::FilesToOpen(QGuiApplication& application,
                          const QStringList& arguments, const QDir& folder)
     : kept_{files_named(arguments, folder)},
-      named_again_{
-          app::to_list(kept_ | std::views::transform(path_of) |
-                       std::views::filter([&arguments](const QString& path) {
-                         return not arguments.contains(path);
-                       }))} {
+      named_again_{app::to_list(
+          kept_ | std::views::filter([&arguments](const QUrl& f) {
+            return not arguments.contains(QDir::cleanPath(f.toLocalFile()));
+          }) |
+          std::views::transform(path_of))} {
   application.installEventFilter(this);
 }
 

@@ -34,10 +34,12 @@
 #include "mov/ui/app_identity.hpp"
 #include "mov/ui/chart/chart_image.hpp"
 #include "mov/ui/color_scheme.hpp"
+#include "mov/ui/crash_stack.hpp"
 #include "mov/ui/files_to_open.hpp"
 #include "mov/ui/fonts.hpp"
 #include "mov/ui/map_graphics.hpp"
 #include "mov/ui/mapbox_probe.hpp"
+#include "mov/ui/offscreen_surfaces.hpp"
 #include "mov/ui/renderer.hpp"
 #include "mov/ui/self_test.hpp"
 #include "mov/ui/session_end.hpp"
@@ -140,6 +142,7 @@ namespace {
 [[nodiscard]] int run_requested_self_test(SelfTestMode mode,
                                           const FontRegistration& fonts) {
   attach_parent_console();
+  print_stack_of_crash();
   if (not run_self_test(std::cout, fonts)) {
     return EXIT_FAILURE;
   }
@@ -207,6 +210,7 @@ int run_application(int& argc, char** argv) {
   select_graphics_api();
   QGuiApplication application(argc, argv);
   prepare_process();
+  const OffscreenSurfaceKeeper offscreen_surfaces{application};
   const FontRegistration fonts = register_fonts();
   // The application runs without them (Qt's fallback fonts), so a warning;
   // the self-test fails on it.

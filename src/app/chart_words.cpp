@@ -5,6 +5,8 @@
 
 #include <QChar>
 #include <QDate>
+#include <QLatin1StringView>
+#include <QList>
 #include <QLocale>
 #include <QString>
 #include <QStringList>
@@ -13,6 +15,7 @@
 #include <algorithm>
 #include <cassert>
 #include <chrono>
+#include <iterator>
 #include <optional>
 #include <ranges>
 #include <utility>
@@ -21,6 +24,7 @@
 
 #include "mov/app/chart_content.hpp"
 #include "mov/app/chart_values.hpp"
+#include "mov/app/to_list.hpp"
 #include "mov/app/to_qstring.hpp"
 #include "mov/app/zone_offsets.hpp"
 #include "mov/core/datum.hpp"
@@ -62,12 +66,37 @@ struct WallClock {
              : QString::fromStdString(clock.abbreviation);
 }
 
+/// What every offset_name begins with.
+constexpr QLatin1StringView utc{"UTC"};
+
 /// How the zone's clocks are set at `at`, for a time read by itself.
 [[nodiscard]] QString clock_name(core::Time at, const view::ZoneOffsets& zone) {
   const view::ClockSetting& clock = zone.clock_at(at);
   return zone.names_tell_apart(zone.local(at))
              ? QString::fromStdString(clock.abbreviation)
              : QString::fromStdString(offset_name(clock.offset));
+}
+
+/// Offsets as one name, which must be short: "UTC+11/+10", with minutes in all
+/// when one has them.
+[[nodiscard]] QString offsets_together(
+    const QList<view::ClockSetting>& clocks) {
+  static constexpr std::chrono::hours hour{1};
+  const bool whole_hours =
+      std::ranges::all_of(clocks, [](const view::ClockSetting& clock) {
+        return clock.offset % hour == std::chrono::seconds::zero();
+      });
+  QStringList numbers = to_list(
+      clocks | std::views::transform([&](const auto& clock) {
+        const QString number =
+            clock.offset == std::chrono::seconds::zero()
+                ? QStringLiteral("+00:00")
+                : QString::fromStdString(offset_name(clock.offset))
+                      .sliced(utc.size());
+        return whole_hours ? number.first(number.indexOf(u':')) : number;
+      }));
+  numbers.removeDuplicates();
+  return utc + numbers.join(u'/');
 }
 
 [[nodiscard]] QString hours_minutes(const QLocale& locale, QTime time) {
@@ -284,12 +313,18 @@ Year year_for(core::TimeRange range, const view::ZoneOffsets& zone) {
 }
 
 QString zone_names(core::TimeRange window, const view::ZoneOffsets& zone) {
-  QStringList names{name_of(zone.clock_at(window.begin()))};
-  for (const view::Transition& change : zone.changes_inside(window)) {
-    names << name_of(change.clock);
-  }
+  QList<view::ClockSetting> clocks{zone.clock_at(window.begin())};
+  std::ranges::transform(zone.changes_inside(window),
+                         std::back_inserter(clocks), &view::Transition::clock);
+  QStringList names = to_list(clocks | std::views::transform(name_of));
   names.removeDuplicates();
-  return names.join(QLatin1Char('/'));
+  const bool offsets_alone =
+      std::ranges::all_of(clocks, [](const view::ClockSetting& clock) {
+        return name_of(clock) ==
+               QString::fromStdString(offset_name(clock.offset));
+      });
+  return names.size() > 1 and offsets_alone ? offsets_together(clocks)
+                                            : names.join(u'/');
 }
 
 QString pane_title(const ChartContent& content, const view::AxisGroup& pane) {
