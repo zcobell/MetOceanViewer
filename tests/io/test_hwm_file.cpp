@@ -8,6 +8,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -30,6 +31,7 @@ using mov::core::Location;
 using mov::core::Wet;
 using mov::io::Cancelled;
 using mov::io::FileError;
+using mov::io::format_hwm_csv;
 using mov::io::parse_hwm_csv;
 using mov::io::ParseErrc;
 using mov::io::ReadContext;
@@ -482,4 +484,58 @@ TEST_CASE("read_hwm_csv passes a ParseError through", "[io][hwm][files]") {
       mov::io::read_hwm_csv(mov::test::fixture("io/hwm/hwm_four_columns.csv"),
                             LengthUnit::meter, ReadContext{});
   CHECK(parse_error_of(read).code() == ParseErrc::wrong_field_count);
+}
+
+// ---- writing ----
+
+TEST_CASE("marks are written under a header that names the unit",
+          "[io][hwm][csv]") {
+  const auto marks = marks_of(
+      "-90.1,29.9,0.5,1,1.5\n"
+      "-90.25,29.9,-0.25,2.3,1.8\n"
+      "-90.3,30,0,1,-99999\n");
+  CHECK(format_hwm_csv(marks, LengthUnit::meter) ==
+        "longitude,latitude,ground (m),observed (m),modeled (m),"
+        "modeled - observed (m)\r\n"
+        "-90.1,29.9,0.5,1,1.5,0.5\r\n"
+        "-90.25,29.9,-0.25,2.3,1.8,-0.5\r\n"
+        "-90.3,30,0,1,-99999,\r\n");
+  CHECK(format_hwm_csv(marks, LengthUnit::foot)
+            .starts_with("longitude,latitude,ground (ft),observed (ft),"));
+}
+
+TEST_CASE("written marks have no noise of the conversion", "[io][hwm][csv]") {
+  // 0.1 ft and 2.3 ft come back from metres as 0.10000000000000002 and so on.
+  const std::string row = "-90.1,29.9,0.1,2.3,-0.3,-2.6\r\n";
+  const std::string text =
+      format_hwm_csv(marks_of(row, LengthUnit::foot), LengthUnit::foot);
+  CHECK(text.ends_with("\r\n" + row));
+  // Nothing is no "-0".
+  const std::vector<HighWaterMark> level{
+      {.location = Location::make({.lat = 0.0, .lon = 0.0}).value(),
+       .ground = m(-1e-12),
+       .observed = m(1.0),
+       .modeled = Wet{.elevation = m(1.0)}}};
+  CHECK(format_hwm_csv(level, LengthUnit::meter).ends_with("\r\n0,0,0,1,1,0\r\n"));
+}
+
+TEST_CASE("written marks read back as the marks they were", "[io][hwm][csv]") {
+  const auto read = [](std::string_view text, LengthUnit unit) {
+    auto parsed = parse(text, unit);
+    REQUIRE(parsed.has_value());
+    // The header, and nothing else.
+    REQUIRE(parsed->warnings.size() == 1);
+    CHECK(parsed->warnings.front().code == WarningCode::header_line_skipped);
+    return std::move(parsed->value);
+  };
+  for (const auto& [name, unit] :
+       {std::pair{"core/hwm/hwm_basic.csv", LengthUnit::meter},
+        std::pair{"core/hwm/hwm_ft.csv", LengthUnit::foot},
+        std::pair{"core/hwm/hwm_ties_ft.csv", LengthUnit::foot},
+        std::pair{"io/hwm/hwm_dry_marks.csv", LengthUnit::meter}}) {
+    CAPTURE(name);
+    const auto marks = parse(fixture_text(name), unit);
+    REQUIRE(marks.has_value());
+    CHECK(read(format_hwm_csv(marks->value, unit), unit) == marks->value);
+  }
 }

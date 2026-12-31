@@ -5,6 +5,8 @@
 
 #include <expected>
 #include <filesystem>
+#include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -58,5 +60,20 @@ parse_hwm_csv(std::string_view text, core::LengthUnit unit,
 [[nodiscard]] std::expected<Read<std::vector<core::HighWaterMark>>, Error>
 read_hwm_csv(const std::filesystem::path& path, core::LengthUnit unit,
              const ReadContext& ctx);
+
+/// `marks` as such a file, which parse_hwm_csv reads: v4's six columns, under
+/// a header that names `unit`, rows ended by CRLF.
+///
+///   longitude,latitude,ground (m),observed (m),modeled (m),modeled - observed (m)
+///   -90.1,29.9,0.5,1,1.5,0.5
+///   -90.3,30,0,1,-99999,
+///
+/// A mark where the model is dry has ADCIRC's -99999 and no difference. Heights
+/// have at most nine decimals, on which the classes compare them; so what a
+/// survey or a model wrote in `unit` reads back as the same marks. `unit` is
+/// that of the file they are from: in a smaller one a wet mark could fall below
+/// core::dry_threshold.
+[[nodiscard]] std::string format_hwm_csv(
+    std::span<const core::HighWaterMark> marks, core::LengthUnit unit);
 
 }  // namespace mov::io

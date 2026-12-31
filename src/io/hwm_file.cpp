@@ -9,11 +9,13 @@
 #include <cstddef>
 #include <expected>
 #include <filesystem>
+#include <format>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "mov/core/ascii.hpp"
@@ -51,6 +53,9 @@ constexpr std::size_t max_fields = 7;
 // ADCIRCModules prints the two elevations and their difference with six
 // decimals: three times half a unit of the last, and the parsing.
 constexpr double difference_rounding = 1.6e-6;
+
+// What ADCIRC writes where there is no water.
+constexpr std::string_view dry_text{"-99999"};
 
 // The text of the five columns of a row; the views are into its line.
 struct RowText {
@@ -290,6 +295,48 @@ std::expected<Read<std::vector<core::HighWaterMark>>, Error> read_hwm_csv(
   return read_text_file(path, ctx).and_then(
       [unit, &ctx](const std::string& text) {
         return parse_hwm_csv(text, unit, ctx);
+      });
+}
+
+// ---- Writing ----
+
+namespace {
+
+/// Nine decimals at most, so that 2.3 ft, which is no 2.3 once it was metres,
+/// is written as the file had it.
+std::string height(core::Length length, core::LengthUnit unit) {
+  std::string text = std::format("{:.9f}", length.as(unit));
+  text.erase(text.find_last_not_of('0') + 1);
+  if (text.ends_with('.')) {
+    text.pop_back();
+  }
+  return text == "-0" ? "0" : text;
+}
+
+std::string row_of(const Mark& mark, core::LengthUnit unit) {
+  const auto* const wet = std::get_if<core::Wet>(&mark.modeled);
+  const core::Location& at = mark.location;
+  return std::format(
+      "{},{},{},{},{},{}\r\n", at.lon(), at.lat(), height(mark.ground, unit),
+      height(mark.observed, unit),
+      wet != nullptr ? height(wet->elevation, unit) : dry_text,
+      core::modeled_error(mark)
+          .transform([unit](core::Length error) { return height(error, unit); })
+          .value_or(std::string{}));
+}
+
+}  // namespace
+
+std::string format_hwm_csv(std::span<const core::HighWaterMark> marks,
+                           core::LengthUnit unit) {
+  return std::ranges::fold_left(
+      marks,
+      std::format("longitude,latitude,ground ({0}),observed ({0}),"
+                  "modeled ({0}),modeled - observed ({0})\r\n",
+                  core::symbol(unit)),
+      [unit](std::string text, const Mark& mark) {
+        text += row_of(mark, unit);
+        return text;
       });
 }
 
