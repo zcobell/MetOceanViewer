@@ -83,9 +83,6 @@ Basic.MenuBar {
             command: bar.actions.addData
         }
         CommandItem {
-            command: bar.actions.importLegacySession
-        }
-        CommandItem {
             command: bar.actions.compareStations
         }
         CommandItem {

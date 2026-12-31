@@ -54,9 +54,10 @@ Popover {
                         required property int index
                         required property string label
                         required property string detail
+                        required property bool none
 
                         objectName: `pairGauge${index}`
-                        glyph: index === gauges.count - 1 ? Icons.close : Icons.waves
+                        glyph: none ? Icons.close : Icons.waves
                         text: label
                         caption: detail
                     }
@@ -89,9 +90,7 @@ Popover {
             Layout.fillWidth: true
             hint: qsTr("In this session")
             tolerance: popover.picker.tolerance
-            least: popover.picker.minTolerance
-            most: popover.picker.maxTolerance
-            onChosen: meters => popover.picker.tolerance = meters
+            onTyped: meters => popover.picker.typeTolerance(meters)
         }
     }
 }

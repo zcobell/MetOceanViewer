@@ -238,9 +238,7 @@ DialogFrame {
                         objectName: "pairingTolerance"
                         Layout.fillWidth: true
                         tolerance: dialog.appState.settingsPage.pairingTolerance
-                        least: dialog.appState.comparisonCard.pairs.minTolerance
-                        most: dialog.appState.comparisonCard.pairs.maxTolerance
-                        onChosen: meters => dialog.appState.settingsPage.pairingTolerance = meters
+                        onTyped: meters => dialog.appState.settingsPage.typePairingTolerance(meters)
                     }
                 }
             }

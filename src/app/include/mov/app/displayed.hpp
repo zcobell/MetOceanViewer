@@ -54,6 +54,9 @@ struct StatText {
   friend bool operator==(const StatText&, const StatText&) = default;
 };
 
+/// "Highest observed 2.31 m Sep 16, 08:30".
+[[nodiscard]] QString in_a_line(const StatText& tile);
+
 /// `tiles` of `series` as the panel shows them.
 [[nodiscard]] std::vector<StatText> stat_texts(
     std::span<const view::StatTile> tiles,

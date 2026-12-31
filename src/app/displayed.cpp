@@ -390,6 +390,12 @@ std::shared_ptr<const view::DisplayedSeries> derive_series(
       of.inputs.units));
 }
 
+QString in_a_line(const StatText& tile) {
+  QStringList parts{tile.label, tile.value, tile.when};
+  parts.removeAll(QString{});
+  return parts.join(QLatin1Char(' '));
+}
+
 std::vector<StatText> stat_texts(std::span<const view::StatTile> tiles,
                                  std::span<const view::ShownSeries> series,
                                  const QTimeZone& zone, core::Time now) {

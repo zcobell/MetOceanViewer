@@ -3,25 +3,19 @@
 
 import QtQuick
 
-// How far a gauge can be from a run's station, in whole meters. Taken with Enter
-// or as the focus leaves; what is no such number is not taken, and the field
-// has the one before again.
+// How far a gauge can be from a run's station, in whole meters. Told with Enter
+// or as the focus leaves, when the user has typed another text; what is no such
+// number changes nothing, and the field has the one before again.
 AmountField {
     id: limit
 
     required property int tolerance
-    required property int least
-    required property int most
 
-    signal chosen(int meters)
+    signal typed(string meters)
 
     function take() {
-        const typed = limit.field.text.trim();
-        const meters = Number(typed);
-        if (typed !== "" && Number.isInteger(meters) && meters >= limit.least && meters <= limit.most) {
-            if (meters !== limit.tolerance)
-                limit.chosen(meters);
-        }
+        if (limit.field.text !== limit.value)
+            limit.typed(limit.field.text);
         limit.field.text = Qt.binding(() => limit.value);
     }
 

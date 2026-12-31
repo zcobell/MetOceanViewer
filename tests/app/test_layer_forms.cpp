@@ -150,7 +150,13 @@ TEST_CASE("a raise is entered, told and applied", "[app][layer_forms]") {
     CHECK(rig.shift.laterUnit() == in_minutes);
   }
   SECTION("and removed") {
+    CHECK(rig.shift.shiftEntered());
     rig.shift.removeShift();
+    // Of the entries only.
+    CHECK_FALSE(rig.shift.shiftEntered());
+    CHECK(rig.column(level).shift.has_value());
+    CHECK(rig.shift.problem().isEmpty());
+    REQUIRE(rig.shift.apply());
     CHECK_FALSE(rig.column(level).shift.has_value());
     CHECK(rig.settings().later() == 0ms);
     CHECK_FALSE(rig.shift.shifted());

@@ -56,6 +56,41 @@ template <class Row>
   return QStringLiteral("%1: %2").arg(who, parts.join(QStringLiteral(", ")));
 }
 
+/// RunRowListModel::SummaryRole.
+[[nodiscard]] QString summary(const RunRow& row) {
+  if (row.waiting) {
+    return QStringLiteral("…");
+  }
+  return row.reason.isEmpty() ? QStringLiteral("Bias %1 · RMSE %2 · R² %3")
+                                    .arg(row.bias, row.rmse, row.r_squared)
+                              : row.reason;
+}
+
+/// RunRowListModel::PeakSummaryRole.
+[[nodiscard]] QString peak_summary(const RunRow& row) {
+  if (row.waiting or not row.reason.isEmpty()) {
+    return {};
+  }
+  return row.peak_timing.isEmpty()
+             ? QStringLiteral("Peak %1").arg(row.peak)
+             : QStringLiteral("Peak %1, %2").arg(row.peak, row.peak_timing);
+}
+
+/// `rows` in place of a model's `shown`: as many as before keep their
+/// delegates, and `changed` is called for each other one; else `reset` is, with
+/// what replaces them all.
+template <class Row>
+void show_rows(std::vector<Row>& shown, std::vector<Row> rows, auto reset,
+               auto changed) {
+  if (rows.size() != shown.size()) {
+    reset([&] { shown = std::move(rows); });
+    return;
+  }
+  const std::vector<int> places = changed_places(shown, rows);
+  shown = std::move(rows);
+  std::ranges::for_each(places, changed);
+}
+
 /// What the row has of the run's numbers.
 [[nodiscard]] QVariant number(const RunRow& row, int role) {
   switch (role) {
@@ -88,17 +123,15 @@ RunRowListModel::RunRowListModel(QObject* parent)
 RunRowListModel::~RunRowListModel() = default;
 
 void RunRowListModel::set(std::vector<RunRow> rows) {
-  if (rows.size() != rows_.size()) {
-    beginResetModel();
-    rows_ = std::move(rows);
-    endResetModel();
-    Q_EMIT countChanged();
-    return;
-  }
-  const std::vector<int> changed = changed_places(rows_, rows);
-  rows_ = std::move(rows);
-  std::ranges::for_each(
-      changed, [this](int row) { Q_EMIT dataChanged(index(row), index(row)); });
+  show_rows(
+      rows_, std::move(rows),
+      [this](const auto& replace) {
+        beginResetModel();
+        replace();
+        endResetModel();
+        Q_EMIT countChanged();
+      },
+      [this](int row) { Q_EMIT dataChanged(index(row), index(row)); });
 }
 
 int RunRowListModel::rowCount(const QModelIndex& parent) const {
@@ -131,6 +164,10 @@ QVariant RunRowListModel::data(const QModelIndex& index, int role) const {
       return row.way_out;
     case SentenceRole:
       return sentence(row);
+    case SummaryRole:
+      return summary(row);
+    case PeakSummaryRole:
+      return peak_summary(row);
     default:
       return number(row, role);
   }
@@ -153,7 +190,9 @@ QHash<int, QByteArray> RunRowListModel::roleNames() const {
           {PeakKnownRole, "peakKnown"},
           {ReasonRole, "reason"},
           {WayOutRole, "wayOut"},
-          {SentenceRole, "sentence"}};
+          {SentenceRole, "sentence"},
+          {SummaryRole, "summary"},
+          {PeakSummaryRole, "peakSummary"}};
 }
 
 // ---- MeasureListModel ----
@@ -164,17 +203,15 @@ MeasureListModel::MeasureListModel(QObject* parent)
 MeasureListModel::~MeasureListModel() = default;
 
 void MeasureListModel::set(std::vector<MeasureRow> rows) {
-  if (rows.size() != rows_.size()) {
-    beginResetModel();
-    rows_ = std::move(rows);
-    endResetModel();
-    Q_EMIT countChanged();
-    return;
-  }
-  const std::vector<int> changed = changed_places(rows_, rows);
-  rows_ = std::move(rows);
-  std::ranges::for_each(
-      changed, [this](int row) { Q_EMIT dataChanged(index(row), index(row)); });
+  show_rows(
+      rows_, std::move(rows),
+      [this](const auto& replace) {
+        beginResetModel();
+        replace();
+        endResetModel();
+        Q_EMIT countChanged();
+      },
+      [this](int row) { Q_EMIT dataChanged(index(row), index(row)); });
 }
 
 int MeasureListModel::rowCount(const QModelIndex& parent) const {

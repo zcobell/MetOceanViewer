@@ -13,6 +13,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstddef>
+#include <expected>
 #include <iterator>
 #include <optional>
 #include <ranges>
@@ -30,12 +31,15 @@
 #include "mov/core/filter_map.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/pair_moments.hpp"
+#include "mov/core/quantity.hpp"
 #include "mov/core/series_ops.hpp"
 #include "mov/core/skill.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/to_vector.hpp"
 #include "mov/core/units.hpp"
+#include "mov/fetch/thrown.hpp"
 #include "mov/view/comparison.hpp"
+#include "mov/view/series_display.hpp"
 #include "mov/view/value_axis.hpp"
 
 namespace mov::app::comparison_words {
@@ -347,18 +351,15 @@ QString distance(const QLocale& locale, core::Length length) {
 
 PeakText peak(const QLocale& locale, const view::Compared& run,
               view::LabelNotation notation) {
-  const auto without = [](const QString& why) {
-    return PeakText{.height = why, .timing = {}};
-  };
   return std::visit(
       core::Overloaded{
           [&](const core::PeakDifference& peak) {
-            return PeakText{.height = signed_quantity(locale, peak.height(),
-                                                      notation, peak.unit),
-                            .timing = timing(peak)};
+            return PeakText{{.height = signed_quantity(locale, peak.height(),
+                                                       notation, peak.unit),
+                             .timing = timing(peak)}};
           },
-          [&](const core::PeakWithheld& why) {
-            return without(std::visit(
+          [&](const core::PeakWithheld& why) -> PeakText {
+            return std::unexpected{std::visit(
                 core::Overloaded{[](const core::NotObserved&) {
                                    return QStringLiteral("not observed");
                                  },
@@ -372,9 +373,52 @@ PeakText peak(const QLocale& locale, const view::Compared& run,
                                    return QStringLiteral("no peak within %1")
                                        .arg(duration(core::peak_reach));
                                  }},
-                why));
+                why)};
           }},
       run.peak);
+}
+
+MeasureTexts measures(const QLocale& locale, const view::Compared& run,
+                      view::LabelNotation notation) {
+  constexpr int decimals = 2;
+  const core::Skill& skill = run.skill;
+  return {
+      .count =
+          locale.toString(static_cast<qlonglong>(run.matched.values().size())),
+      .bias = signed_quantity(locale, skill.bias, notation, skill.unit),
+      .rmse = chart_words::quantity(locale, skill.rmse, notation, skill.unit),
+      .r_squared = ratio(locale, skill.r_squared, decimals),
+      .peak = peak(locale, run, notation)};
+}
+
+QString no_measures(fetch::Thrown why) {
+  switch (why) {
+    case fetch::Thrown::out_of_memory:
+      return QStringLiteral("There was too little memory for the numbers.");
+    case fetch::Thrown::other:
+      return QStringLiteral(
+          "The numbers could not be worked out. That is a fault of "
+          "MetOceanViewer.");
+  }
+  std::unreachable();  // the switch is total
+}
+
+std::optional<QString> label_of_highest(view::TileKind kind,
+                                        view::SeriesRole role,
+                                        const core::QuantityId& quantity) {
+  const bool lowest = core::peak_is_lowest(quantity);
+  const bool is_highest =
+      kind == view::TileKind::peak_observed or
+      kind == (lowest ? view::TileKind::lowest : view::TileKind::highest);
+  if (kind == view::TileKind::peak_predicted or
+      (is_highest and role == view::SeriesRole::predicted)) {
+    return QStringLiteral("Predicted");
+  }
+  if (not is_highest) {
+    return std::nullopt;
+  }
+  return lowest ? QStringLiteral("Lowest observed")
+                : QStringLiteral("Highest observed");
 }
 
 QString not_compared(const view::NotCompared& why, const Who& who,
@@ -396,12 +440,13 @@ QString not_compared(const view::NotCompared& why, const Who& who,
           },
           [&who](const core::StepTooLong& gap) {
             return QStringLiteral(
-                       "%1 has no value for %2 there; an hour is the most we "
-                       "fill in.")
-                .arg(who.run, duration(gap.step));
+                       "%1 has no value for %2 there; %3 is the most we fill "
+                       "in.")
+                .arg(who.run, duration(gap.step),
+                     duration(core::told_filled_step));
           },
           [](const core::TooFewTimes&) {
-            return QStringLiteral("No common times.");
+            return QStringLiteral("Fewer than two common times.");
           },
           [](const core::NonFiniteMoments&) {
             return QStringLiteral("The values are too large to compare.");

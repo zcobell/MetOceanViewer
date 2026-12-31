@@ -197,11 +197,6 @@ QString fetching_gauge_words(const QString& gauge, const QString& provider) {
   return QStringLiteral("Fetching %1 from %2.").arg(gauge, provider);
 }
 
-QString no_gauge_near_words(core::Length tolerance) {
-  return QStringLiteral("No gauge within %1 m to compare with.")
-      .arg(QLocale{}.toString(tolerance.as(core::LengthUnit::meter), 'f', 0));
-}
-
 QString gauge_without_words(const QString& gauge) {
   return QStringLiteral("%1 has no data for the run's time.").arg(gauge);
 }
@@ -243,6 +238,28 @@ QString not_yet_verified_words() {
   return QStringLiteral(
       "NOAA publishes hourly water levels only once they are verified, some "
       "weeks later.");
+}
+
+Message unanswered_words(const Unanswered& ended, const QString& provider,
+                         view::Published published) {
+  return std::visit(
+      core::Overloaded{
+          [](const Unlisted& unlisted) {
+            return unlisted_words(unlisted.station.reason);
+          },
+          [&provider](const NotOffered& refused) {
+            return not_offered_words(refused.problem, provider);
+          },
+          [&](const Failed& failed) {
+            return failure_words(failed.failure, provider, published);
+          },
+          [&provider](const Stalled&) { return stalled_words(provider); },
+          [](const Cancelled&) {
+            return Message{.title = QStringLiteral("Download stopped."),
+                           .body = QStringLiteral("Retry to fetch the data."),
+                           .details = {}};
+          }},
+      ended);
 }
 
 Message failure_words(const fetch::Failure& failure, const QString& provider,

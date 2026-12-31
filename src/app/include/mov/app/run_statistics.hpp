@@ -31,13 +31,22 @@ struct ComparedSeries {
 /// What the statistics are of. Series are told apart by who they are, not by
 /// their values, so to compare two is cheap.
 struct StatisticsSubject {
+  /// The runs beside a gauge.
+  struct AtGauge {
+    /// Never null.
+    std::shared_ptr<const view::DisplayedSeries> gauge;
+    core::QuantityId quantity;
+    std::vector<ComparedSeries> runs;
+    friend bool operator==(const AtGauge&, const AtGauge&) = default;
+  };
+
   /// Whose tiles are asked for: the station that is shown. Never null.
   std::shared_ptr<const view::DisplayedSeries> shown;
-  /// Null without runs.
-  std::shared_ptr<const view::DisplayedSeries> gauge;
-  core::QuantityId quantity;
-  std::vector<ComparedSeries> runs;
+  /// nullopt for the tiles alone.
+  std::optional<AtGauge> compared;
   core::TimeRange within;
+  /// `within` is a part of the chart's time that the user looks at.
+  bool is_window;
   friend bool operator==(const StatisticsSubject&,
                          const StatisticsSubject&) = default;
 };

@@ -296,40 +296,6 @@ target_sources(mov_io_station_netcdf_tests PRIVATE test_writer_stop.cpp)
 # (assemble, in_system: mov/io/series_table.hpp).
 mov_add_test(mov_io_part_tests SOURCES test_part.cpp bench_part.cpp test_series_table.cpp LIBRARIES mov::io)
 
-# ---- the sessions of v4 (docs/legacy-formats.md section 10) ------------------
-#
-# v4's own two files and those of tools/make_legacy_sessions.py
-# (tests/fixtures/io/session/), and sessions written at test time
-# (support/legacy_session_fixtures.cpp).
-target_sources(mov_nc_fixtures PRIVATE support/legacy_session_fixtures.cpp)
-# It attaches an HDF5 dimension scale itself.
-if(TARGET hdf5::hdf5_hl-shared)
-    target_link_libraries(mov_nc_fixtures PRIVATE hdf5::hdf5_hl-shared)
-else()
-    target_link_libraries(mov_nc_fixtures PRIVATE hdf5::hdf5_hl-static)
-endif()
-mov_add_test(
-    mov_io_legacy_session_tests
-    SOURCES test_legacy_path.cpp test_legacy_session.cpp test_legacy_session_hostile.cpp
-    LIBRARIES mov::io mov_nc_fixtures
-)
-target_sources(mov_io_netcdf_tests PRIVATE test_legacy_session_handles.cpp)
-
-mov_add_fuzz_test(fuzz_legacy_path SOURCES fuzz_legacy_path.cpp LIBRARIES mov::io CORPUS io/legacy_path)
-# Bytes -> a session file, v4's or a damaged one -> the reader.
-mov_add_fuzz_test(
-    fuzz_legacy_session
-    SOURCES fuzz_legacy_session.cpp
-    LIBRARIES mov::io netCDF::netcdf
-    CORPUS io/legacy_session
-)
-if(TARGET fuzz_legacy_session)
-    target_compile_definitions(
-        fuzz_legacy_session
-        PRIVATE MOV_FUZZ_SCRATCH_DIR="${CMAKE_CURRENT_BINARY_DIR}/fuzz_legacy_session.scratch"
-    )
-endif()
-
 # ---- wire formats (docs/providers-design.md section 4) -----------------------
 #
 # Request targets, the body checks and the provider response parsers, against

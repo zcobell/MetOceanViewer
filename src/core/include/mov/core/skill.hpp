@@ -98,10 +98,12 @@ class ObsVsModel {
 
 /// The longest step between two values that is filled in: the model is
 /// interpolated across it, and a series without a value for longer has a gap.
-/// An hour (decision 131), and a minute for runs whose time step does not
-/// divide the hour (0.7 s gives 3,600.1 s).
+/// An hour, which is what people are told, and a minute for runs whose time
+/// step does not divide the hour (0.7 s gives 3,600.1 s).
+inline constexpr std::chrono::milliseconds told_filled_step =
+    std::chrono::hours{1};
 inline constexpr std::chrono::milliseconds longest_filled_step =
-    std::chrono::minutes{61};
+    told_filled_step + std::chrono::minutes{1};
 
 /// The part of `asked` that the run covers, from its first sample to its last
 /// (which is in the range); nullopt when the run is at another time, or

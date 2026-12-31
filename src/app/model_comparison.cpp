@@ -491,6 +491,12 @@ std::optional<std::vector<ChartSeries>> ModelComparison::lines() const {
 
 // ---- The gauge --------------------------------------------------------------
 
+bool ModelComparison::gauge_stands() const noexcept {
+  return std::holds_alternative<GaugeShown>(gauge_) or
+         std::holds_alternative<GaugeAwaited>(gauge_) or
+         std::holds_alternative<GaugeInMemory>(gauge_);
+}
+
 GaugeStatus ModelComparison::status_now() const {
   if (not pairing_) {
     return NothingToCompare{};

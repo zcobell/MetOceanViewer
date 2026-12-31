@@ -48,6 +48,7 @@
 #include "mov/view/color_scheme.hpp"
 #include "mov/view/display.hpp"
 #include "mov/view/group_states.hpp"
+#include "mov/view/pairing_tolerance.hpp"
 #include "mov/view/saved_station.hpp"
 #include "mov/view/type_states.hpp"
 
@@ -339,37 +340,6 @@ struct TileCacheSize {
   }
 };
 
-/// How far a gauge can be from a run's station that it is compared with, in
-/// whole meters: min to max.
-class PairingTolerance {
- public:
-  static constexpr std::int32_t min = 1;
-  static constexpr std::int32_t max = 10'000;
-
-  [[nodiscard]] static constexpr std::expected<PairingTolerance, ValueFault>
-  make(std::int64_t meters) noexcept {
-    if (meters < min or meters > max) {
-      return std::unexpected{ValueFault::out_of_range};
-    }
-    return PairingTolerance{static_cast<std::int32_t>(meters)};
-  }
-
-  [[nodiscard]] constexpr std::int32_t meters() const noexcept {
-    return meters_;
-  }
-  [[nodiscard]] constexpr core::Length length() const noexcept {
-    return core::Length::in(meters_, core::LengthUnit::meter);
-  }
-  friend constexpr bool operator==(PairingTolerance,
-                                   PairingTolerance) = default;
-
- private:
-  explicit constexpr PairingTolerance(std::int32_t meters) noexcept
-      : meters_{meters} {}
-
-  std::int32_t meters_;
-};
-
 /// `defaults/pairingToleranceMeters`' codec: a decimal integer that
 /// PairingTolerance::make takes.
 struct PairingToleranceSize {
@@ -378,7 +348,13 @@ struct PairingToleranceSize {
     return IntegerIn<std::int64_t>{.min = PairingTolerance::min,
                                    .max = PairingTolerance::max}
         .parse(text)
-        .and_then(PairingTolerance::make);
+        .and_then([](std::int64_t meters)
+                      -> std::expected<PairingTolerance, ValueFault> {
+          const auto tolerance = PairingTolerance::make(meters);
+          return tolerance
+                     ? std::expected<PairingTolerance, ValueFault>{*tolerance}
+                     : std::unexpected{ValueFault::out_of_range};
+        });
   }
   [[nodiscard]] static std::string format(PairingTolerance tolerance) {
     return std::to_string(tolerance.meters());
@@ -491,7 +467,7 @@ struct Preferences {
   /// `defaults/hwmBreaksMeters` and `defaults/hwmBreaksFeet`.
   HwmClassDefaults hwm_classes{};
   /// `defaults/pairingToleranceMeters`: a new session starts with it.
-  PairingTolerance pairing_tolerance = *PairingTolerance::make(100);
+  PairingTolerance pairing_tolerance = PairingTolerance::standard();
   friend bool operator==(const Preferences&, const Preferences&) = default;
 };
 

@@ -10,6 +10,9 @@
 #include <cmath>
 #include <optional>
 
+#include "mov/view/pairing_tolerance.hpp"
+#include "mov/view/settings.hpp"
+
 namespace mov::app {
 
 std::optional<double> typed_number(QString text) {
@@ -26,6 +29,12 @@ std::optional<double> typed_number(QString text) {
     }
   }
   return std::nullopt;
+}
+
+std::optional<view::PairingTolerance> typed_tolerance(const QString& text) {
+  const auto tolerance =
+      view::PairingToleranceSize::parse(text.trimmed().toStdString());
+  return tolerance ? std::optional{*tolerance} : std::nullopt;
 }
 
 }  // namespace mov::app

@@ -49,13 +49,6 @@ class Cdf {
     return std::string{name};
   }
 
-  /// Gives a chunked variable a checksum per chunk.
-  void fletcher32(std::string_view name) {
-    redef();
-    check(nc_def_var_fletcher32(ncid(), varid(name), NC_FLETCHER32),
-          "checksum");
-  }
-
   /// A chunked variable (so a huge dimension costs nothing until written).
   std::string chunked(std::string_view name, nc_type type,
                       std::initializer_list<int> dims,

@@ -229,6 +229,8 @@ class ModelComparison : public QObject {
     return pairing_;
   }
   [[nodiscard]] const GaugeStatus& gauge() const noexcept { return gauge_; }
+  /// Whether the gauge of the run that is shown is there, or on its way.
+  [[nodiscard]] bool gauge_stands() const noexcept;
   /// What the gauge's network was asked for and has answered. A gauge of the
   /// user's own file is never asked: NotAsked.
   [[nodiscard]] const PairState& gauge_data() const noexcept {

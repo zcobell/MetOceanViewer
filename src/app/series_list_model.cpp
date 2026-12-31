@@ -142,6 +142,8 @@ QVariant StatListModel::data(const QModelIndex& index, int role) const {
       return QVariant::fromValue(
           recolored_ and recolored_->series == tile.series ? recolored_->to
                                                            : tile.color);
+    case LineRole:
+      return in_a_line(tile);
     default:
       return {};
   }
@@ -151,7 +153,8 @@ QHash<int, QByteArray> StatListModel::roleNames() const {
   return {{LabelRole, "label"},
           {ValueRole, "value"},
           {WhenRole, "when"},
-          {ColorRole, "seriesColor"}};
+          {ColorRole, "seriesColor"},
+          {LineRole, "line"}};
 }
 
 }  // namespace mov::app

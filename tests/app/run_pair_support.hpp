@@ -105,8 +105,9 @@ inline void without_other_networks(mov::app::StationLayers& layers) {
 /// Details with one run at Pensacola's gauge, "Fine mesh", and no gauge of
 /// another network to come.
 struct RunRig : DetailsRig {
-  explicit RunRig(mov::test::providers::FakeTransport::Script script = answer)
-      : DetailsRig{std::move(script)} {
+  explicit RunRig(mov::test::providers::FakeTransport::Script script = answer,
+                  bool coops_catalog = true)
+      : DetailsRig{std::move(script), coops_catalog} {
     without_other_networks(layers);
   }
 
@@ -134,7 +135,7 @@ struct RunRig : DetailsRig {
     return mov::test::drive_until(
         [this, &note] {
           time.advance(0ms);
-          return details.comparisonNote() == note;
+          return this->note() == note;
         },
         30s);
   }

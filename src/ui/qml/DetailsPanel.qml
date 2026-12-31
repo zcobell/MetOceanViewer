@@ -95,11 +95,6 @@ ColumnLayout {
     // "All measures" is wanted.
     signal measuresRequested
 
-    // Opens the list of gauges to compare with.
-    function openPairs() {
-        own.block?.openPairs();
-    }
-
     spacing: own.low ? Tokens.space3 : Tokens.space4
 
     component SeriesChip: Chip {
@@ -304,7 +299,19 @@ ColumnLayout {
         }
     }
 
+    // The comparison's table says it itself.
+    TextLabel {
+        objectName: "detailsStatsTime"
+        visible: stats.visible && text !== ""
+        Layout.fillWidth: true
+        text: panel.comparison?.timeText ?? ""
+        color: Tokens.textSecondary
+        font.pixelSize: Tokens.captionSize
+    }
+
     RowLayout {
+        id: stats
+
         objectName: "detailsStats"
         // A row that empties keeps its height. The comparison's table has the
         // gauge's highest values itself.
@@ -315,7 +322,7 @@ ColumnLayout {
         Repeater {
             id: tiles
 
-            model: (panel.comparison?.windowText ?? "") !== "" ? panel.comparison.windowTiles : panel.details.stats
+            model: panel.comparison?.tiles ?? panel.details.stats
 
             delegate: StatTile {
                 id: tile

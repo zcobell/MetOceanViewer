@@ -356,31 +356,6 @@ TEST_CASE("what was answered for a run is shared, and then proposed",
   CHECK(proposed.start == mov::view::first_answers().start);
 }
 
-TEST_CASE("a file that came with its answers has them for its own",
-          "[view][run_form]") {
-  const mov::view::RunSeed seed{
-      .answers = {.crs = {.value = "26916"},
-                  .datum = Answer{.value = DatumAnswer{}},
-                  .units = Answer{.value = AdcircUnits::english}},
-      .station_file = "stations.txt"};
-  const RunForm form = seeded(form_of(ascii()), seed);
-  CHECK(form.run.crs ==
-        Answer{.value = std::string{"26916"}, .by = AnsweredBy::file});
-  CHECK(must(form.run.datum).by == AnsweredBy::file);
-  CHECK(units_of(form) ==
-        Answer{.value = AdcircUnits::english, .by = AnsweredBy::file});
-  CHECK(std::get<AsciiRun>(form.file).station_file == "stations.txt");
-  // What it did not say is asked, and what it said is not overwritten.
-  CHECK(state_of(form, RunQuestion::cold_start) == missing);
-  CHECK(with_answers_of(form, given_in(answered_ascii())).run.crs ==
-        form.run.crs);
-  // One that came with all of them asks nothing.
-  mov::view::RunSeed whole = seed;
-  whole.answers.start.value = {.date = "Sep 5, 2004", .time = "00:00"};
-  CHECK_FALSE(mov::view::asks(looked_at(seeded(form_of(ascii()), whole))));
-  CHECK(mov::view::asks(looked_at(form)));
-}
-
 TEST_CASE("a file looked into again keeps its answers", "[view][run_form]") {
   const RunForm before = answered_ascii();
   RunForm found = form_of(ascii(AdcircKind::pressure));

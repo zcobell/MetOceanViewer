@@ -125,6 +125,38 @@ TEST_CASE("In a right-to-left layout, Left moves down a ChoiceList",
                                  Qt::Key_Right);
 }
 
+TEST_CASE("A ChoiceList with nothing chosen is reached and chosen by keys",
+          "[ui][controls]") {
+  QuickHarness harness;
+  static_cast<void>(load_controls(harness, formats_then_button));
+  QQuickItem& list = *formats(harness);
+  REQUIRE(list.setProperty("currentIndex", -1));
+  const QList<QQuickItem*> all = rows(harness);
+  const auto current = [&list] {
+    return list.property("currentIndex").toInt();
+  };
+  // One stop, the first row that can be chosen; to be there chooses nothing.
+  all[0]->setEnabled(false);
+  tab(harness);
+  CHECK(all[1]->hasActiveFocus());
+  CHECK(focus_ring_shown(*all[1]));
+  CHECK(current() == -1);
+  tab(harness);
+  CHECK(item_named(harness, "after")->hasActiveFocus());
+  backtab(harness);
+  CHECK(all[1]->hasActiveFocus());
+
+  SECTION("Space chooses the row") {
+    harness.press_key(Qt::Key_Space);
+    CHECK(current() == 1);
+  }
+  SECTION("an arrow goes on from the row") {
+    harness.press_key(Qt::Key_Down);
+    CHECK(current() == 2);
+    CHECK(all[2]->hasActiveFocus());
+  }
+}
+
 TEST_CASE("Space, Enter and a click choose a ChoiceRow", "[ui][controls]") {
   QuickHarness harness;
   const QObject* const root = load_controls(harness, formats_then_button);

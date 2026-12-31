@@ -21,8 +21,9 @@ Type: filesandordirs; Name: "{app}\share"; Check: ReplacesOurInstall
 ; Explorer pick it up. The keys are repeated in packaging/smoke-test.sh,
 ; which checks them.
 ;
-; The last entry only deletes: test builds of v5 before Phase 6 offered the
-; same ProgID for MetOceanViewer 4's .mvs, which v5 does not register.
+; The last entries only delete: test builds of v5 offered it for MetOceanViewer
+; 4's .mvs, which it does not open, first with the ProgID of .movs, then with
+; one of its own.
 [Registry]
 Root: HKCU; Subkey: "Software\Classes\.movs"; ValueType: string; ValueName: ""; ValueData: "MetOceanViewer.Session"; Flags: uninsdeletevalue uninsdeletekeyifempty
 Root: HKCU; Subkey: "Software\Classes\.movs\OpenWithProgids"; ValueType: string; ValueName: "MetOceanViewer.Session"; ValueData: ""; Flags: uninsdeletevalue uninsdeletekeyifempty
@@ -30,6 +31,8 @@ Root: HKCU; Subkey: "Software\Classes\MetOceanViewer.Session"; ValueType: string
 Root: HKCU; Subkey: "Software\Classes\MetOceanViewer.Session\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\bin\metoceanviewer.exe,0"
 Root: HKCU; Subkey: "Software\Classes\MetOceanViewer.Session\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\bin\metoceanviewer.exe"" ""%1"""
 Root: HKCU; Subkey: "Software\Classes\.mvs\OpenWithProgids"; ValueType: none; ValueName: "MetOceanViewer.Session"; Flags: deletevalue dontcreatekey uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.mvs\OpenWithProgids"; ValueType: none; ValueName: "MetOceanViewer.LegacySession"; Flags: deletevalue dontcreatekey uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\MetOceanViewer.LegacySession"; ValueType: none; Flags: deletekey dontcreatekey
 
 ; Last: up to the next section everything is Pascal, a line like this one too.
 [Code]

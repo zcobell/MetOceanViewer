@@ -283,10 +283,6 @@ class Details : public QObject {
   [[nodiscard]] QString unitLine() const;
   [[nodiscard]] QString summary() const;
   [[nodiscard]] QString observedNote() const;
-  /// Of a run's station, why no gauge's line is beside it, or not yet
-  /// (ModelComparison::gauge): "Fetching Pensacola from NOAA CO-OPS.". Empty
-  /// once the line is there, and for any other station. ComparisonCard says it.
-  [[nodiscard]] QString comparisonNote() const;
   [[nodiscard]] QString fetchAge() const;
   /// How many displays derived their series rather than share them: for
   /// tests.
@@ -298,7 +294,14 @@ class Details : public QObject {
   /// the station's own alone.
   [[nodiscard]] Chart* chart() noexcept { return &chart_; }
   [[nodiscard]] SeriesListModel* series() noexcept { return &series_; }
+  /// Of the chart's whole time; ComparisonCard::tiles are those to show.
   [[nodiscard]] StatListModel* stats() noexcept { return &stats_; }
+  /// Which of the shown station's tiles, of any time, are drawn in the color of
+  /// its layer; nullopt for none.
+  [[nodiscard]] std::optional<Recolored> stats_recolored() const {
+    const Ready* const shown = ready();
+    return shown != nullptr ? recolored(*shown) : std::nullopt;
+  }
 
  Q_SIGNALS:
   /// state() changed, and with it the models and the chart, which have

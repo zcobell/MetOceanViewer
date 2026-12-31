@@ -213,7 +213,8 @@ TEST_CASE("Settings' units and zone apply at once", "[ui][settings]") {
   }
   SECTION("how far a run's gauge can be") {
     QObject* const field = item_named(rig.harness, "pairingTolerance");
-    REQUIRE(QMetaObject::invokeMethod(field, "chosen", Q_ARG(int, 250)));
+    REQUIRE(QMetaObject::invokeMethod(field, "typed",
+                                      Q_ARG(QString, QStringLiteral("250"))));
     CHECK(rig.state().settingsPage()->pairingTolerance() == 250);
     // The open session goes with it.
     CHECK(rig.state().comparisonCard()->pairs()->tolerance() == 250);

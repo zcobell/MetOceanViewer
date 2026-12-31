@@ -79,6 +79,7 @@
 #include "mov/view/layer_id.hpp"
 #include "mov/view/line_style.hpp"
 #include "mov/view/palette.hpp"
+#include "mov/view/run_answers.hpp"
 #include "mov/view/run_form.hpp"
 #include "mov/view/station_settings.hpp"
 
@@ -292,7 +293,7 @@ static_assert(std::ranges::all_of(view::file_kind_table,
       .arg(names.size() - shown);
 }
 
-/// The success toast of a batch that added the files `added` (D55).
+/// The success toast of a batch that added the files `added`.
 [[nodiscard]] Toast added_toast(const QStringList& added) {
   return Toast{
       .kind = Toast::Kind::success,
@@ -506,22 +507,18 @@ QStringList AddData::nameFilters() {
 }
 
 void AddData::addFiles(const QList<QUrl>& urls) {
-  add_files(core::to_vector(urls | std::views::filter(&QUrl::isLocalFile) |
-                            std::views::transform([](const QUrl& url) {
-                              return NewFile{.path = url.toLocalFile()};
-                            })));
-}
-
-void AddData::add_files(const std::vector<NewFile>& files) {
+  const auto paths =
+      core::to_vector(urls | std::views::filter(&QUrl::isLocalFile) |
+                      std::views::transform(&QUrl::toLocalFile));
   std::vector<std::uint64_t> to_detect;
-  for (const NewFile& file : files) {
-    const QFileInfo info{file.path};
+  for (const QString& path : paths) {
+    const QFileInfo info{path};
     const std::uint64_t key = next_key_++;
     const bool folder = info.isDir();
     files_.append(AddFile{
         .key = key,
-        .name = info.fileName().isEmpty() ? file.path : info.fileName(),
-        .path = file.path,
+        .name = info.fileName().isEmpty() ? path : info.fileName(),
+        .path = path,
         .status = folder ? AddStatus::folder : AddStatus::queued,
         .kind = std::nullopt,
         .message = folder ? QStringLiteral("Add the files inside it instead.")
@@ -531,13 +528,12 @@ void AddData::add_files(const std::vector<NewFile>& files) {
         .stage = 0,
         // Reserved now: the layers join in the order the files came.
         .layer = projects_.reserve_id(),
-        .seed = file.seed,
     });
     if (not folder) {
       to_detect.push_back(key);
     }
   }
-  if (files.empty()) {
+  if (paths.empty()) {
     return;
   }
   for (const std::uint64_t key : to_detect) {
@@ -847,22 +843,21 @@ void AddData::inspect(std::uint64_t key, view::AddRoute route) {
   const auto found = [this, key](QueuedRead<view::RunForm> form) {
     on_inspected(key, std::move(form));
   };
-  const AddFile& file = *files_.find(key);
-  const KnownOfRun known{.proposed = run_.proposed(), .seed = file.seed};
-  std::filesystem::path path = path_of(file);
+  const view::RunAnswers proposed = run_.proposed();
+  std::filesystem::path path = path_of(*files_.find(key));
   if (route == view::AddRoute::inspect_netcdf) {
     follow_on_queue(key,
                     queue_.look([path = std::move(path),
-                                 known](const io::ReadContext& ctx) {
-                      return inspect_netcdf_run(path, known, ctx);
+                                 proposed](const io::ReadContext& ctx) {
+                      return inspect_netcdf_run(path, proposed, ctx);
                     }),
                     AddStatus::detecting, found);
     return;
   }
   run_on_pool(
       key,
-      [path = std::move(path), known](const io::ReadContext& ctx) {
-        return inspect_ascii_run(path, known, ctx);
+      [path = std::move(path), proposed](const io::ReadContext& ctx) {
+        return inspect_ascii_run(path, proposed, ctx);
       },
       [this, key](std::uint64_t stage) {
         on_running(key, stage, AddStatus::detecting);
@@ -885,7 +880,7 @@ void AddData::on_inspected(std::uint64_t key, QueuedRead<view::RunForm> found) {
   }
   const auto plan = view::plan_of(view::AddForm{*found});
   if (not plan or view::asks(*found)) {
-    ask(key, file.seed ? *std::move(found) : run_.shared_with(*found));
+    ask(key, run_.shared_with(*found));
     return;
   }
   files_.find(key)->form = *std::move(found);

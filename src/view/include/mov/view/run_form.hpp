@@ -216,17 +216,6 @@ struct Cover {
 [[nodiscard]] RunForm with_answers_of(const RunForm& form,
                                       const RunAnswers& given);
 
-/// What is known of a file before it is looked into, from where it was listed:
-/// a session of MetOceanViewer 4, for one.
-struct RunSeed {
-  /// Blank where nothing is known.
-  RunAnswers answers{};
-  std::optional<std::filesystem::path> station_file{};
-  friend bool operator==(const RunSeed&, const RunSeed&) = default;
-};
-/// `form` with the answers of `seed`, which are then the file's own.
-[[nodiscard]] RunForm seeded(RunForm form, const RunSeed& seed);
-
 /// The form `found` of a file that was looked into again, with what was
 /// answered `before`.
 [[nodiscard]] RunForm answered_before(RunForm found, const RunForm& before);
