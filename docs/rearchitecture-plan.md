@@ -1321,6 +1321,12 @@ style A). The mockups are not in the repository.
      storms. The start time has no clock, and From and To in the Range popover no calendar, because
      nothing opened there. The Range button of a file's station stays disabled and reads the time
      that its data span.
+174. **R² of a line through zero is called "R², about zero" (decided 2026-12-31, owner),** in the
+     application and on the command line, because it is high for a poor model too. The number stays
+     (decision 25). With an intercept the label is as before; the regression through zero can be
+     switched off ("Regression through zero", `--with-intercept`).
+175. **v5 does not open v4 sessions (decided 2026-12-31, owner).** The import of `.mvs` files (P6,
+     P16; `docs/phase6-design.md` §7) is taken out again. Add data recognizes such a file and says so.
 
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 

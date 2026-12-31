@@ -81,6 +81,10 @@ struct Rig : PointerRig {
     REQUIRE(found != rows.end());
     return found->value;
   }
+  [[nodiscard]] bool has_statistic(const QString& label) const {
+    return std::ranges::contains(plot.statistics(), label,
+                                 &HwmStatistic::label);
+  }
   /// Shows the plot 100 pixels wide: a pixel is a hundredth of its side.
   mov::app::HwmPlotSurface& open() {
     plot.open(id);
@@ -230,8 +234,8 @@ TEST_CASE("the plot and the command line give equal numbers",
   CHECK(rig.statistic("Slope") ==
         rounded(number_after("Regression Line Slope:")));
   CHECK(rig.statistic("Intercept") == "0");
-  CHECK(rig.statistic(QStringLiteral("R²")) ==
-        rounded(number_after("Correlation (R2):")));
+  CHECK(rig.statistic(QStringLiteral("R², about zero")) ==
+        rounded(number_after("R2, about zero:")));
   CHECK(rig.statistic("Average error") ==
         QStringLiteral("+%1 m").arg(rounded(number_after("Mean Error:"))));
   CHECK(rig.statistic(QStringLiteral("Std. deviation, σ")) ==
@@ -268,7 +272,7 @@ TEST_CASE("one wet mark has a slope through zero and no R²",
   Rig rig{{observed_mark(2.0, 2.5)}};
   rig.plot.open(rig.id);
   CHECK(rig.statistic("Slope") == "1.25");
-  CHECK(rig.statistic(QStringLiteral("R²")) == "Not defined");
+  CHECK(rig.statistic(QStringLiteral("R², about zero")) == "Not defined");
   CHECK(rig.statistic(QStringLiteral("Std. deviation, σ")) == "Not defined");
   CHECK(rig.plot.lines().band.isEmpty());
 }
@@ -296,9 +300,14 @@ TEST_CASE("the layer keeps how it is plotted", "[app][hwm_plot]") {
   CHECK(rig.plot.lines().band_upper.size() == 2);
   CHECK(rig.plot.lines().band_lower.size() == 2);
 
+  CHECK(rig.has_statistic(QStringLiteral("R², about zero")));
+  CHECK_FALSE(rig.has_statistic(QStringLiteral("R²")));
+
   rig.plot.setThroughZero(false);
   CHECK(rig.plot.equation() == QStringLiteral("y = 0.90 x + 0.38"));
   CHECK(rig.statistic("Intercept") == "0.38 m");
+  CHECK_FALSE(rig.has_statistic(QStringLiteral("R², about zero")));
+  CHECK(rig.has_statistic(QStringLiteral("R²")));
   rig.plot.setBand(3);
   CHECK(rig.plot.band() == 3);
   CHECK(rig.settings_of_layer() ==

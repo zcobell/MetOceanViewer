@@ -779,8 +779,8 @@ with the classes and their counts:
   with 2 (D138);
 - discs in their class color;
 - hover or arrow keys walk the marks; the mark is ringed on the map as well, and Enter selects it;
-- statistics: marks, wet, dry, slope, intercept, R², mean error, standard deviation. Dry marks are
-  counted and never enter a sum (D16).
+- statistics: marks, wet, dry, slope, intercept, R², mean error, standard deviation. Through zero,
+  R² is labeled "R², about zero" (D174). Dry marks are counted and never enter a sum (D16).
 
 **Classes.** "Classes…" edits the seven breaks, in the unit of the layer's file. A list that does
 not rise is refused at the field that breaks it. "Use for new layers" writes the user's default, one
