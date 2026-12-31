@@ -16,7 +16,7 @@
 namespace mov::providers {
 
 UpdateOutcome classify_update(const Result<fetch::github::Release>& result,
-                              core::VersionNumber current) {
+                              const core::RunningVersion& running) {
   if (not result) {
     constexpr int not_modified = 304;
     const auto* http = std::get_if<fetch::HttpError>(&result.error().error);
@@ -26,7 +26,7 @@ UpdateOutcome classify_update(const Result<fetch::github::Release>& result,
     return CheckSkipped{.why = result.error()};
   }
   const auto& release = result->value;
-  if (release.info.version.is_update_for(current)) {
+  if (release.info.version.is_update_for(running)) {
     return UpdateAvailable{.release = release.info, .etag = release.etag};
   }
   return NoNewerRelease{.etag = release.etag};

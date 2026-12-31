@@ -38,6 +38,7 @@
 #include "mov/app/details.hpp"
 #include "mov/app/display_setting.hpp"
 #include "mov/app/displayed.hpp"
+#include "mov/app/model_comparison.hpp"
 #include "mov/app/project_layer.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/query.hpp"
@@ -69,6 +70,7 @@
 #include "mov/view/plot_series.hpp"
 #include "mov/view/query_state.hpp"
 #include "mov/view/series_display.hpp"
+#include "mov/view/series_origin.hpp"
 #include "mov/view/settings.hpp"
 #include "mov/view/station_ref.hpp"
 #include "project_layer_fixtures.hpp"
@@ -886,44 +888,70 @@ TEST_CASE("a refresh in vain keeps the data and says why",
   CHECK(rig.details.notRefreshed().isEmpty());
 }
 
-TEST_CASE("Cancel ends a refresh whose data wait for their display",
-          "[app][details][refresh][saved_answers]") {
+namespace {
+
+/// A rig, and a second Details whose display of the data that come next waits
+/// for the pool's one thread from `hold = true` until pool.release(). The
+/// thread is taken in a slot that hears of the outcome before `details` does,
+/// and not sooner: the fetch needs the pool as well.
+struct HeldDisplay {
+  explicit HeldDisplay(mov::test::providers::FakeTransport::Script script)
+      : rig{std::move(script)} {}
+
+  [[nodiscard]] bool settle() {
+    return rig.settle() and
+           mov::test::drive_until(
+               [this] {
+                 return details.kind() != Details::Kind::Loading and
+                        not details.refreshing();
+               },
+               30s);
+  }
+
   GlobalPool pool{1};
-  Rig rig{answer};
-  // Told of an outcome before `details` is, whose display so finds the pool's
-  // one thread taken.
+  Rig rig;
   bool hold = false;
-  const QObject context;
-  QObject::connect(&rig.fetch, &mov::app::SelectionFetch::outcome, &context,
-                   [&] {
-                     if (std::exchange(hold, false)) {
-                       pool.hold(1);
-                     }
-                   });
+  QObject context;
+  QMetaObject::Connection first = QObject::connect(
+      &rig.fetch, &mov::app::SelectionFetch::outcome, &context, [this] {
+        if (std::exchange(hold, false)) {
+          pool.hold(1);
+        }
+      });
+  mov::app::ModelComparison comparison{{.pairs = rig.pairs,
+                                        .layers = rig.projects,
+                                        .query = rig.query,
+                                        .saved = rig.saved},
+                                       rig.providers.refs(),
+                                       rig.time,
+                                       rig.time};
   Details details{
-      {.selection = rig.selection, .query = rig.query, .display = rig.display},
+      {.selection = rig.selection,
+       .query = rig.query,
+       .display = rig.display,
+       .comparison = comparison},
       rig.fetch,
       {.catalogs = rig.layers, .projects = rig.projects, .answers = &rig.saved},
       rig.time,
       rig.time,
       rig.time};
-  const auto settle = [&] {
-    return rig.settle() and
-           mov::test::drive_until(
-               [&] {
-                 return details.kind() != Details::Kind::Loading and
-                        not details.refreshing();
-               },
-               30s);
-  };
+};
+
+}  // namespace
+
+TEST_CASE("Cancel ends a refresh whose data wait for their display",
+          "[app][details][refresh][saved_answers]") {
+  HeldDisplay held{answer};
+  Rig& rig = held.rig;
+  Details& details = held.details;
   rig.select(pensacola());
-  REQUIRE(settle());
+  REQUIRE(held.settle());
   const bool saved = GENERATE(false, true);
   CAPTURE(saved);
   if (saved) {
     rig.saved.replace({mov::test::app::kept_by(rig)});
     rig.time.advance(0ms);
-    REQUIRE(settle());
+    REQUIRE(held.settle());
   }
   const auto fetched = [&details] {
     return std::get<FetchedArrival>(std::get<Ready>(details.state()).arrival)
@@ -932,16 +960,17 @@ TEST_CASE("Cancel ends a refresh whose data wait for their display",
   const core::Time came = fetched();
 
   rig.time.advance(1h);
-  hold = true;
+  held.hold = true;
   details.refresh();
-  REQUIRE(mov::test::drive_until([&] { return pool.holding() == 1; }, 30s));
+  REQUIRE(
+      mov::test::drive_until([&] { return held.pool.holding() == 1; }, 30s));
   REQUIRE(not rig.fetch.loading());
   CHECK(details.refreshing());
   details.cancel();
   CHECK_FALSE(details.refreshing());
   CHECK(details.notRefreshed().isEmpty());
   CHECK(details.refreshNote().isEmpty());
-  pool.release();
+  held.pool.release();
   // The display of the newer ones is made before this one, and not shown.
   rig.display.chooseUnits(1);
   REQUIRE(mov::test::drive_until(
@@ -951,10 +980,30 @@ TEST_CASE("Cancel ends a refresh whose data wait for their display",
 
   // But they came: no saved answer follows them.
   rig.select(buoy());
-  REQUIRE(settle());
+  REQUIRE(held.settle());
   rig.select(pensacola());
-  REQUIRE(settle());
+  REQUIRE(held.settle());
   CHECK(fetched() == rig.time.now());
+}
+
+TEST_CASE("Cancel after the newer data are shown changes nothing",
+          "[app][details][refresh]") {
+  Rig rig{answer};
+  rig.select(pensacola());
+  REQUIRE(rig.settle());
+  rig.time.advance(1h);
+  rig.details.refresh();
+  REQUIRE(rig.settle());
+  const auto shown = std::get<Ready>(rig.details.state()).shown;
+  int told = 0;
+  QObject::connect(&rig.details, &Details::stateChanged, [&] { ++told; });
+  rig.details.cancel();
+  rig.time.advance(0ms);
+  CHECK(told == 0);
+  REQUIRE(rig.details.kind() == Details::Kind::Ready);
+  CHECK(std::get<Ready>(rig.details.state()).shown == shown);
+  CHECK(rig.details.fetchAge() == "Updated just now");
+  CHECK(rig.details.notRefreshed().isEmpty());
 }
 
 TEST_CASE("a refresh ends when another question can't be asked",
@@ -998,26 +1047,39 @@ TEST_CASE("a refresh ends when another question can't be asked",
 TEST_CASE("units changed during a refresh are of both displays",
           "[app][details][refresh]") {
   bool hang = false;
-  Rig rig{[&hang](const HttpRequest& r) {
+  HeldDisplay held{[&hang](const HttpRequest& r) {
     return hang ? FakeResponse{.when = Hang{}} : answer(r);
   }};
+  Rig& rig = held.rig;
+  Details& details = held.details;
   rig.select(pensacola());
-  REQUIRE(rig.settle());
+  REQUIRE(held.settle());
   hang = true;
-  rig.details.refresh();
+  details.refresh();
   rig.display.chooseUnits(1);
-  const auto unit = [&rig] { return rig.series_role(0, Role::UnitRole); };
+  const auto unit = [&details] {
+    const mov::app::SeriesListModel& series = *details.series();
+    return series.data(series.index(0), Role::UnitRole).toString();
+  };
   REQUIRE(mov::test::drive_until([&] { return unit() == "ft"; }, 10s));
-  CHECK(rig.details.refreshing());
+  CHECK(details.refreshing());
   // And once more while the newer ones are displayed.
-  QObject::connect(&rig.fetch, &mov::app::SelectionFetch::outcome,
-                   [&] { rig.display.chooseUnits(0); });
+  held.hold = true;
+  bool changed = false;
+  QObject::connect(&rig.fetch, &mov::app::SelectionFetch::outcome, &details,
+                   [&] {
+                     CHECK(details.refreshing());
+                     rig.display.chooseUnits(0);
+                     changed = true;
+                     held.pool.release();
+                   });
   REQUIRE(mov::test::drive_until(
       [&] {
         std::ignore = rig.fake.transport->complete_all(answer);
-        return not rig.details.refreshing();
+        return not details.refreshing();
       },
       30s));
+  CHECK(changed);
   CHECK(unit() == "m");
 }
 
@@ -1170,7 +1232,7 @@ TEST_CASE("a project station's data, from its layer in memory",
   CHECK(rig.details.fetchAge() == QStringLiteral("From gauges.imeds"));
   CHECK(rig.details.series()->rowCount({}) == 1);
   CHECK(rig.details.seriesTitle().toStdString() ==
-        "Values");  // IMEDS names no quantity
+        "Water level");  // the file's first two lines say it
 
   // The layer is removed: the selection lets go, the header follows.
   int headers = 0;
@@ -1200,7 +1262,7 @@ TEST_CASE("a project station's display is each column of its table",
        .now = test_now()});
   REQUIRE(shown.series().series.size() == 1);
   CHECK(shown.text().title.toStdString() ==
-        "Values");  // IMEDS names no quantity
+        "Water level");  // the file's first two lines say it
   CHECK_FALSE(shown.text().summary.isEmpty());
   CHECK_FALSE(shown.text().tiles.empty());
 }
@@ -1215,7 +1277,7 @@ TEST_CASE("a project station's display has the speed and direction of its wind",
       {.source = mov::test::app::series_as_read(*built, 0),
        .inputs = {.units = mov::core::UnitSystem::metric,
                   .column = std::nullopt}});
-  // After the file's own, so that these keep their places.
+  // The speed first, the file's own components last.
   REQUIRE(shown->series.size() == 4);
   const auto is = [&shown](std::size_t i, mov::core::Quantity q,
                            view::SeriesOrigin origin) {
@@ -1224,17 +1286,49 @@ TEST_CASE("a project station's display has the speed and direction of its wind",
            series.origin() == origin;
   };
   using enum mov::core::Quantity;
-  using enum view::SeriesOrigin;
-  CHECK(is(0, wind_u, given));
-  CHECK(is(1, wind_v, given));
-  CHECK(is(2, wind_speed, components));
-  CHECK(is(3, wind_direction, components));
-  CHECK(shown->series[2].plot().values()[0] == 5.0);
+  constexpr mov::core::ColumnIndex u{0};
+  constexpr mov::core::ColumnIndex v{1};
+  CHECK(is(0, wind_speed, view::FromComponents{{u, v}}));
+  CHECK(is(1, wind_direction, view::FromComponents{{u, v}}));
+  CHECK(is(2, wind_u, view::FromColumn{u}));
+  CHECK(is(3, wind_v, view::FromColumn{v}));
+  CHECK(shown->series[0].plot().values()[0] == 5.0);
   // From the north-west: 270 + atan(4 / 3), which is 53.13 degrees.
-  CHECK(std::abs(shown->series[3].plot().values()[0] - 323.1301023541560) <
+  CHECK(std::abs(shown->series[1].plot().values()[0] - 323.1301023541560) <
         1e-9);
   // The layer holds what its file does.
   CHECK((*built)->table->schema().size() == 2);
+}
+
+TEST_CASE("a run's wind is told by its speed", "[app][details]") {
+  mov::test::app::DetailsRig rig{mov::test::providers::hang};
+  const view::LayerId run = mov::test::app::add_table(
+      rig.projects, mov::test::app::wind_table(), QStringLiteral("fort.72"));
+  rig.select(view::ProjectStationRef{.layer = run, .station = 0});
+  REQUIRE(rig.settle());
+  mov::app::Chart& chart = *rig.details.chart();
+
+  CHECK(rig.details.seriesTitle() == QStringLiteral("Wind speed"));
+  const QString five = QStringLiteral("5 m/s");
+  CHECK(rig.stat_values() == QStringList{five, five, five});
+  CHECK(chart.visibility() == std::vector{true, true, false, false});
+  const QString said = chart.description();
+  INFO(said.toStdString());
+  CHECK(said.contains(QStringLiteral("Wind speed")));
+  CHECK(
+      said.contains(QStringLiteral("Hidden: Eastward wind, Northward wind.")));
+
+  // The user's choice holds in other units.
+  chart.setVisible(2, true);
+  chart.setVisible(0, false);
+  rig.settings.update([](view::UserSettings& s) {
+    s.preferences.display.units = mov::core::UnitSystem::english;
+  });
+  rig.time.advance(0ms);
+  REQUIRE(mov::test::drive_until(
+      [&rig, &five] { return rig.stat_values().front() != five; }, 30s));
+  CHECK(chart.visibility() == std::vector{false, true, true, false});
+  CHECK(rig.sent() == 0);
 }
 
 TEST_CASE("a computed speed takes the stated unit and the time, and no shift",
@@ -1248,9 +1342,11 @@ TEST_CASE("a computed speed takes the stated unit and the time, and no shift",
   const auto series_of = [&](core::SeriesSettings settings) {
     return mov::app::derive_series(
                {.source =
-                    mov::app::ProjectSeries{.layer = *built,
-                                            .station = 0,
-                                            .settings = std::move(settings)},
+                    mov::app::ProjectSeries{
+                        .layer = *built,
+                        .station = 0,
+                        .settings = std::move(settings),
+                        .role = mov::view::LayerRole::observations},
                 .inputs = {.units = mov::core::UnitSystem::metric,
                            .column = std::nullopt}})
         ->series;
@@ -1271,13 +1367,13 @@ TEST_CASE("a computed speed takes the stated unit and the time, and no shift",
           .value());
   REQUIRE(series.size() == 4);
   // The component is moved, in knots on a metric display.
-  CHECK_THAT(series[0].plot().values()[0],
+  CHECK_THAT(series[2].plot().values()[0],
              Catch::Matchers::WithinRel(13.0 * 1852.0 / 3600.0));
   // 5 knots, of the file's own components.
-  CHECK_THAT(series[2].plot().values()[0],
+  CHECK_THAT(series[0].plot().values()[0],
              Catch::Matchers::WithinRel(5.0 * 1852.0 / 3600.0));
-  CHECK(series[2].note() == view::SeriesNote{.moved = "1 h later"});
-  CHECK(series[2].series().times()[0] ==
+  CHECK(series[0].note() == view::SeriesNote{.moved = "1 h later"});
+  CHECK(series[0].series().times()[0] ==
         (*built)->table->times(mov::core::StationIndex{0})[0] + 1h);
-  CHECK(series[3].series().times()[0] == series[2].series().times()[0]);
+  CHECK(series[1].series().times()[0] == series[0].series().times()[0]);
 }

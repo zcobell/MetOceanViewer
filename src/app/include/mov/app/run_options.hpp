@@ -7,10 +7,12 @@
 #include <QString>
 #include <QStringList>
 #include <QUrl>
+#include <QVariant>
 #include <functional>
 #include <utility>
 #include <vector>
 
+#include "mov/app/clock.hpp"
 #include "mov/view/run_answers.hpp"
 #include "mov/view/run_form.hpp"
 #include "mov/view/run_sharing.hpp"
@@ -99,9 +101,9 @@ class RunOptions : public QObject {
   Q_PROPERTY(QString shareValues READ shareValues NOTIFY changed FINAL)
 
  public:
-  /// Both must outlive the object.
+  /// All must outlive the object.
   RunOptions(AddFileListModel& files, SelectedFile& selected,
-             QObject* parent = nullptr);
+             const Clock& clock, QObject* parent = nullptr);
   RunOptions(const RunOptions&) = delete;
   RunOptions& operator=(const RunOptions&) = delete;
   RunOptions(RunOptions&&) = delete;
@@ -114,6 +116,14 @@ class RunOptions : public QObject {
   Q_INVOKABLE void chooseShift(int row);
   /// A local file; any other URL is ignored.
   Q_INVOKABLE void chooseStationFile(const QUrl& url);
+
+  /// For the calendar of startDate, whose days are numbers, days since
+  /// 1970-01-01, all of them in UTC: the day that the text names, undefined
+  /// when it names none; the text of a day, as startDate takes it; and today,
+  /// which moves with the clock, so read it as the calendar opens.
+  Q_INVOKABLE [[nodiscard]] QVariant startDay() const;
+  Q_INVOKABLE [[nodiscard]] static QString dayText(int day);
+  Q_INVOKABLE [[nodiscard]] int today() const;
 
   /// What the form of a file that comes starts with, and that form with what
   /// the user entered and shares (view::RunSharing).
@@ -194,6 +204,7 @@ class RunOptions : public QObject {
 
   AddFileListModel& files_;
   SelectedFile& selected_;
+  const Clock& clock_;
   view::RunSharing sharing_;
 };
 

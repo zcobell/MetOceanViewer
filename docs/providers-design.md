@@ -2108,7 +2108,7 @@ UpdateOutcome` says what the result means for the running version:
 
 The order is SemVer's: 5.0.0-beta.2 < 5.0.0-beta.10 < 5.0.0-rc.1 < 5.0.0. GitHub's
 `releases/latest` never names what is marked as a pre-release, so someone on a beta is told
-of 5.0.0, but not of the next beta. Someone on a release is never told of a pre-release, even
+of 5.0.0, but not of the next beta; someone on a development build (5.0.0-dev) likewise. Someone on a release is never told of a pre-release, even
 if the mark is missing (`core::VersionNumber::is_update_for`).
 
 The body reader is io's `wire::github::parse_latest_release`; an `html_url` outside

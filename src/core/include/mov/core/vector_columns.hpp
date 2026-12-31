@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <span>
 #include <utility>
@@ -15,12 +17,22 @@
 
 namespace mov::core {
 
+/// Some of a station's samples, one after the other.
+struct SampleSpan {
+  std::size_t first;
+  std::size_t count;
+};
+
 /// A quantity that follows from two columns of a table: what it is, known
 /// without a sample, and how to compute it. derived_columns makes them.
 class DerivedColumn {
  public:
   [[nodiscard]] const SeriesMeta& meta() const& noexcept { return meta_; }
   [[nodiscard]] const SeriesMeta& meta() const&& = delete;
+  /// The columns of the two components, u first.
+  [[nodiscard]] std::array<ColumnIndex, 2> components() const noexcept {
+    return {u_, v_};
+  }
 
  private:
   friend std::vector<DerivedColumn> derived_columns(
@@ -28,7 +40,7 @@ class DerivedColumn {
   friend TimeSeries derive(const StationTable& table, StationIndex station,
                            const DerivedColumn& column);
   friend bool has_value(const StationTable& table, StationIndex station,
-                        const DerivedColumn& column);
+                        const DerivedColumn& column, const SampleSpan& samples);
 
   enum class Kind : std::uint8_t { speed, direction_from };
 
@@ -100,5 +112,9 @@ class DerivedColumn {
 /// series. The same preconditions.
 [[nodiscard]] bool has_value(const StationTable& table, StationIndex station,
                              const DerivedColumn& column);
+/// The same of `samples` alone, which are of the station.
+[[nodiscard]] bool has_value(const StationTable& table, StationIndex station,
+                             const DerivedColumn& column,
+                             const SampleSpan& samples);
 
 }  // namespace mov::core

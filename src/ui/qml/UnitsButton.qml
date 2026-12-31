@@ -17,7 +17,7 @@ T.AbstractButton {
 
     // The display zone's name, for screen readers.
     required property string zoneName
-    // Its abbreviation, as the line shows it.
+    // Its abbreviation at the times shown, as the line has it.
     required property string zoneAbbreviation
     // The least width that shows the whole line (the zone elided away).
     readonly property real leastWidth: line.implicitWidth + mark.implicitWidth + 2 * control.spacing + control.leftPadding + control.rightPadding

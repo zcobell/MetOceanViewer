@@ -31,6 +31,7 @@
 #include "mov/app/chart_models.hpp"
 #include "mov/app/chart_surface.hpp"
 #include "mov/app/chart_values.hpp"
+#include "mov/app/chart_words.hpp"
 #include "mov/app/compare_chart_feed.hpp"
 #include "mov/app/compare_data.hpp"
 #include "mov/app/compare_set.hpp"
@@ -46,8 +47,10 @@
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/time_range_strings.hpp"
 #include "mov/test/time_zone.hpp"
+#include "mov/view/axis_key.hpp"
 #include "mov/view/chart_span.hpp"
 #include "mov/view/compare.hpp"
+#include "mov/view/layer_id.hpp"
 #include "mov/view/line_style.hpp"
 #include "mov/view/series_display.hpp"
 #include "mov/view/station_ref.hpp"
@@ -571,6 +574,45 @@ TEST_CASE("files' stations alone show all their data, beside a gauge its range",
     rig.set.remove(gauge);
     CHECK(rig.content().span() == own);
     CHECK(must(rig.chart->viewport()).at_full_span());
+  }
+}
+
+TEST_CASE("two stations of one file share an axis, whatever it leaves out",
+          "[app][compare_chart][regression]") {
+  Rig rig{answer};
+  const auto panes = [&rig](PaneLayout layout) {
+    QStringList titles;
+    std::ranges::transform(
+        rig.content().panes(layout), std::back_inserter(titles),
+        [&rig](const view::AxisGroup& pane) {
+          return app::chart_words::pane_title(rig.content(), pane);
+        });
+    return titles;
+  };
+  const auto both_of = [&rig](view::LayerId layer) {
+    rig.landed(view::ProjectStationRef{.layer = layer, .station = 0});
+    rig.landed(view::ProjectStationRef{.layer = layer, .station = 1});
+  };
+  SECTION("one that names a water level in its first two lines") {
+    both_of(mov::test::app::add_project(
+        rig.projects, "io/imeds/mllw_small.imeds", QStringLiteral("mllw")));
+    CHECK(rig.content().series().size() == 2);
+    CHECK(panes(PaneLayout::overlay) == QStringList{"Water level"});
+    CHECK(panes(PaneLayout::stacked) ==
+          QStringList{"Water level", "Water level"});
+  }
+  SECTION("one that says nothing, and another one apart") {
+    const auto add_gauges = [&rig](const char* name) {
+      return mov::test::app::add_table(rig.projects,
+                                       mov::test::app::gauges_without_a_word(),
+                                       QString::fromLatin1(name));
+    };
+    both_of(add_gauges("first"));
+    CHECK(rig.content().series().size() == 2);
+    CHECK(panes(PaneLayout::overlay) == QStringList{"Values"});
+    both_of(add_gauges("second"));
+    CHECK(rig.content().series().size() == 4);
+    CHECK(panes(PaneLayout::overlay) == QStringList{"Values", "Values"});
   }
 }
 

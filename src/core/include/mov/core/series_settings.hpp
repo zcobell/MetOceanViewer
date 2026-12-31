@@ -78,7 +78,7 @@ struct ColumnSettings {
 enum class SettingsFault : std::uint8_t {
   /// Not one ColumnSettings for each of the file's columns.
   column_count,
-  /// A statement of what the file says itself.
+  /// A statement of what the file says itself, and says otherwise.
   quantity_known,
   unit_known,
   datum_known,
@@ -184,7 +184,9 @@ class SeriesSettings {
 
   /// `fields` if they fit `schema`; else the first fault, the columns in their
   /// order and the time last. A Raise or a PlainOffset by 0 is no shift and a
-  /// scale of 1 none, so the settings have none; a Rebase by 0 is one.
+  /// scale of 1 none, so the settings have none; a Rebase by 0 is one. What is
+  /// stated as the file says it is not kept either: a reader may have learned
+  /// to read it since.
   [[nodiscard]] static std::expected<SeriesSettings, SettingsError> make(
       std::span<const SeriesMeta> schema, Fields fields);
   /// Those that leave every series as the file has it.

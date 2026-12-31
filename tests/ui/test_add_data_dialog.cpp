@@ -91,6 +91,14 @@ struct DialogRig {
     return item(name).property("text").toString();
   }
   [[nodiscard]] mov::app::RunOptions& run() { return *add().run(); }
+  /// The calendar of the start of a run.
+  [[nodiscard]] QObject& start_calendar() {
+    auto* const popover =
+        item("startDate")
+            .findChild<QObject*>(QStringLiteral("calendarPopover"));
+    REQUIRE(popover != nullptr);
+    return *popover;
+  }
   /// The line under a field of a run.
   [[nodiscard]] QString note(const char* name) {
     return item_in(item(name), "note")->property("text").toString();
@@ -296,6 +304,8 @@ TEST_CASE("An output of ADCIRC is added by keys", "[ui][add_data][run]") {
   CHECK(rig.item("startDate").hasActiveFocus());
   type_text(harness, QStringLiteral("Sep 5, 2004"));
   tab(harness);
+  CHECK(focused_name(harness) == QStringLiteral("Open the calendar"));
+  tab(harness);
   CHECK(rig.item("startTime").hasActiveFocus());
   // It has the usual one.
   CHECK(rig.item("startTime").property("text").toString() ==
@@ -312,6 +322,61 @@ TEST_CASE("An output of ADCIRC is added by keys", "[ui][add_data][run]") {
   harness.press_key(Qt::Key_Return);
   rig.settle();
   CHECK(rig.shell.state().projectLayers()->count() == 1);
+}
+
+TEST_CASE("The start of a run is chosen on a calendar", "[ui][add_data][run]") {
+  const auto size = GENERATE(ShellWindow::usual, ShellWindow::narrowest);
+  DialogRig rig{{levels}, size};
+  QuickHarness& harness = rig.harness();
+  rig.run().setStartDate(QStringLiteral("Sep 5, 2004"));
+  const QQuickItem& button = *item_in(rig.item("startDate"), "calendarButton");
+  const QObject& popover = rig.start_calendar();
+  tab_to(harness, button);
+  harness.press_key(Qt::Key_Space, Qt::NoModifier, QStringLiteral(" "));
+  REQUIRE(wait_until_opened(popover));
+  // At the date of the field, which is marked, and inside the window.
+  const QQuickItem& content = *part(popover, "contentItem");
+  CHECK(item_in(content, "calendarTitle")->property("text").toString() ==
+        QStringLiteral("September 2004"));
+  CHECK(item_in(content, "day5")->property("isEnd").toBool());
+  check_in_window(harness, popover);
+
+  SECTION("a day is written as the field has it, and the focus goes back") {
+    harness.press_key(Qt::Key_Right);
+    harness.press_key(Qt::Key_Return);
+    REQUIRE(wait_until_closed(popover));
+    CHECK(rig.run().startDate() == QStringLiteral("Sep 6, 2004"));
+    CHECK(rig.text("startDate") == QStringLiteral("Sep 6, 2004"));
+    CHECK(button.hasActiveFocus());
+    CHECK(focus_ring_shown(button));
+  }
+  SECTION("Escape closes the calendar only") {
+    harness.press_key(Qt::Key_Escape);
+    REQUIRE(wait_until_closed(popover));
+    CHECK(rig.run().startDate() == QStringLiteral("Sep 5, 2004"));
+    CHECK(button.hasActiveFocus());
+  }
+  SECTION("so does a press outside") {
+    harness.click(rig.row(0));
+    REQUIRE(wait_until_closed(popover));
+    CHECK(rig.run().startDate() == QStringLiteral("Sep 5, 2004"));
+  }
+  CHECK(is_open(rig.dialog()));
+}
+
+TEST_CASE("The calendar of a start that is no date opens at today",
+          "[ui][add_data][run]") {
+  DialogRig rig{{levels}};
+  const QString text = GENERATE(QString{}, QStringLiteral("soon"));
+  rig.run().setStartDate(text);
+  const QObject& popover = rig.start_calendar();
+  rig.harness().click(*item_in(rig.item("startDate"), "calendarButton"));
+  REQUIRE(wait_until_opened(popover));
+  const QQuickItem& calendar = *part(popover, "contentItem");
+  CHECK(calendar.property("highlightedDay").toInt() == rig.run().today());
+  CHECK_FALSE(calendar.property("rangeStart").isValid());
+  // Opening it answers nothing.
+  CHECK(rig.run().startDate() == text);
 }
 
 TEST_CASE("A wrong answer of a run is marked, in the pane and in the list",
@@ -532,6 +597,31 @@ TEST_CASE("Pictures of the Add data dialog on a run",
                              (size == ShellWindow::narrowest ? "small-" : "") +
                              word + ".png";
     save_frame(rig.harness(), name.c_str());
+  }
+}
+
+TEST_CASE("Pictures of the calendar of a run's start",
+          "[.][screenshot][add_data][calendar]") {
+  const auto size = GENERATE(ShellWindow::usual, ShellWindow::narrowest);
+  DialogRig rig{{levels}, size};
+  QuickHarness& harness = rig.harness();
+  rig.run().chooseStationFile(fixture_url(stations));
+  rig.run().chooseDatum(1);
+  rig.run().setStartDate(QStringLiteral("Sep 5, 2004"));
+  rig.look("crsNote");
+  tab_to(harness, *item_in(rig.item("startDate"), "calendarButton"));
+  harness.press_key(Qt::Key_Space, Qt::NoModifier, QStringLiteral(" "));
+  REQUIRE(wait_until_opened(rig.start_calendar()));
+  harness.press_key(Qt::Key_Down);
+  using Theme = mov::app::Appearance::Theme;
+  for (const auto& [theme, word] :
+       {std::pair{Theme::Light, "light"}, std::pair{Theme::Dark, "dark"}}) {
+    rig.shell.state().appearance()->setTheme(theme);
+    set_token_input(harness, "dark", theme == Theme::Dark);
+    const std::string name = std::string{"start-calendar-"} +
+                             (size == ShellWindow::narrowest ? "small-" : "") +
+                             word + ".png";
+    save_frame(harness, name.c_str());
   }
 }
 

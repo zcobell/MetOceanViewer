@@ -135,8 +135,7 @@ class ReleaseTest(unittest.TestCase):
     def test_the_version_of_a_tag(self) -> None:
         numbers = project_version()
         for tag, version, prerelease in (
-            ("", numbers, ""),
-            (RELEASE, numbers, ""),
+            (RELEASE, numbers, "none"),
             (BETA, f"{numbers}-beta.1", "beta.1"),
             (f"{RELEASE}-alpha.10", f"{numbers}-alpha.10", "alpha.10"),
             (f"{RELEASE}-rc.2", f"{numbers}-rc.2", "rc.2"),
@@ -148,6 +147,16 @@ class ReleaseTest(unittest.TestCase):
                     result.stdout, f"version={version}\nprerelease={prerelease}\n"
                 )
 
+    def test_without_a_tag_it_is_a_development_build_of_the_commit(self) -> None:
+        prerelease = f"dev+{HEAD[:7]}"
+        expected = (
+            f"version={project_version()}-{prerelease}\nprerelease={prerelease}\n"
+        )
+        for arguments in (("version",), ("version", "")):
+            with self.subTest(arguments=arguments):
+                result = self.run_tool(*arguments)
+                self.assertEqual((result.returncode, result.stdout), (0, expected))
+
     def test_other_tags_are_refused(self) -> None:
         for tag in (
             "v0.0.1",
@@ -157,7 +166,10 @@ class ReleaseTest(unittest.TestCase):
             f"{RELEASE}-beta.0",
             f"{RELEASE}-beta.01",
             f"{RELEASE}-beta.1.2",
+            f"{RELEASE}-dev",
             f"{RELEASE}-dev.1",
+            f"{RELEASE}-dev+{HEAD[:7]}",
+            f"{RELEASE}-none",
             f"{RELEASE}-beta.1\n",
             f"{RELEASE}.1",
         ):
@@ -250,6 +262,11 @@ class ReleaseTest(unittest.TestCase):
             self.publish(BETA, files_of(RELEASE)),
             f"missing: {files[0]}",
             f"not of this release: {files_of(RELEASE)[0]}",
+        )
+        # A development build's are no release's.
+        development = files_of(f"{RELEASE}-dev+{HEAD[:7]}")
+        self.assert_refused(
+            self.publish(RELEASE, development), f"not of this release: {development[0]}"
         )
 
     def test_a_tag_that_moved_is_refused(self) -> None:

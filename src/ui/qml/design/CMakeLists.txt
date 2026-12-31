@@ -50,6 +50,7 @@ qt_add_qml_module(
     OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/qml/${MOV_DESIGN_QML_MODULE_PATH}"
     QML_FILES
         Button.qml
+        CalendarField.qml
         Card.qml
         CardMotion.qml
         ChartPalette.qml

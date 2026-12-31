@@ -127,6 +127,7 @@ struct Rig {
                .projects = projects,
                .toasts = toasts,
                .timers = time,
+               .clock = time,
                .display = display,
                .settings = settings}};
   std::vector<core::TimeRange> ranges;

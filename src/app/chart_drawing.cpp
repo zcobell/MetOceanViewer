@@ -113,7 +113,7 @@ namespace {
         return *content.series()[i].series;
       }) |
       std::views::filter([](const view::ShownSeries& s) {
-        return s.role() != view::SeriesRole::predicted;
+        return view::is_measured(s.role());
       });
   const auto has_sample = [&](const view::ShownSeries& s) {
     const std::span<const core::Time> times = s.series().times();

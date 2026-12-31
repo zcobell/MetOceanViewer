@@ -379,7 +379,8 @@ void check_round_trip(std::string_view fixture_name) {
   }
   CHECK(second->value.table == first->value.table);
   CHECK(second->value.header.datum == first->value.header.datum);
-  CHECK(second->value.header.unit == first->value.header.unit);
+  // The writer says in line 3 what the first file may have said in line 2.
+  CHECK(second->value.header.unit == first->value.table.schema()[0].unit());
   CHECK(second->value.header.time_zone == "UTC");
 }
 
@@ -565,10 +566,11 @@ TEST_CASE("write_imeds -> read_imeds round-trips through a file",
   const auto first = io::read_imeds(test::fixture("io/imeds/msl_small.imeds"),
                                     io::ReadContext{});
   REQUIRE(first.has_value());
-  REQUIRE(io::write_imeds(path, first->value.table, "NOAA").has_value());
+  REQUIRE(io::write_imeds(path, first->value.table).has_value());
   const auto second = io::read_imeds(path, io::ReadContext{});
   REQUIRE(second.has_value());
-  CHECK(second->value == first->value);  // header and table
+  CHECK(second->value.table == first->value.table);
+  CHECK(second->value.header.source == "MetOceanViewer_water_level");
 }
 
 // ---- what the writer reports

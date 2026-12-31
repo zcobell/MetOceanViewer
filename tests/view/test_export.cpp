@@ -49,6 +49,7 @@
 #include "mov/view/compare_slot.hpp"
 #include "mov/view/export.hpp"
 #include "mov/view/series_display.hpp"
+#include "mov/view/series_origin.hpp"
 #include "mov/view/station_ref.hpp"
 
 namespace core = mov::core;
@@ -156,6 +157,148 @@ TEST_CASE("a station's shown series make one table", "[view][export]") {
   }
 }
 
+namespace {
+
+/// A gauge between two runs, whose stations have the names of the gauge or
+/// none, as `runs` have them.
+view::DetailsSnapshot beside_runs(
+    const std::vector<view::ExportStation>& runs) {
+  const auto level = [](double value) {
+    return display_of({hourly(
+        {.quantity = Quantity::water_level, .datum = VerticalDatum::navd88},
+        {value, value})});
+  };
+  auto chart = station_chart(gauge("8761305", "Shell Beach"), level(1.0));
+  std::ranges::for_each(runs, [&](const view::ExportStation& run) {
+    std::ranges::copy(charted(run, level(2.0)),
+                      std::back_inserter(chart.series));
+  });
+  return chart;
+}
+
+using IdAndName = std::pair<std::string, std::string>;
+std::vector<IdAndName> named_in(const view::DetailsSnapshot& chart) {
+  return core::to_vector(
+      view::stations_of(chart) |
+      std::views::transform([](const view::ExportStation& s) {
+        return IdAndName{s.named().id.view(), s.named().name.view()};
+      }));
+}
+
+}  // namespace
+
+TEST_CASE("the stations of a chart are told apart", "[view][export]") {
+  const auto fine = run_station(1, "Fine mesh", "8761305", "Shell Beach");
+  const IdAndName shell_beach{"8761305", "Shell Beach"};
+  CHECK(named_in(beside_runs({})) == std::vector{shell_beach});
+  // Alone it is as its file has it.
+  CHECK(named_in(station_chart(fine, display_of(tide_gauge()))) ==
+        std::vector{shell_beach});
+  CHECK(named_in(beside_runs(
+            {fine, run_station(2, "Coarse mesh", "13", "13"),
+             // Again, and a layer of the same name.
+             fine, run_station(3, "Fine mesh", "8761305", ""),
+             run_station(4, "Fine mesh", "8761305", "Shell Beach")})) ==
+        std::vector<IdAndName>{
+            shell_beach,
+            {"8761305_Fine mesh", "Shell Beach (Fine mesh)"},
+            {"13", "Coarse mesh"},
+            {"8761305_Fine mesh_2", "Fine mesh"},
+            {"8761305_Fine mesh_3", "Shell Beach (Fine mesh)"}});
+}
+
+TEST_CASE("each series of a chart goes under its own station",
+          "[view][export]") {
+  const auto chart =
+      beside_runs({run_station(1, "Fine mesh", "8761305", "Shell Beach"),
+                   run_station(2, "Coarse mesh", "8761305", "Shell Beach")});
+  const std::vector<std::string> ids{"8761305", "8761305_Fine mesh",
+                                     "8761305_Coarse mesh"};
+  for (const DataFormat format :
+       {DataFormat::csv, DataFormat::station_netcdf}) {
+    CAPTURE(format);
+    const auto planned = view::plan_export(shown_as(format), chart);
+    std::vector<std::string> written;
+    for (const core::StationTable& table : tables_of(data_of(planned))) {
+      std::ranges::transform(table.stations(), std::back_inserter(written),
+                             [&table](core::StationIndex i) {
+                               return std::string{table.station(i).id.view()};
+                             });
+    }
+    CHECK(written == ids);
+    CHECK(planned->file_name().starts_with("noaa_coops-8761305-"));
+  }
+  // The gauge hidden: the file is named after the first run's.
+  auto of_runs = chart;
+  of_runs.series.front().shown = false;
+  const auto planned = view::plan_export(shown_as(DataFormat::csv), of_runs);
+  CHECK_FALSE(planned->file_name().contains("noaa_coops"));
+  CHECK(planned->file_name().contains("8761305"));
+  CHECK(planned_tables(planned).front().size() == 2);
+}
+
+TEST_CASE("a computed speed brings its own station's components alone",
+          "[view][export]") {
+  // Both files have their components in the same columns.
+  const auto wind = [] {
+    const auto of = [](Quantity q, double value, view::SeriesOrigin origin) {
+      return view::SeriesInput{
+          .series =
+              hourly({.quantity = q, .unit = core::SpeedUnit::meter_per_second},
+                     {value}),
+          .role = view::InputRole::other,
+          .origin = origin};
+    };
+    constexpr core::ColumnIndex u{0};
+    constexpr core::ColumnIndex v{1};
+    return std::make_shared<const view::DisplayedSeries>(view::display_series(
+        {of(Quantity::wind_u, 3.0, view::FromColumn{u}),
+         of(Quantity::wind_v, 4.0, view::FromColumn{v}),
+         of(Quantity::wind_speed, 5.0, view::FromComponents{{u, v}})},
+        core::UnitSystem::metric));
+  };
+  auto chart = station_chart(run_station(1, "Fine mesh", "1", "A"), wind());
+  const std::size_t of_first = chart.series.size();
+  std::ranges::copy(charted(run_station(2, "Own file", "2", "B"), wind()),
+                    std::back_inserter(chart.series));
+  const auto written = [&chart] {
+    std::vector<std::string> out;
+    for (const core::StationTable& table : tables_of(
+             data_of(view::plan_export(shown_as(DataFormat::csv), chart)))) {
+      const std::string id{table.station(core::StationIndex{0}).id.view()};
+      std::ranges::transform(table.schema(), std::back_inserter(out),
+                             [&id](const core::SeriesMeta& meta) {
+                               return id + " " +
+                                      std::string{core::token(meta.quantity())};
+                             });
+    }
+    return out;
+  };
+  const auto all = view::plan_export(shown_as(DataFormat::csv), chart);
+  REQUIRE(all.has_value());
+  CHECK(all->notes().computed == std::vector<std::string>{"Wind speed"});
+  // The second station's speed is hidden: nothing brings its components.
+  chart.series[of_first].shown = false;
+  CHECK(written() == std::vector<std::string>{"1 wind_u", "1 wind_v"});
+  CHECK(planned_tables(view::plan_export(shown_as(DataFormat::csv), chart))
+            .front()
+            .size() == 1);
+  // The other way round.
+  chart.series[of_first].shown = true;
+  chart.series[0].shown = false;
+  CHECK(written() == std::vector<std::string>{"2 wind_u", "2 wind_v"});
+}
+
+TEST_CASE("an IMEDS file of a chart has a line of every station",
+          "[view][export]") {
+  const auto chart =
+      beside_runs({run_station(1, "Fine mesh", "8761305", "Shell Beach")});
+  const auto planned = view::plan_export(shown_as(DataFormat::imeds), chart);
+  const auto tables = tables_of(data_of(planned));
+  REQUIRE(tables.size() == 1);
+  CHECK(tables.front().stations().size() == 2);
+}
+
 TEST_CASE("all of a station's series include the hidden ones",
           "[view][export]") {
   const auto chart =
@@ -209,15 +352,30 @@ TEST_CASE("a data file holds no series that is computed from others",
     return hourly({.quantity = q, .unit = core::SpeedUnit::meter_per_second},
                   {value});
   };
-  const auto display = std::make_shared<const view::DisplayedSeries>(
-      view::display_series({{.series = speed(Quantity::wind_u, 3.0),
-                             .role = view::InputRole::other},
-                            {.series = speed(Quantity::wind_v, 4.0),
-                             .role = view::InputRole::other},
-                            {.series = speed(Quantity::wind_speed, 5.0),
-                             .role = view::InputRole::other,
-                             .origin = view::SeriesOrigin::components}},
-                           core::UnitSystem::metric));
+  const auto display =
+      std::make_shared<const view::DisplayedSeries>(view::display_series(
+          {{.series = speed(Quantity::wind_u, 3.0),
+            .role = view::InputRole::other,
+            .origin = view::FromColumn{core::ColumnIndex{0}}},
+           {.series = speed(Quantity::wind_v, 4.0),
+            .role = view::InputRole::other,
+            .origin = view::FromColumn{core::ColumnIndex{1}}},
+           {.series = speed(Quantity::wind_gust, 6.0),
+            .role = view::InputRole::other,
+            .origin = view::FromColumn{core::ColumnIndex{2}}},
+           {.series = speed(Quantity::wind_speed, 5.0),
+            .role = view::InputRole::other,
+            .origin = view::FromComponents{{core::ColumnIndex{0},
+                                            core::ColumnIndex{1}}}}},
+          core::UnitSystem::metric));
+  const auto place_of = [&display](Quantity q) {
+    return static_cast<std::size_t>(std::ranges::distance(
+        display->series.begin(),
+        std::ranges::find(display->series, core::QuantityId{q},
+                          [](const view::ShownSeries& s) {
+                            return s.series().meta().quantity();
+                          })));
+  };
   auto chart = station_chart(gauge("8761724", "Grand Isle"), display);
   const auto tokens_in = [](const Planned& planned) {
     std::vector<std::string> tokens;
@@ -228,7 +386,11 @@ TEST_CASE("a data file holds no series that is computed from others",
     }
     return tokens;
   };
-  const std::vector<std::string> own{"wind_u", "wind_v"};
+  // The components are hidden at first, and shown last: the file has them all
+  // the same, in the file's order.
+  CHECK(place_of(Quantity::wind_speed) == 0);
+  CHECK_FALSE(chart.series[place_of(Quantity::wind_u)].shown);
+  const std::vector<std::string> own{"wind_u", "wind_v", "wind_gust"};
   for (const DataFormat format :
        {DataFormat::csv, DataFormat::station_netcdf}) {
     CAPTURE(format);
@@ -264,22 +426,79 @@ TEST_CASE("a data file holds no series that is computed from others",
   CHECK(told(asking(DataFormat::csv, SeriesChoice::all, RangeChoice::whole),
              compare_chart({twin("8761724"), twin("8729840")})) == speed_name);
 
-  // The speed alone is shown: a file has nothing of it, an image has.
-  chart.series[0].shown = false;
-  chart.series[1].shown = false;
+  // The speed alone is shown: a file has its components, but for an IMEDS
+  // file, which holds one series of a station.
+  bool& speed_shown = chart.series[place_of(Quantity::wind_speed)].shown;
+  bool& u_shown = chart.series[place_of(Quantity::wind_u)].shown;
+  chart.series[place_of(Quantity::wind_gust)].shown = false;
+  CHECK(tokens_in(view::plan_export(shown_as(DataFormat::csv), chart)) ==
+        std::vector<std::string>{"wind_u", "wind_v"});
   CHECK(problem_of<view::NothingToExport>(
-            view::plan_export(shown_as(DataFormat::csv), chart))
+            view::plan_export(shown_as(DataFormat::imeds), chart))
             .why == view::NothingReason::only_computed);
   CHECK(view::plan_export(view::ImageExport{ImageFormat::png}, chart)
             .has_value());
-  // Hidden too, it is the usual reason; and it is not told of.
-  chart.series[2].shown = false;
-  chart.series[0].shown = true;
+  // Hidden, it is not told of, and brings nothing.
+  speed_shown = false;
+  u_shown = true;
   CHECK(told(shown_as(DataFormat::csv), chart).empty());
-  chart.series[0].shown = false;
+  CHECK(tokens_in(view::plan_export(shown_as(DataFormat::csv), chart)) ==
+        std::vector<std::string>{"wind_u"});
+  u_shown = false;
   CHECK(problem_of<view::NothingToExport>(
             view::plan_export(shown_as(DataFormat::csv), chart))
             .why == view::NothingReason::all_hidden);
+}
+
+TEST_CASE("a compared station's computed speed gives its components to a file",
+          "[view][export][compare]") {
+  const core::QuantityId current_speed =
+      mov::test::must(core::GenericQuantity::parse(
+          {.token = "current_speed", .standard_name = "sea_water_speed"}));
+  const auto speed = [](const core::QuantityId& q, double value,
+                        view::SeriesOrigin origin) {
+    return view::SeriesInput{
+        .series = hourly({.quantity = q,
+                          .unit = core::SpeedUnit::meter_per_second,
+                          .label = std::string{core::token(q)}},
+                         {value}),
+        .role = view::InputRole::other,
+        .origin = origin};
+  };
+  constexpr core::ColumnIndex u{0};
+  constexpr core::ColumnIndex v{1};
+  const auto display =
+      std::make_shared<const view::DisplayedSeries>(view::display_series(
+          {speed(Quantity::current_u, 3.0, view::FromColumn{u}),
+           speed(Quantity::current_v, 4.0, view::FromColumn{v}),
+           speed(current_speed, 5.0, view::FromComponents{{u, v}})},
+          core::UnitSystem::metric));
+  const view::CompareMember run{
+      .state = view::ReadyMember{.station = gauge("8761724", "GI"),
+                                 .display = display},
+      .shown = true};
+  auto chart = compare_chart({run, member(gauge("8729840", "Pensacola"),
+                                          level_on(VerticalDatum::mllw))});
+
+  const auto csv = view::plan_export(shown_as(DataFormat::csv), chart);
+  const auto tables = planned_tables(csv);
+  CHECK(std::ranges::count_if(tables, [](const view::PlannedTable& table) {
+          return table.front().station.id.view() == "8761724";
+        }) == 2);
+  CHECK(csv->notes().computed == std::vector<std::string>{"current_speed"});
+
+  // An IMEDS file goes without the station, and says why.
+  const view::SkippedMember left_out{.slot = slot(0),
+                                     .station = named("8761724", "GI"),
+                                     .why = view::OnlyComputed{}};
+  const auto imeds = view::plan_export(shown_as(DataFormat::imeds), chart);
+  REQUIRE(imeds.has_value());
+  CHECK(imeds->notes().skipped == std::vector{left_out});
+  chart.members.at(1) = std::nullopt;
+  CHECK(problem_of<view::NothingToExport>(
+            view::plan_export(shown_as(DataFormat::imeds), chart)) ==
+        view::NothingToExport{.why = view::NothingReason::only_computed,
+                              .skipped = {left_out}});
 }
 
 TEST_CASE("the window keeps the samples in it", "[view][export]") {

@@ -534,7 +534,7 @@ AddData::AddData(const AddDataServices& services, QObject* parent)
       looks_{files_, services.queue, services.timers},
       selected_{files_},
       marks_{selected_, services.settings},
-      run_{files_, selected_},
+      run_{files_, selected_, services.clock},
       progress_timer_{services.timers.make_timer([this] {
         if (pendingCount() > 0 and not dialog_open_) {
           progress_shown_ = true;

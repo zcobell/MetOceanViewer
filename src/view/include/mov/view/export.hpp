@@ -107,9 +107,12 @@ class ExportStation {
         named_{.id = station.id.key(), .name = {}},
         source_{P::source} {}
 
-  /// A project station, as its file describes it.
-  ExportStation(const ProjectStationRef& ref, core::FileStation station)
+  /// A project station, as its file describes it, of the layer that the user
+  /// calls `layer`.
+  ExportStation(const ProjectStationRef& ref, core::FileStation station,
+                core::StationText layer = {})
       : ref_{ref},
+        layer_{std::move(layer)},
         named_{.id = std::move(station.id), .name = std::move(station.name)},
         place_{StationPlace{.location = station.location,
                             .native = station.native}},
@@ -126,35 +129,56 @@ class ExportStation {
   [[nodiscard]] std::optional<core::DataSource> source() const noexcept {
     return source_;
   }
+  /// Its layer's name; empty for a catalog's station.
+  [[nodiscard]] const core::StationText& layer() const& noexcept {
+    return layer_;
+  }
+  [[nodiscard]] const core::StationText& layer() const&& = delete;
+
+  /// The same station under another id and name.
+  [[nodiscard]] ExportStation called(NamedStation named) const {
+    ExportStation other = *this;
+    other.named_ = std::move(named);
+    return other;
+  }
 
   friend bool operator==(const ExportStation&, const ExportStation&) = default;
 
  private:
   StationRef ref_;
+  core::StationText layer_;
   NamedStation named_;
   std::optional<StationPlace> place_;
   std::optional<core::DataSource> source_;
 };
 
-/// A series of the Details chart, and whether the user shows it.
+/// A series of the Details chart, the station it is of, and whether the user
+/// shows it.
 struct ChartedSeries {
+  ExportStation station;
   /// Precondition of plan_export: not null.
   std::shared_ptr<const ShownSeries> series;
   bool shown;
 };
 
 /// The Details chart as it is when the snapshot is taken: again and again
-/// while the export dialog is open, and at the press of Export. All of its
-/// series are `station`'s, and a file or an image names no other: a chart with
-/// series of several stations has no such snapshot (app::station_snapshot
-/// refuses it), and needs a type of its own here.
-struct StationSnapshot {
-  ExportStation station;
+/// while the export dialog is open, and at the press of Export. First come the
+/// series of the station that is selected, then those of the runs and the gauge
+/// it is compared with.
+struct DetailsSnapshot {
   /// In the chart's order.
   std::vector<ChartedSeries> series;
   /// The visible window; nullopt for a chart that spans no time.
   std::optional<core::TimeRange> window;
 };
+
+/// The stations of `chart`, each once and in its order, as a file of it names
+/// them. Where there are several, a layer's station has its layer's name behind
+/// its own, "Shell Beach (Fine mesh)", since runs call their stations after the
+/// gauges. So they have one id, too: a later one has its layer behind it,
+/// "8761305_Fine mesh", and no two are alike.
+[[nodiscard]] std::vector<ExportStation> stations_of(
+    const DetailsSnapshot& chart);
 
 /// What keeps a compare member from having series.
 enum class NotReady : std::uint8_t {
@@ -200,7 +224,7 @@ struct CompareMember {
   bool shown;
 };
 
-/// The compare chart, as StationSnapshot is the Details chart.
+/// The compare chart, as DetailsSnapshot is the Details chart.
 struct CompareSnapshot {
   Measure measure;
   /// By CompareSlot::index.
@@ -216,7 +240,7 @@ struct CompareSnapshot {
 /// What an export is of. The scope is the alternative, so a request cannot
 /// ask for one scope over the other's snapshot. Values and shared series: a
 /// change of the selection or the set does not reach it.
-using ExportSnapshot = std::variant<StationSnapshot, CompareSnapshot>;
+using ExportSnapshot = std::variant<DetailsSnapshot, CompareSnapshot>;
 
 // ---- Members left out ----
 
@@ -226,7 +250,14 @@ struct OnlyPredictions {
   friend constexpr bool operator==(OnlyPredictions, OnlyPredictions) = default;
 };
 
-using SkipReason = std::variant<NotReady, SitsOut, NoSamples, OnlyPredictions>;
+/// The member's series is computed from two (FromComponents), and an IMEDS file
+/// holds one series of a station.
+struct OnlyComputed {
+  friend constexpr bool operator==(OnlyComputed, OnlyComputed) = default;
+};
+
+using SkipReason =
+    std::variant<NotReady, SitsOut, NoSamples, OnlyPredictions, OnlyComputed>;
 
 /// A member that the request asks for and that gives nothing. With
 /// SeriesChoice::shown a hidden member is not asked for, so it is not one.
@@ -243,11 +274,20 @@ struct NamedMember {
   friend bool operator==(const NamedMember&, const NamedMember&) = default;
 };
 
+/// Whose a changed series is: the file's one station's, whose name says
+/// nothing; one's of several on the Details chart; or a compared station's.
+struct OnlyStation {
+  friend constexpr bool operator==(OnlyStation, OnlyStation) = default;
+};
+struct OneOfSeveral {
+  friend constexpr bool operator==(OneOfSeveral, OneOfSeveral) = default;
+};
+using AlteredOf = std::variant<OnlyStation, OneOfSeveral, CompareSlot>;
+
 /// A series that the file has otherwise than it was fetched or read, and what
 /// the user did to it.
 struct AlteredSeries {
-  /// nullopt for the station in Details.
-  std::optional<CompareSlot> slot;
+  AlteredOf of;
   NamedStation station;
   /// What it is of ("Water level"), also where the chart says "Observed".
   std::string series;
@@ -267,7 +307,7 @@ struct MemberNotes {
   /// An image's: in its legend, without a value in its window.
   std::vector<NamedMember> out_of_view;
   /// The names (series_label) of the series asked for that a data file does not
-  /// have, as they are computed from its others (SeriesOrigin::components);
+  /// have, as they are computed from its others (FromComponents);
   /// each once.
   std::vector<std::string> computed{};
   /// The series that are shifted, or of which the user stated what their file
@@ -291,8 +331,8 @@ enum class NothingReason : std::uint8_t {
   all_hidden,
   /// Every member is.
   members_hidden,
-  /// The series shown are computed from others (SeriesOrigin::components),
-  /// which are hidden. An image has them all the same.
+  /// The series shown are computed from others, and the format cannot have
+  /// those in their place (OnlyComputed).
   only_computed,
   /// A member is not ready or sits out: NothingToExport::skipped says which.
   members_left_out,
@@ -452,7 +492,8 @@ class ExportPlan {
   [[nodiscard]] const MemberNotes& notes() const&& = delete;
 
   /// The file name to propose, `<stem>-<YYYYMMDD>-<YYYYMMDD>.<extension>`:
-  /// file_stem of the station, or `compare-<n>-stations` with the number
+  /// file_stem of the station, of several the first with a series in it, or
+  /// `compare-<n>-stations` with the number
   /// exported (`compare-1-station` for one), then `-predicted` or `-residual`
   /// when that is all the file has, then the UTC days of the first and last
   /// sample written (for an image, of its window). Without the days when there

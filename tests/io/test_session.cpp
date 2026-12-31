@@ -550,6 +550,18 @@ TEST_CASE("a layer whose settings do not fit its columns is left out",
             "model_minus_observed"));
 }
 
+// As a session of a file of which the reader knew less when it was saved.
+TEST_CASE("a layer that states what its column says is kept", "[io][session]") {
+  constexpr std::string_view column{R"("datum":"NAVD88","shift":{"rebase_m")"};
+  const std::string_view stated = GENERATE(
+      R"("datum":"NAVD88","stated":{"unit":"m"},"shift":{"rebase_m")",
+      R"("datum":"NAVD88","stated":{"quantity":"water_level","unit":"m","datum":"NAVD88"},"shift":{"rebase_m")");
+  const auto read = parse(with(written(make::full()), column, stated));
+  REQUIRE(read.has_value());
+  CHECK(read->warnings.empty());
+  CHECK(read->value == make::full());
+}
+
 // Zero is no shift, whoever wrote it.
 TEST_CASE("a layer raised by nothing is not raised", "[io][session]") {
   const auto read = parse(

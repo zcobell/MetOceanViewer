@@ -16,6 +16,7 @@
 #include "mov/app/display_setting.hpp"
 #include "mov/app/menu_list_model.hpp"
 #include "mov/app/range_field.hpp"
+#include "mov/app/run_pairs.hpp"
 #include "mov/app/saved_answers.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/station_layers.hpp"
@@ -41,7 +42,10 @@ namespace mov::app {
 /// - The selection's change starts the station's choice at start_with's; or at
 ///   the one that the open session has of it (SavedAnswers::choice_of,
 ///   docs/phase6-design.md §5), with the datum picked since it was opened; or
-///   at its defaults (view::start_choice). The range carries over.
+///   at its defaults (view::start_choice). Its water level then starts on the
+///   datum of the run that it stands beside (view::datum_beside), unless the
+///   user has picked one: without a common datum there is nothing to compare. A
+///   run that comes later changes no choice. The range carries over.
 ///   SelectionFetch hears Selection::changed itself; here only the menus'
 ///   NOTIFYs and stationChanged() (the bar's popups close) are emitted.
 /// - requestEdited(): the user edited the range, product, datum or USGS
@@ -86,10 +90,17 @@ class Query : public RangeField {
   Q_PROPERTY(QString goneNote READ goneNote NOTIFY choiceChanged FINAL)
 
  public:
-  /// Each reference must outlive the object. `saved` are the open session's
-  /// answers; `display` gives the zone of the range's texts and days.
-  Query(const Selection& selection, const StationLayers& layers,
-        const SavedAnswers& saved, const Clock& clock,
+  /// Where a station's first choice comes from. Each must outlive the object.
+  struct Sources {
+    const StationLayers& layers;
+    /// Which run a gauge stands beside.
+    const RunPairs& pairs;
+    /// The open session's answers.
+    const SavedAnswers& saved;
+  };
+  /// Each reference must outlive the object. `display` gives the zone of the
+  /// range's texts and days.
+  Query(const Selection& selection, Sources sources, const Clock& clock,
         const DisplaySetting& display, QObject* parent = nullptr);
   Query(const Query&) = delete;
   Query& operator=(const Query&) = delete;
@@ -158,6 +169,7 @@ class Query : public RangeField {
   void choiceChanged();
 
  protected:
+  [[nodiscard]] bool of_files() const override;
   [[nodiscard]] core::QueryRange asked_range() const override;
   [[nodiscard]] view::DayLimits day_limits(
       std::chrono::sys_days today) const override;
@@ -167,14 +179,20 @@ class Query : public RangeField {
 
  private:
   /// Replaces the station's choice (not a user edit) and what is gone of it,
-  /// and notifies the menus.
+  /// and notifies the menus; and the range's texts, when a file's station comes
+  /// or goes.
   void set_station(view::Relisted<view::StationChoice> station);
   /// `choice` with the menus of the installed catalog, if there is one.
   [[nodiscard]] view::Relisted<view::StationChoice> listed(
       const view::StationChoice& choice) const;
   /// What station `selected` starts at, but for start_with.
   [[nodiscard]] view::Relisted<view::StationChoice> start_of(
-      const std::optional<view::StationRef>& selected) const;
+      const std::optional<view::StationRef>& selected);
+  /// `start`, a station's own defaults, on the datum of the run beside it; says
+  /// in awaits_run_ whether that is not known yet.
+  [[nodiscard]] view::StationChoice beside_run(view::StationChoice start);
+  /// A station that awaits a run starts anew once that is known.
+  void on_pairs_changed();
   /// The user chose, unless `effect` says that there was no such row: the note
   /// of what is gone goes.
   void forget_gone(view::EditEffect effect);
@@ -192,9 +210,12 @@ class Query : public RangeField {
 
   const Selection* selection_;
   const StationLayers* layers_;
+  const RunPairs* pairs_;
   const SavedAnswers* saved_;
   view::RequestState request_;
   std::optional<core::coops::Datum> picked_datum_;
+  /// The station started on its own datum while a run near it had no pair yet.
+  bool awaits_run_ = false;
   /// picked_datum_ was picked since the session was opened.
   bool picked_since_opening_ = false;
   std::optional<view::NoLongerOffered> gone_;

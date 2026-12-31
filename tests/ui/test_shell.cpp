@@ -193,6 +193,25 @@ void open_drawer(mov::test::ShellRig& rig) {
   lay_out(rig.harness);
 }
 
+/// The one toast on screen, once the area has laid it out.
+const QQuickItem& the_toast(ShellRig& rig) {
+  REQUIRE(rig.state().notifications()->rowCount({}) == 1);
+  const QList<QQuickItem*> children =
+      item_named(rig.harness, "toastArea")->childItems();
+  const auto toast = std::ranges::find_if(children, [](const QQuickItem* item) {
+    return item->property("title").isValid();
+  });
+  REQUIRE(toast != children.end());
+  const double bottom = layout_number(rig, "aboveControls");
+  REQUIRE(drive_until(
+      [&] {
+        const QRectF box = scene_rect(**toast);
+        return box.width() > 0 and box.bottom() <= bottom;
+      },
+      std::chrono::seconds{5}));
+  return **toast;
+}
+
 }  // namespace
 
 TEST_CASE("Tab goes through the shell in reading order", "[ui][shell]") {
@@ -1437,30 +1456,37 @@ TEST_CASE("A toast beside a tall Details card is clear of it", "[ui][shell]") {
   REQUIRE(frame->setProperty("implicitHeight", two_pane_card));
   IdleToasts source;
   rig.state().notifications()->post(toast_with_two_actions(source));
-  const QQuickItem* const area = item_named(harness, "toastArea");
-  REQUIRE(rig.state().notifications()->rowCount({}) == 1);
-  const QList<QQuickItem*> children = area->childItems();
-  const auto toast = std::ranges::find_if(children, [](const QQuickItem* item) {
-    return item->property("title").isValid();
-  });
-  REQUIRE(toast != children.end());
-  const QQuickItem* const close = item_in(**toast, "closeButton");
+  const QQuickItem& toast = the_toast(rig);
+  const QQuickItem* const close = item_in(toast, "closeButton");
   const double card = scene_rect(*frame).left();
-  const double bottom = layout_number(rig, "aboveControls");
-  REQUIRE(drive_until(
-      [&] {
-        const QRectF box = scene_rect(**toast);
-        return box.width() > 0 and box.bottom() <= bottom;
-      },
-      std::chrono::seconds{5}));
-  CHECK(scene_rect(**toast).left() >=
+  CHECK(scene_rect(toast).left() >=
         scene_rect(*item_named(harness, "drawer")).right());
-  CHECK(scene_rect(**toast).right() < card);
+  CHECK(scene_rect(toast).right() < card);
   CHECK(scene_rect(*close).right() < card);
   const QQuickItem* const title =
-      text_item(**toast, QStringLiteral("The station list is not new"));
+      text_item(toast, QStringLiteral("The station list is not new"));
   CHECK_FALSE(title->property("truncated").toBool());
   CHECK(scene_rect(*title).right() < card);
+}
+
+// "Add data…" is at the foot of the open panel, as low as a toast.
+TEST_CASE("A toast beside the open Data panel is clear of it", "[ui][shell]") {
+  const ShellWindow size = GENERATE(ShellWindow::narrowest, ShellWindow::usual);
+  const ScratchDir dir;
+  ShellRig rig{dir.path(), size};
+  open_drawer(rig);
+  IdleToasts source;
+  rig.state().notifications()->post(toast_with_two_actions(source));
+  const QRectF toast = scene_rect(the_toast(rig));
+  const QRectF drawer = scene_rect(*item_named(rig.harness, "drawer"));
+  const double window = rig.shell().property("width").toDouble();
+  INFO("window " << window << ", toast " << toast.left() << " to "
+                 << toast.right());
+  CHECK(toast.left() > drawer.right());
+  CHECK(toast.right() < window);
+  // In the middle of what the panel leaves: 8 px from it, 16 from the edge.
+  CHECK(std::abs(toast.center().x() - (drawer.right() + 8 + window - 16) / 2) <=
+        1.0);
 }
 
 // Decision 100: in the narrowest window the shell's cards stay inside it,
@@ -1501,23 +1527,12 @@ TEST_CASE("The shell in the narrowest window", "[ui][shell]") {
                        .id = mov::app::ActionId{1}},
                       {.label = QStringLiteral("Open settings"),
                        .id = mov::app::ActionId{2}}}}});
-  const QQuickItem* const area = item_named(harness, "toastArea");
-  const QList<QQuickItem*> children = area->childItems();
-  const auto toasts = std::ranges::find_if(
-      children,
-      [](const QQuickItem* item) { return item->property("title").isValid(); });
-  REQUIRE(toasts != children.end());
-  const double bottom_limit = layout_number(rig, "aboveControls");
-  // The area lays its toast out at the next polish.
-  CHECK(
-      drive_until([&] { return scene_rect(**toasts).bottom() <= bottom_limit; },
-                  std::chrono::seconds{5}));
-  const QRectF toast = scene_rect(**toasts);
+  const QQuickItem& item = the_toast(rig);
+  const QRectF toast = scene_rect(item);
   INFO("toast " << toast.left() << " to " << toast.right());
   CHECK(toast.right() <
         scene_rect(*item_named(harness, "detailsFrame")).left());
-  CHECK(toast.bottom() <= bottom_limit);
-  const QRectF close = scene_rect(*item_in(*area, "closeButton"));
+  const QRectF close = scene_rect(*item_in(item, "closeButton"));
   CHECK(close.right() <= toast.right());
 }
 

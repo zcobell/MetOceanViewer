@@ -130,9 +130,24 @@ TEST_CASE("a statement must not contradict the file", "[core][settings]") {
         Fault::unit_known);
   CHECK(fault(level, {.stated = {.datum = core::VerticalDatum::msl}}) ==
         Fault::datum_known);
-  // Not even by saying the same: there is nothing to state.
-  CHECK(fault(level, {.stated = {.datum = core::VerticalDatum::navd88}}) ==
-        Fault::datum_known);
+}
+
+// Settings outlive a reader that learns to read more of the same file.
+TEST_CASE("a statement of what the file says too is none", "[core][settings]") {
+  const std::vector schema{level, wind};
+  const core::ColumnSettings raised = moved(core::Raise{.by = meters(0.5)});
+  core::ColumnSettings same = raised;
+  same.stated = {.quantity = core::Quantity::water_level,
+                 .unit = core::LengthUnit::meter,
+                 .datum = core::VerticalDatum::navd88};
+  const auto made = core::SeriesSettings::make(schema, {.columns = {same, {}}});
+  REQUIRE(made.has_value());
+  CHECK(made == core::SeriesSettings::make(schema, {.columns = {raised, {}}}));
+  CHECK(made->column(core::ColumnIndex{0}).stated == core::ColumnStatement{});
+
+  // Only what is the same: the rest is held against the file.
+  same.stated.unit = core::LengthUnit::foot;
+  CHECK(fault(level, same) == Fault::unit_known);
 }
 
 TEST_CASE("a statement adds what the file leaves out", "[core][settings]") {

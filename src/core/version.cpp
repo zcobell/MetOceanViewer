@@ -5,21 +5,24 @@
 
 #include <format>
 #include <string>
+#include <string_view>
+#include <variant>
 
 #include "mov/core/build_info.hpp"
+#include "mov/core/overloaded.hpp"
 
 namespace mov::core {
 
 namespace {
 
-/// A constant, so a MOV_VERSION that parse_version refuses does not compile.
-constexpr VersionNumber built = *parse_version(build_info::version);
+/// A constant, so a MOV_VERSION that the parser refuses does not compile.
+constexpr RunningVersion built = *parse_running_version(build_info::version);
 
 }  // namespace
 
 std::string_view version() noexcept { return build_info::version; }
 
-VersionNumber version_number() noexcept { return built; }
+RunningVersion running_version() noexcept { return built; }
 
 std::string to_string(VersionNumber version) {
   std::string release =
@@ -31,6 +34,18 @@ std::string to_string(VersionNumber version) {
   return std::format("{}-{}.{}", release,
                      detail::stage_name(version.pre_release->stage()),
                      version.pre_release->number());
+}
+
+std::string to_string(const RunningVersion& running) {
+  return std::visit(
+      Overloaded{
+          [](const VersionNumber& version) { return to_string(version); },
+          [](const DevelopmentBuild& build) {
+            return std::format("{}-dev{}{}", to_string(build.release()),
+                               build.commit ? "+" : "",
+                               build.commit ? build.commit->text() : "");
+          }},
+      running);
 }
 
 }  // namespace mov::core

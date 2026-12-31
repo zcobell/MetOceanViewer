@@ -45,6 +45,7 @@
 #include "mov/view/query_state.hpp"
 #include "mov/view/saved_answer.hpp"
 #include "mov/view/series_display.hpp"
+#include "mov/view/series_origin.hpp"
 #include "mov/view/station_ref.hpp"
 #include "project_layer_fixtures.hpp"
 #include "saved_answer_support.hpp"
@@ -93,6 +94,7 @@ using mov::test::app::saved_river;
     case view::InputRole::predicted:
       return io::AnswerRole::predicted;
     case view::InputRole::other:
+    case view::InputRole::model:  // a run is read from its file, not answered
       return io::AnswerRole::other;
   }
   std::unreachable();
@@ -262,7 +264,7 @@ TEST_CASE("every column of a buoy has its name in a session",
 TEST_CASE("a saved answer holds no series that is computed for display",
           "[app][saved_answers]") {
   const auto is_given = [](const view::SeriesInput& input) {
-    return input.origin == view::SeriesOrigin::given;
+    return input.origin == view::SeriesOrigin{view::FromProvider{}};
   };
   // A model's station shows the speed and direction of its u and v ...
   mov::test::app::DetailsRig rig{mov::test::providers::hang};
@@ -272,10 +274,10 @@ TEST_CASE("a saved answer holds no series that is computed for display",
   REQUIRE(rig.settle());
   const auto* const ready = std::get_if<mov::app::Ready>(&rig.details.state());
   REQUIRE(ready != nullptr);
-  CHECK(std::ranges::any_of(
-      ready->shown->series().series, [](const view::ShownSeries& shown) {
-        return shown.origin() == view::SeriesOrigin::components;
-      }));
+  CHECK(std::ranges::any_of(ready->shown->series().series,
+                            [](const view::ShownSeries& shown) {
+                              return view::is_computed(shown.origin());
+                            }));
   // ... and is no answer: its arrival is not a fetch's, which alone is kept,
   // and its choice is none that a network answers.
   CHECK_FALSE(std::holds_alternative<mov::app::FetchedArrival>(ready->arrival));

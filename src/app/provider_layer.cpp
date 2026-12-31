@@ -16,6 +16,7 @@
 #include "mov/core/station.hpp"
 #include "mov/fetch/thrown.hpp"
 #include "mov/io/station_catalog.hpp"
+#include "mov/view/pairing.hpp"
 #include "mov/view/search.hpp"
 #include "mov/view/station_payload.hpp"
 
@@ -29,11 +30,13 @@ LayerBuild<P> build_layer(
     const QString geojson = QString::fromStdString(built.geojson);
     built.geojson = std::string{};  // freed before the layer is made
     view::SearchIndex search = search_index_of(*catalog);
+    view::SharedGauges<P> gauges{catalog};
     return std::make_shared<const ProviderLayer<P>>(
         ProviderLayer<P>{.catalog = std::move(catalog),
                          .payload = std::move(built.payload),
                          .geojson = geojson,
-                         .search = std::move(search)});
+                         .search = std::move(search),
+                         .gauges = std::move(gauges)});
   };
   auto on_throw = [](fetch::Thrown thrown) noexcept -> LayerBuild<P> {
     return std::unexpected{thrown};

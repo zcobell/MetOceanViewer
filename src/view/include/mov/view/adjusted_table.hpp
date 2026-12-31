@@ -13,6 +13,7 @@
 
 #include "mov/core/geo.hpp"
 #include "mov/core/meta.hpp"
+#include "mov/core/overloaded.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/series_settings.hpp"
 #include "mov/core/shared.hpp"
@@ -20,6 +21,7 @@
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
 #include "mov/core/vector_columns.hpp"
+#include "mov/view/series_origin.hpp"
 
 namespace mov::view {
 
@@ -36,6 +38,17 @@ class AdjustedSeries {
   [[nodiscard]] std::optional<core::ColumnIndex> column() const noexcept {
     const auto* const column = std::get_if<core::ColumnIndex>(&from_);
     return column != nullptr ? std::optional{*column} : std::nullopt;
+  }
+  /// The column, or the two that it is computed from.
+  [[nodiscard]] SeriesOrigin origin() const {
+    return std::visit(
+        core::Overloaded{[](core::ColumnIndex column) -> SeriesOrigin {
+                           return FromColumn{column};
+                         },
+                         [](const core::DerivedColumn& column) -> SeriesOrigin {
+                           return FromComponents{column.components()};
+                         }},
+        from_);
   }
 
  private:
@@ -94,6 +107,11 @@ class AdjustedTable {
   /// value.
   [[nodiscard]] bool has_value(core::StationIndex station,
                                const AdjustedSeries& series) const;
+  /// Whether it has one in `within`. The times are looked at first: of a
+  /// station of another time no value is read.
+  [[nodiscard]] bool has_value(core::StationIndex station,
+                               const AdjustedSeries& series,
+                               const core::TimeRange& within) const;
   /// From the station's first time to its last, which is in the range; nullopt
   /// without a time.
   [[nodiscard]] std::optional<core::TimeRange> times(
@@ -116,6 +134,10 @@ class AdjustedTable {
   [[nodiscard]] static Made make(
       std::shared_ptr<const core::StationTable> table,
       const core::SeriesSettings& settings);
+
+  [[nodiscard]] bool has_value(core::StationIndex station,
+                               const AdjustedSeries& series,
+                               const core::SampleSpan& samples) const;
 
   core::Shared<Made> made_;
 };

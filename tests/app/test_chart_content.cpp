@@ -3,6 +3,7 @@
 
 // ChartContent (mov/app/chart_content.hpp; docs/chart-design.md §5.5, §6.1).
 
+#include <QString>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <cstddef>
@@ -13,6 +14,9 @@
 #include "chart_test_support.hpp"
 #include "mov/app/chart_content.hpp"
 #include "mov/app/zone_offsets.hpp"
+#include "mov/test/must.hpp"
+#include "mov/view/layer_color.hpp"
+#include "mov/view/palette.hpp"
 #include "mov/view/zone_offsets.hpp"
 
 namespace app = mov::app;
@@ -44,6 +48,42 @@ TEST_CASE("content refuses a zone that does not cover its span",
   REQUIRE_FALSE(late.has_value());
   CHECK(late.error() == app::ZoneDoesNotCover{.span = range(t0, t0 + 24h)});
   CHECK_FALSE(make(range(t0 - 30h, t0 - 5h)).has_value());
+}
+
+TEST_CASE("a run's line under another name is the same series",
+          "[app][chart][chart_content]") {
+  const app::ChartSeries line = chart_series({.count = 3}, station("8729840"));
+  app::ChartSeries renamed = line;
+  renamed.label = QStringLiteral("Another name");
+  // A station's own series are told apart by what they are called.
+  CHECK_FALSE(app::same_series(line, renamed));
+
+  app::ChartSeries run = line;
+  run.color = view::LayerColor{mov::test::must(view::PaletteSlot::make(0))};
+  app::ChartSeries renamed_run = run;
+  renamed_run.label = renamed.label;
+  CHECK(app::same_series(run, renamed_run));
+}
+
+TEST_CASE("lines that look alike need not be drawn again",
+          "[app][chart][chart_content]") {
+  const std::vector<app::ChartSeries> lines{
+      chart_series({.count = 3}, station("8729840"))};
+  CHECK(app::look_alike(lines, lines));
+  CHECK_FALSE(app::look_alike(lines, {}));
+  const auto with = [&lines](auto change) {
+    std::vector<app::ChartSeries> other = lines;
+    change(other.front());
+    return app::look_alike(lines, other);
+  };
+  CHECK(with([](app::ChartSeries&) {}));
+  CHECK_FALSE(with([](app::ChartSeries& s) { s.label += u'x'; }));
+  CHECK_FALSE(with([](app::ChartSeries& s) {
+    s.color = view::LayerColor{*view::PaletteSlot::make(1)};
+  }));
+  CHECK_FALSE(with([](app::ChartSeries& s) {
+    s.series = chart_series({.count = 4}, station("8729840")).series;
+  }));
 }
 
 TEST_CASE("content spans its request and its samples",

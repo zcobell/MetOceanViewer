@@ -481,6 +481,21 @@ TEST_CASE("what the file says cannot be stated", "[app][layer_forms]") {
   CHECK_FALSE(rig.units.complete());
 }
 
+TEST_CASE("what an IMEDS file's first two lines say is the file's word",
+          "[app][layer_forms]") {
+  Rig rig;
+  rig.projects.remove(0);
+  static_cast<void>(mov::test::app::add_project(
+      rig.projects, "io/imeds/mllw_small.imeds", QStringLiteral("gauges")));
+  rig.units.open(rig.key());
+  CHECK(rig.units.complete());
+  CHECK(rig.units.quantity().known);
+  CHECK(rig.units.quantity().text == QStringLiteral("Water level"));
+  CHECK(rig.units.unit().known);
+  CHECK(rig.units.unit().text == QStringLiteral("m"));
+  CHECK(rig.units.datum().text == QStringLiteral("MLLW"));
+}
+
 TEST_CASE("a series without a name is given one", "[app][layer_forms]") {
   Rig rig;
   rig.units.open(rig.key());

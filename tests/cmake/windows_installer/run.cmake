@@ -37,12 +37,12 @@ set(CPACK_INNOSETUP_EXECUTABLE \"${ISCC}\")
 set(CPACK_INSTALLED_DIRECTORIES \"${tree}\" /)
 set(CPACK_PACKAGE_DESCRIPTION none)
 set(CPACK_PACKAGE_DIRECTORY \"${WORK_DIR}/packages\")
-set(CPACK_PACKAGE_FILE_NAME MetOceanViewer-5.0.0-beta.1-windows-x64)
+set(CPACK_PACKAGE_FILE_NAME MetOceanViewer-5.0.0-dev+abc1234-windows-x64)
 set(CPACK_PACKAGE_INSTALL_DIRECTORY MetOceanViewer)
 set(CPACK_PACKAGE_INSTALL_REGISTRY_KEY MetOceanViewer)
 set(CPACK_PACKAGE_NAME MetOceanViewer)
 set(CPACK_PACKAGE_VENDOR \"Zach Cobell\")
-set(CPACK_PACKAGE_VERSION 5.0.0-beta.1)
+set(CPACK_PACKAGE_VERSION 5.0.0-dev+abc1234)
 set(CPACK_TOPLEVEL_TAG windows-x64)
 "
 )
@@ -84,9 +84,9 @@ foreach(
     "DefaultDirName={userpf}\\MetOceanViewer"
     "AppId=io.github.zcobell.metoceanviewer"
     "AppMutex=${mutex}"
-    "AppVersion=5.0.0-beta.1"
+    "AppVersion=5.0.0-dev+abc1234"
     "DisableDirPage=yes"
-    "OutputBaseFilename=MetOceanViewer-5.0.0-beta.1-windows-x64"
+    "OutputBaseFilename=MetOceanViewer-5.0.0-dev+abc1234-windows-x64"
 )
     string(FIND "${generated}" "\n${line}\n" position)
     if(position EQUAL -1)

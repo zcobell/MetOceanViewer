@@ -47,10 +47,13 @@
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
+#include <format>
 #include <initializer_list>
+#include <iterator>
 #include <memory>
 #include <numbers>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <utility>
@@ -73,6 +76,7 @@
 #include "mov/app/compare_panel.hpp"
 #include "mov/app/compare_set.hpp"
 #include "mov/app/details.hpp"
+#include "mov/app/display_setting.hpp"
 #include "mov/app/export.hpp"
 #include "mov/app/first_run.hpp"
 #include "mov/app/map_settings.hpp"
@@ -93,11 +97,14 @@
 #include "mov/app/station_layers.hpp"
 #include "mov/app/station_search.hpp"
 #include "mov/app/toast.hpp"
+#include "mov/core/geo.hpp"
+#include "mov/core/meta.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/sample.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/core/time.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/core/units.hpp"
 #include "mov/fetch/policy.hpp"
 #include "mov/test/fixture.hpp"
@@ -823,6 +830,93 @@ TEST_CASE("Screenshots of the open Data panel",
   shoot_all("data-panel-project");
 }
 
+// Saves the Details card of a run's current and of its wind, whose components
+// are off at first, for review: speed-{current,wind}-*.png, each light and
+// dark, at 1280 x 800 and in the smallest window (-small); and the current
+// with a component switched on (speed-component.png). The run is of September
+// 2004, in a zone that has another name in winter. By hand:
+//   build/<preset>/tests/ui/mov_ui_tests "[speed-screenshot]"
+TEST_CASE("Screenshots of a run's speeds",
+          "[.][screenshot][speed-screenshot]") {
+  using mov::core::Quantity;
+  using Theme = mov::app::Appearance::Theme;
+  // Two components over five days, an hour apart; `size` in m/s.
+  const auto run = [](Quantity u, Quantity v, double size) {
+    const auto hour = std::views::iota(0, 5 * 24);
+    const auto component = [&](Quantity q, double turn) {
+      return mov::core::Variable{
+          .meta = mov::core::SeriesMeta::make(
+              {.quantity = q, .unit = mov::core::SpeedUnit::meter_per_second}),
+          .per_station = {mov::core::to_vector(
+              hour | std::views::transform([size, turn](int h) {
+                const double t = h;
+                const double grown =
+                    size * std::exp(-std::pow(t - 70, 2) / 900);
+                return mov::core::finite_or_missing(
+                    (0.2 * size + grown) * std::sin((t / 12.42) + turn));
+              }))}};
+    };
+    const mov::core::Time first{
+        std::chrono::sys_days{std::chrono::year{2004} / 9 / 13}};
+    auto table = mov::core::StationTable::make(
+        {component(u, 0.0), component(v, 1.2)},
+        {mov::core::to_vector(hour | std::views::transform([first](int h) {
+                                return first + (h * 1h);
+                              }))},
+        {{.station = {.id = mov::core::StationKey::make("Perdido Pass").value(),
+                      .name = {},
+                      .location =
+                          mov::core::Location::make({.lat = 30.3, .lon = -87.5})
+                              .value(),
+                      .native = {},
+                      .source = {}},
+          .axis = 0}});
+    REQUIRE(table);
+    return std::make_shared<const mov::core::StationTable>(*std::move(table));
+  };
+
+  PictureRig rig{mov::test::providers::answer};
+  mov::app::AppState& state = rig.state();
+  mov::app::DisplaySetting& display = *state.displaySetting();
+  const QString denver = QStringLiteral("America/Denver");
+  REQUIRE(mov::test::drive_until(
+      [&] { return display.zoneNames().contains(denver); }, 30s));
+  display.chooseZone(static_cast<int>(display.zoneNames().indexOf(denver)));
+  const auto shoot_all = [&](const std::string& name) {
+    for (const auto& [theme, word] :
+         {std::pair{Theme::Light, "light"}, std::pair{Theme::Dark, "dark"}}) {
+      rig.set_theme(theme);
+      rig.window().resize(1280, 800);
+      rig.shoot((name + "-" + word + ".png").c_str());
+      rig.window().resize(960, 600);
+      rig.shoot((name + "-small-" + word + ".png").c_str());
+    }
+    rig.set_theme(Theme::Light);
+    rig.window().resize(1280, 800);
+  };
+  const auto show = [&](const std::shared_ptr<const mov::core::StationTable>& t,
+                        const char* file) {
+    const mov::view::LayerId layer = mov::test::app::add_table(
+        *state.projectLayers(), t, QString::fromLatin1(file));
+    state.selection()->select(
+        mov::view::ProjectStationRef{.layer = layer, .station = 0});
+    REQUIRE(mov::test::drive_until([&] { return state.details()->has_chart(); },
+                                   30s));
+  };
+  show(run(Quantity::wind_u, Quantity::wind_v, 38.0), "fort.72.nc");
+  shoot_all("speed-wind");
+  show(run(Quantity::current_u, Quantity::current_v, 1.1), "fort.62.nc");
+  REQUIRE(mov::test::drive_until(
+      [&] {
+        return state.details()->seriesTitle() ==
+               QStringLiteral("Current speed");
+      },
+      30s));
+  shoot_all("speed-current");
+  state.details()->chart()->setVisible(1, true);
+  rig.shoot("speed-component.png");
+}
+
 // Frames of the Data panel and of the session menu as they open and close
 // (docs/gui-design.md §6.7), at the start, about the middle and the end:
 // motion-{panel,menu}-{opening,closing}-{0,1,2}.png. For the review of their
@@ -1292,6 +1386,137 @@ TEST_CASE("Screenshots of the chart", "[screenshot][chart_window]") {
   chart.zoomAt(0.43, 0.3);
   rig.shoot("chart-future-zoomed.png", cards_quiet);
   rig.set_theme(Theme::Light);
+}
+
+namespace {
+
+// What the gauge at Pensacola does while the pictures of a run are taken.
+enum class GaugeDoes : std::uint8_t { answers, hangs, refuses };
+
+// Its water level and its prediction over the days of run_of_five_days, every
+// six minutes: a surge a little lower and later than the run's, on its tide.
+[[nodiscard]] mov::test::providers::FakeResponse gauge_beside_run(
+    const mov::test::providers::HttpRequest& r) {
+  if (not mov::test::providers::is_coops(r)) {
+    return mov::test::providers::answer(r);
+  }
+  const bool predictions =
+      QUrlQuery{r.url}.queryItemValue(QStringLiteral("product")) ==
+      QStringLiteral("predictions");
+  const auto start = std::chrono::sys_days{std::chrono::year{2020} / 9 / 14};
+  QStringList rows;
+  std::ranges::transform(
+      std::views::iota(0, 1201), std::back_inserter(rows), [&](int step) {
+        const double t = step / 10.0;
+        const double tide = 0.33 * std::sin(2.0 * std::numbers::pi * t / 12.42);
+        const double surge = 1.45 * std::exp(-std::pow((t - 56.0) / 17.0, 2)) +
+                             0.04 * std::sin(t * 2.9);
+        const std::string at = std::format(
+            "{:%Y-%m-%d %H:%M}",
+            std::chrono::sys_time<std::chrono::minutes>{start} + step * 6min);
+        return QStringLiteral(R"({"t":"%1","v":"%2"%3})")
+            .arg(QString::fromStdString(at))
+            .arg(predictions ? tide : tide + surge, 0, 'f', 3)
+            .arg(predictions
+                     ? QString{}
+                     : QStringLiteral(R"(,"s":"0","f":"0,0,0,0","q":"v")"));
+      });
+  const QString body =
+      predictions
+          ? QStringLiteral(R"({"predictions":[%1]})")
+          : QStringLiteral(R"({"metadata":{"id":"8729840"},"data":[%1]})");
+  return mov::test::providers::json(
+      body.arg(rows.join(QLatin1Char(','))).toUtf8());
+}
+
+}  // namespace
+
+// Saves, as above, a run's station with what stands beside it, in light and
+// dark:
+// - run-gauge-{light,dark}.png: its gauge, on one datum;
+// - run-waiting-{light,dark}.png: that gauge's data are on their way;
+// - run-alone-{light,dark}.png: no gauge is near;
+// - run-failed-{light,dark}.png: the gauge's request failed;
+// - gauge-runs-{light,dark}.png: the gauge selected, with two runs beside it.
+TEST_CASE("Screenshots of a run beside its gauge", "[screenshot][run_window]") {
+  auto does = std::make_shared<GaugeDoes>(GaugeDoes::hangs);
+  PictureRig rig{
+      [does](const mov::test::providers::HttpRequest& r) {
+        auto response = gauge_beside_run(r);
+        if (*does == GaugeDoes::hangs) {
+          response.when = mov::test::providers::Hang{};
+        }
+        return *does == GaugeDoes::refuses
+                   ? mov::test::providers::json(
+                         mov::test::providers::bytes_of(
+                             "io/coops/error_datum_not_at_station.json"),
+                         400)
+                   : response;
+      },
+      mov::test::ui::gauge_time};
+  mov::app::AppState& state = rig.state();
+  mov::app::ProjectLayerListModel& projects = *state.projectLayers();
+  mov::app::Details& details = *state.details();
+  const auto add_run = [&projects](auto table, const char* name) {
+    const mov::view::LayerId layer = mov::test::app::add_table(
+        projects, std::move(table), QString::fromLatin1(name));
+    projects.setModel(projects.rowCount({}) - 1, true);
+    return layer;
+  };
+  using Theme = mov::app::Appearance::Theme;
+  const auto both = [&rig](const std::string& name) {
+    rig.shoot((name + "-light.png").c_str());
+    rig.set_theme(Theme::Dark);
+    rig.shoot((name + "-dark.png").c_str());
+    rig.set_theme(Theme::Light);
+  };
+  const auto lines = [&details](std::size_t count) {
+    return mov::test::drive_until(
+        [&] {
+          return details.kind() == mov::app::Details::Kind::Ready and
+                 details.chart()->content().series().size() == count and
+                 not details.refreshing();
+        },
+        30s);
+  };
+  rig.window().resize(1280, 1000);
+
+  const mov::view::LayerId fine =
+      add_run(mov::test::app::run_of_five_days(), "Fine mesh");
+  const mov::view::StationRef station =
+      mov::view::ProjectStationRef{.layer = fine, .station = 0};
+  rig.select(station);
+  CHECK(details.refreshing());
+  both("run-waiting");
+  state.details()->cancel();
+  *does = GaugeDoes::refuses;
+  state.details()->refresh();
+  REQUIRE(lines(1));
+  both("run-failed");
+  *does = GaugeDoes::answers;
+  state.details()->refresh();
+  REQUIRE(lines(4));
+  both("run-gauge");
+
+  const mov::view::LayerId far =
+      add_run(mov::test::app::run_of_five_days(
+                  0.0, 0.0, {.name = "Mid Gulf", .lat = 26.0, .lon = -93.5}),
+              "Gulf mesh");
+  rig.select(mov::view::ProjectStationRef{.layer = far, .station = 0});
+  REQUIRE(lines(1));
+  both("run-alone");
+
+  static_cast<void>(
+      add_run(mov::test::app::run_of_five_days(2.0, 0.2), "Shifted mesh"));
+  rig.select(coops("8729840"));
+  const qint64 first =
+      std::chrono::sys_time<std::chrono::milliseconds>{
+          std::chrono::sys_days{std::chrono::year{2020} / 9 / 14}}
+          .time_since_epoch()
+          .count();
+  rig.fetch_range(first, first + 5 * qint64{86'400'000});
+  REQUIRE(lines(5));
+  both("gauge-runs");
 }
 
 // Saves, as above, the expanded chart over the recorded gauge, with its
@@ -1909,7 +2134,7 @@ class ComparedAnswers {
 // - compare-cleared-{light,dark}.png: after it, without a selected station and,
 //   in compare-cleared-selected.png, with one, Undo having the focus.
 TEST_CASE("Screenshots of the compared stations",
-          "[screenshot][chart_window][compare]") {
+          "[screenshot][compare_window][compare]") {
   PictureRig rig{ComparedAnswers{}, mov::test::ui::gauge_time};
   mov::app::AppState& state = rig.state();
   using Theme = mov::app::Appearance::Theme;
@@ -2090,7 +2315,7 @@ TEST_CASE("Screenshots of a refresh", "[screenshot][compare]") {
 //   refused, and one with predictions alone;
 //   export-compare-notes-file.png: the PNG that it exports.
 TEST_CASE("Screenshots of the comparison over the window",
-          "[screenshot][chart_window][compare]") {
+          "[screenshot][compare_window][compare]") {
   PictureRig rig{ComparedAnswers{}, mov::test::ui::gauge_time};
   mov::app::AppState& state = rig.state();
   QQuickWindow& window = rig.window();

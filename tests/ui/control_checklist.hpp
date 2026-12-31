@@ -358,9 +358,8 @@ inline QQuickItem* icon_of(QuickHarness& harness, const QObject& control,
 /// shows at Tokens.hoverOpacity, pressed at Tokens.pressedOpacity, and
 /// not at all once the pointer leaves.
 inline void check_state_layer(QuickHarness& harness, const QQuickItem& button) {
-  const auto* const layer =
-      button.findChild<QQuickItem*>(QStringLiteral("stateLayer"));
-  REQUIRE(layer != nullptr);
+  // Not that of a control in a popup of the button's.
+  const QQuickItem* const layer = item_in(button, "stateLayer");
   CHECK(layer->opacity() == 0.0);
   harness.hover(button);
   CHECK(layer->opacity() == token(harness, "hoverOpacity").toDouble());
@@ -572,6 +571,19 @@ inline QQuickItem* face_of(const QObject& control) {
                          ->findChild<QQuickItem*>(QStringLiteral("face"));
   REQUIRE(face != nullptr);
   return face;
+}
+
+/// All of `popup`, open, is inside the harness's window.
+inline void check_in_window(const QuickHarness& harness, const QObject& popup) {
+  const QQuickItem& face = *face_of(popup);
+  const QRectF box =
+      face.mapRectToScene(QRectF{0, 0, face.width(), face.height()});
+  const QQuickWindow& window = harness.window();
+  INFO(box.left() << ", " << box.top() << " to " << box.right() << ", "
+                  << box.bottom());
+  CHECK(QRectF{0, 0, static_cast<double>(window.width()),
+               static_cast<double>(window.height())}
+            .contains(box));
 }
 
 /// `popup`, open, stands Tokens.space1 from `opener`, above, below or beside

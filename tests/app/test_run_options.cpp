@@ -13,6 +13,7 @@
 #include <QStringList>
 #include <QThreadPool>
 #include <QUrl>
+#include <QVariant>
 #include <atomic>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
@@ -97,6 +98,7 @@ struct Rig {
                .projects = projects,
                .toasts = toasts,
                .timers = time,
+               .clock = time,
                .display = display,
                .settings = settings}};
   RunOptions& run = *add.run();
@@ -331,6 +333,48 @@ TEST_CASE("the units of a run on a grid are asked, and shared",
   CHECK(rig.unit(0) == core::Unit{core::LengthUnit::foot});
   CHECK(rig.unit(1) == core::Unit{core::SpeedUnit::foot_per_second});
   CHECK(rig.stated(0) == core::ColumnStatement{});
+}
+
+TEST_CASE("the start of a run is a day of the calendar, in UTC",
+          "[app][add_data][run]") {
+  using std::chrono::sys_days;
+  using std::chrono::year;
+  const auto number = [](sys_days day) {
+    return static_cast<int>(day.time_since_epoch().count());
+  };
+  Rig rig;
+  rig.drop({fixture_url(fort61)});
+  // No day while nothing is entered.
+  CHECK_FALSE(rig.run.startDay().isValid());
+  for (const char* const text :
+       {"Sep 5, 2004", "2004-09-05", "september 5 2004"}) {
+    INFO(text);
+    rig.run.setStartDate(QString::fromLatin1(text));
+    CHECK(rig.run.startDay() == QVariant{number(year{2004} / 9 / 5)});
+  }
+  for (const char* const text : {"soon", "Feb 30, 2004", "Sep 5, 04"}) {
+    INFO(text);
+    rig.run.setStartDate(QString::fromLatin1(text));
+    CHECK_FALSE(rig.run.startDay().isValid());
+  }
+  // The text of a day is one that the field takes; days before 1970 are
+  // negative.
+  CHECK(RunOptions::dayText(number(year{2004} / 9 / 5)) ==
+        QStringLiteral("Sep 5, 2004"));
+  for (const sys_days day :
+       {sys_days{year{1969} / 12 / 31}, sys_days{year{1970} / 1 / 1},
+        sys_days{year{2004} / 2 / 29}, sys_days{year{2100} / 12 / 31}}) {
+    INFO(number(day));
+    rig.run.setStartDate(RunOptions::dayText(number(day)));
+    CHECK(rig.run.startDay() == QVariant{number(day)});
+    CHECK(rig.run.startProblem().isEmpty());
+  }
+  // Today is the clock's, until its midnight.
+  CHECK(rig.run.today() == number(year{2026} / 12 / 15));
+  rig.time.advance(24h - 1ms);
+  CHECK(rig.run.today() == number(year{2026} / 12 / 15));
+  rig.time.advance(1ms);
+  CHECK(rig.run.today() == number(year{2026} / 12 / 16));
 }
 
 TEST_CASE("a station file of another output is marked",
@@ -630,6 +674,8 @@ TEST_CASE("a file can go while its stations are looked for",
           "[app][add_data][run]") {
   const mov::test::ScratchDir dir;
   Rig rig;
+  // Written while no read runs: netCDF is for one thread at a time.
+  const auto next = netcdf(dir, "fort.72.nc", wind());
   const auto held = std::make_shared<std::atomic<bool>>(true);
   rig.drop({netcdf(dir, "fort.61.nc", AdcircNc{})});
   static_cast<void>(rig.queue.read(
@@ -645,7 +691,7 @@ TEST_CASE("a file can go while its stations are looked for",
   CHECK(rig.files().empty());
   *held = false;
   // The queue goes on to what comes next.
-  rig.drop({netcdf(dir, "fort.72.nc", wind())});
+  rig.drop({next});
   CHECK(mov::test::drive_until([&] { return rig.projects.count() == 1; }, 30s));
 }
 

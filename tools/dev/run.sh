@@ -147,9 +147,9 @@ fi
 # (tests/support/include/mov/test/live.hpp, tests/providers/live_client.hpp,
 # tests/ui/test_mapbox_live.cpp), so that
 # `MOV_LIVE_API=1 tools/dev/run.sh ctest ... -L live` runs them, and the
-# pre-release a package is built for (the package presets). Passed by
+# version a package is built for (the package presets). Passed by
 # name only: the key's value never appears on docker's command line.
-for name in MOV_LIVE_API MOV_USGS_API_KEY MOV_MAPBOX_TOKEN MOV_PRERELEASE; do
+for name in MOV_LIVE_API MOV_USGS_API_KEY MOV_MAPBOX_TOKEN MOV_PRERELEASE MOV_RELEASE_BUILD; do
   if [[ -n "${!name+set}" ]]; then
     docker_args+=(--env "${name}")
   fi

@@ -43,8 +43,8 @@ CompareRangeField::CompareRangeField(const CompareSet& set, CompareData& data,
                    &RangeField::rangeChanged);
   // The last member takes the range with it, untold by CompareData.
   QObject::connect(set_, &CompareSet::removed, this, &RangeField::rangeChanged);
-  QObject::connect(set_, &CompareSet::added, this,
-                   &RangeField::rangeNotesChanged);
+  // A gauge beside files' stations: the range is asked for from then on.
+  QObject::connect(set_, &CompareSet::added, this, &RangeField::rangeChanged);
   QObject::connect(set_, &CompareSet::choiceChanged, this,
                    &RangeField::rangeNotesChanged);
 }
@@ -67,6 +67,10 @@ bool CompareRangeField::has_file() const {
   return std::ranges::any_of(set_->members(), [](const auto& member) {
     return member and not view::source_of(view::station_choice(member->choice));
   });
+}
+
+bool CompareRangeField::of_files() const {
+  return has_file() and not set_->any_fetched();
 }
 
 core::QueryRange CompareRangeField::asked_range() const {
@@ -101,7 +105,7 @@ QString CompareRangeField::rangeNote() const {
                            [](const auto& m) { return m.has_value(); })) {
     return QStringLiteral("Add a station to compare first");
   }
-  return set_->any_fetched() ? QString{} : data_from_a_file();
+  return of_files() ? data_from_a_file() : QString{};
 }
 
 QString CompareRangeField::historyNote() const {

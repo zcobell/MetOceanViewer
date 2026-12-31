@@ -48,24 +48,19 @@ struct NothingSelected {
 struct UnitsChanging {
   friend constexpr bool operator==(UnitsChanging, UnitsChanging) = default;
 };
-/// The Details chart has series of several stations, and a file of it names one
-/// (view::StationSnapshot).
-struct SeveralStations {
-  friend constexpr bool operator==(SeveralStations, SeveralStations) = default;
-};
 /// Why a source has nothing to export now, whatever is asked of it. NotReady
 /// and NoSamples are the selected station's; a comparison says them of each
 /// member (view::SkippedMember).
-using NoSnapshot =
-    std::variant<NothingSelected, view::NotReady, view::NoSamples,
-                 UnitsChanging, SeveralStations>;
+using NoSnapshot = std::variant<NothingSelected, view::NotReady,
+                                view::NoSamples, UnitsChanging>;
 
-/// The Details chart as an export takes it: its series, which of them are
-/// shown, its window and its station as `stations` hold it now. A station that
-/// its catalog does not hold keeps its id alone (view::ExportStation).
-/// NothingSelected for a chart without series, and for one of a project layer
-/// that is gone; SeveralStations for one whose series have not all one owner.
-[[nodiscard]] std::expected<view::StationSnapshot, NoSnapshot> station_snapshot(
+/// The Details chart as an export takes it: its series, each with its station
+/// as `stations` hold that now, which of them are shown, and its window. A
+/// station that its catalog does not hold keeps its id alone
+/// (view::ExportStation). A line whose layer is gone is left out.
+/// NothingSelected for a chart without series, and for one of a station whose
+/// own layer is gone.
+[[nodiscard]] std::expected<view::DetailsSnapshot, NoSnapshot> station_snapshot(
     const Chart& chart, StationSources stations);
 
 /// One thing an export can be of, asked again whenever it is needed: what it

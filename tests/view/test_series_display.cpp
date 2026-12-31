@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <limits>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -23,14 +24,17 @@
 #include "mov/core/quantity.hpp"
 #include "mov/core/sample.hpp"
 #include "mov/core/series_ops.hpp"
+#include "mov/core/station_table.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/core/unit_system.hpp"
 #include "mov/core/units.hpp"
 #include "mov/test/fixture.hpp"
 #include "mov/test/must.hpp"
 #include "mov/view/plot_series.hpp"
 #include "mov/view/series_display.hpp"
+#include "mov/view/series_origin.hpp"
 #include "view_test_support.hpp"
 
 namespace core = mov::core;
@@ -74,6 +78,37 @@ core::TimeSeries at_mllw(core::TimeSeries s) {
   return *std::move(shifted);
 }
 
+/// Column `k` of a file, with one value of `quantity`.
+view::SeriesInput column(std::size_t k, core::QuantityId quantity, double value,
+                         InputRole role = InputRole::other) {
+  return {.series = series(std::move(quantity), {value},
+                           core::SpeedUnit::meter_per_second),
+          .role = role,
+          .origin = view::FromColumn{core::ColumnIndex{k}}};
+}
+
+/// `quantity` as it is computed from columns `u` and `v` of the file.
+view::SeriesInput computed(core::QuantityId quantity, std::size_t u,
+                           std::size_t v, double value) {
+  return {.series = series(std::move(quantity), {value},
+                           core::SpeedUnit::meter_per_second),
+          .role = InputRole::other,
+          .origin = view::FromComponents{
+              {core::ColumnIndex{u}, core::ColumnIndex{v}}}};
+}
+
+std::vector<core::QuantityId> quantities(const view::DisplayedSeries& shown) {
+  return core::to_vector(shown.series |
+                         std::views::transform([](const view::ShownSeries& s) {
+                           return s.series().meta().quantity();
+                         }));
+}
+
+std::vector<bool> visible(const view::DisplayedSeries& shown) {
+  return core::to_vector(shown.series |
+                         std::views::transform(&view::ShownSeries::visible));
+}
+
 }  // namespace
 
 TEST_CASE("a series' label says how it was moved", "[view][series_display]") {
@@ -92,6 +127,25 @@ TEST_CASE("a series' label says how it was moved", "[view][series_display]") {
   // The residual is as wrong or right as the two it is made of.
   CHECK(shown.series[2].note() ==
         view::SeriesNote{.moved = "observed raised 0.12 m"});
+}
+
+TEST_CASE("the series of a run are not measured, and take colors in turn",
+          "[view][series_display]") {
+  const auto level =
+      at_mllw(series(core::Quantity::water_level, {0.5, 1.25, 0.75}));
+  const auto waves = series(core::Quantity::wave_height, {1.0, 2.0, 3.0});
+  const view::DisplayedSeries shown =
+      view::display_series({{.series = level, .role = InputRole::model},
+                            {.series = waves, .role = InputRole::model}},
+                           core::UnitSystem::metric);
+  REQUIRE(shown.series.size() == 2);
+  CHECK(shown.series[0].role() == SeriesRole::model);
+  CHECK(view::series_label(shown.series[0]) == "Water level");
+  // Behind the colors of what is observed, predicted and their difference.
+  CHECK(shown.series[0].color() == view::SeriesColor{3});
+  CHECK(shown.series[1].color() == view::SeriesColor{4});
+  REQUIRE_FALSE(shown.tiles.empty());
+  CHECK(shown.tiles[0].kind != TileKind::peak_observed);
 }
 
 TEST_CASE("a gauge: observed, predicted, the residual and the pair's tiles",
@@ -119,8 +173,8 @@ TEST_CASE("a gauge: observed, predicted, the residual and the pair's tiles",
   CHECK(shown.tiles[0].kind == TileKind::peak_observed);
   CHECK(shown.tiles[0].value == 1.25);
   CHECK(shown.tiles[0].at == t0 + 6min);
-  CHECK(shown.tiles[0].swatch == view::SeriesColor{0});
-  CHECK(shown.tiles[2].swatch == view::SeriesColor{2});
+  CHECK(shown.tiles[0].series == 0);
+  CHECK(shown.tiles[2].series == 2);
   CHECK(shown.tiles[1].kind == TileKind::peak_predicted);
   CHECK(shown.tiles[1].value == 1.5);
   // Residuals 0, 0.25, Missing, -0.75: the largest is the negative one.
@@ -386,8 +440,12 @@ TEST_CASE("each series has its color; the others differ",
   CHECK(wind.series[0].color() == view::SeriesColor{3});
   CHECK(wind.series[1].color() == view::SeriesColor{4});
   CHECK(wind.series[2].color() == view::SeriesColor{5});
-  CHECK(wind.tiles.front().swatch == view::SeriesColor{3});
+  CHECK(wind.tiles.front().series == 0);
 
+  STATIC_REQUIRE(view::is_measured(SeriesRole::observed));
+  STATIC_REQUIRE(view::is_measured(SeriesRole::other));
+  STATIC_REQUIRE_FALSE(view::is_measured(SeriesRole::predicted));
+  STATIC_REQUIRE_FALSE(view::is_measured(SeriesRole::model));
   STATIC_REQUIRE(view::series_color(SeriesRole::observed, 5) ==
                  view::SeriesColor{0});
   STATIC_REQUIRE(view::series_color(SeriesRole::predicted, 0) ==
@@ -416,6 +474,11 @@ TEST_CASE("labels and titles", "[view][series_display]") {
   const core::SeriesMeta generic = core::SeriesMeta::make({.label = "Gauge"});
   CHECK(view::quantity_title(generic) == "Gauge");
   CHECK(view::quantity_title(core::SeriesMeta{}) == "Values");
+  CHECK(view::unit_line(core::SeriesMeta{}).empty());
+  CHECK(
+      view::unit_line(
+          core::SeriesMeta{}.assume_datum(core::VerticalDatum::mllw).value()) ==
+      "above MLLW");
 
   CHECK(view::label(TileKind::peak_observed) == "Peak observed");
   CHECK(view::label(TileKind::peak_predicted) == "Peak predicted");
@@ -477,4 +540,72 @@ TEST_CASE("a series is told by its highest value, a residual by its largest",
   CHECK_FALSE(view::peak_of(
       shown.series[0],
       core::TimeRange::make(times[3] + 1ms, times[3] + 2ms).value()));
+}
+
+TEST_CASE("a computed speed is shown for its components",
+          "[view][series_display]") {
+  using enum core::Quantity;
+  const core::QuantityId current_speed =
+      mov::test::must(core::GenericQuantity::parse(
+          {.token = "current_speed", .standard_name = "sea_water_speed"}));
+  using Quantities = std::vector<core::QuantityId>;
+  const auto shown = [](std::vector<view::SeriesInput> inputs) {
+    return view::display_series(std::move(inputs), core::UnitSystem::metric);
+  };
+
+  SECTION("a current") {
+    const view::DisplayedSeries current =
+        shown({column(0, current_u, 3.0), column(1, current_v, -4.0),
+               computed(current_speed, 0, 1, 5.0)});
+    CHECK(quantities(current) ==
+          Quantities{current_speed, current_u, current_v});
+    CHECK(visible(current) == std::vector{true, false, false});
+    // What the panel says is the speed's.
+    REQUIRE(current.tiles.size() == 3);
+    CHECK(current.tiles.front().value == 5.0);
+    CHECK(current.tiles.front().series == 0);
+  }
+  SECTION("a wind has its direction below the speed") {
+    const view::DisplayedSeries wind =
+        shown({column(0, wind_u, 3.0), column(1, wind_v, -4.0),
+               computed(wind_speed, 0, 1, 5.0),
+               computed(wind_direction, 0, 1, 323.0)});
+    CHECK(quantities(wind) ==
+          Quantities{wind_speed, wind_direction, wind_u, wind_v});
+    CHECK(visible(wind) == std::vector{true, true, false, false});
+  }
+  SECTION("beside other columns it stands where its first component stood") {
+    const view::DisplayedSeries many = shown(
+        {column(0, air_pressure, 1.0), column(1, wind_v, -4.0),
+         column(2, wind_u, 3.0), column(3, wind_gust, 7.0),
+         column(4, current_u, 0.3), column(5, current_v, 0.4),
+         computed(wind_speed, 2, 1, 5.0), computed(wind_direction, 2, 1, 323.0),
+         computed(current_speed, 4, 5, 0.5)});
+    CHECK(quantities(many) ==
+          Quantities{air_pressure, wind_speed, wind_direction, wind_gust,
+                     current_speed, wind_v, wind_u, current_u, current_v});
+    CHECK(visible(many) == std::vector{true, true, true, true, true, false,
+                                       false, false, false});
+  }
+}
+
+TEST_CASE("components that give no speed stay as they are",
+          "[view][series_display]") {
+  using enum core::Quantity;
+  using Quantities = std::vector<core::QuantityId>;
+  const auto shown = [](std::vector<view::SeriesInput> inputs) {
+    return view::display_series(std::move(inputs), core::UnitSystem::metric);
+  };
+  const view::DisplayedSeries alone =
+      shown({column(0, wind_u, 3.0), column(1, wind_v, -4.0)});
+  CHECK(quantities(alone) == Quantities{wind_u, wind_v});
+  CHECK(visible(alone) == std::vector{true, true});
+
+  // The file has a speed of its own, so that only the direction is computed.
+  const view::DisplayedSeries own = shown(
+      {column(0, wind_u, 3.0), column(1, wind_v, -4.0),
+       column(2, wind_speed, 5.0), computed(wind_direction, 0, 1, 323.0)});
+  CHECK(quantities(own) ==
+        Quantities{wind_u, wind_v, wind_speed, wind_direction});
+  CHECK(visible(own) == std::vector{true, true, true, true});
 }

@@ -48,6 +48,7 @@ mov_add_test(
         test_content_policy.cpp
         test_details.cpp
         test_details_chart.cpp
+        test_details_runs.cpp
         test_details_words.cpp
         test_display_setting.cpp
         test_export.cpp
@@ -71,10 +72,12 @@ mov_add_test(
         test_netcdf_queue.cpp
         test_network_tree_list_model.cpp
         test_notification_list_model.cpp
+        test_pair_fetch.cpp
         test_project_layers.cpp
         test_query.cpp
         test_refresh_toasts.cpp
         test_release_check.cpp
+        test_run_pairs.cpp
         test_saved_answers.cpp
         test_secret_store.cpp
         test_selection.cpp

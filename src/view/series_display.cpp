@@ -4,6 +4,7 @@
 #include "mov/view/series_display.hpp"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -18,14 +19,19 @@
 #include <vector>
 
 #include "mov/core/datum.hpp"
+#include "mov/core/filter_map.hpp"
+#include "mov/core/overloaded.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/series_ops.hpp"
+#include "mov/core/station_table.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/core/unit_system.hpp"
 #include "mov/core/units.hpp"
 #include "mov/view/min_max_index.hpp"
 #include "mov/view/plot_series.hpp"
+#include "mov/view/series_origin.hpp"
 #include "mov/view/time_steps.hpp"
 #include "mov/view/value_axis.hpp"
 #include "mov/view/value_digits.hpp"
@@ -51,19 +57,66 @@ namespace {
 ShownSeries shown(SeriesInput input, core::UnitSystem units,
                   std::size_t other_index) {
   const SeriesRole role = series_role(input.role);
-  const SeriesOrigin origin = input.origin;
   const ValueDigits digits =
       input.digits ? *input.digits : digits_of(input.series);
   auto converted = core::convert(input.series, units);
   if (not converted) {
     return ShownSeries::make(std::move(input.series), role, other_index, digits,
-                             origin, std::move(input.note));
+                             input.origin, std::move(input.note));
   }
   const double scale =
       scale_between(input.series.meta().unit(), converted->meta().unit());
   return ShownSeries::make(*std::move(converted), role, other_index,
-                           scaled(digits, scale), origin,
+                           scaled(digits, scale), input.origin,
                            std::move(input.note));
+}
+
+/// Whether a speed among `inputs` is computed from `column`.
+[[nodiscard]] bool is_component(std::span<const SeriesInput> inputs,
+                                core::ColumnIndex column) {
+  return std::ranges::any_of(inputs, [column](const SeriesInput& input) {
+    const auto* const from = std::get_if<FromComponents>(&input.origin);
+    return from != nullptr and
+           not core::is_direction(input.series.meta().quantity()) and
+           std::ranges::contains(from->columns, column);
+  });
+}
+
+/// Where an input is shown: less is earlier, and equal ones keep their order.
+struct Place {
+  /// It is a component of a speed that is shown too.
+  bool component;
+  /// Among the inputs: its own, or that of the component it stands for.
+  std::size_t at;
+  friend constexpr auto operator<=>(const Place&, const Place&) = default;
+};
+
+/// By input (display_series).
+[[nodiscard]] std::vector<Place> places_of(
+    std::span<const SeriesInput> inputs) {
+  const auto place_of = [&](std::size_t at) {
+    return std::visit(
+        core::Overloaded{
+            [at](FromProvider) { return Place{.component = false, .at = at}; },
+            [&](FromColumn from) {
+              return Place{.component = is_component(inputs, from.column),
+                           .at = at};
+            },
+            [&](FromComponents from) {
+              const auto first = std::ranges::find(
+                  inputs, SeriesOrigin{FromColumn{from.columns.front()}},
+                  &SeriesInput::origin);
+              return Place{
+                  .component = false,
+                  .at = is_component(inputs, from.columns.front()) and
+                                first != inputs.end()
+                            ? static_cast<std::size_t>(first - inputs.begin())
+                            : at};
+            }},
+        inputs[at].origin);
+  };
+  return core::to_vector(std::views::iota(std::size_t{0}, inputs.size()) |
+                         std::views::transform(place_of));
 }
 
 const ShownSeries* find_role(std::span<const ShownSeries> series,
@@ -72,9 +125,11 @@ const ShownSeries* find_role(std::span<const ShownSeries> series,
   return found == series.end() ? nullptr : &*found;
 }
 
-StatTile tile(TileKind kind, const ShownSeries& of, core::Extreme extreme) {
+/// `of` is the series at `place`.
+StatTile tile(TileKind kind, const ShownSeries& of, std::size_t place,
+              core::Extreme extreme) {
   return StatTile{.kind = kind,
-                  .swatch = of.color(),
+                  .series = place,
                   .value = extreme.value,
                   .unit = of.series().meta().unit(),
                   .notation = of.notation(),
@@ -100,27 +155,31 @@ StatTile tile(TileKind kind, const ShownSeries& of, core::Extreme extreme) {
           .stated = both(&SeriesNote::stated)};
 }
 
-/// Peak observed, peak predicted and largest residual, each when its
-/// series has a value.
-std::vector<StatTile> pair_tiles(const ShownSeries& observed,
-                                 const ShownSeries& predicted,
-                                 const ShownSeries* residual) {
-  std::vector<StatTile> tiles;
-  const auto add = [&tiles](TileKind kind, const ShownSeries& of) {
-    if (const auto peak = peak_of(of, std::nullopt)) {
-      tiles.push_back(tile(kind, of, *peak));
-    }
-  };
-  add(TileKind::peak_observed, observed);
-  add(TileKind::peak_predicted, predicted);
-  if (residual != nullptr) {
-    add(TileKind::largest_residual, *residual);
-  }
-  return tiles;
+/// Peak observed, peak predicted and largest residual of a pair's `series`,
+/// each when its series is there and has a value.
+std::vector<StatTile> pair_tiles(std::span<const ShownSeries> series) {
+  constexpr std::array kinds{
+      std::pair{SeriesRole::observed, TileKind::peak_observed},
+      std::pair{SeriesRole::predicted, TileKind::peak_predicted},
+      std::pair{SeriesRole::residual, TileKind::largest_residual}};
+  return core::filter_map(
+      kinds, [series](const auto& of) -> std::optional<StatTile> {
+        const auto found =
+            std::ranges::find(series, of.first, &ShownSeries::role);
+        if (found == series.end()) {
+          return std::nullopt;
+        }
+        const auto place = static_cast<std::size_t>(
+            std::ranges::distance(series.begin(), found));
+        return peak_of(*found, std::nullopt)
+            .transform([&](const core::Extreme& peak) {
+              return tile(of.second, *found, place, peak);
+            });
+      });
 }
 
-/// The series' highest, lowest and mean, when it has a value and is no
-/// direction (core::is_direction).
+/// The highest, lowest and mean of `series`, the first one, when it has a value
+/// and is no direction (core::is_direction).
 std::vector<StatTile> single_tiles(const ShownSeries& series) {
   if (core::is_direction(series.series().meta().quantity())) {
     return {};
@@ -129,10 +188,10 @@ std::vector<StatTile> single_tiles(const ShownSeries& series) {
   if (not stats) {
     return {};
   }
-  return {tile(TileKind::highest, series, stats->max),
-          tile(TileKind::lowest, series, stats->min),
+  return {tile(TileKind::highest, series, 0, stats->max),
+          tile(TileKind::lowest, series, 0, stats->min),
           StatTile{.kind = TileKind::mean,
-                   .swatch = series.color(),
+                   .series = 0,
                    .value = stats->mean,
                    .unit = series.series().meta().unit(),
                    .notation = series.notation(),
@@ -197,11 +256,19 @@ DisplayedSeries display_series(std::vector<SeriesInput> inputs,
                                core::UnitSystem units) {
   DisplayedSeries out;
   out.series.reserve(inputs.size() + 1);
+  const std::vector<Place> places = places_of(inputs);
+  std::vector<std::size_t> order =
+      core::to_vector(std::views::iota(std::size_t{0}, inputs.size()));
+  std::ranges::stable_sort(order, {}, [&](std::size_t k) { return places[k]; });
   std::size_t others = 0;
-  for (SeriesInput& input : inputs) {
-    const bool other = input.role == InputRole::other;
-    out.series.push_back(shown(std::move(input), units, others));
-    others += other ? 1 : 0;
+  for (const std::size_t k : order) {
+    const bool takes_a_color = inputs[k].role == InputRole::other or
+                               inputs[k].role == InputRole::model;
+    ShownSeries series = shown(std::move(inputs[k]), units, others);
+    out.series.push_back(places[k].component
+                             ? std::move(series).hidden_at_first()
+                             : std::move(series));
+    others += takes_a_color ? 1 : 0;
   }
   if (out.series.empty()) {
     return out;
@@ -220,20 +287,15 @@ DisplayedSeries display_series(std::vector<SeriesInput> inputs,
   }
   auto residual = core::residual(core::ObsVsPred{
       .observed = observed->series(), .predicted = predicted->series()});
-  // Pointers into out.series: taken again after the push_back.
-  const std::ptrdiff_t observed_at = observed - out.series.data();
-  const std::ptrdiff_t predicted_at = predicted - out.series.data();
   if (residual) {
     out.series.push_back(ShownSeries::make(
         *std::move(residual), SeriesRole::residual, 0,
-        finer(observed->digits(), predicted->digits()), SeriesOrigin::given,
+        finer(observed->digits(), predicted->digits()), SeriesOrigin{},
         note_of_difference(observed->note(), predicted->note())));
   } else {
     out.residual_error = residual.error();
   }
-  out.tiles = pair_tiles(out.series[static_cast<std::size_t>(observed_at)],
-                         out.series[static_cast<std::size_t>(predicted_at)],
-                         find_role(out.series, SeriesRole::residual));
+  out.tiles = pair_tiles(out.series);
   return out;
 }
 
@@ -245,6 +307,7 @@ std::string series_label(const ShownSeries& shown) {
       return "Predicted";
     case SeriesRole::residual:
       return "Residual";
+    case SeriesRole::model:
     case SeriesRole::other:
       break;
   }
@@ -266,15 +329,13 @@ std::string quantity_title(const core::SeriesMeta& meta) {
 }
 
 std::string unit_line(const core::SeriesMeta& meta) {
-  if (not meta.unit()) {
-    return {};
+  const std::string_view unit =
+      meta.unit() ? core::symbol(*meta.unit()) : std::string_view{};
+  if (not meta.datum()) {
+    return std::string{unit};
   }
-  std::string line{core::symbol(*meta.unit())};
-  if (const auto datum = meta.datum()) {
-    line += " above ";
-    line += core::to_string(*datum);
-  }
-  return line;
+  return std::format("{}{}above {}", unit, unit.empty() ? "" : " ",
+                     core::to_string(*meta.datum()));
 }
 
 std::string interval_label(core::Time::duration step) {

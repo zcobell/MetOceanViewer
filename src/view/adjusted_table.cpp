@@ -84,14 +84,41 @@ core::TimeSeries AdjustedTable::values(core::StationIndex station,
 
 bool AdjustedTable::has_value(core::StationIndex station,
                               const AdjustedSeries& series) const {
+  return has_value(
+      station, series,
+      core::SampleSpan{.first = 0,
+                       .count = made_->table->times(station).size()});
+}
+
+bool AdjustedTable::has_value(core::StationIndex station,
+                              const AdjustedSeries& series,
+                              const core::TimeRange& within) const {
+  const std::span<const core::Time> axis = made_->table->times(station);
+  const auto place_of = [&axis,
+                         later = made_->settings.later()](core::Time time) {
+    const auto at = std::ranges::lower_bound(
+        axis, time, {}, [later](core::Time t) { return t + later; });
+    return static_cast<std::size_t>(at - axis.begin());
+  };
+  const std::size_t first = place_of(within.begin());
+  return has_value(station, series,
+                   core::SampleSpan{.first = first,
+                                    .count = place_of(within.end()) - first});
+}
+
+bool AdjustedTable::has_value(core::StationIndex station,
+                              const AdjustedSeries& series,
+                              const core::SampleSpan& samples) const {
   return std::visit(
       core::Overloaded{[&](core::ColumnIndex column) {
                          return std::ranges::any_of(
-                             made_->table->column(station, column),
+                             made_->table->column(station, column)
+                                 .subspan(samples.first, samples.count),
                              &core::Sample::is_value);
                        },
                        [&](const core::DerivedColumn& column) {
-                         return core::has_value(*made_->table, station, column);
+                         return core::has_value(*made_->table, station, column,
+                                                samples);
                        }},
       series.from_);
 }

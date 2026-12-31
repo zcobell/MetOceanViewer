@@ -49,8 +49,8 @@ Sources: `libraries/libmetocean/hmdf.cpp:104-165` (read), `:213-250` (write), `h
 
 ### 2.1 Layout (read)
 ```
-line 1   free text header1          (conventionally "% IMEDS generic format ...")
-line 2   free text header2          ("% year month day hour min sec value")
+line 1   free text header1          ("% IMEDS generic format", or "% IMEDS generic format - Water Level")
+line 2   free text header2          ("% year month day hour min sec value", or "... watlev(m)")
 line 3   header3                    ("<source>  <tz>  <datum>  [<units>]")  e.g. "NOAA    UTC    MLLW"
 line 4+  station block, repeated:
            <name> <lat> <lon>                    whitespace separated, name has NO spaces
@@ -59,7 +59,7 @@ line 4+  station block, repeated:
 | Rule | Detail |
 |---|---|
 | Whitespace | each line trimmed, `\r` removed (`sanitizeString`); fields split on **space only** (tabs are NOT separators in legacy; `split(" ", SkipEmptyParts)`). Intended: split on any ASCII whitespace. |
-| Header lines | read verbatim as 3 lines; not interpreted. Legacy leaves `datum`/`units` empty after read. Intended: header3 tokens `[source, tz, datum, units?]` exposed as optional metadata; raw header lines preserved for round-trip. **Ambiguity A1**: tz token is always "UTC" in fixtures; non-UTC tz is not honored by legacy (all times treated UTC). Keep: treat as UTC, expose tz string. |
+| Header lines | Legacy: read verbatim as 3 lines, not interpreted. v5 takes the quantity and the unit from lines 1 and 2 where they are in the two forms above (`core-design.md` §5.2). Legacy leaves `datum`/`units` empty after read. Intended: header3 tokens `[source, tz, datum, units?]` exposed as optional metadata; lines 1 and 2 themselves are not kept. **Ambiguity A1**: tz token is always "UTC" in fixtures; non-UTC tz is not honored by legacy (all times treated UTC). Keep: treat as UTC, expose tz string. |
 | Station line | name = token 0, **latitude = token 1, longitude = token 2** (`hmdf.cpp:131-133`). Order lat-then-lon is opposite of most other files in this repo. |
 | Data row | first successfully parsed 7-number row *or* 6-number row (no seconds -> sec=0). First row that fails to parse ends the station; that line is then re-interpreted as the next station header. |
 | Time | `QDate(y,m,d)+QTime(h,mi,s)` UTC -> ms. Invalid calendar values (month 13) silently produce an invalid QDateTime (ms = garbage). Intended: row rejected with `ParseError{line}`. |

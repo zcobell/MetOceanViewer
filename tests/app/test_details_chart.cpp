@@ -21,6 +21,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <variant>
@@ -29,6 +30,7 @@
 #include "catalog_test_support.hpp"
 #include "details_rig.hpp"
 #include "mov/app/chart.hpp"
+#include "mov/app/chart_color.hpp"
 #include "mov/app/chart_content.hpp"
 #include "mov/app/chart_surface.hpp"
 #include "mov/app/chart_values.hpp"
@@ -36,6 +38,7 @@
 #include "mov/app/details.hpp"
 #include "mov/app/details_chart.hpp"
 #include "mov/app/displayed.hpp"
+#include "mov/app/model_comparison.hpp"
 #include "mov/app/query.hpp"
 #include "mov/app/selection_fetch.hpp"
 #include "mov/app/series_list_model.hpp"
@@ -57,8 +60,11 @@
 #include "mov/test/providers/station_answers.hpp"
 #include "mov/test/qt_drive.hpp"
 #include "mov/view/edit_effect.hpp"
+#include "mov/view/layer_color.hpp"
 #include "mov/view/layer_id.hpp"
+#include "mov/view/line_style.hpp"
 #include "mov/view/ndbc_column_menu.hpp"
+#include "mov/view/palette.hpp"
 #include "mov/view/query_state.hpp"
 #include "mov/view/series_display.hpp"
 #include "mov/view/station_ref.hpp"
@@ -75,6 +81,7 @@ using mov::app::ChartSubject;
 using mov::app::Details;
 using mov::app::Ready;
 using mov::test::GlobalPool;
+using mov::test::must;
 using mov::test::app::buoy;
 using mov::test::app::pensacola;
 using mov::test::app::river;
@@ -219,7 +226,8 @@ TEST_CASE("chart_subject: the station, its parameter and the range",
               mov::app::ProjectArrival{
                   .raw = {.layer = nullptr,
                           .station = ref.station,
-                          .settings = core::SeriesSettings::as_read({})},
+                          .settings = core::SeriesSettings::as_read({}),
+                          .role = view::LayerRole::observations},
                   .station = ref},
               nothing) ==
           ChartSubject{.station = ref, .parameter = {}, .range = std::nullopt});
@@ -870,4 +878,112 @@ TEST_CASE("NOAA's own answers for a range past now, on the chart",
               .panes(mov::app::PaneLayout::overlay)
               .size() == 1);
   }
+}
+
+// ---- A run and what stands beside it: composed, without a fetch
+// --------------
+
+namespace {
+
+/// A series of `role`, two samples of 2020, on a chart as it is first shown.
+[[nodiscard]] mov::app::ChartSeries line_of(
+    view::SeriesRole role, std::size_t other, const view::StationRef& owner,
+    const QString& label, core::Quantity quantity = core::Quantity::discharge) {
+  const core::Time start = mov::test::providers::at(
+      std::chrono::year{2020} / std::chrono::September / 14);
+  auto series = core::TimeSeries::make(
+      {start, start + 1h},
+      {core::finite_or_missing(1.0), core::finite_or_missing(2.0)},
+      core::SeriesMeta::make({.quantity = quantity}));
+  REQUIRE(series.has_value());
+  auto shown = std::make_shared<const view::ShownSeries>(
+      view::ShownSeries::make(*std::move(series), role, other));
+  const view::SeriesColor color = shown->color();
+  return {.series = std::move(shown),
+          .owner = owner,
+          .color = color,
+          .label = label};
+}
+
+[[nodiscard]] mov::app::ChartContent content_of(
+    std::vector<mov::app::ChartSeries> series) {
+  const core::Time start = mov::test::providers::at(
+      std::chrono::year{2020} / std::chrono::September / 14);
+  return mov::app::content_in_zone(
+      std::move(series), QTimeZone::utc(),
+      mov::test::providers::span(start, start + 1h));
+}
+
+}  // namespace
+
+TEST_CASE("a run's compared series stands for it, whatever its color",
+          "[app][details][chart][composed]") {
+  using enum view::SeriesRole;
+  const view::StationRef run =
+      view::ProjectStationRef{.layer = view::LayerId{1}, .station = 0};
+  // Five series: the colors of a run's repeat after four.
+  std::vector<mov::app::ChartSeries> five;
+  five.reserve(5);
+  for (std::size_t i = 0; i < 5; ++i) {
+    five.push_back(line_of(model, i, run, QString::number(i)));
+  }
+  const mov::app::ChartContent own = content_of(five);
+  REQUIRE(own.series()[0].color == own.series()[4].color);
+  const mov::app::RunLook look{
+      .name = QStringLiteral("Fine mesh"),
+      .color = view::LayerColor{must(view::PaletteSlot::make(3))},
+      .line = view::LineStyle::long_dashes};
+
+  const mov::app::ChartContent made = mov::app::composed(
+      {.own = own,
+       .run = mov::app::ComparedRun{.series = 4, .look = look},
+       .lines = {line_of(other, 0, river(), QStringLiteral("Discharge")),
+                 line_of(observed, 0, pensacola(), QStringLiteral("Observed"))},
+       .before = {},
+       .debut = std::nullopt,
+       .late = {.serial = 7}});
+  const auto series = made.series();
+  REQUIRE(series.size() == 7);
+  CHECK(series[0].label == QStringLiteral("0"));
+  CHECK(series[0].color == own.series()[0].color);
+  CHECK(series[4].label == look.name);
+  CHECK(series[4].color == look.color);
+  CHECK(series[4].line == look.line);
+  // The gauge's line has the color that the run has no use for, unless it has
+  // one of its own.
+  CHECK(series[5].color == own.series()[4].color);
+  CHECK(series[6].color ==
+        mov::app::ChartColor{view::series_color(observed, 0)});
+  CHECK((made.span() == own.span()));
+}
+
+TEST_CASE("a line that comes later is drawn in, and one that was there not",
+          "[app][details][chart][composed]") {
+  const mov::app::Debut first{.serial = 1};
+  const mov::app::Debut late{.serial = 9};
+  const mov::app::ChartContent own =
+      content_of({line_of(view::SeriesRole::observed, 0, pensacola(),
+                          QStringLiteral("Observed"))})
+          .with_debut(first);
+  const auto one =
+      line_of(view::SeriesRole::other, 0, river(), QStringLiteral("One"));
+  const auto two =
+      line_of(view::SeriesRole::other, 1, river(), QStringLiteral("Two"));
+  const auto compose = [&](std::vector<mov::app::ChartSeries> lines,
+                           std::span<const mov::app::ChartSeries> before) {
+    return mov::app::composed({.own = own,
+                               .run = std::nullopt,
+                               .lines = std::move(lines),
+                               .before = before,
+                               .debut = first,
+                               .late = late});
+  };
+  // With the station's own data: all at once.
+  const mov::app::ChartContent at_once = compose({one}, {});
+  CHECK(at_once.series()[1].debut == first);
+  // Later: only the new one.
+  const mov::app::ChartContent then = compose({one, two}, at_once.series());
+  CHECK(then.series()[1].debut == first);
+  CHECK(then.series()[2].debut == late);
+  CHECK(then.series()[0].color == own.series()[0].color);
 }
