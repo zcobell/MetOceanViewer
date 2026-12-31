@@ -5,12 +5,13 @@
 // view-models: what is in the file is what is shown again, and until all of a
 // file has been read nothing has changed.
 
+#include <QtCore/qnamespace.h>
+
 #include <QMetaObject>
 #include <QObject>
 #include <QString>
 #include <QStringList>
 #include <QThreadPool>
-#include <Qt>
 #include <algorithm>
 #include <atomic>
 #include <catch2/catch_test_macros.hpp>
@@ -21,6 +22,7 @@
 #include <fstream>
 #include <functional>
 #include <iterator>
+#include <memory>
 #include <new>
 #include <optional>
 #include <string>
@@ -138,7 +140,19 @@ struct Rig : AppStateRig {
     REQUIRE(settle());
   }
 
-  /// "title | body [action]" of every toast shown.
+  /// What another Sessions over the same view-models works with.
+  [[nodiscard]] app::SessionsServices services(
+      std::function<void(const char*)> on_step = {}) {
+    return {.parts = state->session_parts(),
+            .toasts = *state->notifications(),
+            .settings = settings,
+            .display = *state->displaySetting(),
+            .clock = time,
+            .timers = time,
+            .on_step = std::move(on_step)};
+  }
+
+  /// "title [action]" of every toast shown.
   [[nodiscard]] Lines toasts() const {
     const NotificationListModel& model = *state->notifications();
     Lines out;
@@ -205,6 +219,30 @@ struct Rig : AppStateRig {
 
   mov::test::ScratchDir files;
   Sessions* sessions = &state->sessions();
+};
+
+/// Holds what a Sessions does on the pool until it is let go, or this ends.
+class Gate {
+ public:
+  Gate() = default;
+  Gate(const Gate&) = delete;
+  Gate& operator=(const Gate&) = delete;
+  Gate(Gate&&) = delete;
+  Gate& operator=(Gate&&) = delete;
+  ~Gate() { let_go(); }
+
+  void let_go() { open_->store(true); }
+  [[nodiscard]] std::function<void(const char*)> on_step() const {
+    return [open = open_](const char*) {
+      while (not open->load()) {
+        std::this_thread::yield();
+      }
+    };
+  }
+
+ private:
+  std::shared_ptr<std::atomic<bool>> open_ =
+      std::make_shared<std::atomic<bool>>(false);
 };
 
 [[nodiscard]] io::SessionFile file_at(const std::filesystem::path& path) {
@@ -407,17 +445,11 @@ TEST_CASE("what cannot be read leaves the session as it was",
   }
   SECTION("a throw at any step") {
     const std::string step = GENERATE("read", "convert", "build", "tell");
-    Sessions failing{{.parts = rig.state->session_parts(),
-                      .toasts = *rig.state->notifications(),
-                      .settings = rig.settings,
-                      .display = *rig.state->displaySetting(),
-                      .clock = rig.time,
-                      .timers = rig.time,
-                      .on_step = [step](const char* at) {
-                        if (step == at) {
-                          throw std::bad_alloc{};
-                        }
-                      }}};
+    Sessions failing{rig.services([step](const char* at) {
+      if (step == at) {
+        throw std::bad_alloc{};
+      }
+    })};
     rig.sessions = &failing;
     // It has not saved: the other has. So it asks.
     failing.open(path);
@@ -598,21 +630,14 @@ TEST_CASE("a change made while a file is read is asked about",
   rig.fill();
   REQUIRE(rig.save(path));
   REQUIRE(rig.sessions->start_new());
-  std::atomic<bool> go = false;
-  Sessions slow{{.parts = rig.state->session_parts(),
-                 .toasts = *rig.state->notifications(),
-                 .settings = rig.settings,
-                 .display = *rig.state->displaySetting(),
-                 .clock = rig.time,
-                 .timers = rig.time,
-                 .on_step = [&go](const char*) { go.wait(false); }}};
+  Gate gate;
+  Sessions slow{rig.services(gate.on_step())};
   slow.open(path);
   CHECK(slow.opening());
   rig.time.advance(Sessions::progress_delay);
   CHECK(rig.told("Opening ivan.movs… [Cancel]"));
   add_table(*rig.state->projectLayers(), run_table(), QStringLiteral("a.nc"));
-  go = true;
-  go.notify_all();
+  gate.let_go();
   rig.sessions = &slow;
   REQUIRE(rig.settle());
   CHECK(rig.state->projectLayers()->count() == 1);
@@ -657,24 +682,32 @@ TEST_CASE("one is saved or opened at a time", "[app][sessions]") {
   const auto path = rig.files / "ivan.movs";
   rig.fill();
   REQUIRE(rig.save(path));
+  Gate gate;
+  Sessions held{rig.services(gate.on_step())};
+  rig.sessions = &held;
   SECTION("none is opened or started while one is saved") {
-    REQUIRE(rig.sessions->save() == Sessions::SaveStart::started);
-    if (rig.sessions->saving()) {  // the pool can be quicker
-      rig.sessions->open(path);
-      CHECK_FALSE(rig.sessions->opening());
-      CHECK_FALSE(rig.sessions->start_new());
-      CHECK(rig.sessions->save() == Sessions::SaveStart::refused);
-      CHECK(rig.told("A session is being saved"));
-    }
+    const auto other = rig.files / "other.movs";
+    REQUIRE(held.save_as(other) == Sessions::SaveStart::started);
+    REQUIRE(held.saving());
+    held.open(path);
+    CHECK_FALSE(held.opening());
+    CHECK_FALSE(held.start_new());
+    CHECK(held.save_as(path) == Sessions::SaveStart::refused);
+    CHECK(rig.told("A session is being saved"));
+    gate.let_go();
+    REQUIRE(rig.settle());
+    CHECK(held.file() == app::SessionFileState{app::SavedIn{.path = other}});
   }
   SECTION("none is saved while one is opened") {
-    rig.sessions->open(path);
-    if (rig.sessions->opening()) {
-      CHECK(rig.sessions->save() == Sessions::SaveStart::refused);
-      CHECK(rig.told("A session is being opened"));
-    }
+    REQUIRE(held.start_new());
+    held.open(path);
+    REQUIRE(held.opening());
+    CHECK(held.save_as(path) == Sessions::SaveStart::refused);
+    CHECK(rig.told("A session is being opened"));
+    gate.let_go();
+    REQUIRE(rig.settle());
+    CHECK(held.file() == app::SessionFileState{app::SavedIn{.path = path}});
   }
-  REQUIRE(rig.settle());
   CHECK(rig.state->projectLayers()->count() == 2);
 }
 
@@ -781,13 +814,9 @@ TEST_CASE("no text of a file reaches the user raw", "[app][sessions]") {
 TEST_CASE("layers that are too large for a file are told of once",
           "[app][sessions]") {
   Rig rig;
-  const Sessions small{{.parts = rig.state->session_parts(),
-                        .toasts = *rig.state->notifications(),
-                        .settings = rig.settings,
-                        .display = *rig.state->displaySetting(),
-                        .clock = rig.time,
-                        .timers = rig.time,
-                        .largest = io::session_load(*run_table()) + 1}};
+  app::SessionsServices services = rig.services();
+  services.largest = io::session_load(*run_table()) + 1;
+  const Sessions small{services};
   const auto add = [&rig] {
     add_table(*rig.state->projectLayers(), run_table(), QStringLiteral("a.nc"));
     REQUIRE(mov::test::drive_until(
