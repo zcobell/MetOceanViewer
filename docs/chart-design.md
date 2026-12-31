@@ -976,7 +976,7 @@ cursor is always inside the window: once a pan, a zoom or new content leaves it 
   the offset at the start from `offsetData` and the `transitions(from, to)` over the span ± 1
   day. When `hasTransitions()` is false, it builds one entry. Each period's abbreviation comes from
   Qt if it is one, three to six Latin letters (`app::clock_name`); else it is `UTC−05:00`. Windows
-  gives "GMT-3" or a zone's long name also where the tz database has an abbreviation. The
+  and macOS give "GMT-3" or a zone's long name also where the tz database has an abbreviation. The
   table is built for the content's span (§6.1), and `covers()` is that span ± 1 day. The function is
   total: an invalid zone is UTC, and a span longer than 5,000 years, whose changes no table holds,
   has the setting at its start throughout. The content takes the table alone: the chart asks nothing

@@ -36,9 +36,10 @@ inline constexpr std::chrono::days zone_margin{1};
 /// What clocks set `offset` from UTC are called: `given`, the zone's
 /// abbreviation as the platform has it, if it is one ("CST"), else offset_name.
 /// Zones without an abbreviation are given a number by the tz database ("-03"),
-/// and by Windows an offset in words of its own ("GMT-3") or the zone's long
-/// name in the user's language, also for zones that have an abbreviation
-/// elsewhere. UTF-8.
+/// and by Windows and macOS an offset in words of their own ("GMT-3") or the
+/// zone's long name in the user's language, also for zones that have an
+/// abbreviation elsewhere: only the user's country's are given (in American
+/// English "CST", but not "JST" or "AEST"). UTF-8.
 [[nodiscard]] std::string clock_name(const QString& given,
                                      std::chrono::seconds offset);
 /// The same of the clock that `at` is read from.

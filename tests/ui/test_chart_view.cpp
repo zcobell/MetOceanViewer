@@ -300,9 +300,9 @@ TEST_CASE("A date at the plot's end stays, and the hour beside it goes",
 TEST_CASE("One zone's name is never cut off", "[ui][chart_view]") {
   // Offsets in minutes are names as wide as any, and "AEST/AEDT" the widest
   // of a common pair. Where a zone has no name, its two offsets are told: in
-  // Santiago everywhere, on Windows in Sydney too, whose names it knows in
-  // Australian English only.
-#ifdef Q_OS_WIN
+  // Santiago everywhere, on Windows and macOS in Sydney too, whose names they
+  // know in Australian English only.
+#if defined(Q_OS_WIN) or defined(Q_OS_MACOS)
   constexpr const char* sydney = "UTC+11/+10";
 #else
   constexpr const char* sydney = "AEDT/AEST";
@@ -397,8 +397,8 @@ TEST_CASE("Time labels keep apart in a repeated hour of one zone name",
   // the zone has one name in all of it, and still "01:15 CST" is as wide as in
   // a window over the change. Moscow kept its one name over the change of
   // October 2014, so there the times name their offset, "01:15 UTC+03:00".
-  // Windows has a long name for it only, so there the axis names it too.
-#ifdef Q_OS_WIN
+  // Windows and macOS have no "MSK", so there the axis names it too.
+#if defined(Q_OS_WIN) or defined(Q_OS_MACOS)
   constexpr const char* moscow = "UTC+03:00";
 #else
   constexpr const char* moscow = "MSK";

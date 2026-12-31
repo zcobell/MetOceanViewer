@@ -91,7 +91,8 @@ TEST_CASE("zone_offsets names every setting", "[app][chart][zone_offsets]") {
   CHECK(chicago.clock_at(utc(2026, 1, 2)).abbreviation == "CST");
   CHECK(chicago.clock_at(utc(2026, 7, 2)).abbreviation == "CDT");
 #endif
-  // The tz database gives Sao Paulo a number, "-03", and Windows "GMT-3".
+  // The tz database gives Sao Paulo a number, "-03", and Windows and macOS
+  // "GMT-3".
   const auto sao_paulo = app::zone_offsets(zone("America/Sao_Paulo"), year);
   CHECK(sao_paulo.clock_at(utc(2026, 7, 2)).abbreviation == "UTC−03:00");
 }
@@ -118,7 +119,7 @@ TEST_CASE("clock_name takes the platform's abbreviation, and no other text",
     std::chrono::seconds offset;
     const char* shown;
   };
-  // As Linux, macOS and Windows give them.
+  // As Linux ("-03"), and macOS and Windows ("GMT-3") give them.
   const Case c = GENERATE(
       Case{"CST", -6h, "CST"}, Case{"AEDT", 11h, "AEDT"},
       Case{"ChST", 10h, "ChST"}, Case{"UTC", 0h, "UTC"}, Case{"GMT", 0h, "GMT"},
