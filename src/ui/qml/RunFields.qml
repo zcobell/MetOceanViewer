@@ -256,7 +256,7 @@ ColumnLayout {
             uniformCellSizes: true
             spacing: Tokens.space4
 
-            DateField {
+            CalendarField {
                 id: dateField
 
                 objectName: "startDate"
@@ -268,17 +268,20 @@ ColumnLayout {
                 errorText: startNote.problem
                 helpText: startNote.help
                 onTextEdited: fields.options.startDate = dateField.text
+                onCalendarRequested: dateField.toggleCalendar(fields.options.startDay(), fields.options.today())
+                onPicked: day => fields.options.startDate = fields.options.dayText(day)
 
                 Binding {
                     dateField.text: fields.options.startDate
                 }
             }
-            DateField {
+            // Without a picture: beside the date's, which opens a calendar, a
+            // clock would look like a button too.
+            TextField {
                 id: timeField
 
                 objectName: "startTime"
                 Layout.fillWidth: true
-                glyph: Icons.schedule
                 maximumLength: 40
                 placeholderText: qsTr("00:00")
                 Accessible.name: qsTr("Time of the start of the run, UTC")

@@ -520,7 +520,10 @@ TEST_CASE("A run's wind is named by its speed, in the zone of its times",
   CHECK(title->property("text").toString() == QStringLiteral("Wind speed"));
   REQUIRE(mov::test::drive_until(
       [title] { return not title->property("truncated").toBool(); }, 5s));
-  CHECK(field(harness, "seriesChips")->y() >= title->height());
+  // Their wrap comes with a later layout than the title's width.
+  const QQuickItem* const chips = field(harness, "seriesChips");
+  CHECK(mov::test::drive_until(
+      [title, chips] { return chips->y() >= title->height(); }, 5s));
 }
 
 TEST_CASE("A failed fetch keeps the Details bar", "[ui][details][query-bar]") {

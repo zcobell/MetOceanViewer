@@ -1098,7 +1098,9 @@ frame's `pinned` slot), `RangePopover`, `UnitsButton`; design `FieldButton`, `Me
   - Datum: shown when the station has datums. While the product takes none it is disabled, with
     `datumNote` as the reason ("Wind takes no datum").
   - Range: `rangeText`, 212 px at most, with `rangeDescription` in its tooltip and accessible name.
-    It is disabled for a project station.
+    It is disabled for a project station, and reads the time that the station's data span, as a
+    Custom range is written ("Sep 10 – 14, 2008"): what its chart spans
+    (`RangeField::set_charted`), or "Times from file" while there is no chart.
 - **Range popover.** The four presets with `presetSpans()` ("Dec 21, 21:12 – now"), applied
   on a click; From and To `DateField`s ("Dec 19, 2026 21:12" or ISO, a year of four digits,
   `view::parse_civil_time`); the `MonthCalendar` over day numbers in the display zone, for
@@ -1365,6 +1367,8 @@ left, 52 px a row, and the pane of the selected file at the right.
   with something in them that the user should see first (`docs/phase6-design.md` §2.7); it shows
   only where another file waits. After Add the pane goes on to the next file that asks, and the focus
   stays on Add, or goes to Done when nothing is left. Nothing in the dialog moves by itself.
+- The date of a run's start is a `CalendarField` (§6.4). `RunOptions` reads the day in it and writes the
+  one chosen as "Sep 5, 2004", all in UTC. No day is off: a run may start before 1970 or after today.
 - What is wrong with an answer stands under its field with a mark, not only in color; the field has it
   as its description, and it is announced when it comes.
 - Closing drops the files that still need options, and a toast says how many were not added.
@@ -2832,12 +2836,26 @@ controls not restyled.
 | | `PickerField` | `T.ComboBox` | `ComboBox` |
 | | `FieldButton`, `MenuField` (G18) | `T.AbstractButton`, `FieldButton` | `ComboBox`; a list of `ListItem`s |
 | | `DateField` (G18) | `TextField` | `EditableText` |
+| | `CalendarField`: a `DateField` whose picture opens a calendar | `DateField` | `EditableText` with a `Button` |
 | | `MonthCalendar` (G18) | `T.Control` | `Table` of `Button`s |
 | | `Menu`, `MenuRow`, `MenuSeparator` | `T.Menu`, `T.MenuItem`, `T.MenuSeparator` | `PopupMenu`, `MenuItem`, `Separator` |
 | | `SwatchMenu` (P4 of `phase6-design.md`) | `T.Menu`, `T.MenuItem` | `PopupMenu`, `RadioButton` |
 | overlay (G4c) | `DialogFrame`, `ModalHost` | `T.Dialog` (`Popup.Item`) | `Dialog` |
 | | `Toast` | `T.Control` | `AlertMessage` |
 | | `Popover` (G18) | `T.Popup` (`Popup.Item`) | none; its content has its own |
+
+**Which date field.** `DateField` where a calendar stands beside it (the Range popover); its
+picture is decoration. A time of day alone is a `TextField` without a picture: beside a
+`CalendarField` a clock would look like a button too. `CalendarField` for a date alone: its picture
+is a button, a tab stop after the text, that opens a `MonthCalendar` in a `Popover` under the field,
+or over it where there is more room. The calendar opens at the date in the field, marked, or at today's
+month when there is none, with the focus on its days. A day chosen, Escape and a press elsewhere
+close it, and the focus goes back to the button, unless the press gave it to another control. The
+control knows no text of a date: whoever uses it gives the day (`toggleCalendar`) and writes the one
+chosen (`picked`).
+
+`MonthCalendar` turns by a month and by a year. Its buttons go on while they are held down, and
+Shift with Page Up and Page Down is a year, since a model run can be decades back.
 
 **Which list.** `PickerField` for a short flat list (a setting's values); `MenuField` for one
 with groups, details or a filter (the Details bar), over a model with `MenuListModel`'s roles

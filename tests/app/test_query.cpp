@@ -15,6 +15,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -888,6 +889,63 @@ TEST_CASE("another zone: the range's texts again, no request", "[app][query]") {
   CHECK(q.rangeEndMs() == end);
   rig.display.chooseUnits(1);
   CHECK(s.range == 1);
+}
+
+TEST_CASE("the range of a file's station is the time that its data span",
+          "[app][query]") {
+  Rig rig{{.zone = zone("UTC")}};
+  const Query& q = rig.query;
+  const mov::core::Time first{
+      std::chrono::sys_days{std::chrono::year{2008} / 9 / 10}};
+  const auto storm = mov::core::TimeRange::make(first, first + 100h);
+  const auto lately = mov::core::TimeRange::make(
+      mov::test::app::mid_november() - 50h, mov::test::app::mid_november());
+  REQUIRE(storm);
+  REQUIRE(lately);
+  const Signals s{q};
+  // A gauge's is what was asked, whatever its chart spans.
+  rig.selection.select(ref<Coops>("8729840"));
+  rig.query.set_charted(*storm);
+  CHECK(q.rangeText() == "Last 3 days");
+  rig.query.set_charted(std::nullopt);
+  CHECK(s.range == 0);
+
+  rig.selection.select(mov::view::ProjectStationRef{
+      .layer = mov::view::LayerId{1}, .station = 0});
+  CHECK(s.range == 1);
+  // Nothing on the chart yet.
+  CHECK(q.rangeText() == "Times from file");
+  CHECK(q.rangeDescription() == "Times from file");
+
+  rig.query.set_charted(*storm);
+  CHECK(s.range == 2);
+  CHECK(q.rangeText() == "Sep 10 – 14, 2008");
+  CHECK(q.rangeDescription() == "Sep 10, 2008 00:00 to Sep 14, 2008 04:00 UTC");
+  rig.query.set_charted(*storm);
+  CHECK(s.range == 2);
+  // As a Custom range has it: this year's days without the year.
+  rig.query.set_charted(*lately);
+  CHECK_FALSE(q.rangeText().contains("20"));
+  // It stays off, with the reason.
+  CHECK(q.rangeNote() == "A file's series cover their own times");
+
+  rig.selection.select(ref<Coops>("8729840"));
+  CHECK(s.range == 4);
+  CHECK(q.rangeText() == "Last 3 days");
+}
+
+TEST_CASE("a range past today says nothing of a file's data", "[app][query]") {
+  Rig rig{{.zone = zone("UTC")}};
+  rig.layers.install<Coops>(layer_of<Coops>(coops_stations()));
+  rig.selection.select(ref<Coops>("8729840"));
+  const qint64 now = end_ms(rig.query);
+  REQUIRE(rig.query.setCustomRange(now, now + (3 * 86'400'000LL)) ==
+          Query::RangeOutcome::Accepted);
+  rig.selection.select(ref<Ndbc>("41002"));
+  REQUIRE_FALSE(rig.query.rangeLimitNote().isEmpty());
+  rig.selection.select(mov::view::ProjectStationRef{
+      .layer = mov::view::LayerId{1}, .station = 0});
+  CHECK(rig.query.rangeLimitNote().isEmpty());
 }
 
 TEST_CASE("adopt installs the USGS series and emits neither signal",

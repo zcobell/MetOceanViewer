@@ -6,7 +6,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Templates as T
 
-// A month of days to pick one from (docs/gui-design.md §6.4), built on
+// A month of days to pick one from, built on
 // QtQuick.Templates (Qt's MonthGrid is a QtQuick.Controls type, which the
 // design module does not import). Days are numbers, days since
 // 1970-01-01 on the calendar of the zone the times are shown in; those
@@ -25,24 +25,26 @@ import QtQuick.Templates as T
 //     }
 //
 // Days after `latestDay` are disabled, and so are days before `earliestDay`
-// (unless it is undefined), each with its reason, which screen readers hear
+// (unless these are undefined), each with its reason, which screen readers hear
 // as the day's description and which shows under the grid while such a
 // day is hovered or has the keyboard's highlight. The days from
 // `rangeStart` to `rangeEnd` are shaded, their ends filled with the
 // accent.
 //
-// The previous and next month buttons come first in the tab order, then
-// the grid, one tab stop: the arrows move the highlighted day by a day or
-// a week, Page Up and Page Down by a month, Home and End to the week's
-// first and last day, and Space or Enter picks it. Screen readers hear the
-// grid as the highlighted day, its full date.
+// The buttons that turn it by a year and by a month come first in the tab
+// order, and go on turning while they are held down: a model run can be
+// decades back. Then the grid, one tab stop, in the month they turned to: the
+// arrows move the highlighted day by a day or a week, Page Up and Page Down by
+// a month, with Shift by a year, Home and End to the week's first and last day,
+// and Space or Enter picks it. Screen readers hear the grid as the highlighted
+// day, its full date.
 T.Control {
     id: control
 
     // Today, marked.
     required property int today
-    // The last day that can be picked, today unless set.
-    property int latestDay: control.today
+    // The last day that can be picked, today unless set; undefined for none.
+    property var latestDay: control.today
     // The first day that can be picked, or undefined for none.
     property var earliestDay: undefined
     // Why the days before earliestDay are off.
@@ -88,7 +90,7 @@ T.Control {
     }
     // Why `day` cannot be picked; empty when it can.
     function reasonOff(day: int): string {
-        if (day > control.latestDay)
+        if (control.latestDay !== undefined && day > control.latestDay)
             return control.futureReason;
         if (control.earliestDay !== undefined && day < control.earliestDay)
             return control.earliestReason;
@@ -118,12 +120,20 @@ T.Control {
         control.showMonthOf(day);
         control.explainedDay = control.reasonOff(day) === "" ? undefined : day;
     }
-    // Moves the highlight by a month, to the same date or the month's last.
+    // The highlighted day's date in another month, or that month's last.
+    function sameDateIn(year: int, month: int): int {
+        const first = control.dayOf(year, month, 1);
+        const last = control.dayOf(year, month + 1, 1) - 1;
+        return Math.min(first + control.civil(control.highlightedDay).date - 1, last);
+    }
+    // Moves the highlight by `step` months.
     function highlightMonth(step: int) {
         const c = control.civil(control.highlightedDay);
-        const first = control.dayOf(c.year, c.month + step, 1);
-        const last = control.dayOf(c.year, c.month + step + 1, 1) - 1;
-        control.highlight(Math.min(first + c.date - 1, last));
+        control.highlight(control.sameDateIn(c.year, c.month + step));
+    }
+    // Gives the grid the focus, for `reason`.
+    function focusDays(reason: int) {
+        grid.forceActiveFocus(reason);
     }
     function pick(day: int) {
         if (control.reasonOff(day) !== "") {
@@ -139,6 +149,12 @@ T.Control {
     padding: 0
     focusPolicy: Qt.NoFocus
 
+    component TurnButton: IconButton {
+        // Four of them leave room for the longest month's name.
+        implicitWidth: Tokens.controlHeight - 6
+        autoRepeat: true
+    }
+
     contentItem: Column {
         spacing: Tokens.space1
 
@@ -151,6 +167,7 @@ T.Control {
                 objectName: "calendarTitle"
                 anchors.left: parent.left
                 anchors.leftMargin: Tokens.space1
+                anchors.right: turners.left
                 anchors.verticalCenter: parent.verticalCenter
                 text: `${Qt.locale().standaloneMonthName(control.shownMonth, Locale.LongFormat)} ${control.shownYear}`
                 font.weight: Tokens.weightSemiBold
@@ -158,21 +175,37 @@ T.Control {
             }
 
             Row {
+                id: turners
+
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
 
-                IconButton {
+                TurnButton {
+                    objectName: "calendarPreviousYear"
+                    glyph: Icons.keyboard_double_arrow_left
+                    text: qsTr("Previous year")
+                    onClicked: control.shiftMonth(-12)
+                }
+
+                TurnButton {
                     objectName: "calendarPrevious"
                     glyph: Icons.chevron_left
                     text: qsTr("Previous month")
                     onClicked: control.shiftMonth(-1)
                 }
 
-                IconButton {
+                TurnButton {
                     objectName: "calendarNext"
                     glyph: Icons.chevron_right
                     text: qsTr("Next month")
                     onClicked: control.shiftMonth(1)
+                }
+
+                TurnButton {
+                    objectName: "calendarNextYear"
+                    glyph: Icons.keyboard_double_arrow_right
+                    text: qsTr("Next year")
+                    onClicked: control.shiftMonth(12)
                 }
             }
         }
@@ -209,12 +242,13 @@ T.Control {
 
             onActiveFocusChanged: {
                 if (grid.activeFocus)
-                    control.highlight(control.highlightedDay);
+                    control.highlight(control.sameDateIn(control.shownYear, control.shownMonth));
             }
 
             Keys.onPressed: event => {
                 const day = control.highlightedDay;
                 const weekday = control.civil(day).weekday;
+                const months = event.modifiers & Qt.ShiftModifier ? 12 : 1;
                 switch (event.key) {
                 case Qt.Key_Left:
                     control.highlight(day - 1);
@@ -229,10 +263,10 @@ T.Control {
                     control.highlight(day + 7);
                     break;
                 case Qt.Key_PageUp:
-                    control.highlightMonth(-1);
+                    control.highlightMonth(-months);
                     break;
                 case Qt.Key_PageDown:
-                    control.highlightMonth(1);
+                    control.highlightMonth(months);
                     break;
                 case Qt.Key_Home:
                     control.highlight(day - weekday);
@@ -250,6 +284,9 @@ T.Control {
                     return;
                 }
                 event.accepted = true;
+                // The keyboard is in use now, whatever brought the focus here:
+                // the ring shows where it is.
+                grid.focusReason = Qt.TabFocusReason;
             }
 
             contentItem: Item {
@@ -264,7 +301,7 @@ T.Control {
                         readonly property bool inMonth: cell.index >= control.leadingBlanks && cell.index < control.leadingBlanks + control.daysInMonth
                         readonly property string reason: control.reasonOff(cell.day)
                         readonly property bool isEnd: cell.day === control.rangeStart || cell.day === control.rangeEnd
-                        readonly property bool inRange: control.rangeStart !== undefined && control.rangeEnd !== undefined && cell.day >= control.rangeStart && cell.day <= control.rangeEnd
+                        readonly property bool inRange: control.rangeStart !== undefined && control.rangeEnd !== undefined && control.rangeStart !== control.rangeEnd && cell.day >= control.rangeStart && cell.day <= control.rangeEnd
                         readonly property bool highlightedHere: grid.visualFocus && cell.day === control.highlightedDay
 
                         objectName: cell.inMonth ? `day${control.civil(cell.day).date}` : ""
@@ -324,9 +361,11 @@ T.Control {
             }
         }
 
-        // Why the day hovered or highlighted is off.
+        // Why the day hovered or highlighted is off. It keeps its line while
+        // there is nothing to say, unless no day can be off.
         TextLabel {
             objectName: "calendarReason"
+            visible: control.earliestDay !== undefined || control.latestDay !== undefined
             width: parent.width
             height: implicitHeight
             text: control.explainedDay !== undefined ? control.reasonOff(control.explainedDay) : ""
