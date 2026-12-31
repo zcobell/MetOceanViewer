@@ -635,7 +635,7 @@ TEST_CASE("The help button's menu holds Help's three commands", "[ui][shell]") {
                       QStringLiteral("Arrow keys"),
                       QStringLiteral("Go to the lowest or highest"),
                       QStringLiteral("Home, End"),
-                      QStringLiteral("Select the mark"),
+                      QStringLiteral("Show the mark's card"),
                       QStringLiteral("Enter")});
     // It fits the smallest window (decision 100).
     const QObject& dialog = *popup_named(harness, "shortcutsDialog");

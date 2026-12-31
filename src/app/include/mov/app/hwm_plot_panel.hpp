@@ -36,14 +36,27 @@ class TimerSource;
 ///
 /// Which layer is plotted is here, and only while its card shows. How it is
 /// plotted (through zero or not, the band) is the layer's own setting
-/// (HwmLayer::plot), so that each layer keeps its own and a saved project has
-/// them. What all marks come to together (view::HwmTotals) was worked out on
-/// the pool as the layer was read; the rest takes no time that one could see,
-/// so an edit shows in the turn in which the map and the legend do.
+/// (HwmLayer::plot_settings), so that each layer keeps its own and a saved
+/// project has them. What all marks come to together (view::HwmTotals) was
+/// worked out on the pool as the layer was read, and the rest follows from it
+/// here, so an edit shows in the turn in which the map and the legend do.
+///
+/// The Details card has room for one of the selected station or mark, the
+/// comparison, and this plot. So:
+/// - Opening the plot ends comparing, and comparing closes the plot (AppState
+///   connects the two panels).
+/// - Choosing a station or a mark closes the plot, wherever it is chosen and
+///   also when it is the selected one already: the user asks for its card.
+/// - The end of the selection leaves the plot. While the plot is open the
+///   selection waits behind it: a mark has its ring here, and close() is the
+///   way back.
+/// - The plot closes with its layer.
+/// Comparing, unlike the plot, goes on when a station or a mark is chosen.
 ///
 /// The mark that is pointed at is Hover's, one for map and plot: each rings
-/// what is pointed at in the other. Choosing a mark, here or on the map, shows
-/// its card, and the plot closes.
+/// what is pointed at in the other. What the keys do is to the mark that the
+/// plot itself points at, never to the one under a pointer that rests on the
+/// map.
 ///
 /// Registered for QML by ui as the uncreatable type `HwmPlotPanel`. GUI thread.
 /// Not final: QML's registration derives from it.
@@ -75,11 +88,13 @@ class HwmPlotPanel : public QObject {
   /// How many standard deviations the band has on either side, 1 to 3; 0 for
   /// no band.
   Q_PROPERTY(int band READ band WRITE setBand NOTIFY changed FINAL)
-  /// The mark pointed at, if it is one of these.
+  /// The mark pointed at, here or on the map, if it is one of these.
   Q_PROPERTY(
       mov::app::HwmPlotMark pointed READ pointed NOTIFY marksChanged FINAL)
   /// The selected mark, if it is one of these.
   Q_PROPERTY(mov::app::HwmPlotMark chosen READ chosen NOTIFY marksChanged FINAL)
+  /// The plot points at a mark, and the keys led there.
+  Q_PROPERTY(bool walking READ walking NOTIFY marksChanged FINAL)
   /// The Details card's drawing, and the expanded one.
   Q_PROPERTY(mov::app::HwmPlotSurface* card READ card CONSTANT FINAL)
   Q_PROPERTY(mov::app::HwmPlotSurface* expanded READ expanded CONSTANT FINAL)
@@ -113,13 +128,13 @@ class HwmPlotPanel : public QObject {
   /// none.
   Q_INVOKABLE void pointAt(const mov::app::HwmPlotSurface* surface, double x,
                            double y);
-  /// Points at the mark that `step` leads to: from the one pointed at, else
-  /// from the selected one.
+  /// Points at the mark that `step` leads to: from the one that the plot points
+  /// at, else from the selected one.
   Q_INVOKABLE void step(mov::app::HwmPlotPanel::Step step);
-  /// Points at none; whether it pointed at one.
+  /// The plot points at none; whether it pointed at one.
   Q_INVOKABLE bool stopPointing();
-  /// Selects the mark pointed at: the map flies to it, its card shows, and the
-  /// plot closes. Whether there was one.
+  /// Selects the mark that the plot points at: the map flies to it, its card
+  /// shows, and the plot closes. Whether there was one.
   Q_INVOKABLE bool choosePointed();
 
   [[nodiscard]] bool active() const noexcept { return layer_.has_value(); }
@@ -143,6 +158,7 @@ class HwmPlotPanel : public QObject {
   void setBand(int deviations);
   [[nodiscard]] HwmPlotMark pointed() const { return pointed_; }
   [[nodiscard]] HwmPlotMark chosen() const { return chosen_; }
+  [[nodiscard]] bool walking() const noexcept { return walking_; }
   [[nodiscard]] HwmPlotSurface* card() noexcept { return &card_; }
   [[nodiscard]] HwmPlotSurface* expanded() noexcept { return &expanded_; }
 
@@ -150,10 +166,10 @@ class HwmPlotPanel : public QObject {
   void activeChanged();
   /// Any of the texts, the lines, the legend or the settings.
   void changed();
-  /// pointed() or chosen() is another, or is told otherwise.
+  /// pointed(), chosen() or walking() is another, or a mark is told otherwise.
   void marksChanged();
-  /// The keyboard has rested on a mark for announce_time: `text` for a screen
-  /// reader. Never for the pointer's.
+  /// The keys have rested for announce_time on the mark that they led to:
+  /// `text` for a screen reader.
   void announced(const QString& text);
 
  private:
@@ -172,16 +188,21 @@ class HwmPlotPanel : public QObject {
   };
 
   void plot(std::optional<view::LayerId> layer);
-  /// The plotted layer's marks; null without one.
-  [[nodiscard]] const HwmLayer* marks() const noexcept;
+  /// Null without one.
+  [[nodiscard]] const HwmLayer* plotted_layer() const noexcept;
+  /// What of `layer` is told and drawn of `plot`.
+  [[nodiscard]] Shown shown_of(const HwmLayer& layer,
+                               const view::HwmPlot& plot) const;
   /// The mark of the plotted layer that `what` is; nullopt for any other.
   [[nodiscard]] std::optional<std::uint32_t> mark_of(
       const std::optional<view::Selected>& what) const;
-  [[nodiscard]] HwmPlotMark told(
+  /// The mark that the plot itself points at.
+  [[nodiscard]] std::optional<std::uint32_t> own_mark() const;
+  /// What the plot tells of `what`; not shown() unless it is a mark in it.
+  [[nodiscard]] HwmPlotMark described(
       const std::optional<view::Selected>& what) const;
-  void point(std::optional<std::uint32_t> mark);
+  void point(std::optional<std::uint32_t> mark, bool by_keys);
   void set(const view::HwmPlotSettings& settings);
-  void on_selected();
   void update();
   void update_marks();
   void announce();
@@ -194,6 +215,7 @@ class HwmPlotPanel : public QObject {
   Shown shown_;
   HwmPlotMark pointed_;
   HwmPlotMark chosen_;
+  bool walking_ = false;
   HwmPlotSurface card_;
   HwmPlotSurface expanded_;
   std::unique_ptr<Timer> keys_rest_;

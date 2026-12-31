@@ -15,28 +15,28 @@ Menu {
     required property bool canZoom
     required property ProjectLayerListModel layers
 
-    // One of ProjectMenu.Dialog is wanted for the layer.
-    signal dialogRequested(int dialog)
+    // One of ProjectMenu.LayerAction is wanted for the layer.
+    signal actionRequested(int action)
     signal removeRequested
 
     MenuRow {
         objectName: "scatterPlot"
         glyph: Icons.scatter_plot
         text: qsTr("Scatter plot")
-        onTriggered: menu.dialogRequested(ProjectMenu.ScatterPlot)
+        onTriggered: menu.actionRequested(ProjectMenu.ScatterPlot)
     }
     MenuSeparator {}
     MenuRow {
         objectName: "rename"
         glyph: Icons.edit
         text: qsTr("Rename…")
-        onTriggered: menu.dialogRequested(ProjectMenu.Rename)
+        onTriggered: menu.actionRequested(ProjectMenu.Rename)
     }
     MenuRow {
         objectName: "classes"
         glyph: Icons.palette
         text: qsTr("Classes…")
-        onTriggered: menu.dialogRequested(ProjectMenu.Classes)
+        onTriggered: menu.actionRequested(ProjectMenu.Classes)
     }
     MenuSeparator {}
     MenuRow {

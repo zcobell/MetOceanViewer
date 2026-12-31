@@ -4,32 +4,22 @@
 #include "mov/view/hwm_content.hpp"
 
 #include <algorithm>
-#include <cstddef>
 #include <optional>
 #include <ranges>
-#include <variant>
+#include <span>
 
 #include "mov/core/hwm.hpp"
-#include "mov/core/sample.hpp"
 #include "mov/view/project_summary.hpp"
 
 namespace mov::view {
 
-HwmSummary summarize(const HwmContent& content) {
-  const auto is_dry = [](const core::HighWaterMark& mark) {
-    return std::holds_alternative<core::Dry>(mark.modeled);
-  };
-  return HwmSummary{
-      .marks = content.marks.size(),
-      .dry = static_cast<std::size_t>(
-          std::ranges::count_if(content.marks, is_dry)),
-      .bounds = std::ranges::fold_left(
-          content.marks |
-              std::views::transform([](const core::HighWaterMark& mark) {
-                return std::optional{box_of(mark.location)};
-              }),
-          std::optional<GeoBounds>{},
-          [](const auto& a, const auto& b) { return join(a, b); })};
+std::optional<GeoBounds> bounds_of(std::span<const core::HighWaterMark> marks) {
+  return std::ranges::fold_left(
+      marks | std::views::transform([](const core::HighWaterMark& mark) {
+        return std::optional{box_of(mark.location)};
+      }),
+      std::optional<GeoBounds>{},
+      [](const auto& a, const auto& b) { return join(a, b); });
 }
 
 }  // namespace mov::view

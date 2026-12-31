@@ -5,7 +5,6 @@
 
 #include <QList>
 #include <QPointF>
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -21,13 +20,6 @@
 namespace mov::app {
 
 namespace {
-
-/// The middle classes first, then outwards: a large error is what one looks
-/// for, and many small ones must not cover it.
-constexpr std::array drawing_order{
-    core::HwmCategory::bin3, core::HwmCategory::bin4, core::HwmCategory::bin2,
-    core::HwmCategory::bin5, core::HwmCategory::bin1, core::HwmCategory::bin6,
-    core::HwmCategory::bin0, core::HwmCategory::bin7};
 
 /// How near a disc's center the pointer points at it, in pixels: a little more
 /// than the largest disc.
@@ -78,15 +70,16 @@ void HwmPlotSurface::place_discs() {
     const auto in_pixels = [this](const view::PlotPlace& at) {
       return QPointF{at.across * side_, (1.0 - at.up) * side_};
     };
-    discs = to_list(
-        drawing_order | std::views::transform([&](core::HwmCategory category) {
-          // None of them is dry.
-          const std::size_t index = core::class_index(category).value_or(0);
-          return HwmPlotDiscs{
-              .hwm_class = HwmClass{category},
-              .centers =
-                  to_list(places.at(index) | std::views::transform(in_pixels))};
-        }));
+    discs = to_list(view::hwm_drawing_order |
+                    std::views::transform([&](core::HwmCategory category) {
+                      // None of them is dry.
+                      const std::size_t index =
+                          core::class_index(category).value_or(0);
+                      return HwmPlotDiscs{
+                          .hwm_class = HwmClass{category},
+                          .centers = to_list(places.at(index) |
+                                             std::views::transform(in_pixels))};
+                    }));
   }
   if (discs != discs_) {
     discs_ = std::move(discs);

@@ -33,7 +33,7 @@ QList<HwmLegendRow> legend_of(const QLocale& locale,
                               const view::HwmPayload& marks,
                               core::LengthUnit unit) {
   const std::size_t most =
-      std::ranges::max(core::every_hwm_category |
+      std::ranges::max(core::every_error_class |
                        std::views::transform([&](core::HwmCategory category) {
                          return marks.count(category);
                        }));
@@ -47,9 +47,10 @@ QList<HwmLegendRow> legend_of(const QLocale& locale,
         .range = range,
         .count = count,
         .any = marks_in != 0,
-        .part = most == 0
-                    ? 0.0
-                    : static_cast<double>(marks_in) / static_cast<double>(most),
+        .bar_share =
+            category == core::HwmCategory::dry or most == 0
+                ? 0.0
+                : static_cast<double>(marks_in) / static_cast<double>(most),
         .spoken = QStringLiteral("%1, %2 %3")
                       .arg(range, count,
                            marks_in == 1 ? QStringLiteral("mark")

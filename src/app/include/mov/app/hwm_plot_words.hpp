@@ -20,7 +20,7 @@ struct HwmStatistic {
   Q_GADGET
   /// "Average error".
   Q_PROPERTY(QString label MEMBER label FINAL)
-  /// "+0.21 m"; "None" for one that these marks do not have.
+  /// "+0.21 m"; "Not defined" for one that these marks do not have.
   Q_PROPERTY(QString value MEMBER value FINAL)
 
  public:

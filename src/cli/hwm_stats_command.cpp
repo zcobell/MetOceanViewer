@@ -128,6 +128,11 @@ std::string class_rows(const Report& r) {
   return out;
 }
 
+/// What R² is called. In a fit through the origin it is about zero, not about
+/// the mean of the heights, and so is another quantity.
+constexpr std::string_view r_squared_through_origin = "Correlation (R2):";
+constexpr std::string_view r_squared_with_intercept = "Correlation (R2):";
+
 std::string text_report(const Report& r) {
   const std::string_view unit = unit_symbol(r.unit);
   const std::string intercept = r.through_origin() ? "0 (through the origin)"
@@ -137,8 +142,10 @@ std::string text_report(const Report& r) {
                   r.stats.total, r.stats.total - r.stats.wet);
   out += std::format("Regression Line Slope:     {:.6f}\n", r.slope());
   out += std::format("Regression Line Intercept: {}\n", intercept);
-  out +=
-      std::format("Correlation (R2):          {}\n", or_na(r.stats.r_squared));
+  out += std::format(
+      "{:<27}{}\n",
+      r.through_origin() ? r_squared_through_origin : r_squared_with_intercept,
+      or_na(r.stats.r_squared));
   out += std::format("Mean Error:                {:.6f} {}\n",
                      r.in_unit(r.stats.mean_error), unit);
   out += std::format("Standard Deviation:        {}\n",

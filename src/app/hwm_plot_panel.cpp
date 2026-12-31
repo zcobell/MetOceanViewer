@@ -59,6 +59,7 @@ namespace {
     return {};
   }
   const view::HwmAxes& axes = *plot.axes;
+  const view::HwmBand band = plot.band.value_or(view::HwmBand{});
   const auto tick = [&](double value) {
     return HwmPlotTick{
         .share = axes.range.fraction_of(value),
@@ -67,9 +68,9 @@ namespace {
   return {.plotted = true,
           .ticks = to_list(axes.ticks.values() | std::views::transform(tick)),
           .regression = line_of(plot.regression),
-          .band = to_list(plot.band | std::views::transform(point_of)),
-          .band_upper = line_of(plot.band_limits[0]),
-          .band_lower = line_of(plot.band_limits[1])};
+          .band = to_list(band.outline | std::views::transform(point_of)),
+          .band_upper = line_of(band.upper),
+          .band_lower = line_of(band.lower)};
 }
 
 [[nodiscard]] view::PlotStep plot_step(HwmPlotPanel::Step step) {
@@ -103,16 +104,13 @@ HwmPlotPanel::HwmPlotPanel(ProjectLayerListModel& layers, Selection& selection,
                    &HwmPlotPanel::update);
   QObject::connect(&layers_, &ProjectLayerListModel::unitsChanged, this,
                    &HwmPlotPanel::update);
-  QObject::connect(&layers_, &ProjectLayerListModel::plotChanged, this,
+  QObject::connect(&layers_, &ProjectLayerListModel::plotSettingsChanged, this,
                    &HwmPlotPanel::update);
-  QObject::connect(&layers_, &ProjectLayerListModel::removed, this,
-                   [this](view::LayerId gone) {
-                     if (layer_ == gone) {
-                       close();
-                     }
-                   });
   QObject::connect(&selection_, &Selection::changed, this,
-                   &HwmPlotPanel::on_selected);
+                   &HwmPlotPanel::update_marks);
+  // After changed(), so that what was chosen has its card already: without one
+  // in between, the focus would leave for the map.
+  QObject::connect(&selection_, &Selection::chosen, this, &HwmPlotPanel::close);
   QObject::connect(&hover_, &Hover::changed, this, &HwmPlotPanel::update_marks);
 }
 
@@ -132,29 +130,23 @@ void HwmPlotPanel::openSelected() {
 
 void HwmPlotPanel::close() {
   if (layer_) {
-    stopPointing();
     plot(std::nullopt);
   }
 }
 
 void HwmPlotPanel::plot(std::optional<view::LayerId> layer) {
-  const bool other = std::exchange(layer_, layer) != layer;
+  if (layer == layer_) {
+    return;
+  }
+  // The mark is the other layer's.
+  stopPointing();
+  layer_ = layer;
   update();
-  if (other) {
-    Q_EMIT activeChanged();
-  }
+  Q_EMIT activeChanged();
 }
 
-const HwmLayer* HwmPlotPanel::marks() const noexcept {
+const HwmLayer* HwmPlotPanel::plotted_layer() const noexcept {
   return layers_.marks(layer());
-}
-
-// Without a selection the map has nothing to show in the plot's place.
-void HwmPlotPanel::on_selected() {
-  if (selection_.active()) {
-    close();
-  }
-  update_marks();
 }
 
 // ---- The settings ----
@@ -189,7 +181,7 @@ void HwmPlotPanel::setBand(int deviations) {
 
 void HwmPlotPanel::set(const view::HwmPlotSettings& settings) {
   if (layer_) {
-    layers_.set_plot(*layer_, settings);
+    layers_.set_plot_settings(*layer_, settings);
   }
 }
 
@@ -201,63 +193,70 @@ std::optional<std::uint32_t> HwmPlotPanel::mark_of(
   return ref and ref->layer == layer_ ? std::optional{ref->mark} : std::nullopt;
 }
 
-void HwmPlotPanel::point(std::optional<std::uint32_t> mark) {
+std::optional<std::uint32_t> HwmPlotPanel::own_mark() const {
+  return mark_of(hover_.pointed_by(Hover::By::plot));
+}
+
+void HwmPlotPanel::point(std::optional<std::uint32_t> mark, bool by_keys) {
+  const bool walks = mark.has_value() and by_keys;
+  const bool other = std::exchange(walking_, walks) != walks;
   hover_.point(Hover::By::plot,
                mark and layer_ ? std::optional<view::Selected>{view::HwmRef{
                                      .layer = *layer_, .mark = *mark}}
                                : std::nullopt);
+  if (other) {
+    Q_EMIT marksChanged();
+  }
 }
 
 void HwmPlotPanel::pointAt(const HwmPlotSurface* surface, double x, double y) {
   keys_rest_->stop();
-  point(surface != nullptr ? surface->mark_at(x, y) : std::nullopt);
+  point(surface != nullptr ? surface->mark_at(x, y) : std::nullopt, false);
 }
 
 void HwmPlotPanel::step(Step step) {
-  const HwmLayer* const plotted = marks();
+  const HwmLayer* const plotted = plotted_layer();
   if (plotted == nullptr) {
     return;
   }
   const std::optional<std::uint32_t> from =
-      mark_of(hover_.current()).or_else([this] {
-        return mark_of(selection_.current());
-      });
+      own_mark().or_else([this] { return mark_of(selection_.current()); });
   if (const auto to = view::stepped_mark(plotted->data()->content.marks, from,
                                          plot_step(step))) {
-    point(to);
+    point(to, true);
     keys_rest_->start(announce_time);
   }
 }
 
 bool HwmPlotPanel::stopPointing() {
   keys_rest_->stop();
-  const bool pointing = mark_of(hover_.current()).has_value();
-  point(std::nullopt);
+  const bool pointing = own_mark().has_value();
+  point(std::nullopt, false);
   return pointing;
 }
 
 bool HwmPlotPanel::choosePointed() {
-  const std::optional<std::uint32_t> mark = mark_of(hover_.current());
+  const std::optional<std::uint32_t> mark = own_mark();
   if (not mark or not layer_) {
     return false;
   }
-  const view::HwmRef ref{.layer = *layer_, .mark = *mark};
-  // This closes the plot, with the mark's card there already: without a card
-  // in between the focus would leave for the map. A mark that is the selected
-  // one is no change to follow.
-  selection_.select(ref, Selection::Reveal::fly_to);
-  close();
+  selection_.select(view::HwmRef{.layer = *layer_, .mark = *mark},
+                    Selection::Reveal::fly_to);
   return true;
 }
 
-HwmPlotMark HwmPlotPanel::told(
+HwmPlotMark HwmPlotPanel::described(
     const std::optional<view::Selected>& what) const {
-  const HwmLayer* const plotted = marks();
   const std::optional<std::uint32_t> place = mark_of(what);
-  if (plotted == nullptr or not place or not axes_) {
+  if (not place or not layer_ or not axes_) {
     return {};
   }
-  const core::HighWaterMark& mark = plotted->data()->content.marks[*place];
+  const std::optional<HwmAt> found =
+      layers_.mark({.layer = *layer_, .mark = *place});
+  if (not found) {
+    return {};
+  }
+  const core::HighWaterMark& mark = *found->mark;
   const auto* const wet = std::get_if<core::Wet>(&mark.modeled);
   const std::optional<view::PlotPlace> at = axes_->place(mark);
   if (wet == nullptr or not at) {
@@ -266,7 +265,7 @@ HwmPlotMark HwmPlotPanel::told(
   const QLocale locale;
   return {.shown = true,
           .at = point_of(*at),
-          .hwm_class = HwmClass{plotted->payload().categories()[*place]},
+          .hwm_class = HwmClass{found->category},
           .name = hwm_words::name(locale, *place),
           .observed = hwm_words::height(locale, mark.observed, axes_->unit),
           .modeled = hwm_words::height(locale, wet->elevation, axes_->unit),
@@ -275,18 +274,20 @@ HwmPlotMark HwmPlotPanel::told(
 }
 
 void HwmPlotPanel::announce() {
-  if (pointed_.shown) {
-    Q_EMIT announced(QStringLiteral("%1, observed %2, modeled %3, error %4")
-                         .arg(pointed_.name, pointed_.observed,
-                              pointed_.modeled, pointed_.error));
+  // Its own: the pointer may have gone to a mark on the map meanwhile.
+  const HwmPlotMark mark = described(hover_.pointed_by(Hover::By::plot));
+  if (mark.shown) {
+    Q_EMIT announced(
+        QStringLiteral("%1, observed %2, modeled %3, error %4")
+            .arg(mark.name, mark.observed, mark.modeled, mark.error));
   }
 }
 
 // ---- What is shown ----
 
 void HwmPlotPanel::update_marks() {
-  HwmPlotMark pointed = told(hover_.current());
-  HwmPlotMark chosen = told(selection_.current());
+  HwmPlotMark pointed = described(hover_.current());
+  HwmPlotMark chosen = described(selection_.current());
   if (pointed != pointed_ or chosen != chosen_) {
     pointed_ = std::move(pointed);
     chosen_ = std::move(chosen);
@@ -294,42 +295,55 @@ void HwmPlotPanel::update_marks() {
   }
 }
 
+HwmPlotPanel::Shown HwmPlotPanel::shown_of(const HwmLayer& layer,
+                                           const view::HwmPlot& plot) const {
+  const QLocale locale;
+  const core::LengthUnit unit = core::units_of(layers_.units()).length;
+  const view::HwmPlotSettings& settings = layer.plot_settings();
+  // It is in the list, which gave it.
+  const ProjectLayer* const row = layers_.find(layer.id());
+  assert(row != nullptr);
+  const QString facts = layer_words::facts(locale, *row);
+  const QString problem =
+      plot.stats ? QString{}
+                 : hwm_plot_words::problem(locale, plot.stats.error(),
+                                           settings.intercept);
+  const QString equation =
+      plot.stats ? hwm_plot_words::equation(locale, plot.stats->fit, unit)
+                 : QString{};
+  return {.title = row->name,
+          .facts = facts,
+          .unit = to_qstring(core::symbol(unit)),
+          .statistics = hwm_plot_words::statistics(locale, layer.data()->totals,
+                                                   plot, unit),
+          .problem = problem,
+          .equation = equation,
+          .lines = lines_of(locale, plot),
+          .legend = legend_of(locale, layer.payload(), unit),
+          .description = QStringLiteral("%1. %2").arg(
+              facts, plot.stats ? QStringLiteral("Regression, %1").arg(equation)
+                                : problem),
+          .settings = settings};
+}
+
 void HwmPlotPanel::update() {
-  const HwmLayer* const plotted = marks();
+  const HwmLayer* const plotted = plotted_layer();
+  if (plotted == nullptr and layer_) {
+    // The layer is gone, or the list has others now.
+    close();
+    return;
+  }
   Shown shown;
   std::optional<HwmPlotContent> content;
-  axes_.reset();
-  if (plotted != nullptr) {
-    const QLocale locale;
-    const core::LengthUnit unit = core::units_of(layers_.units()).length;
-    const HwmData& data = *plotted->data();
+  if (plotted == nullptr) {
+    axes_.reset();
+  } else {
     const view::HwmPlot plot =
-        view::hwm_plot(data.totals, plotted->plot(), unit);
-    // The layer of marks() is there.
-    const ProjectLayer* const layer = layers_.find(plotted->id());
-    assert(layer != nullptr);
+        view::hwm_plot(plotted->data()->totals, plotted->plot_settings(),
+                       core::units_of(layers_.units()).length);
     axes_ = plot.axes;
-    shown = {.title = layer->name,
-             .facts = layer_words::facts(locale, *layer),
-             .unit = to_qstring(core::symbol(unit)),
-             .statistics =
-                 hwm_plot_words::statistics(locale, data.totals, plot, unit),
-             .problem = plot.stats ? QString{}
-                                   : hwm_plot_words::problem(
-                                         locale, plot.stats.error(),
-                                         plotted->plot().intercept),
-             .equation = plot.stats ? hwm_plot_words::equation(
-                                          locale, plot.stats->fit, unit)
-                                    : QString{},
-             .lines = lines_of(locale, plot),
-             .legend = legend_of(locale, plotted->payload(), unit),
-             .description = {},
-             .settings = plotted->plot()};
-    shown.description = QStringLiteral("%1. %2").arg(
-        shown.facts, shown.problem.isEmpty()
-                         ? QStringLiteral("Regression, %1").arg(shown.equation)
-                         : shown.problem);
-    content = plot.axes.transform([&](const view::HwmAxes& axes) {
+    shown = shown_of(*plotted, plot);
+    content = plot.axes.transform([plotted](const view::HwmAxes& axes) {
       return HwmPlotContent{.data = plotted->data(),
                             .payload = plotted->shared_payload(),
                             .axes = axes};

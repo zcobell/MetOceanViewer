@@ -31,19 +31,13 @@ core::HighWaterMark mark(double lat, double lon, core::WetDry modeled) {
 
 }  // namespace
 
-TEST_CASE("a file of marks is told by their number, the dry ones and the box",
+TEST_CASE("the box around a file's marks holds the dry ones too",
           "[view][marks]") {
   const core::Wet wet{.elevation =
                           core::Length::in(2, core::LengthUnit::meter)};
-  const view::HwmContent content{
-      .file = "gustav.csv",
-      .marks = {mark(30, -88, wet), mark(29, -87, core::Dry{}),
-                mark(29.5, -89, wet)},
-      .unit = core::MarkUnit::foot};
-  const view::HwmSummary summary = view::summarize(content);
-  CHECK(summary.marks == 3);
-  CHECK(summary.dry == 1);
-  const view::GeoBounds box = mov::test::must(summary.bounds);
+  const std::vector marks{mark(30, -88, wet), mark(29, -87, core::Dry{}),
+                          mark(29.5, -89, wet)};
+  const view::GeoBounds box = mov::test::must(view::bounds_of(marks));
   CHECK(box.south_west.lat() == 29.0);
   CHECK(box.south_west.lon() == -89.0);
   CHECK(box.north_east.lat() == 30.0);
@@ -51,7 +45,5 @@ TEST_CASE("a file of marks is told by their number, the dry ones and the box",
 }
 
 TEST_CASE("a file without a mark has no box", "[view][marks]") {
-  CHECK(view::summarize(view::HwmContent{
-            .file = {}, .marks = {}, .unit = core::MarkUnit::foot}) ==
-        view::HwmSummary{.marks = 0, .dry = 0, .bounds = std::nullopt});
+  CHECK_FALSE(view::bounds_of({}));
 }

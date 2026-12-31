@@ -4,12 +4,12 @@
 #include "mov/view/hwm_plot.hpp"
 
 #include <algorithm>
-#include <array>
 #include <cassert>
 #include <cmath>
 #include <compare>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <functional>
 #include <limits>
 #include <optional>
@@ -20,6 +20,7 @@
 #include <variant>
 #include <vector>
 
+#include "mov/core/filter_map.hpp"
 #include "mov/core/hwm.hpp"
 #include "mov/core/hwm_stats.hpp"
 #include "mov/core/overloaded.hpp"
@@ -57,9 +58,16 @@ namespace {
   // About as many as the plot in the Details card has room to label.
   constexpr std::size_t intervals = 7;
   // A mark with the lowest height of all and the highest is in a corner where
-  // both are on a step, and the regression through it has left the plot: such
-  // axes get a step more. Not where an end is zero: the line through a mark in
-  // such a corner is an axis.
+  // both are on a step, or next to one, and the regression through it has left
+  // the plot: such axes get a step more. Not where an end is zero: the line
+  // through a mark in such a corner is an axis.
+  const auto has_corner = [](const PlotRange& axis, core::ValueRange all) {
+    // Less than a pixel of the largest plot, and more than what the rounding of
+    // a decimal, or of a foot, is off.
+    const double near = (axis.max() - axis.min()) / 1e4;
+    return all.min - axis.min() < near and axis.max() - all.max < near and
+           axis.min() != 0.0 and axis.max() != 0.0;
+  };
   const auto off_the_corners = [](core::ValueRange all) {
     const double room = (all.max - all.min) / 100.0;
     return core::ValueRange{.min = all.min - room, .max = all.max + room};
@@ -69,13 +77,11 @@ namespace {
         const core::ValueRange all{.min = h.lowest.as(unit),
                                    .max = h.highest.as(unit)};
         const auto steps = on_whole_steps(with_near_zero(all), intervals);
-        const bool has_corner = steps and steps->range.min() == all.min and
-                                steps->range.max() == all.max and
-                                all.min != 0.0 and all.max != 0.0;
         // No such step past the largest double.
-        return has_corner ? on_whole_steps(off_the_corners(all), intervals)
-                                .or_else([&steps] { return steps; })
-                          : steps;
+        return steps and has_corner(steps->range, all)
+                   ? on_whole_steps(off_the_corners(all), intervals)
+                         .or_else([&steps] { return steps; })
+                   : steps;
       })
       .transform([unit](const WholeSteps& axis) {
         return HwmAxes{.range = axis.range, .ticks = axis.ticks, .unit = unit};
@@ -107,46 +113,56 @@ namespace {
 }
 
 /// The part of the convex `outline` where `inside`, linear in the place, is not
-/// negative.
+/// negative: a step of Sutherland and Hodgman's clipping, by one half-plane.
 template <class Inside>
 [[nodiscard]] std::vector<PlotPlace> cut(const std::vector<PlotPlace>& outline,
                                          const Inside& inside) {
-  std::vector<PlotPlace> next = outline;
-  if (not next.empty()) {
-    std::ranges::rotate(next, next.begin() + 1);
-  }
   std::vector<PlotPlace> kept;
-  // One or two corners for each side.
-  for (const auto& [a, b] : std::views::zip(outline, next)) {
+  if (outline.empty()) {
+    return kept;
+  }
+  // Each side, from the corner before, gives no corner, one or two.
+  PlotPlace a = outline.back();
+  for (const PlotPlace& b : outline) {
     const double at_a = inside(a);
     const double at_b = inside(b);
-    if (at_a >= 0.0) {
-      kept.push_back(a);
-    }
     if ((at_a > 0.0 and at_b < 0.0) or (at_a < 0.0 and at_b > 0.0)) {
       const double t = at_a / (at_a - at_b);
       kept.push_back({.across = std::lerp(a.across, b.across, t),
                       .up = std::lerp(a.up, b.up, t)});
     }
+    if (at_b >= 0.0) {
+      kept.push_back(b);
+    }
+    a = b;
   }
   return kept;
 }
 
-/// The band between two lines of slope 1 that meet the left side at `low` and
-/// `high`.
-[[nodiscard]] std::vector<PlotPlace> band_between(double low, double high) {
-  if (not(low < high)) {
-    return {};
+/// The band `half` to either side of `middle`, of slope 1: both are shares of
+/// the plot's side, up from the diagonal.
+[[nodiscard]] std::optional<HwmBand> band_around(double middle, double half) {
+  // Equal errors have a deviation of nothing, or of what their rounding is off:
+  // a billionth of the plot is no band.
+  if (not(half > 1e-9)) {
+    return std::nullopt;
   }
+  const double low = middle - half;
+  const double high = middle + half;
   const std::vector<PlotPlace> plot{{.across = 0.0, .up = 0.0},
                                     {.across = 1.0, .up = 0.0},
                                     {.across = 1.0, .up = 1.0},
                                     {.across = 0.0, .up = 1.0}};
-  const std::vector<PlotPlace> band =
+  std::vector<PlotPlace> outline =
       cut(cut(plot, [low](PlotPlace p) { return p.up - p.across - low; }),
           [high](PlotPlace p) { return high - (p.up - p.across); });
   // A corner of the plot, or a line, is no area.
-  return band.size() > 2 ? band : std::vector<PlotPlace>{};
+  if (outline.size() < 3) {
+    return std::nullopt;
+  }
+  return HwmBand{.outline = std::move(outline),
+                 .upper = in_plot(1.0, high),
+                 .lower = in_plot(1.0, low)};
 }
 
 [[nodiscard]] std::optional<PlotSegment> regression_in(
@@ -168,27 +184,11 @@ template <class Inside>
   return difference.as(axes.unit) / (axes.range.max() - axes.range.min());
 }
 
-/// What a step is, taken apart.
-struct Way {
-  /// By the observed height, not the modeled one.
-  bool sideways;
-  bool forward;
-  /// To the last mark there is, from wherever.
-  bool to_an_end;
-  /// Of the marks on the way it takes the least, not the greatest.
-  bool least;
-};
-[[nodiscard]] constexpr Way way_of(PlotStep step) noexcept {
-  const bool forward = step == PlotStep::right or step == PlotStep::up;
-  return {.sideways = step != PlotStep::down and step != PlotStep::up,
-          .forward = forward,
-          .to_an_end = step == PlotStep::first or step == PlotStep::last,
-          .least = forward or step == PlotStep::first};
-}
-
 /// A mark's heights in the order a step goes by, then its place in the file.
 using StepKey = std::tuple<double, double, std::uint32_t>;
 
+/// By the observed height for a step sideways, else by the modeled one; nullopt
+/// for a dry mark.
 [[nodiscard]] std::optional<StepKey> step_key(
     std::span<const core::HighWaterMark> marks, std::uint32_t i,
     bool sideways) {
@@ -199,23 +199,55 @@ using StepKey = std::tuple<double, double, std::uint32_t>;
   });
 }
 
+/// The least of `keys` above `here`, or of all without it.
+[[nodiscard]] std::optional<StepKey> least_above(
+    const std::vector<StepKey>& keys, const std::optional<StepKey>& here) {
+  auto above = keys | std::views::filter([&here](const StepKey& key) {
+                 return not here or key > *here;
+               });
+  const auto least = std::ranges::min_element(above);
+  return least != above.end() ? std::optional{*least} : std::nullopt;
+}
+/// The greatest of `keys` below `here`, or of all without it.
+[[nodiscard]] std::optional<StepKey> greatest_below(
+    const std::vector<StepKey>& keys, const std::optional<StepKey>& here) {
+  auto below = keys | std::views::filter([&here](const StepKey& key) {
+                 return not here or key < *here;
+               });
+  const auto greatest = std::ranges::max_element(below);
+  return greatest != below.end() ? std::optional{*greatest} : std::nullopt;
+}
+
+/// The marks' places in the file.
+[[nodiscard]] auto places_of(std::span<const core::HighWaterMark> marks) {
+  return std::views::iota(std::uint32_t{0},
+                          static_cast<std::uint32_t>(marks.size()));
+}
+
 }  // namespace
 
+std::optional<HwmTotals::Heights> join(
+    const std::optional<HwmTotals::Heights>& a,
+    const std::optional<HwmTotals::Heights>& b) noexcept {
+  if (not a or not b) {
+    return a ? a : b;
+  }
+  return HwmTotals::Heights{.lowest = std::min(a->lowest, b->lowest),
+                            .highest = std::max(a->highest, b->highest)};
+}
+
 HwmTotals hwm_totals(std::span<const core::HighWaterMark> marks) {
-  const auto joined = [](const std::optional<HwmTotals::Heights>& all,
-                         const core::HighWaterMark& mark) {
-    const std::optional<core::Length> modeled = modeled_height(mark);
-    if (not modeled) {
-      return all;
-    }
-    const auto [low, high] = std::minmax({mark.observed, *modeled});
-    return std::optional{HwmTotals::Heights{
-        .lowest = all ? std::min(all->lowest, low) : low,
-        .highest = all ? std::max(all->highest, high) : high}};
+  const auto heights_of = [](const core::HighWaterMark& mark) {
+    return modeled_height(mark).transform([&mark](core::Length modeled) {
+      const auto [low, high] = std::minmax({mark.observed, modeled});
+      return HwmTotals::Heights{.lowest = low, .highest = high};
+    });
   };
   return {.moments = core::wet_moments(marks),
           .heights = std::ranges::fold_left(
-              marks, std::optional<HwmTotals::Heights>{}, joined)};
+              marks | std::views::transform(heights_of),
+              std::optional<HwmTotals::Heights>{},
+              [](const auto& a, const auto& b) { return join(a, b); })};
 }
 
 std::optional<PlotPlace> HwmAxes::place(
@@ -226,26 +258,28 @@ std::optional<PlotPlace> HwmAxes::place(
 
 HwmPlot hwm_plot(const HwmTotals& totals, const HwmPlotSettings& settings,
                  core::LengthUnit unit) {
-  HwmPlot plot{.stats = core::hwm_stats(totals.moments, settings.intercept),
-               .axes = axes_of(totals.heights, unit),
-               .regression = std::nullopt,
-               .band = {},
-               .band_limits = {}};
-  if (not plot.stats or not plot.axes) {
-    return plot;
+  std::expected<core::HwmStats, core::HwmStatsError> stats =
+      core::hwm_stats(totals.moments, settings.intercept);
+  std::optional<HwmAxes> axes = axes_of(totals.heights, unit);
+  if (not stats or not axes) {
+    return {.stats = std::move(stats),
+            .axes = std::move(axes),
+            .regression = std::nullopt,
+            .band = std::nullopt};
   }
-  const HwmAxes& axes = *plot.axes;
-  plot.regression = regression_in(axes, plot.stats->fit);
-  if (settings.band and plot.stats->error_stddev) {
-    const double middle = share_of(axes, plot.stats->mean_error);
-    const double half =
-        static_cast<double>(std::to_underlying(*settings.band)) *
-        share_of(axes, *plot.stats->error_stddev);
-    plot.band = band_between(middle - half, middle + half);
-    plot.band_limits = {in_plot(1.0, middle + half),
-                        in_plot(1.0, middle - half)};
-  }
-  return plot;
+  const auto band = [&](core::MarkBand deviations) {
+    return stats->error_stddev.and_then([&](core::Length deviation) {
+      return band_around(share_of(*axes, stats->mean_error),
+                         static_cast<double>(std::to_underlying(deviations)) *
+                             share_of(*axes, deviation));
+    });
+  };
+  std::optional<PlotSegment> regression = regression_in(*axes, stats->fit);
+  std::optional<HwmBand> around = settings.band.and_then(band);
+  return {.stats = std::move(stats),
+          .axes = std::move(axes),
+          .regression = regression,
+          .band = std::move(around)};
 }
 
 HwmDiscs hwm_discs(std::span<const core::HighWaterMark> marks,
@@ -253,42 +287,32 @@ HwmDiscs hwm_discs(std::span<const core::HighWaterMark> marks,
                    const HwmAxes& axes, double side_px) {
   assert(marks.size() == categories.size());
   struct Disc {
-    std::size_t class_index;
-    std::int64_t column;
-    std::int64_t row;
-    std::size_t mark;
+    /// The class, then the pixel's column and row.
+    std::tuple<std::size_t, std::int64_t, std::int64_t> pixel;
     PlotPlace at;
-
-    [[nodiscard]] auto pixel() const {
-      return std::tuple{class_index, column, row};
-    }
   };
   // The axes hold every wet mark, so each share is in [0, 1].
   const auto pixel_of = [side = std::clamp(side_px, 1.0, 1e6)](double share) {
     return static_cast<std::int64_t>(share * side);
   };
-  std::vector<Disc> discs;
-  discs.reserve(marks.size());
-  // The marks' own numbers are needed, so that the first of the file is kept.
-  for (std::size_t i = 0; i < marks.size(); ++i) {
-    const auto index = core::class_index(categories[i]);
-    const auto at = axes.place(marks[i]);
-    if (index and at) {
-      discs.push_back({.class_index = *index,
-                       .column = pixel_of(at->across),
-                       .row = pixel_of(at->up),
-                       .mark = i,
-                       .at = *at});
-    }
-  }
-  std::ranges::sort(discs, std::ranges::less{}, [](const Disc& d) {
-    return std::tuple_cat(d.pixel(), std::tuple{d.mark});
-  });
+  const auto disc_of = [&](const auto& mark_in_class) {
+    const auto& [mark, category] = mark_in_class;
+    return core::class_index(category).and_then([&](std::size_t index) {
+      return axes.place(mark).transform([&](const PlotPlace& at) {
+        return Disc{.pixel = {index, pixel_of(at.across), pixel_of(at.up)},
+                    .at = at};
+      });
+    });
+  };
+  std::vector<Disc> discs =
+      core::filter_map(std::views::zip(marks, categories), disc_of);
+  // Stable, so that the first of the file is the one that stays.
+  std::ranges::stable_sort(discs, std::ranges::less{}, &Disc::pixel);
   const auto repeated =
       std::ranges::unique(discs, std::ranges::equal_to{}, &Disc::pixel);
   HwmDiscs out;
   std::ranges::for_each(discs.begin(), repeated.begin(), [&out](const Disc& d) {
-    out.at(d.class_index).push_back(d.at);
+    out.at(std::get<0>(d.pixel)).push_back(d.at);
   });
   return out;
 }
@@ -296,56 +320,51 @@ HwmDiscs hwm_discs(std::span<const core::HighWaterMark> marks,
 std::optional<std::uint32_t> nearest_mark(
     std::span<const core::HighWaterMark> marks, const HwmAxes& axes,
     PlotPlace at, double reach) {
-  struct Nearest {
-    std::optional<std::uint32_t> mark;
-    double distance;
+  // A dry mark is farther than any.
+  const auto distance = [&](std::uint32_t i) {
+    return axes.place(marks[i])
+        .transform([&at](const PlotPlace& place) {
+          return std::hypot(place.across - at.across, place.up - at.up);
+        })
+        .value_or(std::numeric_limits<double>::infinity());
   };
-  const auto nearer = [&](Nearest best, std::uint32_t i) {
-    const std::optional<PlotPlace> place = axes.place(marks[i]);
-    if (not place) {
-      return best;
-    }
-    const double distance =
-        std::hypot(place->across - at.across, place->up - at.up);
-    const bool closer =
-        best.mark ? distance < best.distance : distance <= best.distance;
-    return closer ? Nearest{.mark = i, .distance = distance} : best;
-  };
-  return std::ranges::fold_left(
-             std::views::iota(std::uint32_t{0},
-                              static_cast<std::uint32_t>(marks.size())),
-             Nearest{.mark = std::nullopt, .distance = reach}, nearer)
-      .mark;
+  const auto places = places_of(marks);
+  const auto nearest =
+      std::ranges::min_element(places, std::ranges::less{}, distance);
+  return nearest != places.end() and distance(*nearest) <= reach
+             ? std::optional{*nearest}
+             : std::nullopt;
 }
 
 std::optional<std::uint32_t> stepped_mark(
     std::span<const core::HighWaterMark> marks,
     std::optional<std::uint32_t> from, PlotStep step) {
-  const Way way = way_of(step);
-  const std::optional<StepKey> here =
-      from and *from < marks.size() and not way.to_an_end
-          ? step_key(marks, *from, way.sideways)
-          : std::nullopt;
-  // Without a mark to go from, all of them lie on the way.
-  constexpr double beyond = std::numeric_limits<double>::infinity();
-  const StepKey start = here.value_or(way.forward ? StepKey{-beyond, -beyond, 0}
-                                                  : StepKey{beyond, beyond, 0});
-  const auto better = [&](std::optional<StepKey> best, std::uint32_t i) {
-    const std::optional<StepKey> key = step_key(marks, i, way.sideways);
-    if (not key or not(way.forward ? *key > start : *key < start)) {
-      return best;
-    }
-    return not best or (way.least ? *key < *best : *key > *best) ? key : best;
+  const bool sideways = step != PlotStep::down and step != PlotStep::up;
+  const auto key_of = [marks, sideways](std::uint32_t i) {
+    return step_key(marks, i, sideways);
   };
-  const std::optional<StepKey> found = std::ranges::fold_left(
-      std::views::iota(std::uint32_t{0},
-                       static_cast<std::uint32_t>(marks.size())),
-      std::optional<StepKey>{}, better);
-  if (found) {
-    return std::get<std::uint32_t>(*found);
-  }
-  // At the end already.
-  return here ? from : std::nullopt;
+  const std::vector<StepKey> keys = core::filter_map(places_of(marks), key_of);
+  const std::optional<StepKey> here =
+      from and *from < marks.size() ? key_of(*from) : std::nullopt;
+  const auto found = [&]() -> std::optional<StepKey> {
+    switch (step) {
+      case PlotStep::right:
+      case PlotStep::up:
+        return least_above(keys, here);
+      case PlotStep::left:
+      case PlotStep::down:
+        return greatest_below(keys, here);
+      case PlotStep::first:
+        return least_above(keys, std::nullopt);
+      case PlotStep::last:
+        return greatest_below(keys, std::nullopt);
+    }
+    std::unreachable();
+  }();
+  // None on the way: at its end already.
+  return found.or_else([&here] { return here; })
+      .transform(
+          [](const StepKey& key) { return std::get<std::uint32_t>(key); });
 }
 
 }  // namespace mov::view

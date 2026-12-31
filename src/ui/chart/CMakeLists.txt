@@ -1,13 +1,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 Zach Cobell
 
-# mov_ui_chart: the lines of the chart for LineLayer.qml, which draws them
-# (docs/chart-design.md §3.2, K6), part of the ui layer: LineFeeder, their list
-# models, and the placing and clipping of their points (line_geometry.hpp); the
-# timers that give the chart one drawing a frame (frame_timers.hpp); the
-# chart as an image, painted (chart_painter.hpp, chart_image.hpp; §6.4); and the
-# discs of the scatter plot of high-water marks (mark_discs.hpp). As with mov_ui_map, ../qml_types/ registers the types, from the metatypes
-# extracted here.
+# mov_ui_chart: the lines of the chart for LineLayer.qml, which draws them, part
+# of the ui layer: LineFeeder, their list models, and the placing and clipping of
+# their points (line_geometry.hpp); the timers that give the chart one drawing a
+# frame (frame_timers.hpp); the chart as an image, painted (chart_painter.hpp,
+# chart_image.hpp); and the discs of the scatter plot of high-water marks
+# (mark_discs.hpp). As with mov_ui_map, ../qml_types/ registers the types, from
+# the metatypes extracted here.
 add_library(
     mov_ui_chart
     STATIC

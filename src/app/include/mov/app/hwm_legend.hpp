@@ -56,8 +56,9 @@ struct HwmLegendRow {
   Q_PROPERTY(QString count MEMBER count FINAL)
   /// Whether it has any.
   Q_PROPERTY(bool any MEMBER any FINAL)
-  /// Its count as a share of the most frequent class', which has 1.
-  Q_PROPERTY(double part MEMBER part FINAL)
+  /// The length of its bar in the plot: its count as a share of the most
+  /// frequent class', which has 1. The dry marks have no class and no bar: 0.
+  Q_PROPERTY(double barShare MEMBER bar_share FINAL)
   /// For a screen reader: "−1.0 to −0.5 m, 14 marks".
   Q_PROPERTY(QString spoken MEMBER spoken FINAL)
 
@@ -66,7 +67,7 @@ struct HwmLegendRow {
   QString range;
   QString count;
   bool any = false;
-  double part = 0.0;
+  double bar_share = 0.0;
   QString spoken;
 
   friend bool operator==(const HwmLegendRow&, const HwmLegendRow&) = default;

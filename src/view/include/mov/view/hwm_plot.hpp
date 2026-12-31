@@ -3,12 +3,14 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
-#include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <functional>
 #include <optional>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include "mov/core/hwm.hpp"
@@ -48,6 +50,11 @@ struct HwmTotals {
   friend constexpr bool operator==(const HwmTotals&,
                                    const HwmTotals&) = default;
 };
+/// The heights of two sets of marks together; nullopt is a set without a wet
+/// one. Exact, so that any grouping gives the same.
+[[nodiscard]] std::optional<HwmTotals::Heights> join(
+    const std::optional<HwmTotals::Heights>& a,
+    const std::optional<HwmTotals::Heights>& b) noexcept;
 /// Linear in the marks.
 [[nodiscard]] HwmTotals hwm_totals(std::span<const core::HighWaterMark> marks);
 
@@ -85,6 +92,15 @@ struct HwmAxes {
   friend constexpr bool operator==(const HwmAxes&, const HwmAxes&) = default;
 };
 
+/// The band around the mean error, as much of it as lies in the plot.
+struct HwmBand {
+  /// Its corners, in the order of a convex outline.
+  std::vector<PlotPlace> outline;
+  /// Its two limits; nullopt for one that lies outside the plot.
+  std::optional<PlotSegment> upper;
+  std::optional<PlotSegment> lower;
+};
+
 /// The plot without its discs.
 struct HwmPlot {
   std::expected<core::HwmStats, core::HwmStatsError> stats;
@@ -97,24 +113,37 @@ struct HwmPlot {
   /// What of the regression lies in the plot; nullopt without a regression, or
   /// where it meets a corner alone.
   std::optional<PlotSegment> regression;
-  /// What of the band lies in the plot, as the corners of a convex outline in
-  /// order; empty without a band, a standard deviation, or where it misses the
-  /// plot.
-  std::vector<PlotPlace> band;
-  /// What of the band's two limits, the upper and the lower, lies in the plot.
-  std::array<std::optional<PlotSegment>, 2> band_limits;
+  /// nullopt where none is asked for, without a standard deviation or with one
+  /// of nothing, as equal errors have, and where the band misses the plot: so
+  /// its limits are never drawn without it.
+  std::optional<HwmBand> band;
 };
 [[nodiscard]] HwmPlot hwm_plot(const HwmTotals& totals,
                                const HwmPlotSettings& settings,
                                core::LengthUnit unit);
 
-/// The discs of the wet marks on a plot of `side_px` pixels, by class, the
-/// lowest first. Of those of one class whose centers fall on one pixel there is
-/// one, the first of the file: 10,000 marks lie on few pixels, and another disc
-/// there would not be seen. `categories` are the marks' own
-/// (HwmPayload::categories). n log n in the marks.
-inline constexpr std::size_t hwm_class_count = 8;
-using HwmDiscs = std::array<std::vector<PlotPlace>, hwm_class_count>;
+/// The centers of a plot's discs by class (core::class_index).
+using HwmDiscs =
+    std::array<std::vector<PlotPlace>, core::every_error_class.size()>;
+/// The order to draw the classes in, whoever draws the plot: the middle ones
+/// first, then outwards. A large error is what one looks for, and many small
+/// ones must not cover it.
+inline constexpr auto hwm_drawing_order = [] {
+  auto order = core::every_error_class;
+  std::ranges::sort(order, std::ranges::less{}, [](core::HwmCategory category) {
+    // Twice the distance from the middle, which lies between two classes.
+    const auto place = static_cast<int>(*core::class_index(category));
+    const int off =
+        (2 * place) - static_cast<int>(core::every_error_class.size()) + 1;
+    return std::pair{off < 0 ? -off : off, place};
+  });
+  return order;
+}();
+/// The discs of the wet marks on a plot of `side_px` pixels. Of those of one
+/// class whose centers fall on one pixel there is one, the first of the file:
+/// 10,000 marks lie on few pixels, and another disc there would not be seen.
+/// `categories` are the marks' own (HwmPayload::categories). n log n in the
+/// marks.
 [[nodiscard]] HwmDiscs hwm_discs(std::span<const core::HighWaterMark> marks,
                                  std::span<const core::HwmCategory> categories,
                                  const HwmAxes& axes, double side_px);
@@ -140,8 +169,8 @@ enum class PlotStep : std::uint8_t {
 /// The wet mark that `step` leads to from mark `from`. Equal heights go by the
 /// other height, then by the place in the file, so that `right` alone passes
 /// every mark once. `from` itself at the end of the way. Without `from`, or
-/// from a dry mark: the lowest for a step up or right, the highest for the
-/// others. nullopt without a wet mark. Linear.
+/// from a dry mark: the lowest for a step up or right, the highest for one down
+/// or left. nullopt without a wet mark. Linear.
 [[nodiscard]] std::optional<std::uint32_t> stepped_mark(
     std::span<const core::HighWaterMark> marks,
     std::optional<std::uint32_t> from, PlotStep step);

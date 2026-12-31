@@ -18,8 +18,9 @@ import MetOceanViewer.Design
 // selected mark has the selection's ring, both as on the map. A click selects
 // the mark that is pointed at. It is one Tab stop. Keys: the arrow keys go to
 // the next mark by its observed (← →) or modeled (↑ ↓) height, Home and End to
-// the lowest and the highest; Enter and Space select the mark, or expand the
-// plot where none is pointed at; Escape points at none.
+// the lowest and the highest; Enter and Space select the mark, which closes the
+// plot and shows its card, or expand the plot where it points at none; Escape
+// points at none.
 //
 // It is as wide as it is told, and as high as that makes the square, but no
 // higher than `maximumHeight` lets it. Its user gives it an accessible name.
@@ -41,8 +42,8 @@ Item {
         return Math.max(0, Math.floor(Math.min(across, down)));
     }
     readonly property real gutter: Math.ceil(own.widestLabel) + Tokens.chartLabelGap
-    // The keyboard points at a mark. Escape is then this item's.
-    readonly property bool walking: own.keyed && plot.panel.pointed.shown
+    // The keys lead from mark to mark. Escape is then this item's.
+    readonly property bool walking: plot.panel.walking
 
     // Enter with no mark to select.
     signal expandRequested
@@ -63,7 +64,6 @@ Item {
         // The names of the axes, and the labels, over and under the square.
         readonly property real above: modeledName.height + Tokens.space2
         readonly property real below: Tokens.chartAxisHeight + observedName.height
-        property bool keyed: false
 
         // A place, in shares of the side, in pixels.
         function px(at: point): point {
@@ -109,13 +109,12 @@ Item {
             event.accepted = false;
             return;
         }
-        own.keyed = true;
         plot.panel.step(step);
     }
 
     Accessible.role: Accessible.Chart
     Accessible.focusable: true
-    Accessible.description: qsTr("%1. Arrow keys go from mark to mark. Enter selects the mark.").arg(plot.panel.description)
+    Accessible.description: qsTr("%1. Arrow keys go from mark to mark. Enter shows its card.").arg(plot.panel.description)
 
     Binding {
         plot.surface.side: plot.side
@@ -392,8 +391,8 @@ Item {
         TextLabel {
             objectName: "nothingPlotted"
             anchors.fill: parent
-            visible: !own.lines.plotted
-            text: plot.panel.problem
+            visible: !own.lines.plotted || discs.tooMany
+            text: own.lines.plotted ? qsTr("Too many marks to draw") : plot.panel.problem
             color: Tokens.textSecondary
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
@@ -410,25 +409,27 @@ Item {
             anchors.margins: -Tokens.plotDiscRadius
             enabled: own.lines.plotted && !plot.paused
             hoverEnabled: true
-            cursorShape: plot.panel.pointed.shown && !own.keyed ? Qt.PointingHandCursor : Qt.ArrowCursor
+            cursorShape: plot.panel.pointed.shown && !plot.walking ? Qt.PointingHandCursor : Qt.ArrowCursor
             // The plot itself speaks.
             Accessible.ignored: true
 
             function point(mouse: point) {
-                own.keyed = false;
                 plot.panel.pointAt(plot.surface, mouse.x - Tokens.plotDiscRadius, mouse.y - Tokens.plotDiscRadius);
             }
 
-            // Where it rests in the window. Whatever changes under a pointer that
-            // rests is told as a move too, and must not end the keyboard's walk.
-            property point restsAt: Qt.point(-1, -1)
+            // Where it rests in the window, once it was told. Whatever changes
+            // under a pointer that rests is told as a move too, and must not end
+            // the walk by keys.
+            property bool rests: false
+            property point restsAt
 
             onPositionChanged: mouse => {
                 const at = pointer.mapToItem(null, mouse.x, mouse.y);
-                const first = pointer.restsAt.x < 0;
+                const first = !pointer.rests;
                 const moved = at.x !== pointer.restsAt.x || at.y !== pointer.restsAt.y;
+                pointer.rests = true;
                 pointer.restsAt = at;
-                if (moved && !(own.keyed && first))
+                if (first ? !plot.walking : moved)
                     pointer.point(Qt.point(mouse.x, mouse.y));
             }
             onPressed: mouse => {
@@ -436,8 +437,8 @@ Item {
                 pointer.point(Qt.point(mouse.x, mouse.y));
             }
             onExited: {
-                pointer.restsAt = Qt.point(-1, -1);
-                if (!own.keyed)
+                pointer.rests = false;
+                if (!plot.walking)
                     plot.panel.stopPointing();
             }
             onClicked: plot.panel.choosePointed()

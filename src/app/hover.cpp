@@ -19,14 +19,19 @@ Hover::Hover(const MapPointer& pointer, QObject* parent) : QObject{parent} {
 Hover::~Hover() = default;
 
 void Hover::point(By by, const std::optional<view::Selected>& what) {
-  if (not what and by_ != by) {
-    return;
+  const std::optional<view::Selected> before = current();
+  (by == By::map ? on_map_ : in_plot_) = what;
+  if (what) {
+    last_ = by;
   }
-  by_ = by;
-  if (current_ != what) {
-    current_ = what;
+  if (current() != before) {
     Q_EMIT changed();
   }
+}
+
+const std::optional<view::Selected>& Hover::current() const noexcept {
+  const By other = last_ == By::map ? By::plot : By::map;
+  return pointed_by(last_) ? pointed_by(last_) : pointed_by(other);
 }
 
 }  // namespace mov::app

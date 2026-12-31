@@ -159,7 +159,7 @@ DialogFrame {
                 objectName: "plotHint"
                 Layout.fillWidth: true
                 Layout.topMargin: Tokens.space4
-                text: qsTr("Hover a mark, or use the arrow keys. The mark is ringed on the map too; Enter opens it.")
+                text: qsTr("Hover a mark, or use the arrow keys. The mark is ringed on the map too; Enter shows its card.")
                 color: Tokens.textSecondary
                 font.pixelSize: Tokens.captionSize
                 wrapMode: Text.Wrap

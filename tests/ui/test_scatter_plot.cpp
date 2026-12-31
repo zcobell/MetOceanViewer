@@ -20,7 +20,9 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <vector>
 
@@ -34,11 +36,14 @@
 #include "mov/app/hwm_plot_panel.hpp"
 #include "mov/app/hwm_plot_surface.hpp"
 #include "mov/app/hwm_plot_types.hpp"
+#include "mov/app/map_camera.hpp"
 #include "mov/app/map_marks.hpp"
+#include "mov/app/map_pointer.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/side_panel_state.hpp"
 #include "mov/core/hwm.hpp"
+#include "mov/test/map_view.hpp"
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/quick_harness.hpp"
 #include "mov/test/scratch_dir.hpp"
@@ -57,24 +62,11 @@ namespace {
   return item.property("text").toString();
 }
 
-/// Observed at 1, 2, 4 (dry), 3 and 5 m, with errors of +0.5, −0.2, +0.2 and
-/// −0.1 m.
-[[nodiscard]] std::vector<mov::core::HighWaterMark> spread_marks() {
-  const auto mark = [](double observed, std::optional<double> modeled) {
-    mov::core::HighWaterMark made =
-        app::mark_at({.lat = 30.4, .lon = -87.0 - (observed / 10.0)}, modeled);
-    made.observed = app::metres(observed);
-    return made;
-  };
-  return {mark(1.0, 1.5), mark(2.0, 1.8), mark(4.0, std::nullopt),
-          mark(3.0, 3.2), mark(5.0, 4.9)};
-}
-
 /// The Shell with a layer of marks.
 struct PlotRig {
   explicit PlotRig(
       ShellWindow size = ShellWindow::usual,
-      const std::vector<mov::core::HighWaterMark>& marks = spread_marks())
+      const std::vector<mov::core::HighWaterMark>& marks = app::spread_marks())
       : shell{dir.path(), size},
         id{app::add_marks(projects(), QStringLiteral("Ivan"), marks)} {}
 
@@ -161,6 +153,27 @@ TEST_CASE("A class without a color has no discs", "[ui][scatter_plot]") {
   CHECK(item.mesh().corners.size() == 32);
 }
 
+TEST_CASE("More discs than a mesh can have are not drawn, and it is said",
+          "[ui][scatter_plot]") {
+  using mov::ui::MarkDiscs;
+  // 16 corners of 12 bytes and 14 triangles of 12 bytes, for edge and fill.
+  constexpr std::size_t bytes = 2 * ((16 * 12) + (14 * 12));
+  CHECK(MarkDiscs::max_discs * bytes <= std::numeric_limits<int>::max());
+  CHECK((MarkDiscs::max_discs + 1) * bytes > std::numeric_limits<int>::max());
+
+  MarkDiscs item;
+  item.setClassColors(QList<QColor>(8, Qt::red));
+  item.setDiscs({{.hwm_class = mov::app::HwmClass{mov::core::HwmCategory::bin7},
+                  .centers = QList<QPointF>(
+                      static_cast<qsizetype>(MarkDiscs::max_discs) + 1)}});
+  CHECK(item.tooMany());
+  CHECK(item.mesh().corners.empty());
+  item.setDiscs({{.hwm_class = mov::app::HwmClass{mov::core::HwmCategory::bin7},
+                  .centers = {{1, 1}}}});
+  CHECK_FALSE(item.tooMany());
+  CHECK(item.mesh().corners.size() == 32);
+}
+
 // ---- The card ----
 
 TEST_CASE("The scatter plot has the card, from the layer's menu",
@@ -198,8 +211,8 @@ TEST_CASE("The scatter plot has the card, from the layer's menu",
   CHECK(tree.contains(QStringLiteral("Chart \"Scatter plot of Ivan\"")));
   for (const char* const line :
        {"Marks: 5", "Dry, left out: 1", "Slope: 1.01", "Intercept: 0",
-        "Average error: +0.10 m", "Regression, y = 1.01 x", "Model = observed",
-        "Average error ± 2 σ"}) {
+        "Average error: +0.10 m", "Regression, y = 1.01 x",
+        "Modeled = observed", "Average error ± 2 σ"}) {
     CAPTURE(line);
     CHECK(tree.contains(QString::fromUtf8(line)));
   }
@@ -308,7 +321,7 @@ TEST_CASE("The band and the switch are the layer's settings",
 
 TEST_CASE("The plot says why it is empty, or has no regression",
           "[ui][scatter_plot]") {
-  auto dry = spread_marks();
+  auto dry = app::spread_marks();
   std::ranges::for_each(dry, [](mov::core::HighWaterMark& mark) {
     mark.modeled = mov::core::Dry{};
   });
@@ -321,7 +334,7 @@ TEST_CASE("The plot says why it is empty, or has no regression",
   CHECK_FALSE(item_in(rig.frame(), "noRegression")->isVisible());
 
   const auto one = app::add_marks(rig.projects(), QStringLiteral("One"),
-                                  {spread_marks().front()});
+                                  {app::spread_marks().front()});
   rig.panel().open(one);
   rig.panel().setThroughZero(false);
   CHECK_FALSE(nothing.isVisible());
@@ -363,7 +376,7 @@ TEST_CASE("The pointer shows a mark's values, and a click selects it",
   CHECK(item_in(rig.frame(), "hwmPanel")->isVisible());
 }
 
-TEST_CASE("The keys walk the plot, and Enter opens the mark",
+TEST_CASE("The keys walk the plot, and Enter shows the mark's card",
           "[ui][scatter_plot]") {
   PlotRig rig;
   rig.open();
@@ -394,6 +407,34 @@ TEST_CASE("The keys walk the plot, and Enter opens the mark",
         return item_in(rig.frame(), "detailsCloseButton")->hasActiveFocus();
       },
       5s));
+}
+
+TEST_CASE("The plot does not walk where only the map's pointer is on a mark",
+          "[ui][scatter_plot]") {
+  PlotRig rig;
+  rig.open();
+  QuickHarness& harness = rig.harness();
+  mov::app::AppState& state = rig.shell.state();
+  const MapView view{.centre = app::spread_marks()[1].location,
+                     .zoom = 8,
+                     .width = 800,
+                     .height = 600};
+  state.mapCamera()->setView(view.box());
+  QQuickItem& plot = rig.plot();
+  plot.forceActiveFocus(Qt::TabFocusReason);
+  harness.press_key(Qt::Key_Right);
+  CHECK(plot.property("walking").toBool());
+  harness.press_key(Qt::Key_Escape);
+  CHECK_FALSE(plot.property("walking").toBool());
+
+  state.mapPointer()->hoverAt(view.pixel_of(view.centre));
+  REQUIRE(rig.panel().pointed().name == QStringLiteral("Mark 2"));
+  CHECK_FALSE(plot.property("walking").toBool());
+  // Enter expands the plot, as with no mark pointed at.
+  harness.press_key(Qt::Key_Return);
+  CHECK(rig.panel().active());
+  CHECK_FALSE(rig.selection().active());
+  CHECK(wait_until_opened(*popup_named(harness, "expandedPlotDialog")));
 }
 
 TEST_CASE("A pointer that rests on the plot leaves the keys their mark",

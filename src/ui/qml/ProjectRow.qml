@@ -44,8 +44,8 @@ ColumnLayout {
 
     readonly property alias menuButton: options
 
-    // One of ProjectMenu.Dialog is wanted for the layer.
-    signal dialogRequested(int dialog, layerKey layer)
+    // One of ProjectMenu.LayerAction is wanted for the layer.
+    signal actionRequested(int action, layerKey layer)
     // The next high-water mark of a class of the layer is wanted.
     signal markRequested(layerKey layer, hwmClass wanted)
 
@@ -201,7 +201,7 @@ ColumnLayout {
                 isModel: row.isModel
                 shift: row.shift
                 layers: row.layers
-                onDialogRequested: dialog => row.dialogRequested(dialog, row.layerKey)
+                onActionRequested: action => row.actionRequested(action, row.layerKey)
                 onOwnColorRequested: ownColor.active = true
                 // Once the menu has closed and its button has the focus again: the
                 // focus then goes on from there (DataPanel).
@@ -217,7 +217,7 @@ ColumnLayout {
                 row: row.index
                 canZoom: row.canZoom
                 layers: row.layers
-                onDialogRequested: dialog => row.dialogRequested(dialog, row.layerKey)
+                onActionRequested: action => row.actionRequested(action, row.layerKey)
                 onRemoveRequested: Qt.callLater(motion.remove)
             }
         }
@@ -233,7 +233,7 @@ ColumnLayout {
         sourceComponent: HwmLegend {
             classes: row.legend
             layerName: row.name
-            onClassesRequested: row.dialogRequested(ProjectMenu.Classes, row.layerKey)
+            onClassesRequested: row.actionRequested(ProjectMenu.Classes, row.layerKey)
             onMarkRequested: wanted => row.markRequested(row.layerKey, wanted)
         }
     }

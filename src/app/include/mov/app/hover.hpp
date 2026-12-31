@@ -15,9 +15,10 @@ class MapPointer;
 
 /// The station or high-water mark that the user points at without choosing it:
 /// under the pointer on the map (MapPointer), or in a scatter plot, there by
-/// keys too. There is one for the whole window, whoever pointed last, and
-/// everyone who shows it takes it from here: MapMarks rings it on the map and
-/// HwmPlotPanel in the plot, wherever it was pointed at.
+/// keys too. The two can point at once, a pointer that rests on the map and a
+/// walk through the plot by keys, so what each points at is kept. The whole
+/// window shows one, current(), and everyone takes it from here: MapMarks rings
+/// it on the map and HwmPlotPanel in the plot, whoever points at it.
 ///
 /// GUI thread.
 class Hover : public QObject {
@@ -34,22 +35,26 @@ class Hover : public QObject {
   Hover& operator=(Hover&&) = delete;
   ~Hover() override;
 
-  /// `by` points at `what` now, or at nothing. Nothing takes away only what
-  /// `by` itself pointed at: a pointer that leaves the map does not end a walk
-  /// through the plot.
+  /// `by` points at `what` now, or at nothing. What the other points at stays.
   void point(By by, const std::optional<view::Selected>& what);
 
-  [[nodiscard]] const std::optional<view::Selected>& current() const noexcept {
-    return current_;
+  /// What `by` itself points at.
+  [[nodiscard]] const std::optional<view::Selected>& pointed_by(
+      By by) const noexcept {
+    return by == By::map ? on_map_ : in_plot_;
   }
+  /// What the last one to point at something points at; once that one points at
+  /// nothing, what the other does.
+  [[nodiscard]] const std::optional<view::Selected>& current() const noexcept;
 
  Q_SIGNALS:
   /// current() is another station or mark, or none.
   void changed();
 
  private:
-  std::optional<view::Selected> current_;
-  By by_ = By::map;
+  std::optional<view::Selected> on_map_;
+  std::optional<view::Selected> in_plot_;
+  By last_ = By::map;
 };
 
 }  // namespace mov::app

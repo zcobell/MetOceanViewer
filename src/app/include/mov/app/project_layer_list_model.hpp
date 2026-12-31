@@ -188,8 +188,9 @@ class ProjectLayerListModel : public QAbstractListModel {
   /// it was still to have them.
   [[nodiscard]] bool give_up_classes(view::LayerId layer,
                                      const core::ErrorClasses& classes);
-  /// Has `layer`'s scatter plot as `plot` says: plotChanged().
-  void set_plot(view::LayerId layer, const view::HwmPlotSettings& plot);
+  /// Has `layer` plotted as `settings` say: plotSettingsChanged().
+  void set_plot_settings(view::LayerId layer,
+                         const view::HwmPlotSettings& settings);
   /// The units the rows' texts are in: unitsChanged().
   void set_units(core::UnitSystem units);
   [[nodiscard]] core::UnitSystem units() const noexcept { return units_; }
@@ -240,7 +241,7 @@ class ProjectLayerListModel : public QAbstractListModel {
   /// texts are the same.
   void lineStyleChanged(mov::view::LayerId layer);
   /// The settings of `layer`'s scatter plot are others.
-  void plotChanged(mov::view::LayerId layer);
+  void plotSettingsChanged(mov::view::LayerId layer);
   /// What `layer` is used as, or what its series are, changed: another role,
   /// statement or shift. Whoever shows its series shows them again.
   void settingsChanged(mov::view::LayerId layer);

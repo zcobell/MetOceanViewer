@@ -82,7 +82,9 @@ Item {
     property Item focusFallback: null
     // The commands, which the macOS menu bar shows too.
     readonly property ShellActions actions: ShellActions {
-        canOpenExport: shell.exportOffered && !shell.choosingExportFile
+        // Not the chart of what waits behind a mark's card or a scatter plot; but
+        // the export under way, whose Cancel is in the dialog.
+        canOpenExport: shell.exportOffered && !shell.choosingExportFile && (details.hasSeries || shell.appState.exporter.busy)
         canCompare: shell.appState.comparePanel.count > 0
         canRefresh: details.visible && details.hasSeries && shell.cardShown.refreshNote === ""
     }
@@ -166,9 +168,9 @@ Item {
         Qt.callLater(() => settingsDialog.openAt(section));
     }
 
-    // Opens a dialog of a project layer's menu, one of ProjectMenu.Dialog.
-    function editLayer(dialog: int, layer: layerKey) {
-        switch (dialog) {
+    // Does what a project layer's menu asks for, one of ProjectMenu.LayerAction.
+    function actOnLayer(action: int, layer: layerKey) {
+        switch (action) {
         case ProjectMenu.Rename:
             return renameDialog.edit(layer);
         case ProjectMenu.Units:
@@ -387,7 +389,7 @@ Item {
                     networks: shell.appState.stationLayers.networkTree
                     projectLayers: shell.appState.projectLayers
                     // Once the menu has closed and given the focus back.
-                    onDialogRequested: (dialog, layer) => Qt.callLater(shell.editLayer, dialog, layer)
+                    onActionRequested: (action, layer) => Qt.callLater(shell.actOnLayer, action, layer)
                     onMarkRequested: (layer, hwmClass) => shell.appState.hwmWalk.showNext(layer, hwmClass)
                 }
 
@@ -662,7 +664,7 @@ Item {
         objectName: "expandedPlotDialog"
         panel: shell.appState.hwmPlot
         focusFallback: shell.focusFallback
-        onClassesRequested: shell.editLayer(ProjectMenu.Classes, shell.appState.hwmPlot.layer)
+        onClassesRequested: shell.actOnLayer(ProjectMenu.Classes, shell.appState.hwmPlot.layer)
     }
     // A mark was selected, or the layer has gone; after this signal's other
     // slots, as the expanded chart.

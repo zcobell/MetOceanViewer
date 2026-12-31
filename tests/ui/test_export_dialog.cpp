@@ -46,6 +46,7 @@
 #include <vector>
 
 #include "../app/chart_test_support.hpp"
+#include "../app/hwm_fixtures.hpp"
 #include "../app/project_layer_fixtures.hpp"
 #include "control_checklist.hpp"
 #include "mov/app/app_state.hpp"
@@ -58,6 +59,7 @@
 #include "mov/app/compare_set.hpp"
 #include "mov/app/details.hpp"
 #include "mov/app/export.hpp"
+#include "mov/app/hwm_plot_panel.hpp"
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/project_layer.hpp"
 #include "mov/app/project_layer_list_model.hpp"
@@ -244,6 +246,28 @@ TEST_CASE("The export button waits for a chart", "[ui][export]") {
       item_named(rig.harness, "downloadDataButton");
   REQUIRE(drive_until([&] { return download->isVisible(); }, patience));
   CHECK_FALSE(download->isEnabled());
+}
+
+TEST_CASE("The Export command is not for a chart behind a scatter plot",
+          "[ui][export]") {
+  ExportRig rig;
+  const QObject& run = *command(rig.shell, "exportData");
+  REQUIRE(run.property("enabled").toBool());
+  mov::app::HwmPlotPanel& plot = *rig.shell.state().hwmPlot();
+  plot.open(app::add_marks(*rig.shell.state().projectLayers(),
+                           QStringLiteral("Ivan"), app::spread_marks()));
+  CHECK_FALSE(run.property("enabled").toBool());
+
+  // Its Cancel is the only way to end an export under way.
+  GlobalPool pool{1};
+  pool.hold(1);
+  start_export(rig, rig.dir.path() / "a.csv");
+  CHECK(run.property("enabled").toBool());
+  pool.release();
+  REQUIRE(drive_until([&] { return not rig.exporter().busy(); }, patience));
+  CHECK_FALSE(run.property("enabled").toBool());
+  plot.close();
+  CHECK(run.property("enabled").toBool());
 }
 
 // One save dialog at a time (Export::propose). On macOS the menu bar can be

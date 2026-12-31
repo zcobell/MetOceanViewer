@@ -116,8 +116,8 @@ void forget_removed_layers(ProjectLayerListModel& layers, Selection& selection,
                    &CompareSet::forget_layer);
 }
 
-/// The Details card shows the compared stations or a scatter plot: whichever is
-/// opened ends the other.
+/// Comparing and a scatter plot end each other: they show in one card
+/// (HwmPlotPanel has the whole rule).
 void take_turns(ComparePanel& compare, HwmPlotPanel& plot) {
   QObject::connect(&compare, &ComparePanel::comparingChanged, &plot,
                    [&compare, &plot] {

@@ -83,7 +83,7 @@ Column {
     Key {
         objectName: "agreementKey"
         visible: keys.panel.lines.plotted
-        text: qsTr("Model = observed")
+        text: qsTr("Modeled = observed")
         lineColor: Tokens.textSecondary
     }
     Key {

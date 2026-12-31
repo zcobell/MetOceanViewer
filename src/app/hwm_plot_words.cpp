@@ -6,6 +6,7 @@
 #include <QList>
 #include <QLocale>
 #include <QString>
+#include <QStringView>
 #include <cmath>
 #include <cstddef>
 #include <optional>
@@ -24,6 +25,11 @@ namespace mov::app::hwm_plot_words {
 namespace {
 
 constexpr int decimals = 2;
+
+/// What R² is called. In a fit through zero it is about zero, not about the
+/// mean of the heights, and so is another quantity.
+constexpr QStringView r_squared_through_zero = u"R²";
+constexpr QStringView r_squared_with_intercept = u"R²";
 
 [[nodiscard]] QString count(const QLocale& locale, std::size_t n) {
   return locale.toString(static_cast<qulonglong>(n));
@@ -51,7 +57,11 @@ QList<HwmStatistic> statistics(const QLocale& locale,
     return rows;
   }
   const core::HwmStats& stats = *plot.stats;
-  const QString none = QStringLiteral("None");
+  const QString none = QStringLiteral("Not defined");
+  const QStringView r_squared =
+      std::holds_alternative<core::ThroughOrigin>(stats.fit)
+          ? r_squared_through_zero
+          : r_squared_with_intercept;
   const QString intercept = std::visit(
       core::Overloaded{
           [](const core::ThroughOrigin&) { return QStringLiteral("0"); },
@@ -63,13 +73,13 @@ QList<HwmStatistic> statistics(const QLocale& locale,
       {.label = QStringLiteral("Slope"),
        .value = hwm_words::number(locale, slope_of(stats.fit), decimals)},
       {.label = QStringLiteral("Intercept"), .value = intercept},
-      {.label = QStringLiteral("R²"),
+      {.label = r_squared.toString(),
        .value = stats.r_squared
                     ? hwm_words::number(locale, *stats.r_squared, decimals)
                     : none},
       {.label = QStringLiteral("Average error"),
        .value = hwm_words::error(locale, stats.mean_error, unit)},
-      {.label = QStringLiteral("Std. deviation, σ"),
+      {.label = QStringLiteral("Std. deviation of error, σ"),
        .value = stats.error_stddev
                     ? hwm_words::height(locale, *stats.error_stddev, unit)
                     : none}};
@@ -119,7 +129,9 @@ QString equation(const QLocale& locale, const core::LinearFit& fit,
   const double intercept = free->intercept.as(unit);
   return QStringLiteral("%1 %2 %3")
       .arg(through_zero,
-           intercept < 0.0 ? QStringLiteral("−") : QStringLiteral("+"),
+           intercept < 0.0 and hwm_words::shows_sign(intercept, decimals)
+               ? QStringLiteral("−")
+               : QStringLiteral("+"),
            hwm_words::number(locale, std::abs(intercept), decimals));
 }
 

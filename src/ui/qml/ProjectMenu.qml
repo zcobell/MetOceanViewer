@@ -23,9 +23,9 @@ Menu {
     required property string shift
     required property ProjectLayerListModel layers
 
-    // The dialogs that a layer's menu asks its owner for (Shell opens them);
-    // Classes and ScatterPlot, which is a card and no dialog, are HwmMenu's.
-    enum Dialog {
+    // What a layer's menu asks its owner for (Shell.actOnLayer): dialogs, and
+    // the scatter plot's card. Classes and ScatterPlot are HwmMenu's.
+    enum LayerAction {
         Rename,
         Units,
         Shift,
@@ -33,8 +33,8 @@ Menu {
         ScatterPlot
     }
 
-    // One of Dialog is wanted for the layer.
-    signal dialogRequested(int dialog)
+    // One of LayerAction is wanted for the layer.
+    signal actionRequested(int action)
     signal ownColorRequested
     signal removeRequested
 
@@ -42,7 +42,7 @@ Menu {
         objectName: "rename"
         glyph: Icons.edit
         text: qsTr("Rename…")
-        onTriggered: menu.dialogRequested(ProjectMenu.Rename)
+        onTriggered: menu.actionRequested(ProjectMenu.Rename)
     }
 
     SwatchMenu {
@@ -169,14 +169,14 @@ Menu {
         objectName: "units"
         glyph: Icons.straighten
         text: qsTr("Units and datum…")
-        onTriggered: menu.dialogRequested(ProjectMenu.Units)
+        onTriggered: menu.actionRequested(ProjectMenu.Units)
     }
     MenuRow {
         objectName: "shift"
         glyph: Icons.swap_vert
         text: qsTr("Shift…")
         shortcutHint: menu.shift
-        onTriggered: menu.dialogRequested(ProjectMenu.Shift)
+        onTriggered: menu.actionRequested(ProjectMenu.Shift)
     }
     MenuSeparator {}
     MenuRow {

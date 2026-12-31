@@ -7,20 +7,22 @@ import QtQuick
 import QtQuick.Layouts
 import MetOceanViewer.Design
 
-// The Details card (docs/gui-design.md §4.7, §6.6), on the right while a
-// station is selected, and in Compare mode with or without one
-// (docs/chart-design.md §7.3). Its header names what the content is of: the
-// station (StationHeading), the selected high-water mark (HwmHeading), the scatter
-// plot of a layer of marks (HwmPlotHeading), or the compared stations
-// (CompareHeading): `mode` says which, and each part of the
-// frame the modes that it is for. Beside
-// it are buttons that stations and Compare have: Compare, with the number of
-// compared stations; Refresh, which fetches what is shown again; Export, which
-// asks for the export dialog; Expand, which asks for the chart over the window,
-// once there is one; and Close, which clears the selection and ends Compare mode,
-// and is all that a mark has. The favorite star is the station's alone. In
-// its place Compare mode has the button that takes every station out, once there
-// are two (at one, the row's cross does the same).
+// The Details card, on the right while a station or a high-water mark is
+// selected, and in Compare mode and for a scatter plot with or without one. Its
+// header names what the content is of: the station (StationHeading), the
+// selected mark (HwmHeading), the scatter plot of a layer of marks
+// (HwmPlotHeading), or the compared stations (CompareHeading): `mode` says which,
+// and each part of the frame the modes that it is for.
+//
+// Beside it are buttons. Stations and Compare have Compare, with the number of
+// compared stations; Refresh, which fetches what is shown again; and Export,
+// which asks for the export dialog. They and the scatter plot have Expand, which
+// asks for the chart or the plot over the window, once there is one. The scatter
+// plot has the way back to what is selected. All have Close, which clears the
+// selection and ends Compare mode and the plot; a mark has nothing else. The
+// favorite star is the station's alone. In its place Compare mode has the button
+// that takes every station out, once there are two (at one, the row's cross does
+// the same).
 //
 // Under the header is `pinned`, which never scrolls: the Shell's QueryBar, or
 // CompareBar. The items declared inside the frame are its content: the Shell's
@@ -34,10 +36,9 @@ import MetOceanViewer.Design
 Card {
     id: frame
 
-    // What the card is of. A high-water mark has no series: of the buttons only
-    // Close is left, and the scatter plot of a layer of them has Expand too, and
-    // the way back to the selected mark or station. The scatter plot comes
-    // before Compare, whose end it is (AppState), so that no frame shows both.
+    // What the card is of. Compare and the plot end each other (HwmPlotPanel); a
+    // plot that opens is active before the comparison has ended, so it is asked
+    // first.
     enum Mode {
         Station,
         Mark,
@@ -52,7 +53,7 @@ Card {
             return DetailsFrame.Compare;
         return frame.hwmCard?.active ? DetailsFrame.Mark : DetailsFrame.Station;
     }
-    // Where Compare goes back to; none without a selection.
+    // Where Compare and the plot go back to; none without a selection.
     readonly property string selectedName: frame.hwmCard?.active ? frame.hwmCard.title : frame.details.stationName
 
     required property Selection selection

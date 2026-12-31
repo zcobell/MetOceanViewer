@@ -193,6 +193,22 @@ TEST_CASE("a layer of marks has a legend whose counts add up", "[app][marks]") {
         QStringLiteral("5 marks · 1 dry"));
 }
 
+TEST_CASE("the most frequent class has the longest bar, however many are dry",
+          "[app][marks]") {
+  ProjectLayerListModel layers;
+  std::vector<mov::core::HighWaterMark> marks(
+      60, mov::test::app::observed_mark(2.0, std::nullopt));
+  marks.push_back(mov::test::app::observed_mark(2.0, 2.2));
+  marks.push_back(mov::test::app::observed_mark(3.0, 3.2));
+  marks.push_back(mov::test::app::observed_mark(3.0, 3.7));
+  add_marks(layers, file, std::move(marks));
+  const QList<HwmLegendRow> rows = legend(layers);
+  CHECK(rows[4].bar_share == 1.0);
+  CHECK(rows[5].bar_share == 0.5);
+  CHECK(rows[0].bar_share == 0.0);
+  CHECK(rows[8].bar_share == 0.0);
+}
+
 TEST_CASE("other units are another legend, and no other class",
           "[app][marks]") {
   Rig rig;

@@ -8,6 +8,7 @@
 #include <QPointF>
 #include <QQuickItem>
 #include <QSGGeometry>
+#include <cstddef>
 #include <cstdint>
 #include <span>
 #include <vector>
@@ -41,8 +42,9 @@ void add_discs(DiscMesh& mesh, std::span<const QPointF> centers,
 /// ScatterPlot.qml's inside.
 ///
 /// Not a Shape with a path for each class: its triangulation joins all discs of
-/// a path, which takes 0.8 s for 10,000 of them, and the discs of a class that
-/// lie on each other become one spot. Here each disc is a fan of triangles with
+/// a path, which took 0.8 s for 10,000 of them in a debug build with Mesa's
+/// software renderer, and the discs of a class that lie on each other become
+/// one spot. Here each disc is a fan of triangles with
 /// an edge round it, in the order they are given.
 ///
 /// The triangles have hard edges, so whoever uses it draws it into a layer of
@@ -55,6 +57,8 @@ class MarkDiscs : public QQuickItem {
   Q_OBJECT
   Q_PROPERTY(QList<mov::app::HwmPlotDiscs> discs READ discs WRITE setDiscs
                  NOTIFY discsChanged FINAL)
+  /// There are more than max_discs: none is drawn, and whoever uses it says so.
+  Q_PROPERTY(bool tooMany READ tooMany NOTIFY discsChanged FINAL)
   /// The color of each class, the lowest first (Tokens.hwmClasses).
   Q_PROPERTY(QList<QColor> classColors READ classColors WRITE setClassColors
                  NOTIFY looksChanged FINAL)
@@ -67,6 +71,9 @@ class MarkDiscs : public QQuickItem {
       double radius READ radius WRITE setRadius NOTIFY looksChanged FINAL)
 
  public:
+  /// The most discs that one mesh can have: Qt counts its bytes in an int.
+  static const std::size_t max_discs;
+
   explicit MarkDiscs(QQuickItem* parent = nullptr);
   MarkDiscs(const MarkDiscs&) = delete;
   MarkDiscs& operator=(const MarkDiscs&) = delete;
@@ -76,6 +83,7 @@ class MarkDiscs : public QQuickItem {
 
   [[nodiscard]] QList<app::HwmPlotDiscs> discs() const { return discs_; }
   void setDiscs(const QList<app::HwmPlotDiscs>& discs);
+  [[nodiscard]] bool tooMany() const noexcept { return count_ > max_discs; }
   [[nodiscard]] QList<QColor> classColors() const { return class_colors_; }
   void setClassColors(const QList<QColor>& colors);
   [[nodiscard]] QColor edgeColor() const { return edge_color_; }
@@ -85,7 +93,7 @@ class MarkDiscs : public QQuickItem {
   [[nodiscard]] double radius() const noexcept { return radius_; }
   void setRadius(double radius);
 
-  /// All discs, as they are drawn.
+  /// All discs, as they are drawn; none where there are too many.
   [[nodiscard]] DiscMesh mesh() const;
 
  Q_SIGNALS:
@@ -100,6 +108,7 @@ class MarkDiscs : public QQuickItem {
   void set_look(T& look, const T& value);
 
   QList<app::HwmPlotDiscs> discs_;
+  std::size_t count_ = 0;
   QList<QColor> class_colors_;
   QColor edge_color_;
   double edge_width_ = 1.0;

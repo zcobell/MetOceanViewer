@@ -98,11 +98,11 @@ HwmLayer::Build HwmLayer::make(view::LayerId id, view::HwmContent content,
   auto task = [&]() -> Build {
     core::PointIndex index = core::PointIndex::build(core::to_vector(
         content.marks | std::views::transform(&core::HighWaterMark::location)));
-    const view::HwmSummary summary = view::summarize(content);
+    const auto bounds = view::bounds_of(content.marks);
     const view::HwmTotals totals = view::hwm_totals(content.marks);
     const core::Shared data{HwmData{.id = id,
                                     .content = std::move(content),
-                                    .summary = summary,
+                                    .bounds = bounds,
                                     .totals = totals,
                                     .index = std::move(index)}};
     return sort_marks(*data, classes)
@@ -146,7 +146,7 @@ std::optional<view::GeoBounds> bounds_of(const ProjectLayer& layer) {
                                        return stations.data()->summary.bounds;
                                      },
                                      [](const HwmLayer& marks) {
-                                       return marks.data()->summary.bounds;
+                                       return marks.data()->bounds;
                                      }},
                     layer.content);
 }

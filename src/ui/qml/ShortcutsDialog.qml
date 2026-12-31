@@ -125,7 +125,7 @@ DialogFrame {
             keys: qsTr("Home, End")
         },
         {
-            text: qsTr("Select the mark"),
+            text: qsTr("Show the mark's card"),
             keys: qsTr("Enter")
         }
     ]

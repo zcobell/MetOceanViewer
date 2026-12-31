@@ -244,6 +244,37 @@ struct Multiples {
   }
 };
 
+// What an index is worth: i x step, rounded.
+auto multiples_of(double step) noexcept {
+  return
+      [step](std::int64_t i) noexcept { return static_cast<double>(i) * step; };
+}
+auto indices_around(double integral) noexcept {
+  const std::int64_t e = detail::saturated_int64(integral);
+  return std::views::iota(e - 1, e + 2);
+}
+
+// The first i whose multiple i x step, rounded, is at or above `value`, or
+// above it, by a binary search over the three indices around `near`, which is
+// within one of it.
+std::int64_t first_at_or_above(double value, double step,
+                               double near) noexcept {
+  const auto window = indices_around(near);
+  return window.front() +
+         static_cast<std::int64_t>(std::ranges::distance(
+             window.begin(),
+             std::ranges::lower_bound(window, value, std::ranges::less{},
+                                      multiples_of(step))));
+}
+std::int64_t first_above(double value, double step, double near) noexcept {
+  const auto window = indices_around(near);
+  return window.front() +
+         static_cast<std::int64_t>(std::ranges::distance(
+             window.begin(),
+             std::ranges::upper_bound(window, value, std::ranges::less{},
+                                      multiples_of(step))));
+}
+
 // The multiples of `step` inside [lo, hi], as computed (i x step, rounded).
 // Precondition: |lo / step| and |hi / step| are at most max_tick_index.
 // Then each quotient errs by less than 1/4 (an ulp below 2^51 is at most
@@ -258,25 +289,18 @@ struct Multiples {
 Multiples multiples_inside(double lo, double hi, double step) noexcept {
   assert(std::abs(lo / step) <= max_tick_index and
          std::abs(hi / step) <= max_tick_index);
-  const auto multiple = [step](std::int64_t i) noexcept {
-    return static_cast<double>(i) * step;
-  };
-  const auto around = [](double integral) noexcept {
-    const std::int64_t e = detail::saturated_int64(integral);
-    return std::views::iota(e - 1, e + 2);
-  };
-  const auto first_window = around(std::ceil(lo / step));
-  const auto last_window = around(std::floor(hi / step));
-  const auto at_or_above_lo =
-      std::ranges::lower_bound(first_window, lo, std::ranges::less{}, multiple);
-  const auto above_hi =
-      std::ranges::upper_bound(last_window, hi, std::ranges::less{}, multiple);
-  return {.first = first_window.front() +
-                   static_cast<std::int64_t>(std::ranges::distance(
-                       first_window.begin(), at_or_above_lo)),
-          .last = last_window.front() - 1 +
-                  static_cast<std::int64_t>(
-                      std::ranges::distance(last_window.begin(), above_hi))};
+  return {.first = first_at_or_above(lo, step, std::ceil(lo / step)),
+          .last = first_above(hi, step, std::floor(hi / step)) - 1};
+}
+
+// The other way out: from the last multiple at or below lo to the first at or
+// above hi, as computed too. The rounded quotients alone would miss: 1.4 / 0.02
+// is 70, and 70 x 0.02 is above 1.4. Precondition as above.
+Multiples multiples_around(double lo, double hi, double step) noexcept {
+  assert(std::abs(lo / step) <= max_tick_index and
+         std::abs(hi / step) <= max_tick_index);
+  return {.first = first_above(lo, step, std::floor(lo / step)) - 1,
+          .last = first_at_or_above(hi, step, std::ceil(hi / step))};
 }
 
 // The share of the axis that two ticks must be apart, in (0, 1]; nullopt
@@ -499,16 +523,13 @@ std::optional<WholeSteps> on_whole_steps(
   const TickSpace space{.extent_px = static_cast<double>(intervals),
                         .min_spacing_px = 1.0};
   const Step step = choose_step(*padded, space);
-  // Finite: the quotients are at most max_tick_index.
-  const double first = std::floor(visible->min / step.value);
-  const double last = std::ceil(visible->max / step.value);
-  const double lo = first * step.value;
-  const double hi = last * step.value;
-  if (not core::is_finite(lo) or not core::is_finite(hi) or lo > visible->min or
-      visible->max > hi or not wide_enough(lo, hi)) {
+  const Multiples m = multiples_around(visible->min, visible->max, step.value);
+  const double lo = static_cast<double>(m.first) * step.value;
+  const double hi = static_cast<double>(m.last) * step.value;
+  if (not core::is_finite(lo) or not core::is_finite(hi) or
+      not wide_enough(lo, hi)) {
     return WholeSteps{.range = *padded, .ticks = value_ticks(*padded, space)};
   }
-  const Multiples m = multiples_inside(lo, hi, step.value);
   return WholeSteps{.range = PlotRange{lo, hi},
                     .ticks = ValueTicks{ValueTicks::Fields{
                         .step = step.value,

@@ -216,6 +216,14 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data,
   require(std::ranges::all_of(whole->ticks.values(), [&whole](double tick) {
     return whole->range.contains(tick);
   }));
+  // It ends on ticks, but where it is autoscale's: only for heights too close
+  // for two multiples, or next to the largest double.
+  const double size = std::max(std::abs(a), std::abs(b));
+  const bool ordinary = b - a > 256.0 * ulp_of(size) and size < 1e307;
+  if (ordinary or whole->range != *range) {
+    require(whole->ticks.values().front() == whole->range.min());
+    require(whole->ticks.values().back() == whole->range.max());
+  }
   // The first pane's headroom (K23), over a share as arbitrary as the space.
   const view::PlotRange raised =
       view::with_headroom(*range, space.min_spacing_px / space.extent_px);

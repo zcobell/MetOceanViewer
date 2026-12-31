@@ -376,14 +376,14 @@ bool ProjectLayerListModel::give_up_classes(view::LayerId layer,
   return true;
 }
 
-void ProjectLayerListModel::set_plot(view::LayerId layer,
-                                     const view::HwmPlotSettings& plot) {
+void ProjectLayerListModel::set_plot_settings(
+    view::LayerId layer, const view::HwmPlotSettings& settings) {
   HwmLayer* const marks = marks_in(layer);
-  if (marks == nullptr or marks->plot() == plot) {
+  if (marks == nullptr or marks->plot_settings() == settings) {
     return;
   }
-  marks->set_plot(plot);
-  Q_EMIT plotChanged(layer);
+  marks->set_plot_settings(settings);
+  Q_EMIT plotSettingsChanged(layer);
 }
 
 void ProjectLayerListModel::set_units(core::UnitSystem units) {

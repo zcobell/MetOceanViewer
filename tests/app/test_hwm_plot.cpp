@@ -13,6 +13,7 @@
 #include <QStringList>
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <cstddef>
 #include <cstdint>
@@ -32,6 +33,7 @@
 #include "mov/app/hwm_plot_surface.hpp"
 #include "mov/app/hwm_plot_types.hpp"
 #include "mov/app/hwm_plot_words.hpp"
+#include "mov/app/hwm_walk.hpp"
 #include "mov/app/layer_key.hpp"
 #include "mov/app/project_layer.hpp"
 #include "mov/app/project_layer_list_model.hpp"
@@ -56,26 +58,13 @@ using mov::app::HwmPlotPanel;
 using mov::app::HwmStatistic;
 using mov::app::LayerKey;
 using mov::test::app::add_marks;
-using mov::test::app::mark_at;
 using mov::test::app::metres;
+using mov::test::app::observed_mark;
 using mov::test::app::PointerRig;
+using mov::test::app::spread_marks;
 using Step = HwmPlotPanel::Step;
 namespace core = mov::core;
 namespace view = mov::view;
-
-/// A mark on the map's Pensacola, `observed` and `modeled` in meters.
-[[nodiscard]] core::HighWaterMark mark(double observed,
-                                       std::optional<double> modeled) {
-  core::HighWaterMark made =
-      mark_at({.lat = 30.4, .lon = -87.0 - (observed / 10.0)}, modeled);
-  made.observed = metres(observed);
-  return made;
-}
-/// Errors of +0.5, −0.2, none (dry), +0.2 and −0.1 m.
-[[nodiscard]] std::vector<core::HighWaterMark> spread_marks() {
-  return {mark(1.0, 1.5), mark(2.0, 1.8), mark(4.0, std::nullopt),
-          mark(3.0, 3.2), mark(5.0, 4.9)};
-}
 
 /// The map's objects, a layer of marks and its plot.
 struct Rig : PointerRig {
@@ -100,7 +89,7 @@ struct Rig : PointerRig {
     return *plot.card();
   }
   [[nodiscard]] const view::HwmPlotSettings& settings_of_layer() const {
-    return marks_of(*projects.find(id))->plot();
+    return marks_of(*projects.find(id))->plot_settings();
   }
 
   HwmPlotPanel plot{projects, selection, hover, time};
@@ -144,7 +133,45 @@ TEST_CASE("what is pointed at last is hovered, and only who pointed ends it",
   CHECK(changes == 3);
 }
 
+TEST_CASE("what one no longer points at, the other still does",
+          "[app][hover]") {
+  PointerRig rig;
+  const view::Selected in_plot =
+      view::HwmRef{.layer = view::LayerId{1}, .mark = 3};
+  const view::Selected on_map =
+      view::HwmRef{.layer = view::LayerId{1}, .mark = 4};
+  // The pointer rests on the map, over a walk through the plot and after it.
+  rig.hover.point(Hover::By::map, on_map);
+  rig.hover.point(Hover::By::plot, in_plot);
+  CHECK(rig.hover.current() == in_plot);
+  rig.hover.point(Hover::By::plot, std::nullopt);
+  CHECK(rig.hover.current() == on_map);
+
+  // And the other way round.
+  rig.hover.point(Hover::By::plot, in_plot);
+  rig.hover.point(Hover::By::map, std::nullopt);
+  CHECK(rig.hover.current() == in_plot);
+  rig.hover.point(Hover::By::map, on_map);
+  rig.hover.point(Hover::By::map, std::nullopt);
+  CHECK(rig.hover.current() == in_plot);
+  rig.hover.point(Hover::By::plot, std::nullopt);
+  CHECK_FALSE(rig.hover.current());
+}
+
 // ---- The words ----
+
+TEST_CASE("the equation has no minus before a zero", "[app][hwm_plot]") {
+  const auto equation = [](double intercept) {
+    return mov::app::hwm_plot_words::equation(
+        QLocale{},
+        core::LinearFit{
+            core::Free{.slope = 1.1, .intercept = metres(intercept)}},
+        core::LengthUnit::meter);
+  };
+  CHECK(equation(-0.004) == QStringLiteral("y = 1.10 x + 0.00"));
+  CHECK(equation(0.004) == QStringLiteral("y = 1.10 x + 0.00"));
+  CHECK(equation(-0.33) == QStringLiteral("y = 1.10 x − 0.33"));
+}
 
 TEST_CASE("the plot tells the layer, its statistics and the regression",
           "[app][hwm_plot]") {
@@ -207,7 +234,7 @@ TEST_CASE("the plot and the command line give equal numbers",
         rounded(number_after("Correlation (R2):")));
   CHECK(rig.statistic("Average error") ==
         QStringLiteral("+%1 m").arg(rounded(number_after("Mean Error:"))));
-  CHECK(rig.statistic(QStringLiteral("Std. deviation, σ")) ==
+  CHECK(rig.statistic(QStringLiteral("Std. deviation of error, σ")) ==
         rounded(number_after("Standard Deviation:")) + " m");
 }
 
@@ -222,31 +249,34 @@ TEST_CASE("without a regression the plot says why", "[app][hwm_plot]") {
     CHECK(rig.statistic("Marks") != "");
     return rig.plot.problem();
   };
-  const auto dry = mark(2.0, std::nullopt);
+  const auto dry = observed_mark(2.0, std::nullopt);
   CHECK(problem({dry, dry, dry}, true) == "All 3 marks are dry");
   CHECK(problem({dry}, false) == "The only mark is dry");
-  CHECK(problem({mark(2.0, 2.5), dry}, false) == "One wet mark: no regression");
-  CHECK(problem({mark(2.0, 2.5), dry}, true).isEmpty());
-  CHECK(problem({mark(2.0, 2.5), mark(2.0, 3.0)}, false) ==
+  CHECK(problem({observed_mark(2.0, 2.5), dry}, false) ==
+        "One wet mark: no regression");
+  CHECK(problem({observed_mark(2.0, 2.5), dry}, true).isEmpty());
+  CHECK(problem({observed_mark(2.0, 2.5), observed_mark(2.0, 3.0)}, false) ==
         "All observed heights are equal: no regression");
-  CHECK(problem({mark(2.0, 2.5), mark(2.0, 3.0)}, true).isEmpty());
-  CHECK(problem({mark(0.0, 2.5), mark(0.0, 3.0)}, true) ==
+  CHECK(problem({observed_mark(2.0, 2.5), observed_mark(2.0, 3.0)}, true)
+            .isEmpty());
+  CHECK(problem({observed_mark(0.0, 2.5), observed_mark(0.0, 3.0)}, true) ==
         "All observed heights are zero: no regression");
 }
 
 TEST_CASE("one wet mark has a slope through zero and no R²",
           "[app][hwm_plot]") {
-  Rig rig{{mark(2.0, 2.5)}};
+  Rig rig{{observed_mark(2.0, 2.5)}};
   rig.plot.open(rig.id);
   CHECK(rig.statistic("Slope") == "1.25");
-  CHECK(rig.statistic(QStringLiteral("R²")) == "None");
-  CHECK(rig.statistic(QStringLiteral("Std. deviation, σ")) == "None");
+  CHECK(rig.statistic(QStringLiteral("R²")) == "Not defined");
+  CHECK(rig.statistic(QStringLiteral("Std. deviation of error, σ")) ==
+        "Not defined");
   CHECK(rig.plot.lines().band.isEmpty());
 }
 
 TEST_CASE("a plot without a wet mark has no axes and no discs",
           "[app][hwm_plot]") {
-  Rig rig{{mark(2.0, std::nullopt)}};
+  Rig rig{{observed_mark(2.0, std::nullopt)}};
   const auto& surface = rig.open();
   CHECK_FALSE(rig.plot.lines().plotted);
   CHECK(rig.plot.lines().ticks.isEmpty());
@@ -439,6 +469,53 @@ TEST_CASE("the keys walk the marks, and are read out once they rest",
   CHECK(read.size() == 1);
 }
 
+TEST_CASE("the keys act on the plot's own mark, not on the pointer's",
+          "[app][hwm_plot]") {
+  Rig rig;
+  rig.open();
+  QStringList read;
+  QObject::connect(&rig.plot, &HwmPlotPanel::announced,
+                   [&read](const QString& text) { read += text; });
+  // The pointer rests on the map on a mark, wet or dry, beside the plot.
+  const std::uint32_t under_pointer = GENERATE(1U, 2U);
+  CAPTURE(under_pointer);
+  rig.hover.point(Hover::By::map, rig.ref(under_pointer));
+
+  SECTION("Enter and Escape have none") {
+    CHECK_FALSE(rig.plot.choosePointed());
+    CHECK(rig.plot.active());
+    CHECK_FALSE(rig.selection.active());
+    CHECK_FALSE(rig.plot.stopPointing());
+    CHECK(rig.hover.current() == view::Selected{rig.ref(under_pointer)});
+  }
+  SECTION("a walk begins at its beginning, and leaves the pointer its mark") {
+    rig.plot.step(Step::Right);
+    CHECK(rig.plot.pointed().name == "Mark 1");
+    CHECK(rig.plot.stopPointing());
+    CHECK(rig.hover.current() == view::Selected{rig.ref(under_pointer)});
+  }
+  SECTION("the mark that the keys went to is read out") {
+    rig.plot.step(Step::Last);
+    rig.hover.point(Hover::By::map, rig.ref(3));
+    rig.time.advance(HwmPlotPanel::announce_time);
+    REQUIRE(read.size() == 1);
+    CHECK(read.front().startsWith(QStringLiteral("Mark 5, ")));
+  }
+}
+
+TEST_CASE("another layer's plot begins without a mark", "[app][hwm_plot]") {
+  Rig rig;
+  const view::LayerId other =
+      add_marks(rig.projects, QStringLiteral("Other"), spread_marks());
+  rig.open();
+  rig.plot.step(Step::First);
+  REQUIRE(rig.marks.hovered().shown);
+  rig.plot.open(other);
+  CHECK_FALSE(rig.hover.current());
+  CHECK_FALSE(rig.marks.hovered().shown);
+  CHECK_FALSE(rig.plot.pointed().shown);
+}
+
 TEST_CASE("the keys start from the selected mark", "[app][hwm_plot]") {
   Rig rig;
   rig.selection.select(rig.ref(1));
@@ -470,6 +547,40 @@ TEST_CASE("choosing a mark selects it and closes the plot", "[app][hwm_plot]") {
   CHECK(rig.plot.choosePointed());
   CHECK_FALSE(rig.plot.active());
   CHECK(rig.selection.mark() == rig.ref(0));
+}
+
+TEST_CASE("the plot closes for what is selected already, too",
+          "[app][hwm_plot]") {
+  Rig rig;
+  rig.show();
+  SECTION("a mark tapped on the map") {
+    rig.selection.select(rig.ref(4));
+    rig.plot.openSelected();
+    REQUIRE(rig.plot.active());
+    rig.pointer.tapAt(PointerRig::pixel_of(spread_marks()[4].location));
+    CHECK_FALSE(rig.plot.active());
+    CHECK(rig.selection.mark() == rig.ref(4));
+  }
+  SECTION("the only mark of a class, from the legend") {
+    mov::app::HwmWalk walk{rig.projects, rig.selection};
+    rig.selection.select(rig.ref(0));
+    rig.plot.openSelected();
+    walk.showNext(LayerKey{rig.id},
+                  mov::app::HwmClass{core::HwmCategory::bin5});
+    CHECK_FALSE(rig.plot.active());
+    CHECK(rig.selection.mark() == rig.ref(0));
+  }
+  SECTION("a station tapped on the map") {
+    // Dauphin Island's gauge, which has no other beside it.
+    const QPointF gauge =
+        PointerRig::pixel_of(mov::test::location(30.25, -88.075));
+    rig.pointer.tapAt(gauge);
+    REQUIRE(rig.selection.station());
+    rig.plot.open(rig.id);
+    rig.pointer.tapAt(gauge);
+    CHECK_FALSE(rig.plot.active());
+    CHECK(rig.selection.station());
+  }
 }
 
 TEST_CASE("the plot closes for a chosen station or mark, and with its layer",

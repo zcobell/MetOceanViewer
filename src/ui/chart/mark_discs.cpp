@@ -15,61 +15,87 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
+#include <limits>
 #include <memory>
 #include <numbers>
+#include <ranges>
 #include <span>
 
 #include "mov/app/hwm_plot_types.hpp"
+#include "mov/core/total_size.hpp"
 
 namespace mov::ui {
 
 namespace {
 
-/// Of a disc's outline. At 6 px its sides stand off the circle by less than a
-/// tenth of a pixel.
-constexpr std::size_t outline_corners = 16;
+/// Of a disc's outline. Its sides stand off the circle by less than an eighth
+/// of a pixel where the radius is 6.5.
+constexpr std::uint32_t outline_corners = 16;
 
-[[nodiscard]] std::array<QPointF, outline_corners> unit_circle() {
+/// Its triangles, three corners each: a fan from the first corner, so {0, 1,
+/// 2}, {0, 2, 3} and so on.
+constexpr std::array fan = [] {
+  std::array<std::uint32_t, std::size_t{3} * (outline_corners - 2)> corners{};
+  std::ranges::transform(
+      std::views::iota(std::uint32_t{0},
+                       static_cast<std::uint32_t>(corners.size())),
+      corners.begin(),
+      [](std::uint32_t i) { return i % 3 == 0 ? 0 : (i / 3) + (i % 3); });
+  return corners;
+}();
+
+/// Every disc is two outlines, its edge's and its fill's.
+constexpr std::size_t outlines = 2;
+constexpr std::size_t bytes_of_a_disc =
+    outlines *
+    ((outline_corners * sizeof(QSGGeometry::ColoredPoint2D)) + sizeof(fan));
+
+/// `radius` round (0, 0).
+[[nodiscard]] std::array<QPointF, outline_corners> circle(double radius) {
   std::array<QPointF, outline_corners> out;
-  std::ranges::generate(out, [i = 0]() mutable {
-    const double angle = 2.0 * std::numbers::pi * i++ / outline_corners;
-    return QPointF{std::cos(angle), std::sin(angle)};
-  });
+  std::ranges::transform(
+      std::views::iota(std::uint32_t{0}, outline_corners), out.begin(),
+      [radius](std::uint32_t i) {
+        const double angle = 2.0 * std::numbers::pi * i / outline_corners;
+        return QPointF{radius * std::cos(angle), radius * std::sin(angle)};
+      });
   return out;
 }
 
-/// Of one color, as a fan of triangles from the first corner of the outline.
-void add_disc(DiscMesh& mesh, const QPointF& center, double radius,
-              const QColor& color) {
-  static const std::array circle = unit_circle();
-  const auto first = static_cast<std::uint32_t>(mesh.corners.size());
+/// Adds a disc of one color at each of `centers`.
+void add_filled(DiscMesh& mesh, std::span<const QPointF> centers, double radius,
+                const QColor& color) {
   // Opaque, so that no alpha needs multiplying in.
-  const auto red = static_cast<uchar>(color.red());
-  const auto green = static_cast<uchar>(color.green());
-  const auto blue = static_cast<uchar>(color.blue());
-  for (const QPointF& corner : circle) {
-    QSGGeometry::ColoredPoint2D at{};
-    at.set(static_cast<float>(center.x() + (radius * corner.x())),
-           static_cast<float>(center.y() + (radius * corner.y())), red, green,
-           blue, 255);
-    mesh.corners.push_back(at);
-  }
-  for (std::uint32_t i = 1; i + 1 < outline_corners; ++i) {
-    mesh.triangles.insert(mesh.triangles.end(),
-                          {first, first + i, first + i + 1});
-  }
+  const auto corner_at =
+      [red = static_cast<uchar>(color.red()),
+       green = static_cast<uchar>(color.green()),
+       blue = static_cast<uchar>(color.blue())](const QPointF& place) {
+        QSGGeometry::ColoredPoint2D corner{};
+        corner.set(static_cast<float>(place.x()), static_cast<float>(place.y()),
+                   red, green, blue, 255);
+        return corner;
+      };
+  const std::array outline = circle(radius);
+  std::ranges::for_each(centers, [&](const QPointF& center) {
+    const auto first = static_cast<std::uint32_t>(mesh.corners.size());
+    std::ranges::transform(
+        outline, std::back_inserter(mesh.corners),
+        [&](const QPointF& corner) { return corner_at(center + corner); });
+    std::ranges::transform(fan, std::back_inserter(mesh.triangles),
+                           [first](std::uint32_t i) { return first + i; });
+  });
 }
 
 }  // namespace
 
+constinit const std::size_t MarkDiscs::max_discs =
+    std::numeric_limits<int>::max() / bytes_of_a_disc;
+
 void add_discs(DiscMesh& mesh, std::span<const QPointF> centers,
                const DiscLook& look) {
-  std::ranges::for_each(centers, [&](const QPointF& center) {
-    add_disc(mesh, center, look.radius, look.edge);
-  });
-  std::ranges::for_each(centers, [&](const QPointF& center) {
-    add_disc(mesh, center, look.radius - look.edge_width, look.fill);
-  });
+  add_filled(mesh, centers, look.radius, look.edge);
+  add_filled(mesh, centers, look.radius - look.edge_width, look.fill);
 }
 
 MarkDiscs::MarkDiscs(QQuickItem* parent) : QQuickItem{parent} {
@@ -81,6 +107,8 @@ MarkDiscs::~MarkDiscs() = default;
 void MarkDiscs::setDiscs(const QList<app::HwmPlotDiscs>& discs) {
   if (discs_ != discs) {
     discs_ = discs;
+    count_ = core::total_size(
+        discs_ | std::views::transform(&app::HwmPlotDiscs::centers));
     update();
     Q_EMIT discsChanged();
   }
@@ -106,6 +134,11 @@ void MarkDiscs::setRadius(double radius) { set_look(radius_, radius); }
 
 DiscMesh MarkDiscs::mesh() const {
   DiscMesh mesh;
+  if (tooMany()) {
+    return mesh;
+  }
+  mesh.corners.reserve(count_ * outlines * outline_corners);
+  mesh.triangles.reserve(count_ * outlines * fan.size());
   std::ranges::for_each(discs_, [&](const app::HwmPlotDiscs& discs) {
     // No color is given for the class, before the tokens are bound.
     const qsizetype ramp = discs.hwm_class.ramp();

@@ -41,7 +41,7 @@ class HwmPlotSurface : public QObject {
   Q_PROPERTY(bool active READ active WRITE setActive NOTIFY activeChanged FINAL)
   /// The side of the plot, which is square, in pixels.
   Q_PROPERTY(double side READ side WRITE setSide NOTIFY sideChanged FINAL)
-  /// In the order to draw them in: the largest errors last, on top.
+  /// In the order to draw them in (view::hwm_drawing_order).
   Q_PROPERTY(
       QList<mov::app::HwmPlotDiscs> discs READ discs NOTIFY discsChanged FINAL)
 
