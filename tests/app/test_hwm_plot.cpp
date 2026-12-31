@@ -269,8 +269,7 @@ TEST_CASE("one wet mark has a slope through zero and no R²",
   rig.plot.open(rig.id);
   CHECK(rig.statistic("Slope") == "1.25");
   CHECK(rig.statistic(QStringLiteral("R²")) == "Not defined");
-  CHECK(rig.statistic(QStringLiteral("Std. deviation, σ")) ==
-        "Not defined");
+  CHECK(rig.statistic(QStringLiteral("Std. deviation, σ")) == "Not defined");
   CHECK(rig.plot.lines().band.isEmpty());
 }
 
