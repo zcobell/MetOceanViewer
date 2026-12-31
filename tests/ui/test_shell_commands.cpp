@@ -86,7 +86,6 @@ TEST_CASE("Each command has its keys, and only the built ones are enabled",
       Case{.name = "saveSession", .keys = "Ctrl+S", .enabled = false},
       Case{.name = "saveSessionAs", .keys = "Ctrl+Shift+S", .enabled = false},
       Case{.name = "addData", .keys = "Ctrl+Shift+O", .enabled = true},
-      Case{.name = "importLegacySession", .keys = "", .enabled = true},
       Case{.name = "compareStations", .keys = "", .enabled = false},
       Case{.name = "refresh", .keys = refresh_keys, .enabled = false},
       Case{.name = "exportData", .keys = "", .enabled = false},
@@ -162,7 +161,6 @@ TEST_CASE("ShellActions.all holds every command, in the brand menu's order",
                       QStringLiteral("saveSession"),
                       QStringLiteral("saveSessionAs"),
                       QStringLiteral("addData"),
-                      QStringLiteral("importLegacySession"),
                       QStringLiteral("compareStations"),
                       QStringLiteral("refresh"),
                       QStringLiteral("exportData"),
@@ -203,8 +201,6 @@ TEST_CASE("Every enabled command does what it says", "[ui][shell]") {
       {QStringLiteral("about"), opens("aboutDialog")},
       {QStringLiteral("addData"),
        [&rig] { CHECK(rig.counter("addFilesRequests") == 1); }},
-      {QStringLiteral("importLegacySession"),
-       [&rig] { CHECK(rig.counter("legacySessionRequests") == 1); }},
       {QStringLiteral("checkForUpdates"),
        [&rig] { CHECK(rig.state().releaseCheck()->checking()); }},
       {QStringLiteral("quit"), [&rig] { CHECK(rig.counter("quits") == 1); }},
@@ -363,7 +359,6 @@ TEST_CASE("The brand menu holds the commands and runs them", "[ui][shell]") {
                      "    MenuItem \"Save session as…\" disabled\n"
                      "    Separator \"\"\n"
                      "    MenuItem \"Add data…\"\n"
-                     "    MenuItem \"Import MetOceanViewer 4 session…\"\n"
                      "    MenuItem \"Compare stations\" disabled\n"
                      "    MenuItem \"Refresh\" disabled\n"
                      "    MenuItem \"Export…\" disabled\n"
@@ -389,9 +384,7 @@ TEST_CASE("The brand menu holds the commands and runs them", "[ui][shell]") {
   SECTION(
       "Settings opens its dialog, which gives the focus back to the "
       "menu button") {
-    // Down reaches the first enabled row, Add data; then the import and
-    // Settings.
-    harness.press_key(Qt::Key_Down);
+    // Down reaches the first enabled row, Add data; then Settings.
     harness.press_key(Qt::Key_Down);
     harness.press_key(Qt::Key_Down);
     harness.press_key(Qt::Key_Return);
@@ -404,9 +397,9 @@ TEST_CASE("The brand menu holds the commands and runs them", "[ui][shell]") {
   }
 
   SECTION("Quit asks to quit") {
-    // Add data, the import, Settings, the three Help rows, Check for updates,
-    // About, Quit: Down skips the disabled rows.
-    for (int row = 0; row < 9; ++row) {
+    // Add data, Settings, the three Help rows, Check for updates, About,
+    // Quit: Down skips the disabled rows.
+    for (int row = 0; row < 8; ++row) {
       harness.press_key(Qt::Key_Down);
     }
     harness.press_key(Qt::Key_Return);

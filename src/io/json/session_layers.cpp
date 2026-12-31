@@ -211,19 +211,14 @@ Decoded<Reader::ColumnDraft> Reader::column_of(const Value& v,
                               [this](const Value& s) { return stated_of(s); });
             },
             [&] {
-              return if_there(v, "scale",
-                              [this](const Value& s) { return number_of(s); });
-            },
-            [&] {
               return if_there(v, "shift",
                               [this](const Value& s) { return shift_of(s); });
             });
       })
       .transform([&](auto&& parts) {
-        auto& [meta, stated, scale, shift] = parts;
+        auto& [meta, stated, shift] = parts;
         core::ColumnSettings settings{
             .stated = std::move(stated).value_or(core::ColumnStatement{}),
-            .scale = scale,
             .shift = std::move(shift)};
         const core::QuantityId quantity =
             core::quantity_with(meta, settings.stated);

@@ -473,26 +473,6 @@ TEST_CASE("the range menu", "[app][query]") {
             Query::RangeOutcome::Accepted);
     CHECK(q.rangeText() == "Oct 28 – Nov 2");
   }
-  SECTION("the days of a session, when they can be asked for") {
-    const auto day = [](int y, int m, int d) {
-      return mov::core::Time{
-          std::chrono::sys_days{std::chrono::year{y} / m / d}};
-    };
-    const auto range = [](mov::core::Time from, mov::core::Time to) {
-      return mov::core::TimeRange::make(from, to).value();
-    };
-    const Signals s{q};
-    const auto before = q.rangeText();
-    CHECK(q.choose_imported(range(day(1, 1, 1), day(9999, 12, 31))) ==
-          QStringLiteral("That is more than a year"));
-    CHECK(s.range == 0);
-    CHECK(
-        q.choose_imported(range(day(2030, 1, 1), day(2030, 1, 5))).has_value());
-    CHECK(q.rangeText() == before);
-    CHECK_FALSE(q.choose_imported(range(day(2012, 8, 20), day(2012, 9, 1)))
-                    .has_value());
-    CHECK(q.rangeText() == "Aug 20 – 31, 2012");
-  }
   SECTION("a row that is no row: nothing") {
     const Signals s{q};
     q.chooseRange(-1);

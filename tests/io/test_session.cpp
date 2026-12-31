@@ -363,17 +363,6 @@ TEST_CASE("a packed file of version 1.0", "[io][session]") {
   CHECK(read->value == make::full());
 }
 
-TEST_CASE("a file written before columns had a factor is read as it was",
-          "[io][session]") {
-  // Byte for byte the full.jsonl of before.
-  const std::string before =
-      with(written(make::full()), R"("scale":1.05,)", "");
-  const auto read = parse(before);
-  REQUIRE(read.has_value());
-  CHECK(read->warnings.empty());
-  CHECK(written(read->value) == before);
-}
-
 TEST_CASE("numbers at the edges of a double", "[io][session]") {
   const auto zoom = [](std::string_view number) {
     const auto read = parse(with(written(make::smallest()), R"("zoom":7.5)",
@@ -533,7 +522,6 @@ TEST_CASE("a layer whose settings do not fit its columns is left out",
            R"({"quantity":"water_level","unit":"ft"})"},
       Case{"value: unit_of_another_kind", stated,
            R"({"quantity":"water_level_prediction","unit":"kt"})"},
-      Case{"value: scale_is_zero", R"("scale":1.05)", R"("scale":0)"},
       Case{"value: not_finite", R"({"raise_m":-0.5})",
            R"({"raise_m":1.7e308})"});
   CAPTURE(c.what);

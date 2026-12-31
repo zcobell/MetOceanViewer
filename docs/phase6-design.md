@@ -32,7 +32,6 @@ Other pages: `docs/rearchitecture-plan.md` (plan), `docs/gui-design.md` (GD),
    regression, and the statistics.
 4. **Sessions.** `.movs` files that hold the data they show, with Open, Save, Open recent, and a
    question before unsaved work is lost.
-5. **Import of v4 sessions** (`.mvs`).
 
 ### 0.2 What is there already
 
@@ -60,8 +59,8 @@ Other pages: `docs/rearchitecture-plan.md` (plan), `docs/gui-design.md` (GD),
 | L7 | `.movs` is gzip over text lines, each a JSON document; the same lines unpacked are read too. | One line at a time bounds memory, and a user can still unpack and read the file. |
 | L8 | A `.movs` names its source files without their folders. Opening one reads no other file and sends no request. | Portable (D57), private, and safe with a file from a stranger. |
 | L9 | Opening builds everything that can fail off the GUI thread, then swaps it in within one turn. A file that fails leaves the open session as it was. | Half a session is worse than none. |
-| L10 | Dropping a `.movs` opens it; dropping a `.mvs` imports it into the open session. | The first is a whole session, the second v4's list of series. |
-| L11 | A layer's color is a palette slot or a color of the user's own. | D56's override; v4 sessions bring colors. |
+| L10 | Dropping a `.movs` opens it. A `.mvs` is refused with a sentence that says what to do (§7). | v5 does not support v4's sessions. |
+| L11 | A layer's color is a palette slot or a color of the user's own. | D56's override. |
 | L12 | No autosave and no recovery after a crash in v5.0. | Their own design; the atomic save already protects the file. |
 | L13 | A peak that a gap may hide is **withheld**, with the reason. | A gauge that fails in the storm would otherwise report its highest later tide as the peak. |
 
@@ -258,8 +257,7 @@ struct LayerPlan { ReadRequest read; std::optional<core::VerticalDatum> datum; L
 - **A computed speed or direction** (§2.4) comes from the file's own components in the unit that is
   stated for them, and moves in time with the layer. A shift of a component does not reach it: it is
   no height, and to add to one component alone says nothing of the wind.
-- **A scale** (§7) came with P16 (§7.1), which gave it its words in the row and the legend, and its place in
-  `core::ColumnSettings` and so in a session; the settings of the scatter plot come with P13.
+- The settings of the scatter plot come with P13.
 - **What nesting costs**, on the GUI thread, once per change of the layers: 5.1 ms for the rings and
   24 ms for the points of three layers of 20,000 stations each, all at the same places
   (`tests/view/bench_view.cpp`, hidden; release preset, dev container, Xeon E5-2696 v4).
@@ -334,9 +332,6 @@ a click on the outermost.
   its second line what the user has answered. A file that comes later takes them too. The kind
   and the station file stay each file's own. `view::RunSharing` holds them. Closing the dialog forgets
   the start; the rest of what files were added with is proposed until the application closes.
-- **A file that comes with its answers** (`app::NewFile::seed`, for the files that a v4 session lists,
-  P16) has them as its own. It asks what is missing: that it shares with the others of the list, but
-  nothing that it came with.
 - **A reader's error about an answer** comes back to its field if the pane asks for it
   (`view::question_at_fault`), and stays there until that answer is another one. Any other error ends
   the file. When the count of stations is not what the inspection found, the file changed: it is
@@ -779,8 +774,8 @@ with the classes and their counts:
   with 2 (D138);
 - discs in their class color;
 - hover or arrow keys walk the marks; the mark is ringed on the map as well, and Enter selects it;
-- statistics: marks, wet, dry, slope, intercept, R², mean error, standard deviation. Dry marks are
-  counted and never enter a sum (D16).
+- statistics: marks, wet, dry, slope, intercept, R², mean error, standard deviation. Through zero,
+  R² is labeled "R², about zero" (D174). Dry marks are counted and never enter a sum (D16).
 
 **Classes.** "Classes…" edits the seven breaks, in the unit of the layer's file. A list that does
 not rise is refused at the field that breaks it. "Use for new layers" writes the user's default, one
@@ -1289,17 +1284,17 @@ told "the lines are in the wrong order", not "damaged".
 
 ### 6.6 Opening from the system
 
-- The packages register **`.movs`** as ours (built in P1; `docs/packaging.md`, "Keep in sync").
-  `.mvs` they register with P16, when the application can import it: v4 never registered the type,
-  so v5 would be the only program offered for files that it refuses.
+- The packages register **`.movs`** as ours (built in P1; `docs/packaging.md`, "Keep in sync"), and not
+  `.mvs`: v4 never registered the type, so v5 would be the only program offered for files that it
+  refuses.
 - Linux and Windows pass the file as an argument. macOS sends a `QFileOpenEvent`, which may come
   before the window is there, so it is kept until it is. `ui::FilesToOpen`
   (`mov/ui/files_to_open.hpp`, P1) takes both to Add data; a file that comes while the application
   runs also brings its window up.
 - **Every way in meets in one place:** these two, a drop and the file chooser all end in the switch
-  on the route in `AddData::on_detected`, once the file's kind is known. P1 lists both kinds of
-  session there as arriving in a later version (`AddRoute::later`). P14 and P16 give their rows of
-  `view::file_kind_table` routes of their own, and the switch sends them on.
+  on the route in `AddData::on_detected`, once the file's kind is known. P1 lists a `.movs` there as
+  arriving in a later version (`AddRoute::later`). P14 gives its row of `view::file_kind_table` a route
+  of its own, and the switch sends it on.
 - **Open, for P14:** what a session in one batch with data files does, and two sessions at once.
 - A second start with a file opens a second window with its own session.
 
@@ -1319,125 +1314,12 @@ told "the lines are in the wrong order", not "damaged".
 
 ---
 
-## 7. Import of v4 sessions: `.mvs`
+## 7. Sessions of v4: `.mvs`
 
-A v4 session is a netCDF file of a table: a row per series, with a *path* to its data (LF §10).
-It has no HWM data and no gauges.
-
-**What the user sees.** Import MetOceanViewer 4 session, or a drop. Each row becomes a file in the
-Add data dialog with its options filled in; files that need nothing more are added silently (D55). A
-file that is not where the session says is a row "Not found", with "Look in another folder…", which
-then tries that folder for all the missing ones by name.
-
-| v4 | v5 |
-|---|---|
-| path, relative to the session | the file; an absolute path stays absolute (B20); `\` is read as `/` |
-| kind, as a number or as a name (B22) | ignored: detection decides, and a difference is a warning |
-| cold start, station file, EPSG | the file's options. The cold start is taken as UTC |
-| a D-Flow row | a row with its name and "D-Flow FM files cannot be read yet" (D142); the others are imported |
-| name, color, checked | layer name, own color (L11), shown |
-| line style | solid; dash as long dashes; dash-dot and dash-dot-dot as dotted (decision 156). v4's "none", which drew nothing, is solid too |
-| unit multiplier, y shift | below |
-| x shift (hours) | the layer's time shift, but see below |
-| velocity and wind files | v4 drew the speed, and so does v5, from the components (§2.4). Its y shift and factor are not carried over: the computed speed has no settings. A factor that only changes the unit needs nothing; any other, and a shift, is named in the import's report as not taken over |
-| plot title, axis labels, y range, dates | not imported, and said so. The dates become the range asked for when "use all data" was off |
-
-**An ADCIRC row with an x shift waits for the user.** v4 read ADCIRC's cold start in the computer's
-time zone (LF N5): in Chicago every such line stood 5 or 6 hours late, and who noticed typed −5
-into the x shift. With the cold start as UTC, keeping that shift would put the run 5 hours early,
-silently. So the row asks: "This run is shifted by −5 h. MetOceanViewer 4 drew ADCIRC runs in your
-computer's time zone; was the shift there to correct that?", with the run's start under each answer.
-A row without a shift is imported with a note that it moves to its right time.
-
-**The multiplier.** v4 computed `value × multiplier + shift` (`usertimeseries.cpp:225`), mostly to
-turn meters into feet. When the factor is one from v4's own menu, to six digits as v4 stored it,
-and fits the unit of the file, v5 drops it, as the display units do that job, and divides the shift
-by it. Any other factor stays as the column's scale, shown in the layer's row ("× 1.05"), and can be
-reset.
-
-**Types.** `io::read_legacy_session(path, ctx) -> expected<Read<LegacySession>, Error>`, on the
-netCDF queue, whose rows are `expected<LegacyRow, RowFault>`; only the dimension `ntimeseries` and
-`timeseries_filename` are required. `view::import_row(LegacyRow)` gives what is known of a run (its
-`RunSeed`), the layer's looks and what v4 did to the values; `view::imported_series` makes settings of
-the last once the file's series are known. Nothing writes `.mvs`.
-
-**Limits.** 10,000 rows; strings 64 KiB. Unlike a `.movs`, a v4 session makes the application read
-the files it names. Network paths (`\\server\…`, `//server/…`) are never opened by themselves, unless
-the session itself was opened from that server: such a row waits for the user, since on Windows
-merely opening one can send the login's hash to that server.
-
-**Tests.** Both committed sessions with the values of LF §10.4; B19 to B22; a session with each
-variable absent; every menu factor, as v4 wrote it; the x shift with both answers, against the
-instants v4 drew; a wind row; missing files found in another folder; a hostile schema.
-
-### 7.1 As built (P16)
-
-- **A session is a file of Add data's list**, with a route of its own
-  (`AddRoute::import_legacy_session`), however it comes: the command, a drop, the chooser, the system.
-  `app::find_legacy_session` reads it on the netCDF queue and looks there which of its files exist
-  (`mov/app/legacy_files.hpp`); then each row joins the same list through `AddData::add_files`, with its
-  `RunSeed` and an `app::SessionEntry`: the session's key, where the file is, the layer's looks
-  (`view::LayerLooks`), what v4 did to the values (`view::LegacyDrawing`) and what the session took the
-  file for (`view::LegacyClaims`). A session that another one names is refused, so none can name itself.
-- **`app::LegacySessions` has all that is about these sessions** (`mov/app/legacy_sessions.hpp`), as
-  `PlaceLooks` has the looks for stations: reading one, its report, the days that it showed, the look in
-  a folder and the way back of a file that was not read. `AddData` takes every file through its stages,
-  in the order of the list, and tells it how each went.
-- **A session's file has one name everywhere,** in the list, the pane, the toasts and the report: the
-  session's, with the file's beside it, "Ivan (fort.61)". A session often names several files alike.
-- **What is not taken over is said in one place: the session's row**, which grows while its files are
-  read. It is a value, `app::ImportReport`: warnings, and notes. A warning opens the dialog as any other
-  does: a setting that cannot be read, a row without a file, a file of another kind than the session took
-  it for (`LegacyKindHint::allows`), another start than the file says, a missing station file, a lost
-  factor or shift, a factor that may be a unit's (below), dates that are no range or cannot be one. What
-  is so for nearly every session is a note, and opens nothing: the plot's title, axis labels and y range,
-  the range that was set, and that runs moved to their right time. When everything is added silently, the
-  notes are in the toast. A fault is told once for each file, however often the file is opened. The first
-  100 warnings are kept, and the others counted: "And 9,900 more warnings."
-- **Every text of a session is shown through `fetch::printable`,** on one line. A path is cut in its
-  middle, and so is the name of a server, whose end says whose it is.
-- **New states of a file:** "Imported" for the session, "Not found", "On another computer", and "Looking
-  in “runs”…". The second and the third offer "Look in another folder…", which looks for all of them at
-  once, and for their station files, by name and for regular files only (`app::look_in`, on the pool). It
-  does not look in the folders inside. The look is work under way as a read is: it can be stopped for one
-  file, and goes on when the dialog closes.
-- **A file on another computer** than the session is neither opened nor looked for until the user
-  presses "Open it". That holds for a station file too; there the user chooses the file in the pane.
-  "Open it" is for the file that the pane shows, and the pane stays with that file: the second press of
-  a double click opens nothing.
-- **A link is judged by where it leads** (`io::link_target`): below the session's folder, or the one that
-  the user chose, each part of a path is asked what it is without following it, and one that leads to
-  another computer makes the file "On another computer". Local links are followed. What is opened is the
-  path without links that was looked at. A **drive letter** that Windows has for a folder of another
-  computer counts as local: the user connected it, and Windows has sent the login then.
-- **A file that was opened or found and cannot be read goes back** to where it was, "Not found" or "On
-  another computer", with the reason, and both offers again. So does one that the user stops. Closing the
-  dialog says how many files were not added, and which were not found or are on another computer.
-- **What the x shift was for** is a question of the run's form (`RunQuestion::time_shift`,
-  `view::ImportedShift`), with the start under each answer. It has no preset answer, so such a run is
-  never read unseen, and the answer goes to no other file. The shift of a file that is no run is kept
-  without asking.
-- **The runs of a session share what it did not know,** the datum above all, as other runs do (§2.7).
-  What the session says of a file is the file's own, and goes to no other.
-- **A start that is not on a full minute is dropped:** v4 wrote the moment that a row was added when
-  nobody chose one.
-- **`core::ColumnSettings::scale`** is the bare factor: finite, not 0, between `stated` and `shift`,
-  refused for a direction; 1 is none. The row and the legend say "× 1.05"; the Shift dialog shows it
-  and can remove it, and does not edit it. The session format has it as `scale`.
-- **A file with several series keeps neither factor nor shift.** v4 drew the speed, and here the speed
-  is computed from its components, which has no settings of its own. A factor that only changes the
-  unit is dropped without a word.
-- **A factor within a thousandth of one of v4's menu** for the file's unit, as 3.281 typed for 3.28084, is
-  kept, for nobody can tell what it was for. The session's row says so: with US units the display would
-  convert once more.
-- **The days that the session showed** become the range, in UTC, all of the last day too, once the first
-  of its layers joins. They pass the check of a typed range, and are no more than 366 days
-  (`view::imported_range_problem`): a mistyped year would ask a provider for hundreds of pieces. Else the
-  range stays, and a warning says why.
-- **Measured** (`tests/app/bench_add_data.cpp`, hidden; Release build, Xeon E5-2696 v4, three runs) with a
-  session of 10,000 rows, none of whose files is there and each with two faults: it is read, and its files
-  looked for, in 0.7 s, and its report made in 40–52 ms, both on a worker. The GUI thread is held for
-  0.2 s as the files are listed, and for 0.15 s as they are looked for in a folder.
+v5 does not open a session of v4 (the owner, 2026-12-31). Such a file is still told from others
+(`io::FileType::legacy_session`): Add data lists it as one that can't be read, and says that its data
+files can be added themselves. The CLI's `convert` refuses it in the same way. The packages do not
+register the type.
 
 ---
 
@@ -1505,7 +1387,6 @@ one leads.
 | P3 | `io`: the session format, gzip in pieces, schema, fuzzing, the measurement of §6.4 | L | P1 | neckbeard-nate, ben-deane, sean-parent |
 | P4 | Layers as a sum, `StationSettings`, the settings in a display's identity, own colors, the layer's menu, nested rings | M | `rebase` of P2 | ben-deane, architecture-clarity-reviewer, uncle-bob-martin |
 | P5 | Restoring an answer (§5), without a file: wishes, `SavedAnswers`, the three sources | M | — | bryce-lelbach, ben-deane, neckbeard-nate |
-| P6 | `io`: `read_legacy_session` | S | P1 | neckbeard-nate, ben-deane |
 | P7 | Speed and direction of a run's components | S | — | neckbeard-nate, conor-hoekstra |
 | P8 | Add data: inspect stage, forms, the pane | M | P4 | architecture-clarity-reviewer, bryce-lelbach, neckbeard-nate |
 | P9 | Pairing and the request table, in `view` | M | P2, P4 | ben-deane, conor-hoekstra |
@@ -1515,40 +1396,28 @@ one leads.
 | P13 | HWM scatter plot and statistics; the CLI's default (D137) | M | P12 | architecture-clarity-reviewer, conor-hoekstra, neckbeard-nate |
 | P14 | `Sessions`: snapshot, restore, what changed, open files | L | P3, P5, P9, P13's settings | bryce-lelbach, neckbeard-nate, ben-deane, architecture-clarity-reviewer |
 | P15 | Session commands, recent files, the question at New, Open and Quit | M | P14 | architecture-clarity-reviewer, uncle-bob-martin, neckbeard-nate |
-| P16 | `.mvs` import in the application; `.mvs` in the packages (below) | M | P6, P7, P8 | neckbeard-nate, architecture-clarity-reviewer |
 | P17 | Exports of §8, first the seam: a text and an image source that is no `Chart` | M | P11, P13 | conor-hoekstra, neckbeard-nate, architecture-clarity-reviewer |
 | P18 | Compare: Model and Model − observed, peaks against the highlighted member | M | P10, C27, C29 | architecture-clarity-reviewer, ben-deane |
 | P19 | Compare all stations | M | P11, P17 | bryce-lelbach, architecture-clarity-reviewer |
 | P20 | Phase end: pictures, screen readers, the other pages' sync, the whole gate | M | all | architecture-clarity-reviewer on the whole phase, then documentation-reviewer and prose-editor |
 
-- **At once, side by side:** P1, P2, P5 and P7; P3 and P6 follow P1, P4 follows
+- **At once, side by side:** P1, P2, P5 and P7; P3 follows P1, P4 follows
   `rebase`, which P2 delivers first.
-- **After P4,** three lanes: P8 → P16; P12 → P13; P9 → P10 → P11. P14 joins them. P17, P18 and P19
+- **After P4,** three lanes: P8; P12 → P13; P9 → P10 → P11. P14 joins them. P17, P18 and P19
   come last.
 - **Longest chain:** P4 → P8 → P12 → P13 → P14 → P15 → P20. It gets shorter if P8 delivers the
   pane's frame first, which is all that P12 needs of it. The next: P2 → P9 → P10 → P11 → P17 → P19.
 - **Shared files,** where the lanes meet: `project_layer.hpp`, `project_layer_list_model.*`,
   `displayed.*`, `app_state.*`, `DetailsFrame.qml`. P4 changes the first two once, for all.
-- **`.mvs` in the packages (P16),** as a file that we can open and do not own. Linux: a MIME type
-  `application/x-metoceanviewer-legacy-session`, also in the desktop entry. macOS: an imported type
-  `<id>.legacy-session`, conforming to `public.data`, with the role Viewer and the rank Alternate.
-  Windows: ProgID `MetOceanViewer.LegacySession`, only as a value of `.mvs\OpenWithProgids`, with
-  `uninsdeletevalue uninsdeletekeyifempty`; the entry that deletes the old value stays. The smoke
-  test then checks them, and `docs/packaging.md` names them. To test on a Mac where v4 was chosen for
-  `.mvs` first: it has to stay the choice.
-- P3 stays "1.0 draft" until P14 has saved every kind of layer and P16 has added the factor of a
-  column: what is added after that is a new minor version, named in `requires`.
+- P3 stays "1.0 draft" until P14 has saved every kind of layer: what is added after that is a new minor
+  version, named in `requires`.
 - **For P9,** from P4's review: `table.series()` and `table.column_of()` see the file and not the
   settings. Pairing by them would miss a stated quantity and compare values that are not shifted.
   `StationLayer` should offer the only way: a station's adjusted series, the adjusted meta, and
   `column_of` an adjusted quantity. A layer's role is no part of a display's identity, so pairing
   listens to `settingsChanged` itself.
 - **For P14:** `StationLayer`, `HwmLayer` and `ProjectLayer` have no `==`, which "changed" (§6.5)
-  needs. A scale that is imported (P16) has to be told in the row and the legend, "× 1.05" (§7).
-- **For P16:** a column's settings get a bare factor, `scale`, in `core::ColumnSettings` and in the
-  session format: finite, not 0, applied between `stated` and `shift`, and refused for a direction.
-  There is none until then. An earlier draft of the format had a factor with an offset, which `shift`
-  already is.
+  needs.
 - **To cut first:** P19, then P18.
 
 **The approved drawings** (D143) are outside the repository (D79): Add data's pane; Details in the light
@@ -1561,7 +1430,7 @@ Compare all stations.
 | Risk | Mitigation |
 |---|---|
 | Real ADCIRC and Cocoa files differ from our made-up ones | the check of our readers against both programs' sources, before P8 |
-| No real v4 session or HWM file | v4's own test files and `ADCIRCModules/utilities/highWaterMarks` have to do; the owner's first test shows the rest |
+| No real HWM file | `ADCIRCModules/utilities/highWaterMarks` has to do; the owner's first test shows the rest |
 | Details has little room for the comparison | the short form of §3.1, with a `gui` test at 960 × 600 |
 | Numbers that mislead: another datum, a gauge that stopped, spin-up | no statistics without a common datum; §3.3; n in every row; a start time in §3.6 |
 | Restore meets every view-model at once | §5 built and tested first and alone; prepare, then swap |
@@ -1593,7 +1462,7 @@ Asked and answered on 2026-12-25, D130 to D141 as recommended. The text is in th
 | D160 | a run of tides alone against NOAA's predicted tide, as a choice (2026-12-29) | §3.4 |
 
 **Real files.** The sources of ADCIRC and Cocoa, read-only beside this repository, stand in for model
-files. Of v4 sessions and HWM files only v4's own test files are there, with those of
+files. Of HWM files only v4's own test files are there, with those of
 `ADCIRCModules/utilities/highWaterMarks`.
 
 ---
@@ -1608,11 +1477,10 @@ To change as the packages are built. Done: `packaging.md` with `packaging/` for
 
 | Page | What |
 |---|---|
-| `docs/packaging.md` and `packaging/` | `.movs` as the session type (§6.6); `.mvs` as a file that can be opened (P16, §9) |
+| `docs/packaging.md` and `packaging/` | `.movs` as the session type (§6.6) |
 | `docs/gui-design.md` §1.2, §4.9, §4.10 | the options pane; the keys `defaults/pairingToleranceMeters` and `state/recentSessions`; what a session holds |
 | `docs/chart-design.md` §1.3, §6.2, §6.3 | a layer's color, the composed chart, the `Measure` variant, questions in place of requests |
-| `docs/core-design.md` §3, §5, §9.3 | `skill.hpp`, `PairMoments`, `rebase`; the importer |
+| `docs/core-design.md` §3, §5, §9.3 | `skill.hpp`, `PairMoments`, `rebase` |
 | `docs/v5-extras.md` item C | it says no interpolation in v5.0, and that `residual` serves model minus observed: §3.2 replaces both |
 | `docs/cli.md` | `convert` refuses session files; `hwm-stats`' default (D137) |
-| `docs/legacy-formats.md` §10 | the importer's defaults, once built |
-| `docs/session-format.md` | `scale` in a column (P16); then "draft" goes, once P14 and P16 are built |
+| `docs/session-format.md` | "draft" goes, once P14 is built |

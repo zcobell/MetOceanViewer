@@ -126,15 +126,6 @@ if(NOT deletions)
     list(APPEND failures "an upgrade deletes nothing")
 endif()
 
-# MetOceanViewer 4 may be the default program of its sessions: only "Open with"
-# is ours.
-if(our_lines MATCHES "Subkey: \"Software\\\\Classes\\\\\\.mvs\", ValueType: string")
-    list(APPEND failures "installer.iss: sets the default program of .mvs")
-endif()
-if(NOT our_lines MATCHES "\\.mvs\\\\OpenWithProgids\", ValueType: string, ValueName: \"MetOceanViewer.LegacySession\"")
-    list(APPEND failures "installer.iss: does not offer the application for .mvs")
-endif()
-
 # In [Code] a semicolon starts no comment, and one before the next section
 # stops the compiler. The stand-in for ISCC would not notice.
 if(our_lines MATCHES "\n\\[Code\\].*\n,")

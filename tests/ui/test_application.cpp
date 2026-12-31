@@ -63,7 +63,7 @@ TEST_CASE("--self-test and --self-test=render are recognised") {
       mov::ui::self_test_mode({app, QStringLiteral("--self-test=keychain")}) ==
       SelfTestMode::keychain);
   CHECK(mov::ui::self_test_mode({app}) == SelfTestMode::none);
-  CHECK(mov::ui::self_test_mode({app, QStringLiteral("session.mvs")}) ==
+  CHECK(mov::ui::self_test_mode({app, QStringLiteral("session.movs")}) ==
         SelfTestMode::none);
 }
 

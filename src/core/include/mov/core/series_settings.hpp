@@ -66,9 +66,6 @@ using ColumnShift = std::variant<Raise, Rebase, PlainOffset>;
 /// The settings of one of a layer's columns.
 struct ColumnSettings {
   ColumnStatement stated{};
-  /// Every value is multiplied by it, before the shift. The unit stays, so it
-  /// is no conversion: heights of 2 m with 1.05 are 2.1 m.
-  std::optional<double> scale{};
   std::optional<ColumnShift> shift{};
   friend bool operator==(const ColumnSettings&,
                          const ColumnSettings&) = default;
@@ -107,12 +104,8 @@ enum class SettingsFault : std::uint8_t {
   same_datum,
   /// PlainOffset in another unit than the column's.
   offset_in_another_unit,
-  /// An offset that is not finite, or is not in the column's unit; or a scale.
+  /// An offset that is not finite, or is not in the column's unit.
   not_finite,
-  /// A scale of 0, which leaves nothing of the values.
-  scale_is_zero,
-  /// A scale of a direction: twice north-east is not south-east.
-  scale_of_direction,
   /// A time shift beyond the times a file can hold.
   time_out_of_range,
 };
@@ -129,8 +122,7 @@ struct SettingsError {
   friend bool operator==(const SettingsError&, const SettingsError&) = default;
 };
 
-/// Whether `fault` is of a shift, and not of what is stated. not_finite is one,
-/// though a scale can have it too.
+/// Whether `fault` is of a shift, and not of what is stated.
 [[nodiscard]] bool is_of_shift(SettingsFault fault) noexcept;
 
 /// What a file says of one thing of a series.
@@ -184,10 +176,9 @@ class SeriesSettings {
   };
 
   /// `fields` if they fit `schema`; else the first fault, the columns in their
-  /// order and the time last. A Raise or a PlainOffset by 0 is no shift and a
-  /// scale of 1 none, so the settings have none; a Rebase by 0 is one. What is
-  /// stated as the file says it is not kept either: a reader may have learned
-  /// to read it since.
+  /// order and the time last. A Raise or a PlainOffset by 0 is no shift, so
+  /// the settings have none; a Rebase by 0 is one. What is stated as the file
+  /// says it is not kept either: a reader may have learned to read it since.
   [[nodiscard]] static std::expected<SeriesSettings, SettingsError> make(
       std::span<const SeriesMeta> schema, Fields fields);
   /// Those that leave every series as the file has it.
@@ -249,7 +240,7 @@ class SeriesSettings {
                                     const ColumnSettings& settings);
 
 /// `series`, column `k` of a station, with the settings: the statement, the
-/// scale, the shift and the time, in this order. A value that overflows
+/// shift and the time, in this order. A value that overflows
 /// becomes Missing. Fails only for a time beyond 64 bits, which no series of
 /// a StationTable has. Precondition: `settings` were made with the
 /// schema of its table. O(n): run it on the pool.

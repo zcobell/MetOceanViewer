@@ -17,8 +17,6 @@ FocusScroller {
 
     // The run's station file is wanted: the Shell opens the file chooser.
     signal stationFileRequested
-    // The folder that the missing files are in is wanted.
-    signal folderRequested
 
     room: Tokens.space6
     roomBelow: Tokens.space4
@@ -89,29 +87,6 @@ FocusScroller {
             text: pane.file.message
             color: Tokens.textSecondary
             wrapMode: Text.Wrap
-        }
-        // Of a file that a session names and that is not here.
-        Flow {
-            Layout.fillWidth: true
-            Layout.topMargin: Tokens.space2
-            visible: pane.file.away
-            spacing: Tokens.space2
-
-            Button {
-                objectName: "lookInFolder"
-                glyph: Icons.folder_open
-                text: qsTr("Look in another folder…")
-                Accessible.description: qsTr("Looks there for every file of the list that was not found")
-                onClicked: pane.folderRequested()
-            }
-            Button {
-                objectName: "openAnyway"
-                visible: pane.file.elsewhere
-                text: qsTr("Open it")
-                onClicked: pane.addData.openAnyway(pane.file.fileKey)
-                // The second press of a double click agrees to nothing.
-                onDoubleClicked: {}
-            }
         }
     }
 }

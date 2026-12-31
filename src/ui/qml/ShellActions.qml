@@ -29,7 +29,7 @@ QtObject {
 
     // Every command, in the brand menu's order: what the keyboard
     // shortcuts list shows (tests/ui/test_shell.cpp checks it is whole).
-    readonly property list<Command> all: [actions.newSession, actions.openSession, actions.openRecent, actions.saveSession, actions.saveSessionAs, actions.addData, actions.importLegacySession, actions.compareStations, actions.refresh, actions.exportData, actions.search, actions.settings, actions.showFirstRunCard, actions.keyboardShortcuts, actions.documentation, actions.checkForUpdates, actions.about, actions.quit]
+    readonly property list<Command> all: [actions.newSession, actions.openSession, actions.openRecent, actions.saveSession, actions.saveSessionAs, actions.addData, actions.compareStations, actions.refresh, actions.exportData, actions.search, actions.settings, actions.showFirstRunCard, actions.keyboardShortcuts, actions.documentation, actions.checkForUpdates, actions.about, actions.quit]
 
     // Sessions (decisions 57, 78): not built, so off.
     readonly property Command newSession: Command {
@@ -72,11 +72,6 @@ QtObject {
         glyph: Icons.upload_file
         keysInMenuBar: actions.keysInMenuBar
         keys: "Ctrl+Shift+O"
-    }
-    readonly property Command importLegacySession: Command {
-        text: qsTr("Import MetOceanViewer 4 session…")
-        glyph: Icons.file_open
-        keysInMenuBar: actions.keysInMenuBar
     }
     // Shows the compared stations, also when no card is open to do it from
     // (chart-design §7.3). PROVISIONAL.

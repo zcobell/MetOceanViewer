@@ -217,7 +217,7 @@ using Answer = std::expected<PlaceAnswer, io::Error>;
 }  // namespace
 
 std::expected<view::RunForm, io::Error> inspect_ascii_run(
-    const std::filesystem::path& path, const KnownOfRun& known,
+    const std::filesystem::path& path, const view::RunAnswers& proposed,
     const io::ReadContext& ctx) {
   if (ctx.stop.stop_requested()) {
     return std::unexpected{io::Error{io::Cancelled{}}};
@@ -231,27 +231,23 @@ std::expected<view::RunForm, io::Error> inspect_ascii_run(
               io::FormatError{.code = io::FormatErrc::wrong_column_count,
                               .subject = std::to_string(columns)}}};
         }
-        view::RunForm form{
+        return view::RunForm{
             .file = view::AsciiRun{.found = found,
                                    .kind = view::likely_kind(
                                        path.filename().string(), columns)},
-            .run = known.proposed};
-        return known.seed
-                   ? with_places(view::seeded(std::move(form), *known.seed),
-                                 path, ctx)
-                   : form;
+            .run = proposed};
       });
 }
 
 std::expected<view::RunForm, io::Error> inspect_netcdf_run(
-    const std::filesystem::path& path, const KnownOfRun& known,
+    const std::filesystem::path& path, const view::RunAnswers& proposed,
     const io::ReadContext& ctx) {
   const auto found = io::outline_adcirc_netcdf(path, ctx);
   if (not found) {
     return std::unexpected{found.error()};
   }
   const view::RunForm form{.file = view::NetcdfRun{.found = *found},
-                           .run = known.proposed};
+                           .run = proposed};
   const auto in = [&](view::Answer<std::string> crs) {
     view::RunForm tried = form;
     tried.run.crs = std::move(crs);
@@ -264,17 +260,11 @@ std::expected<view::RunForm, io::Error> inspect_netcdf_run(
   if (says_so(*degrees)) {
     degrees->run.crs.by = view::AnsweredBy::file;
   }
-  if (known.seed) {
-    auto seeded = view::seeded(*degrees, *known.seed);
-    return view::places_of(seeded) != nullptr
-               ? seeded
-               : with_places(std::move(seeded), path, ctx);
-  }
-  if (says_so(*degrees) or known.proposed.crs == view::first_answers().crs) {
+  if (says_so(*degrees) or proposed.crs == view::first_answers().crs) {
     return degrees;
   }
-  auto proposed = in(known.proposed.crs);
-  return not proposed or fits(*proposed) ? proposed : degrees;
+  auto there = in(proposed.crs);
+  return not there or fits(*there) ? there : degrees;
 }
 
 std::expected<PlaceAnswer, io::Error> find_places(

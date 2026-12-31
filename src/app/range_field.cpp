@@ -20,12 +20,10 @@
 #include <optional>
 #include <ranges>
 #include <utility>
-#include <variant>
 
 #include "mov/app/clock.hpp"
 #include "mov/app/display_setting.hpp"
 #include "mov/app/to_qstring.hpp"
-#include "mov/core/overloaded.hpp"
 #include "mov/core/provider/query.hpp"
 #include "mov/core/time.hpp"
 #include "mov/view/civil_time.hpp"
@@ -162,27 +160,6 @@ RangeField::RangeOutcome RangeField::setCustomRange(qint64 startMs,
   }
   fetch(*range);
   return RangeOutcome::Accepted;
-}
-
-std::optional<QString> RangeField::choose_imported(
-    const core::TimeRange& range) {
-  const auto problem = view::imported_range_problem(
-      day_at(ms_of(range.begin())), day_at(ms_of(range.end()) - 1),
-      limits_now());
-  if (not problem) {
-    choose(core::Between{range});
-    return std::nullopt;
-  }
-  return std::visit(
-      core::Overloaded{[](view::RangeTooLong) {
-                         return QStringLiteral("That is more than a year");
-                       },
-                       [this](view::DayProblem day) {
-                         return day == view::DayProblem::after_today
-                                    ? no_data_after_today()
-                                    : note_of(day);
-                       }},
-      *problem);
 }
 
 void RangeField::set_charted(std::optional<core::TimeRange> span) {

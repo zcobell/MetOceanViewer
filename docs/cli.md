@@ -149,7 +149,7 @@ The text report keeps MetOceanHWMStats's lines and adds the mean error and the e
 Processed 8 high water marks. [Ignored 2 dry locations]
 Regression Line Slope:     1.137363
 Regression Line Intercept: 0 (through the origin)
-Correlation (R2):          0.968864
+R2, about zero:            0.968864
 Mean Error:                0.416667 m
 Standard Deviation:        0.944281 m
 
@@ -160,7 +160,9 @@ Error Classes (modeled - observed, m):
   dry                     2
 ```
 
-With an intercept, its line reads `-0.333333 m`. A value that does not
+With an intercept, its line reads `-0.333333 m`, and R² is `Correlation (R2)`. Through the origin,
+R² compares the errors with the heights themselves, not with their spread about the mean, so it is
+high for a poor model too: hence "about zero". A value that does not
 exist is `n/a`: R² with no degrees of freedom left, or the standard deviation of a single
 wet mark. An error on a break counts in the class above it.
 
@@ -173,7 +175,7 @@ double, and the breaks are the numbers given (or the defaults), exactly.
 
 **Differences from MetOceanHWMStats.** The standard deviation divides by n − 1; MetOceanHWMStats
 divided by n. Through the origin, R² is the uncentered `1 − SSres/Σy²`, as R and statsmodels
-report it; MetOceanHWMStats centered the denominator. The fit goes through the origin unless
+report it, and is called so; MetOceanHWMStats centered the denominator. The fit goes through the origin unless
 `--with-intercept` asks for the other, which was MetOceanHWMStats's default. `-f FILE` becomes the
 argument, and `-z` is left out; the old spellings are usage errors that say so.
 MetOceanHWMStats never said what unit its numbers were in.

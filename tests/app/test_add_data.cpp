@@ -30,7 +30,6 @@
 #include <variant>
 #include <vector>
 
-#include "fake_range.hpp"
 #include "model_fixtures.hpp"
 #include "mov/app/add_data.hpp"
 #include "mov/app/clock.hpp"
@@ -131,11 +130,10 @@ struct Spinner {
 /// The units the user reads: metric until a test sets others.
 struct Display {
   explicit Display(const mov::app::Clock& clock)
-      : setting{settings, zones, clock}, range{clock, setting} {}
+      : setting{settings, zones, clock} {}
   mov::test::FakeZones zones{{"UTC"}};
   mov::app::SettingsStore settings{mov::view::UserSettings{}};
   mov::app::DisplaySetting setting;
-  mov::test::app::FakeRange range;
 };
 
 struct Rig {
@@ -151,8 +149,7 @@ struct Rig {
                .timers = time,
                .clock = time,
                .display = display.setting,
-               .settings = display.settings,
-               .range = display.range}};
+               .settings = display.settings}};
 
   [[nodiscard]] const std::vector<mov::app::AddFile>& files() {
     return add.files()->files();
@@ -303,7 +300,7 @@ TEST_CASE("each kind of file ends in its status", "[app][add_data]") {
   CHECK(rig.projects.count() == 2);
 }
 
-TEST_CASE("a session of version 5 can't be opened yet",
+TEST_CASE("a session is told from a file that can't be read",
           "[app][add_data][session]") {
   const mov::test::ScratchDir dir;
   {
@@ -311,15 +308,21 @@ TEST_CASE("a session of version 5 can't be opened yet",
     session << R"({"format":"metoceanviewer-session","version":"1.0"})" << '\n';
   }
   Rig rig;
-  rig.add.addFiles({url_of(dir / "storm.movs")});
+  rig.add.addFiles({url_of(dir / "storm.movs"),
+                    fixture_url("io/session/legacy_new_format.mvs")});
   rig.drive();
   CHECK(rig.add.dialogOpen());
   const auto& files = rig.files();
-  REQUIRE(files.size() == 1);
+  REQUIRE(files.size() == 2);
   CHECK(files[0].kind == io::FileType::session);
   CHECK(files[0].status == AddStatus::later);
   CHECK(files[0].message ==
         QStringLiteral("This version can't open sessions yet."));
+  CHECK(files[1].kind == io::FileType::legacy_session);
+  CHECK(files[1].status == AddStatus::unreadable);
+  CHECK(files[1].message ==
+        QStringLiteral("Sessions of MetOceanViewer 4 can't be opened, but you "
+                       "can add their data files themselves."));
   CHECK(rig.projects.count() == 0);
 }
 
@@ -399,7 +402,7 @@ TEST_CASE("destroying Add data with files under way stops them",
   mov::app::NetcdfQueue queue;
   mov::app::ProjectLayerListModel projects;
   mov::app::NotificationListModel toasts{time};
-  Display display{time};
+  const Display display{time};
   const Spinner spinner;
   const auto holding = queue.read(spinner.reader());
   REQUIRE(mov::test::drive_until([&] { return spinner.started->load(); }, 30s));
@@ -410,8 +413,7 @@ TEST_CASE("destroying Add data with files under way stops them",
                  .timers = time,
                  .clock = time,
                  .display = display.setting,
-                 .settings = display.settings,
-                 .range = display.range}};
+                 .settings = display.settings}};
     add.addFiles({fixture_url("io/imeds/msl_small.imeds")});
   }
   *spinner.released = true;
@@ -558,7 +560,7 @@ TEST_CASE("destroying Add data with a read or a build in flight",
   mov::app::NetcdfQueue queue;
   mov::app::ProjectLayerListModel projects;
   mov::app::NotificationListModel toasts{time};
-  Display display{time};
+  const Display display{time};
   SECTION("a read") {
     GlobalPool pool{2};
     pool.hold(2);
@@ -570,8 +572,7 @@ TEST_CASE("destroying Add data with a read or a build in flight",
                    .timers = time,
                    .clock = time,
                    .display = display.setting,
-                   .settings = display.settings,
-                   .range = display.range}};
+                   .settings = display.settings}};
       add.addFiles({fixture_url("io/imeds/msl_small.imeds")});
       REQUIRE(mov::test::drive_until(
           [&] { return add.files()->files()[0].status == AddStatus::reading; },
@@ -587,8 +588,7 @@ TEST_CASE("destroying Add data with a read or a build in flight",
                    .timers = time,
                    .clock = time,
                    .display = display.setting,
-                   .settings = display.settings,
-                   .range = display.range}};
+                   .settings = display.settings}};
       QObject::connect(&add, &AddData::filesChanged, &add, [&] {
         if (pool.holding() == 0 and not add.files()->files().empty() and
             add.files()->files()[0].status == AddStatus::reading) {
@@ -748,10 +748,6 @@ TEST_CASE("the file chooser's filters come from the kinds table",
   CHECK(AddData::nameFilters() ==
         QStringList{QStringLiteral("Station files (*.nc *.nc4 *.imeds *.txt "
                                    "*.dat *.61 *.62 *.71 *.72 *.91 *.csv)"),
-                    QStringLiteral("MetOceanViewer 4 sessions (*.mvs)"),
-                    QStringLiteral("All files (*)")});
-  CHECK(AddData::legacySessionNameFilters() ==
-        QStringList{QStringLiteral("MetOceanViewer 4 sessions (*.mvs)"),
                     QStringLiteral("All files (*)")});
 }
 

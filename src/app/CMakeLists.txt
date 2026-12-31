@@ -84,13 +84,9 @@ mov_add_module(
         export_words.cpp
         drawn_stations.cpp
         first_run.cpp
-        import_report.cpp
-        import_words.cpp
         keychain_thread.cpp
         layer_color.cpp
         layer_words.cpp
-        legacy_files.cpp
-        legacy_sessions.cpp
         locale_country.cpp
         map_camera.cpp
         map_marks.cpp
@@ -200,7 +196,6 @@ mov_add_module(
         include/mov/app/hwm_plot_words.hpp
         include/mov/app/hwm_walk.hpp
         include/mov/app/layer_color.hpp
-        include/mov/app/legacy_sessions.hpp
         include/mov/app/map_camera.hpp
         include/mov/app/map_marks.hpp
         include/mov/app/map_pointer.hpp
