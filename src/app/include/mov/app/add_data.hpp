@@ -105,6 +105,8 @@ struct AddFile {
   /// It came while the dialog was closed: it belongs to the batch that is
   /// added silently, unless a file of it needs the dialog (decision 55).
   bool silent;
+  /// No other file came with it.
+  bool alone;
   /// Counts its stages (detection, inspection, read, build): a stage's result
   /// lands only while it is the current one, so a cancelled stage's is dropped.
   std::uint64_t stage;
@@ -114,8 +116,6 @@ struct AddFile {
   /// given twice, so a gap is harmless.
   view::LayerId layer;
   std::optional<view::RunSeed> seed = std::nullopt;
-  /// No other file came with it.
-  bool alone = false;
   /// What is asked of the user (AddStatus::needs_options), with the answers;
   /// kept while the file is read, which can lead back to it. None for a kind
   /// that nothing is asked of.

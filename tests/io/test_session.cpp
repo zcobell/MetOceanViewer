@@ -399,8 +399,7 @@ TEST_CASE("the runs that are compared with the predicted tide",
     const auto damage =
         damage_of(parse(with(text, R"("against_tide":[0])",
                              std::format(R"("against_tide":{})", list))));
-    REQUIRE(damage.has_value());
-    CHECK(damage->code == code);
+    CHECK(must(damage).code == code);
   }
 }
 

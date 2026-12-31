@@ -297,9 +297,10 @@ QueuedRead<Sessions::Opened> Sessions::read_file(
     return std::unexpected{ReadError{io::Error{session.error()}}};
   }
   on_step("tell");
-  return Opened{.session = *std::move(session),
-                .stamp = stamp,
-                .lost = session_words::lost(state.warnings)};
+  return Opened{
+      .session = std::make_unique<PreparedSession>(*std::move(session)),
+      .stamp = stamp,
+      .lost = session_words::lost(state.warnings)};
 }
 
 void Sessions::on_read(std::uint64_t generation, QueuedRead<Opened> read) {
@@ -327,8 +328,8 @@ void Sessions::end_open(Running run, QueuedRead<Opened> read) {
   set_file(whole ? SessionFileState{SavedIn{.path = run.path}}
                  : SessionFileState{OpenedInPart{.path = run.path,
                                                  .lost = read->lost}},
-           read->stamp, read->session.work.types);
-  install(std::move(read->session));
+           read->stamp, read->session->work.types);
+  install(std::move(*read->session));
   if (whole) {
     show(Toast::Kind::info, session_words::opened(run.path));
   } else {
@@ -350,7 +351,9 @@ void Sessions::install(PreparedSession session) {
 void Sessions::show_window() {
   Chart& chart = *services_.parts.details.chart();
   if (window_ and chart.viewport()) {
-    chart.set_window(*std::exchange(window_, std::nullopt));
+    const core::TimeRange window = *window_;
+    window_.reset();
+    chart.set_window(window);
   }
 }
 
@@ -507,18 +510,17 @@ void Sessions::show_progress() {
 
 void Sessions::ask(std::filesystem::path path, std::optional<WorkNow> loses) {
   abandon();
-  question_ = Question{.path = std::move(path),
-                       .generation = generation_,
-                       .asked = services_.clock.now(),
-                       .loses = std::move(loses)};
-  show_question();
+  show_question(question_.emplace(Question{.path = std::move(path),
+                                           .generation = generation_,
+                                           .asked = services_.clock.now(),
+                                           .loses = std::move(loses)}));
 }
 
-void Sessions::show_question() {
-  const bool opens = question_->loses.has_value();
+void Sessions::show_question(const Question& question) {
+  const bool opens = question.loses.has_value();
   show(Toast::Kind::warning,
-       opens ? session_words::ask_open(question_->path)
-             : session_words::ask_replace(question_->path),
+       opens ? session_words::ask_open(question.path)
+             : session_words::ask_replace(question.path),
        {opens ? ToastAction{.label = QStringLiteral("Open"), .id = open_action}
               : ToastAction{.label = QStringLiteral("Replace"),
                             .id = replace_action}},
@@ -533,25 +535,30 @@ void Sessions::act(ActionId id, RequestGeneration generation) {
     cancel();
     return;
   }
-  if (not question_ or
-      id != (question_->loses ? open_action : replace_action)) {
+  if (not question_) {
     return;
   }
-  if (services_.clock.now() - question_->asked < least_reading_time) {
-    question_->asked = services_.clock.now();
-    show_question();
+  Question& question = *question_;
+  if (id != (question.loses ? open_action : replace_action)) {
     return;
   }
-  Question answered = *std::exchange(question_, std::nullopt);
+  const core::Time now = services_.clock.now();
+  if (now - std::exchange(question.asked, now) < least_reading_time) {
+    show_question(question);
+    return;
+  }
+  Question answered = std::move(question);
+  question_.reset();
   if (not answered.loses) {
     write(std::move(answered.path), std::nullopt);
     return;
   }
-  WorkNow now = work();
-  if (is_same_work(*answered.loses, now)) {
-    read(std::move(answered.path), std::move(now));
+  const WorkNow work_then = *std::move(answered.loses);
+  WorkNow current = work();
+  if (is_same_work(work_then, current)) {
+    read(std::move(answered.path), std::move(current));
   } else {
-    ask(std::move(answered.path), std::move(now));
+    ask(std::move(answered.path), std::move(current));
   }
 }
 

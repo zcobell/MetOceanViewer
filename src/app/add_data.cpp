@@ -532,11 +532,11 @@ void AddData::add_files(const std::vector<NewFile>& files) {
                           : QString{},
         .warnings = 0,
         .silent = not dialog_open_,
+        .alone = files.size() == 1,
         .stage = 0,
         // Reserved now: the layers join in the order the files came.
         .layer = projects_.reserve_id(),
         .seed = file.seed,
-        .alone = files.size() == 1,
     });
     if (not folder) {
       to_detect.push_back(key);

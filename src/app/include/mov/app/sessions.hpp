@@ -184,7 +184,9 @@ class Sessions : public ToastSource {
 
   // ---- What the tasks bring ----
   struct Opened {
-    PreparedSession session;
+    /// Never null. By a pointer, since the result of a task must move without a
+    /// throw, and a std::map of Microsoft's library may not.
+    std::unique_ptr<PreparedSession> session;
     /// From before it was read, so that a change meanwhile is seen.
     std::optional<FileStamp> stamp;
     /// Empty for a file that was read whole.
@@ -250,7 +252,7 @@ class Sessions : public ToastSource {
   /// slots may start the next.
   [[nodiscard]] std::optional<Running> take(std::uint64_t generation);
   void ask(std::filesystem::path path, std::optional<WorkNow> loses);
-  void show_question();
+  void show_question(const Question& question);
   void set_file(SessionFileState file, std::optional<FileStamp> stamp,
                 view::TypeStates types);
   void install(PreparedSession session);

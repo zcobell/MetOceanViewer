@@ -105,7 +105,7 @@ struct Rig : AppStateRig {
   [[nodiscard]] std::size_t sent() const { return fake.log->requests.size(); }
 
   /// What was posted until now has been done.
-  [[nodiscard]] bool turn() {
+  [[nodiscard]] bool turn() const {
     bool done = false;
     QMetaObject::invokeMethod(
         sessions, [&done] { done = true; }, Qt::QueuedConnection);
@@ -780,13 +780,13 @@ TEST_CASE("no text of a file reaches the user raw", "[app][sessions]") {
 TEST_CASE("layers that are too large for a file are told of once",
           "[app][sessions]") {
   Rig rig;
-  Sessions small{{.parts = rig.state->session_parts(),
-                  .toasts = *rig.state->notifications(),
-                  .settings = rig.settings,
-                  .display = *rig.state->displaySetting(),
-                  .clock = rig.time,
-                  .timers = rig.time,
-                  .largest = io::session_load(*run_table()) + 1}};
+  const Sessions small{{.parts = rig.state->session_parts(),
+                        .toasts = *rig.state->notifications(),
+                        .settings = rig.settings,
+                        .display = *rig.state->displaySetting(),
+                        .clock = rig.time,
+                        .timers = rig.time,
+                        .largest = io::session_load(*run_table()) + 1}};
   const auto add = [&rig] {
     add_table(*rig.state->projectLayers(), run_table(), QStringLiteral("a.nc"));
     REQUIRE(mov::test::drive_until(
