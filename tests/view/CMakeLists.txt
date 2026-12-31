@@ -29,6 +29,7 @@ mov_add_test(
         test_compare.cpp
         test_compare_mark.cpp
         test_comparison.cpp
+        test_peak_against.cpp
         test_coops_choice.cpp
         test_cursor_path.cpp
         test_dash.cpp

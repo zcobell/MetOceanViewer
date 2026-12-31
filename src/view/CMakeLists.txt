@@ -45,6 +45,7 @@ mov_add_module(
         observed_choice.cpp
         pairing.cpp
         parting_box.cpp
+        peak_against.cpp
         pick.cpp
         plot_series.cpp
         project_payload.cpp

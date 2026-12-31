@@ -262,6 +262,13 @@ bool peak_is_lowest(const QuantityId& quantity) {
   return quantity == QuantityId{Quantity::air_pressure};
 }
 
+std::expected<TimeSeries, MatchError> misfit(const ObsVsModel& pair,
+                                             const TimeRange& asked) {
+  return matched(pair, asked).transform([&](const Matched&) {
+    return slice(pair.observed(), asked);
+  });
+}
+
 std::vector<Time> common_times(std::span<const Matched> all) {
   if (all.empty()) {
     return {};

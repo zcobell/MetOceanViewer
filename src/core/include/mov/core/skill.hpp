@@ -178,6 +178,15 @@ class Matched {
 [[nodiscard]] std::expected<Matched, MatchError> matched(
     const ObsVsModel& pair, const TimeRange& asked);
 
+/// Modeled minus observed at every time of the observations in `asked`, with
+/// the model's value as `matched` takes it. Missing where the model has none
+/// there, so that a line breaks and does not pass over the gap; a Missing or a
+/// Dry observation stays one. A `difference` in the unit of the pair, without a
+/// datum, labeled "<modeled> - <observed>" as residual does.
+/// With fewer than two values it is `matched`'s error. O(n log m).
+[[nodiscard]] std::expected<TimeSeries, MatchError> misfit(
+    const ObsVsModel& pair, const TimeRange& asked);
+
 // Several runs beside one gauge can cover different times. Measured at the
 // times that all of them have, they can be compared with each other.
 
