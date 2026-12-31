@@ -456,9 +456,10 @@ Diagnostic describe(const core::HwmStatsError& error,
           [&](core::TooFewForFreeFit e) {
             return error_of(
                 "hwm.too_few_for_free_fit",
-                std::format("{}a fit with an intercept needs at least 2 wet "
-                            "marks, and there are {} (try --through-origin)",
-                            at, e.wet));
+                std::format(
+                    "{}a fit with an intercept needs at least 2 wet "
+                    "marks, and there are {} (leave out --with-intercept)",
+                    at, e.wet));
           },
           [&](core::DegenerateObserved) {
             return error_of(

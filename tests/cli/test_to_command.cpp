@@ -213,14 +213,14 @@ TEST_CASE("to_command: hwm-stats", "[cli][to_command]") {
   const HwmStatsCommand h = hwm_of({"hwm-stats", "marks.csv", "--units", "ft"});
   CHECK(h == HwmStatsCommand{.input = "marks.csv",
                              .unit = mov::core::LengthUnit::foot,
-                             .intercept = mov::core::Intercept::free,
+                             .intercept = mov::core::Intercept::through_origin,
                              .breaks = mov::cli::ClassBreaks::default_for(
                                  mov::core::LengthUnit::foot),
                              .format = mov::cli::ReportFormat::text});
   const HwmStatsCommand m = hwm_of({"hwm-stats", "marks.csv", "--units=m",
-                                    "--through-origin", "--format", "json"});
+                                    "--with-intercept", "--format", "json"});
   CHECK(m.unit == mov::core::LengthUnit::meter);
-  CHECK(m.intercept == mov::core::Intercept::through_origin);
+  CHECK(m.intercept == mov::core::Intercept::free);
   CHECK(m.breaks.classes() == mov::core::ErrorClasses::meters_default());
   CHECK(m.format == mov::cli::ReportFormat::json);
   // Breaks are in --units.
@@ -389,9 +389,9 @@ TEST_CASE("to_command: usage errors are precise", "[cli][to_command]") {
        UsageErrc::bad_value,
        "--breaks",
        HelpTopic::hwm_stats},
-      {{"hwm-stats", "x", "--units", "m", "--through-origin=1"},
+      {{"hwm-stats", "x", "--units", "m", "--with-intercept=1"},
        UsageErrc::unexpected_value,
-       "--through-origin",
+       "--with-intercept",
        HelpTopic::hwm_stats},
       // MetOceanHWMStats's spellings get the v5 one.
       {{"hwm-stats", "-f", "x"},
@@ -428,7 +428,7 @@ TEST_CASE("to_command: a bad value names what was given and what is taken",
       usage_of({"convert", "a", "-o", "b.csv", "--format", "imeds"});
   CHECK(mismatch.expected == "the extension says csv and --format says imeds");
   const UsageError legacy = usage_of({"hwm-stats", "-z"});
-  CHECK(legacy.expected == "use --through-origin");
+  CHECK(legacy.expected == "leave it out, the fit goes through the origin");
 }
 
 TEST_CASE("StationIndices refuses a repeated index", "[cli][to_command]") {

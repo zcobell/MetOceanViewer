@@ -256,6 +256,14 @@ inline constexpr std::array every_hwm_category{
     HwmCategory::dry,  HwmCategory::bin0, HwmCategory::bin1,
     HwmCategory::bin2, HwmCategory::bin3, HwmCategory::bin4,
     HwmCategory::bin5, HwmCategory::bin6, HwmCategory::bin7};
+/// The eight error classes alone, from the lowest.
+inline constexpr auto every_error_class = [] {
+  std::array<HwmCategory, every_hwm_category.size() - 1> classes{};
+  std::ranges::copy_if(
+      every_hwm_category, classes.begin(),
+      [](HwmCategory category) { return category != HwmCategory::dry; });
+  return classes;
+}();
 
 /// Which of the eight classes it is, 0 the lowest; nullopt for dry.
 [[nodiscard]] constexpr std::optional<std::size_t> class_index(
@@ -280,10 +288,6 @@ inline constexpr std::array every_hwm_category{
 /// checked_elevation / model_value); asserted in debug builds.
 [[nodiscard]] constexpr HwmCategory classify(const HighWaterMark& h,
                                              const ErrorClasses& c) noexcept {
-  constexpr std::array bins{HwmCategory::bin0, HwmCategory::bin1,
-                            HwmCategory::bin2, HwmCategory::bin3,
-                            HwmCategory::bin4, HwmCategory::bin5,
-                            HwmCategory::bin6, HwmCategory::bin7};
   const std::optional<Length> error = modeled_error(h);
   if (not error) {
     return HwmCategory::dry;
@@ -291,7 +295,7 @@ inline constexpr std::array every_hwm_category{
   const auto breaks = c.breaks();
   const auto above = std::ranges::upper_bound(
       breaks, detail::grid_nm(*error), std::ranges::less{}, detail::grid_nm);
-  return bins[static_cast<std::size_t>(above - breaks.begin())];
+  return every_error_class[static_cast<std::size_t>(above - breaks.begin())];
 }
 
 }  // namespace mov::core

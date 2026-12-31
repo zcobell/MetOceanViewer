@@ -52,10 +52,13 @@ colorize
 line_style
 straighten
 swap_vert
+scatter_plot
 
-# Details panel: favorite, download, expand, close, Retry; Compare's Remove all
+# Details panel: favorite, download, expand, close, Retry; Compare's Remove all;
+# back from the scatter plot to the selected mark
 star
 playlist_remove
+arrow_back
 download
 open_in_full
 stacked_line_chart

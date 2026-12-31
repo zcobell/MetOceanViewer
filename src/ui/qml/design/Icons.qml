@@ -15,6 +15,7 @@ QtObject {
     // shows it when filled, so no shaping step is needed to fill an icon.
     readonly property var filledGlyphs: ({
             "\ue161": "\udbb8\udd61",
+            "\ue268": "\udbb8\ude68",
             "\ue2c8": "\udbb8\udec8",
             "\ue312": "\udbb8\udf12",
             "\ue3b8": "\udbb8\udfb8",
@@ -55,6 +56,7 @@ QtObject {
 
     readonly property string add: "\ue145"
     readonly property string ads_click: "\ue762"
+    readonly property string arrow_back: "\ue5c4"
     readonly property string calendar_today: "\ue935"
     readonly property string check: "\ue668"
     readonly property string check_circle: "\uf0be"
@@ -102,6 +104,7 @@ QtObject {
     readonly property string sailing: "\ue502"
     readonly property string save: "\ue161"
     readonly property string save_as: "\ueb60"
+    readonly property string scatter_plot: "\ue268"
     readonly property string search: "\uef7a"
     readonly property string settings: "\ue8b8"
     readonly property string show_chart: "\ue6e1"

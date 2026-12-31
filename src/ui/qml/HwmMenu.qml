@@ -4,7 +4,8 @@
 import QtQuick
 import MetOceanViewer.Design
 
-// The menu of the row of a layer of high-water marks: its name and its classes; then Zoom to and Remove. Its marks have the
+// The menu of the row of a layer of high-water marks: its scatter
+// plot, its name and its classes; then Zoom to and Remove. Its marks have the
 // colors of their classes, and it is no series: ProjectMenu is for stations.
 Menu {
     id: menu
@@ -14,21 +15,28 @@ Menu {
     required property bool canZoom
     required property ProjectLayerListModel layers
 
-    // One of ProjectMenu.Dialog is wanted for the layer.
-    signal dialogRequested(int dialog)
+    // One of ProjectMenu.LayerAction is wanted for the layer.
+    signal actionRequested(int action)
     signal removeRequested
 
+    MenuRow {
+        objectName: "scatterPlot"
+        glyph: Icons.scatter_plot
+        text: qsTr("Scatter plot")
+        onTriggered: menu.actionRequested(ProjectMenu.ScatterPlot)
+    }
+    MenuSeparator {}
     MenuRow {
         objectName: "rename"
         glyph: Icons.edit
         text: qsTr("Rename…")
-        onTriggered: menu.dialogRequested(ProjectMenu.Rename)
+        onTriggered: menu.actionRequested(ProjectMenu.Rename)
     }
     MenuRow {
         objectName: "classes"
         glyph: Icons.palette
         text: qsTr("Classes…")
-        onTriggered: menu.dialogRequested(ProjectMenu.Classes)
+        onTriggered: menu.actionRequested(ProjectMenu.Classes)
     }
     MenuSeparator {}
     MenuRow {

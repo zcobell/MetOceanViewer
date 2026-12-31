@@ -22,6 +22,7 @@ void Selection::select(view::Selected ref, Reveal reveal) {
     current_ = std::move(ref);
     Q_EMIT changed();
   }
+  Q_EMIT chosen();
   if (reveal == Reveal::fly_to) {
     Q_EMIT revealRequested();
   }

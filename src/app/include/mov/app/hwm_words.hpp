@@ -16,6 +16,11 @@
 /// counted from 1.
 namespace mov::app::hwm_words {
 
+/// Whether `value` still has a sign once it is written with `decimals`: −0.004
+/// with two is "0.00".
+[[nodiscard]] bool shows_sign(double value, int decimals);
+/// "1.10", "−0.33", with U+2212; "0.00" when it rounds to that.
+[[nodiscard]] QString number(const QLocale& locale, double value, int decimals);
 /// "2.77 m".
 [[nodiscard]] QString height(const QLocale& locale, core::Length height,
                              core::LengthUnit unit);

@@ -48,6 +48,10 @@
 #include "mov/app/hwm_classes_form.hpp"
 #include "mov/app/hwm_legend.hpp"
 #include "mov/app/hwm_options.hpp"
+#include "mov/app/hwm_plot_panel.hpp"
+#include "mov/app/hwm_plot_surface.hpp"
+#include "mov/app/hwm_plot_types.hpp"
+#include "mov/app/hwm_plot_words.hpp"
 #include "mov/app/hwm_walk.hpp"
 #include "mov/app/layer_color.hpp"
 #include "mov/app/layer_key.hpp"
@@ -264,6 +268,48 @@ struct HwmLegendRowForeign {
   Q_GADGET
   QML_FOREIGN(mov::app::HwmLegendRow)
   QML_VALUE_TYPE(hwmLegendRow)
+};
+
+/// The scatter plot of a layer of high-water marks (AppState::hwmPlot).
+struct HwmPlotPanelForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::HwmPlotPanel)
+  QML_NAMED_ELEMENT(HwmPlotPanel)
+  QML_UNCREATABLE("Created by the composition")
+};
+/// Its drawing in the Details card, or expanded.
+struct HwmPlotSurfaceForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::HwmPlotSurface)
+  QML_NAMED_ELEMENT(HwmPlotSurface)
+  QML_UNCREATABLE("Created by its HwmPlotPanel")
+};
+/// The parts of a scatter plot (hwm_plot_types.hpp).
+struct HwmPlotTickForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::HwmPlotTick)
+  QML_VALUE_TYPE(hwmPlotTick)
+};
+struct HwmPlotLinesForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::HwmPlotLines)
+  QML_VALUE_TYPE(hwmPlotLines)
+};
+struct HwmPlotMarkForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::HwmPlotMark)
+  QML_VALUE_TYPE(hwmPlotMark)
+};
+struct HwmPlotDiscsForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::HwmPlotDiscs)
+  QML_VALUE_TYPE(hwmPlotDiscs)
+};
+/// A row of the statistics beside it.
+struct HwmStatisticForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::HwmStatistic)
+  QML_VALUE_TYPE(hwmStatistic)
 };
 
 /// The limits of error classes as they are typed: the "Classes…" dialog's and

@@ -3,8 +3,8 @@
 
 #pragma once
 
-#include <cstddef>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -24,16 +24,8 @@ struct HwmContent {
   friend bool operator==(const HwmContent&, const HwmContent&) = default;
 };
 
-/// What a layer of marks is told by.
-struct HwmSummary {
-  std::size_t marks;
-  /// Those the model leaves dry.
-  std::size_t dry;
-  /// None for a file without a mark.
-  std::optional<GeoBounds> bounds;
-  friend constexpr bool operator==(const HwmSummary&,
-                                   const HwmSummary&) = default;
-};
-[[nodiscard]] HwmSummary summarize(const HwmContent& content);
+/// The box around `marks`; nullopt without one.
+[[nodiscard]] std::optional<GeoBounds> bounds_of(
+    std::span<const core::HighWaterMark> marks);
 
 }  // namespace mov::view

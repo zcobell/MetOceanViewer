@@ -26,7 +26,9 @@ import MetOceanViewer.Design
 //   has the Details bar (QueryBar: Parameter, Datum, Range) pinned under its
 //   header, and the DetailsPanel; in Compare mode, which its header's Compare
 //   button and the Compare stations command enter, the CompareBar (measure,
-//   Range) and the CompareContent. Close leaves both. MapLayout caps its height.
+//   Range) and the CompareContent. Close leaves both. Of a
+//   layer of high-water marks it has the scatter plot (HwmPlotCard), which the
+//   layer's menu and a mark's card open. MapLayout caps its height.
 //   The units line of the chart opens a quick menu of units and zones; its "All
 //   time zones…" opens Settings at Units & time.
 // - Bottom left: the map's controls, which Main.qml puts over the shell. The
@@ -42,7 +44,7 @@ import MetOceanViewer.Design
 //   "Add more…" ask Main.qml for the file chooser (addFilesRequested).
 // - The expanded chart (ExpandedChart) over it all, from Details' Expand
 //   button or Enter on its chart. It closes by itself when Details has no
-//   chart any more.
+//   chart any more. The scatter plot has one of its own (ExpandedPlot).
 // - Export (chart-design §7.4): the dialog (ExportDialog), opened by the button
 //   in Details, by the expanded chart's, over which it opens, and by the Export
 //   command; it asks Main.qml for the save dialog
@@ -80,9 +82,11 @@ Item {
     property Item focusFallback: null
     // The commands, which the macOS menu bar shows too.
     readonly property ShellActions actions: ShellActions {
-        canOpenExport: shell.exportOffered && !shell.choosingExportFile
+        // Not the chart of what waits behind a mark's card or a scatter plot; but
+        // the export under way, whose Cancel is in the dialog.
+        canOpenExport: shell.exportOffered && !shell.choosingExportFile && (details.hasSeries || shell.appState.exporter.busy)
         canCompare: shell.appState.comparePanel.count > 0
-        canRefresh: details.visible && shell.cardShown.refreshNote === ""
+        canRefresh: details.visible && details.hasSeries && shell.cardShown.refreshNote === ""
     }
     // Main.qml's save dialog for an export is open: another cannot start.
     property bool choosingExportFile: false
@@ -164,9 +168,9 @@ Item {
         Qt.callLater(() => settingsDialog.openAt(section));
     }
 
-    // Opens a dialog of a project layer's menu, one of ProjectMenu.Dialog.
-    function editLayer(dialog: int, layer: layerKey) {
-        switch (dialog) {
+    // Does what a project layer's menu asks for, one of ProjectMenu.LayerAction.
+    function actOnLayer(action: int, layer: layerKey) {
+        switch (action) {
         case ProjectMenu.Rename:
             return renameDialog.edit(layer);
         case ProjectMenu.Units:
@@ -175,6 +179,8 @@ Item {
             return shiftDialog.edit(layer);
         case ProjectMenu.Classes:
             return classesDialog.edit(layer);
+        case ProjectMenu.ScatterPlot:
+            return shell.appState.hwmPlot.open(layer);
         }
     }
 
@@ -383,7 +389,7 @@ Item {
                     networks: shell.appState.stationLayers.networkTree
                     projectLayers: shell.appState.projectLayers
                     // Once the menu has closed and given the focus back.
-                    onDialogRequested: (dialog, layer) => Qt.callLater(shell.editLayer, dialog, layer)
+                    onActionRequested: (action, layer) => Qt.callLater(shell.actOnLayer, action, layer)
                     onMarkRequested: (layer, hwmClass) => shell.appState.hwmWalk.showNext(layer, hwmClass)
                 }
 
@@ -424,22 +430,46 @@ Item {
         anchors.top: topRow.bottom
         anchors.topMargin: Tokens.space2
         height: shell.mapLayout.heightOf(details.implicitHeight - details.growth.cardLag)
-        visible: shell.appState.selection.active || shell.appState.comparePanel.comparing
+        visible: shell.appState.selection.active || shell.appState.comparePanel.comparing || shell.appState.hwmPlot.active
         selection: shell.appState.selection
         details: shell.appState.details
         comparePanel: shell.appState.comparePanel
         hwmCard: shell.appState.hwmCard
+        hwmPlot: shell.appState.hwmPlot
         alsoHere: shell.appState.alsoHere
         favorites: shell.appState.favorites
         exportOffered: shell.exportOffered
-        expandOffered: shell.cardShown.hasChart
+        expandOffered: details.mode === DetailsFrame.Plot ? shell.appState.hwmPlot.lines.plotted : shell.cardShown.hasChart
         refreshNote: shell.cardShown.refreshNote
-        plotsHeight: details.mode === DetailsFrame.Compare ? compareContent.plotsHeight : detailsPanel.plotsHeight
+        plotsHeight: {
+            switch (details.mode) {
+            case DetailsFrame.Compare:
+                return compareContent.plotsHeight;
+            case DetailsFrame.Station:
+                return detailsPanel.plotsHeight;
+            default:
+                return 0;
+            }
+        }
         focusFallback: shell.focusFallback
         // Compare has no one item to act on: its button has it, as when what the
         // card shows changes (below).
-        contentFocus: details.mode === DetailsFrame.Station ? detailsPanel.mainItem : details.modeButton
-        onExpandRequested: expandedChart.open()
+        contentFocus: {
+            switch (details.mode) {
+            case DetailsFrame.Station:
+                return detailsPanel.mainItem;
+            case DetailsFrame.Plot:
+                return hwmPlotCard.mainItem;
+            default:
+                return details.modeButton;
+            }
+        }
+        onExpandRequested: {
+            if (details.mode === DetailsFrame.Plot)
+                expandedPlot.open();
+            else
+                expandedChart.open();
+        }
         onExportRequested: shell.openExport()
         onRefreshRequested: shell.cardShown.refresh()
         onClearCompareRequested: byKeyboard => compareContent.clear(byKeyboard)
@@ -490,6 +520,21 @@ Item {
             Layout.fillWidth: true
             visible: details.mode === DetailsFrame.Mark
             mark: shell.appState.hwmCard
+            onPlotRequested: shell.appState.hwmPlot.openSelected()
+        }
+
+        HwmPlotCard {
+            id: hwmPlotCard
+
+            objectName: "hwmPlotCard"
+            Layout.fillWidth: true
+            visible: details.mode === DetailsFrame.Plot
+            panel: shell.appState.hwmPlot
+            plotExpanded: expandedPlot.visible
+            onExpandRequested: {
+                if (details.expandOffered)
+                    expandedPlot.open();
+            }
         }
 
         CompareContent {
@@ -511,7 +556,7 @@ Item {
     // What the card shows changes under the focus, by a row's Ctrl Enter for
     // one: the button that says so has it then.
     Instantiator {
-        model: [queryBar, compareBar, detailsPanel, compareContent]
+        model: [queryBar, compareBar, detailsPanel, compareContent, hwmPlotCard]
 
         delegate: FocusReturn {
             required property Item modelData
@@ -617,6 +662,25 @@ Item {
         onReadyChanged: {
             if (!expandedChart.ready)
                 Qt.callLater(expandedChart.close);
+        }
+    }
+
+    ExpandedPlot {
+        id: expandedPlot
+
+        objectName: "expandedPlotDialog"
+        panel: shell.appState.hwmPlot
+        focusFallback: shell.focusFallback
+        onClassesRequested: shell.actOnLayer(ProjectMenu.Classes, shell.appState.hwmPlot.layer)
+    }
+    // A mark was selected, or the layer has gone; after this signal's other
+    // slots, as the expanded chart.
+    Connections {
+        target: shell.appState.hwmPlot
+
+        function onActiveChanged() {
+            if (!shell.appState.hwmPlot.active)
+                Qt.callLater(expandedPlot.close);
         }
     }
 

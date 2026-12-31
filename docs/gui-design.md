@@ -475,7 +475,7 @@ FrameTimerSource (the chart's turns: §4.11)
 AppState     (composition only: owns the view-models, holds no logic)
   Appearance, NotificationListModel, StationLayers, ProjectLayerListModel, MapCamera,
   MapboxSetting, MapSettings, Selection, DisplaySetting, Query, MapScale, SelectionFetch,
-  Details, Compare, StationsHere, AlsoHere, MapPointer, MapMarks, Export, QuitGuard,
+  Details, Compare, StationsHere, AlsoHere, MapPointer, Hover, HwmPlotPanel, MapMarks, Export, QuitGuard,
   CatalogRefresher, CatalogStartup, FirstRun, Favorites, Recents, StationSearch,
   ReleaseCheck, SettingsPage, SidePanelState, UsgsKeySetting, AddData
 Compare      (composition only, owned by AppState)
@@ -538,7 +538,7 @@ marked ★ and ★★):
 | QML map | `tapAt(point, modifiers, press, tapCount)`, `hoverAt(point)`, `hoverExited()` | `MapPointer` |
 | `MapPointer` | `select(ref)`; with Shift `toggle(ref)`; `open_at(ref)` | `Selection`; `CompareSet`; `StationsHere` (§5.5) |
 | `StationSearch` | `add(ref)` (Shift+Enter) | `CompareSet` |
-| `Selection` (`changed`, `revealRequested`), `MapPointer` (`hoveredChanged`), `StationLayers` (`installed`), `StationLayers` (`countsChanged`), `ProjectLayerListModel` (`layersChanged`), `CompareSet` (`added`, `removed`) | marks recomputed | `MapMarks` → ring sources, labels, the compared stations' source, `flyRequested` (QML) |
+| `Selection` (`changed`, `revealRequested`), `Hover` (`changed`), `StationLayers` (`installed`), `StationLayers` (`countsChanged`), `ProjectLayerListModel` (`layersChanged`), `CompareSet` (`added`, `removed`) | marks recomputed | `MapMarks` → ring sources, labels, the compared stations' source, `flyRequested` (QML) |
 | `StationSearch`, favorites, recents, project rows | `select(ref)` | `Selection` |
 | `Selection` | `changed` | `Query` (menus, defaults), `SelectionFetch`, `Recents` |
 | `Selection` | `revealRequested` (a station chosen from search, favorites or recents) | `MapMarks` (fly-to), `Recents` (first, even when already selected) |
@@ -1458,8 +1458,8 @@ left, 52 px a row, and the pane of the selected file at the right.
   decimals are every millisecond the settings keep. Only the dialog
   knows of units: the settings and the session files have milliseconds.
 - **From the menu to the curve.** What happens between "Shift…" and the moved line, in order:
-  1. `ProjectMenu` asks for a dialog (`dialogRequested`), and `ProjectRow` adds the layer's
-     `layerKey`; `DataPanel` passes both on. `Shell.editLayer` opens `ShiftDialog`.
+  1. `ProjectMenu` asks for a dialog (`actionRequested`), and `ProjectRow` adds the layer's
+     `layerKey`; `DataPanel` passes both on. `Shell.actOnLayer` opens `ShiftDialog`.
   2. `ShiftForm` holds the text, says what is wrong with it or gives an example
      (`view::shift_example`), and on Apply makes `SeriesSettings::Fields` of it.
   3. `ProjectLayerListModel::set_series` has the layer check them against its file
@@ -2517,6 +2517,9 @@ every change, so the first frame has a view (and counts) without a pan.
     (`shown`, `at`, `name`, the ring's one-feature `geojson`), recomputed on a selection, a
     hover and every catalog install. A station in no installed catalog has no mark. The
     hovered mark is not shown while it is the selected station, so a station has one label.
+    Since P13 the hovered one is `app::Hover`'s, which has it from `MapPointer` or from the
+    scatter plot of high-water marks: what the last of the two to point at something points
+    at, and once it points at nothing, what the other does.
   - The hover is picked again at the pointer's last position when the map settles, the
     shown types change or a catalog is installed, so it never stays on a marker no longer
     under the pointer. The selection survives a type filter: its ring and label stay when

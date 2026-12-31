@@ -47,11 +47,11 @@ class Selection : public QObject {
     fly_to,
   };
 
-  /// Selects `ref`, a station or a high-water mark; changed() unless it is
-  /// selected already. With Reveal::fly_to, then revealRequested(), even when
-  /// it was selected already: the user asked to see it. changed() always comes
-  /// first, so a listener of both sees current() settled when the reveal
-  /// arrives.
+  /// Selects `ref`, a station or a high-water mark, for the user, who asked to
+  /// see it: changed() unless it is selected already, then chosen(), and with
+  /// Reveal::fly_to revealRequested(), these even when it was selected already.
+  /// changed() always comes first, so a listener of the others too sees
+  /// current() settled when they arrive.
   void select(view::Selected ref, Reveal reveal = Reveal::in_place);
   /// Clears the selection; changed() unless there was none.
   Q_INVOKABLE void clear();
@@ -77,6 +77,9 @@ class Selection : public QObject {
  Q_SIGNALS:
   /// current() is another station or mark, or none.
   void changed();
+  /// The user asked to see current(), by select(): on the map, in a list, by
+  /// search. It may have been selected before.
+  void chosen();
   /// select() asked the map to fly to current() (Reveal::fly_to).
   void revealRequested();
 

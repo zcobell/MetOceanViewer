@@ -21,6 +21,7 @@
 #include "mov/view/adjusted_table.hpp"
 #include "mov/view/hwm_content.hpp"
 #include "mov/view/hwm_payload.hpp"
+#include "mov/view/hwm_plot.hpp"
 #include "mov/view/layer_color.hpp"
 #include "mov/view/layer_id.hpp"
 #include "mov/view/line_style.hpp"
@@ -102,7 +103,11 @@ class StationLayer {
 struct HwmData {
   view::LayerId id;
   view::HwmContent content;
-  view::HwmSummary summary;
+  /// The box around all marks; none for a file without a mark.
+  std::optional<view::GeoBounds> bounds;
+  /// What the scatter plot needs of all marks together, their number and that
+  /// of the wet ones included.
+  view::HwmTotals totals;
   /// Point i is mark i.
   core::PointIndex index;
 
@@ -159,15 +164,30 @@ class HwmLayer {
     return classes_;
   }
   [[nodiscard]] const core::ErrorClasses& classes() const&& = delete;
-  /// What the map, the legend, the card and pick show: the marks as they were
-  /// last sorted, by payload().classes().
+  /// What the user chose for the layer's scatter plot.
+  [[nodiscard]] const view::HwmPlotSettings& plot_settings() const& noexcept {
+    return plot_settings_;
+  }
+  [[nodiscard]] const view::HwmPlotSettings& plot_settings() const&& = delete;
+  /// What the map, the legend, the card, the plot and pick show: the marks as
+  /// they were last sorted, by payload().classes().
   [[nodiscard]] const view::HwmPayload& payload() const& noexcept {
     return *payload_;
   }
   [[nodiscard]] const view::HwmPayload& payload() const&& = delete;
+  /// The same, to keep.
+  [[nodiscard]] const core::Shared<view::HwmPayload>& shared_payload()
+      const& noexcept {
+    return payload_;
+  }
+  [[nodiscard]] const core::Shared<view::HwmPayload>& shared_payload() const&& =
+      delete;
 
   void set_classes(const core::ErrorClasses& classes) noexcept {
     classes_ = classes;
+  }
+  void set_plot_settings(const view::HwmPlotSettings& settings) noexcept {
+    plot_settings_ = settings;
   }
   /// Shows `sorted`, of this layer's marks; whether it did: not when the layer
   /// was given other classes since they were sorted.
@@ -175,9 +195,10 @@ class HwmLayer {
   /// The classes are again those of the payload.
   void keep_payload_classes() noexcept { classes_ = payload_->classes(); }
 
-  /// Of the same marks in the same classes. The payload follows from both.
+  /// Of the same marks with the same settings. The payload follows from them.
   friend bool operator==(const HwmLayer& a, const HwmLayer& b) {
-    return a.data_ == b.data_ and a.classes_ == b.classes_;
+    return a.data_ == b.data_ and a.classes_ == b.classes_ and
+           a.plot_settings_ == b.plot_settings_;
   }
 
  private:
@@ -187,6 +208,7 @@ class HwmLayer {
 
   core::Shared<HwmData> data_;
   core::ErrorClasses classes_;
+  view::HwmPlotSettings plot_settings_;
   core::Shared<view::HwmPayload> payload_;
 };
 

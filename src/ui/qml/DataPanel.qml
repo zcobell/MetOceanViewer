@@ -20,8 +20,8 @@ ColumnLayout {
     required property NetworkTreeListModel networks
     required property ProjectLayerListModel projectLayers
 
-    // One of ProjectMenu.Dialog is wanted for a project layer.
-    signal dialogRequested(int dialog, layerKey layer)
+    // One of ProjectMenu.LayerAction is wanted for a project layer.
+    signal actionRequested(int action, layerKey layer)
     // The next high-water mark of a class of a project layer is wanted.
     signal markRequested(layerKey layer, hwmClass wanted)
 
@@ -57,7 +57,7 @@ ColumnLayout {
             delegate: ProjectRow {
                 Layout.topMargin: Tokens.space1
                 layers: panel.projectLayers
-                onDialogRequested: (dialog, layer) => panel.dialogRequested(dialog, layer)
+                onActionRequested: (action, layer) => panel.actionRequested(action, layer)
                 onMarkRequested: (layer, wanted) => panel.markRequested(layer, wanted)
             }
         }

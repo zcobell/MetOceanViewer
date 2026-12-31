@@ -138,6 +138,10 @@ set.
 | `picked_datum`? | the datum that the user last picked of a CO-OPS station, for the next one |
 | `comparing` | whether the compared stations are what is shown |
 
+An open scatter plot is not saved, neither that it is open nor of which layer: a session opens with
+what stood behind it, the selected mark or station. How each layer is plotted is saved with the
+layer (its `plot`).
+
 ### 3.3 A range
 
 `{"latest_ms":n}`, the last `n` milliseconds before now, or `{"from":t,"to":t}`.

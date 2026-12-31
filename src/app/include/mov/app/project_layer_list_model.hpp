@@ -30,6 +30,7 @@
 #include "mov/core/station.hpp"
 #include "mov/core/unit_system.hpp"
 #include "mov/view/hwm_payload.hpp"
+#include "mov/view/hwm_plot.hpp"
 #include "mov/view/hwm_ref.hpp"
 #include "mov/view/layer_color.hpp"
 #include "mov/view/layer_id.hpp"
@@ -187,6 +188,9 @@ class ProjectLayerListModel : public QAbstractListModel {
   /// it was still to have them.
   [[nodiscard]] bool give_up_classes(view::LayerId layer,
                                      const core::ErrorClasses& classes);
+  /// Has `layer` plotted as `settings` say: plotSettingsChanged().
+  void set_plot_settings(view::LayerId layer,
+                         const view::HwmPlotSettings& settings);
   /// The units the rows' texts are in: unitsChanged().
   void set_units(core::UnitSystem units);
   [[nodiscard]] core::UnitSystem units() const noexcept { return units_; }
@@ -236,6 +240,8 @@ class ProjectLayerListModel : public QAbstractListModel {
   /// The lines of `layer` are drawn in another style: its series and their
   /// texts are the same.
   void lineStyleChanged(mov::view::LayerId layer);
+  /// The settings of `layer`'s scatter plot are others.
+  void plotSettingsChanged(mov::view::LayerId layer);
   /// What `layer` is used as, or what its series are, changed: another role,
   /// statement or shift. Whoever shows its series shows them again.
   void settingsChanged(mov::view::LayerId layer);

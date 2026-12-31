@@ -567,7 +567,8 @@ TEST_CASE("The help button's menu holds Help's three commands", "[ui][shell]") {
 
   SECTION(
       "Keyboard shortcuts lists every enabled command with keys, then "
-      "the keys of the chart, the map, a compared station and the table") {
+      "the keys of the map, the chart, a compared station, the table and "
+      "the scatter plot") {
     harness.press_key(Qt::Key_Down);
     harness.press_key(Qt::Key_Down);
     harness.press_key(Qt::Key_Return);
@@ -585,6 +586,13 @@ TEST_CASE("The help button's menu holds Help's three commands", "[ui][shell]") {
                       keys_of("settings"),
                       QStringLiteral("Quit"),
                       keys_of("quit"),
+                      QStringLiteral("On the map"),
+                      QStringLiteral("Pan the map"),
+                      QStringLiteral("Arrow keys"),
+                      QStringLiteral("Zoom in or out"),
+                      QStringLiteral("+ -"),
+                      QStringLiteral("Reset the view"),
+                      QStringLiteral("Home"),
                       QStringLiteral("On the chart"),
                       QStringLiteral("Move the crosshair"),
                       QStringLiteral("← →"),
@@ -604,13 +612,6 @@ TEST_CASE("The help button's menu holds Help's three commands", "[ui][shell]") {
                       QStringLiteral("Enter"),
                       QStringLiteral("Scroll the expanded chart"),
                       QStringLiteral("↑ ↓"),
-                      QStringLiteral("On the map"),
-                      QStringLiteral("Pan the map"),
-                      QStringLiteral("Arrow keys"),
-                      QStringLiteral("Zoom in or out"),
-                      QStringLiteral("+ -"),
-                      QStringLiteral("Reset the view"),
-                      QStringLiteral("Home"),
                       QStringLiteral("On a compared station"),
                       QStringLiteral("Show or hide its line"),
                       QStringLiteral("Space"),
@@ -628,7 +629,14 @@ TEST_CASE("The help button's menu holds Help's three commands", "[ui][shell]") {
                       QStringLiteral("Scroll the columns"),
                       QStringLiteral("← →"),
                       QStringLiteral("Zoom as on the chart"),
-                      QStringLiteral("+ - 0")});
+                      QStringLiteral("+ - 0"),
+                      QStringLiteral("On a scatter plot"),
+                      QStringLiteral("Go from mark to mark"),
+                      QStringLiteral("Arrow keys"),
+                      QStringLiteral("Go to the lowest or highest"),
+                      QStringLiteral("Home, End"),
+                      QStringLiteral("Show the mark's card"),
+                      QStringLiteral("Enter")});
     // It fits the smallest window (decision 100).
     const QObject& dialog = *popup_named(harness, "shortcutsDialog");
     CHECK(dialog.property("implicitWidth").toDouble() <= 960 - 32);

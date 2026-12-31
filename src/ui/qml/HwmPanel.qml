@@ -7,12 +7,16 @@ import MetOceanViewer.Design
 
 // The Details card's content for a high-water mark: how far the model is from it
 // and the class of that, the two heights, and how the ground lies there. Where
-// the model is dry there is no error to tell.
+// the model is dry there is no error to tell. Then the way to the scatter plot of
+// all marks of its layer.
 ColumnLayout {
     id: panel
 
     required property HwmCard mark
     readonly property bool dry: panel.mark.hwmClass.dry
+
+    // The scatter plot of the mark's layer is wanted.
+    signal plotRequested
 
     // A height with its name, one line to screen readers.
     component Height: ColumnLayout {
@@ -98,5 +102,12 @@ ColumnLayout {
             label: panel.mark.depth === "" ? qsTr("Ground is above the observed water") : qsTr("Water over the ground, observed")
             value: panel.mark.depth
         }
+    }
+
+    Button {
+        objectName: "scatterPlotButton"
+        glyph: Icons.scatter_plot
+        text: qsTr("Scatter plot")
+        onClicked: panel.plotRequested()
     }
 }

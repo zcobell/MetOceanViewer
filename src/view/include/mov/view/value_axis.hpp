@@ -25,6 +25,7 @@
 namespace mov::view {
 
 class PlotRange;
+struct WholeSteps;
 
 /// (value - low) / (high - low) for finite low < high: where a value lies on an
 /// axis. No difference overflows for a finite value (one that would is taken
@@ -59,8 +60,8 @@ class PlotRange;
 /// A finite value range with min < max and max - min more than 64 ulps of
 /// max(|min|, |max|), so it holds many multiples of any step of at least 4
 /// ulps (value_ticks' floor, which is what keeps ticks distinct). Only
-/// autoscale, with_headroom and initial make one; max - min may exceed the
-/// largest double (from the lowest double to the largest).
+/// autoscale, on_whole_steps, with_headroom and initial make one; max - min may
+/// exceed the largest double (from the lowest double to the largest).
 class PlotRange {
  public:
   /// [0, 1]: the range of a pane that has never shown a value.
@@ -91,6 +92,8 @@ class PlotRange {
 
   friend std::optional<PlotRange> autoscale(
       std::optional<core::ValueRange> visible) noexcept;
+  friend std::optional<WholeSteps> on_whole_steps(
+      std::optional<core::ValueRange> visible, std::size_t intervals) noexcept;
   friend PlotRange with_headroom(PlotRange range, double fraction) noexcept;
 
   double min_;
@@ -209,12 +212,28 @@ class ValueTicks {
         notation_{f.notation} {}
 
   friend ValueTicks value_ticks(PlotRange range, TickSpace space) noexcept;
+  friend std::optional<WholeSteps> on_whole_steps(
+      std::optional<core::ValueRange> visible, std::size_t intervals) noexcept;
 
   double step_;
   std::int64_t first_;
   std::size_t count_;
   LabelNotation notation_;
 };
+
+/// An axis that begins and ends on a tick, as a plot with a frame round it has.
+struct WholeSteps {
+  PlotRange range;
+  ValueTicks ticks;
+  friend constexpr bool operator==(const WholeSteps&,
+                                   const WholeSteps&) = default;
+};
+/// `visible` widened outwards to multiples of value_ticks' step for about
+/// `intervals` of them. autoscale's range, with value_ticks' ticks, where there
+/// is no such multiple to widen to: `visible` is one multiple alone, or ends at
+/// the largest double. nullopt where autoscale has none.
+[[nodiscard]] std::optional<WholeSteps> on_whole_steps(
+    std::optional<core::ValueRange> visible, std::size_t intervals) noexcept;
 
 /// `own` with at least the digits of `other`: the larger of two counts of
 /// decimals, or of significant digits. A readout folds it over its panes of

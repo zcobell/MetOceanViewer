@@ -19,8 +19,8 @@
 
 namespace mov::app {
 
+class Hover;
 class MapCamera;
-class MapPointer;
 class Selection;
 
 /// A station or a high-water mark that the map marks with a ring and a label,
@@ -71,7 +71,7 @@ struct StationMark {
 };
 
 /// What the map is told of single stations, worked out again when the
-/// selection, the pointer, the compare set, its highlighted member or the
+/// selection, the hover, the compare set, its highlighted member or the
 /// project layers change, at each catalog install (a station may leave or
 /// come back), and once the map settles or shows other types (which stations
 /// lie on the selected one):
@@ -110,7 +110,7 @@ class MapMarks : public QObject {
 
  public:
   /// Each reference must outlive the marks.
-  MapMarks(const Selection& selection, const MapPointer& pointer,
+  MapMarks(const Selection& selection, const Hover& hover,
            const CompareSet& compared, StationSources sources,
            const MapCamera& camera, QObject* parent = nullptr);
   MapMarks(const MapMarks&) = delete;
@@ -156,7 +156,7 @@ class MapMarks : public QObject {
   [[nodiscard]] StationMark about_mark(const view::HwmRef& ref) const;
 
   const Selection& selection_;
-  const MapPointer& pointer_;
+  const Hover& hover_;
   const CompareSet& set_;
   StationSources sources_;
   const MapCamera& camera_;

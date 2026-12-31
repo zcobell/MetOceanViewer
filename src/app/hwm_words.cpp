@@ -23,25 +23,22 @@ namespace {
 /// Of a height and of an error: what a survey states.
 constexpr int height_decimals = 2;
 
-/// Whether `value` still has a sign once it is written with `decimals`.
-[[nodiscard]] bool shows_sign(double value, int decimals) {
-  return std::abs(value) >= 0.5 * std::pow(10.0, -decimals);
-}
-
-/// `value` with its minus sign, and none before a 0.
-[[nodiscard]] QString number(const QLocale& locale, double value,
-                             int decimals) {
-  const QString amount = locale.toString(std::abs(value), 'f', decimals);
-  return value < 0.0 and shows_sign(value, decimals)
-             ? layer_words::below_zero(amount)
-             : amount;
-}
-
 [[nodiscard]] QString with_unit(const QString& number, core::LengthUnit unit) {
   return QStringLiteral("%1 %2").arg(number, to_qstring(core::symbol(unit)));
 }
 
 }  // namespace
+
+bool shows_sign(double value, int decimals) {
+  return std::abs(value) >= 0.5 * std::pow(10.0, -decimals);
+}
+
+QString number(const QLocale& locale, double value, int decimals) {
+  const QString amount = locale.toString(std::abs(value), 'f', decimals);
+  return value < 0.0 and shows_sign(value, decimals)
+             ? layer_words::below_zero(amount)
+             : amount;
+}
 
 QString height(const QLocale& locale, core::Length height,
                core::LengthUnit unit) {

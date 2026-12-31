@@ -28,6 +28,11 @@ Basic.ApplicationWindow {
     property list<string> openFreeMapStyles: window.appState.mapSettings.styleUrls(MapSettings.OpenFreeMap)
     property list<string> mapboxStyles: window.appState.mapSettings.styleUrls(MapSettings.Mapbox)
 
+    // Why this computer cannot draw the map (mov/ui/map_graphics.hpp), shown in
+    // its place; "" if it can. Set as the window is made: MapLibre would end the
+    // program with its first frame.
+    property string mapProblem: ""
+
     // The map shown: the loader's (StationMap); null until the basemap is
     // settled, and for the moment a switch of service makes it again.
     readonly property StationMap mapView: mapLoader.item as StationMap
@@ -114,7 +119,7 @@ Basic.ApplicationWindow {
         // signal it sent.
         function follow() {
             const settings = window.appState.mapSettings;
-            if (!settings.basemapSettled)
+            if (!settings.basemapSettled || window.mapProblem !== "")
                 return;
             // mapboxToken is "" unless Mapbox is shown.
             if (mapLoader.active && settings.service === mapLoader.madeFor && settings.mapboxToken === mapLoader.madeWithSecretToken)
@@ -263,6 +268,38 @@ Basic.ApplicationWindow {
                     value: Application.version
                 }
             }
+        }
+    }
+
+    // In the map's place where there can be none.
+    Column {
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: parent.height / 5
+        width: Math.min(480, parent.width - 2 * Tokens.space4)
+        spacing: Tokens.space2
+        visible: window.mapProblem !== ""
+
+        TextLabel {
+            width: parent.width
+            text: qsTr("The map cannot be shown")
+            font.pixelSize: Tokens.titleSize
+            font.weight: Font.DemiBold
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.WordWrap
+        }
+        TextLabel {
+            objectName: "mapProblem"
+            width: parent.width
+            text: window.mapProblem
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.WordWrap
+        }
+        TextLabel {
+            width: parent.width
+            text: qsTr("Everything else works: the search finds stations, and you can add your own data.")
+            color: Tokens.textSecondary
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.WordWrap
         }
     }
 

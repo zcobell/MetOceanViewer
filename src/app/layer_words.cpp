@@ -21,6 +21,7 @@
 #include "mov/app/project_layer.hpp"
 #include "mov/app/to_qstring.hpp"
 #include "mov/core/datum.hpp"
+#include "mov/core/hwm_stats.hpp"
 #include "mov/core/meta.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/quantity.hpp"
@@ -29,7 +30,6 @@
 #include "mov/core/time.hpp"
 #include "mov/core/unit_system.hpp"
 #include "mov/core/units.hpp"
-#include "mov/view/hwm_content.hpp"
 #include "mov/view/project_summary.hpp"
 #include "mov/view/ring_step.hpp"
 #include "mov/view/series_display.hpp"
@@ -393,16 +393,16 @@ QString facts(const QLocale& locale, const ProjectLayer& layer) {
                                           .last = summary.span->last + later}));
           },
           [&locale](const HwmLayer& marks) {
-            const view::HwmSummary& summary = marks.data()->summary;
+            const core::Moments& counted = marks.data()->totals.moments;
+            const std::size_t dry = counted.seen() - counted.wet().n();
             const QString count =
-                count_of(locale, summary.marks, QStringLiteral("mark"),
+                count_of(locale, counted.seen(), QStringLiteral("mark"),
                          QStringLiteral("marks"));
-            return summary.dry == 0
+            return dry == 0
                        ? count
                        : QStringLiteral("%1 · %2 dry")
-                             .arg(count,
-                                  locale.toString(
-                                      static_cast<qulonglong>(summary.dry)));
+                             .arg(count, locale.toString(
+                                             static_cast<qulonglong>(dry)));
           }},
       layer.content);
 }

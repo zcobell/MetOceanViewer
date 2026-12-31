@@ -13,6 +13,7 @@
 #include "catalog_test_support.hpp"
 #include "mov/app/compare_set.hpp"
 #include "mov/app/display_setting.hpp"
+#include "mov/app/hover.hpp"
 #include "mov/app/map_camera.hpp"
 #include "mov/app/map_marks.hpp"
 #include "mov/app/map_pointer.hpp"
@@ -92,9 +93,10 @@ struct PointerRig {
                                 .compared = compared,
                                 .selection = selection,
                                 .here = here}};
+  mov::app::Hover hover{pointer};
   mov::app::MapMarks marks{
       selection,
-      pointer,
+      hover,
       compared,
       {.catalogs = layers, .projects = projects, .answers = &saved},
       camera};

@@ -287,21 +287,24 @@ Style {
 
         // The high-water marks, above every catalog layer and under the project
         // stations' rings (hwm_layer_rank): the discs' edges, then the discs and
-        // the dry marks' rings.
-        root.add(circleLayer, {
-            objectName: expressions.hwmEdgeLayerId(),
-            styleId: expressions.hwmEdgeLayerId(),
-            source: expressions.hwmSourceId(),
-            layout: Qt.binding(() => expressions.hwmLayout(root.projectLayers.shownMarks)),
-            paint: Qt.binding(() => expressions.hwmEdgePaint(root.marks.hwmEdge))
-        });
-        root.add(circleLayer, {
-            objectName: expressions.hwmLayerId(),
-            styleId: expressions.hwmLayerId(),
-            source: expressions.hwmSourceId(),
-            layout: Qt.binding(() => expressions.hwmLayout(root.projectLayers.shownMarks)),
-            paint: Qt.binding(() => expressions.hwmPaint(root.marks.hwmClasses, root.marks.hwmDry, root.marks.markerStroke, root.insideRings))
-        });
+        // the dry marks' rings. Then the selected mark's again, from the
+        // selection's source: of marks at one place it is the one to see.
+        for (const [source, idOf] of [[expressions.hwmSourceId(), id => id], [expressions.ringSourceId(StationStyle.SelectionRing), root.selectedId]]) {
+            root.add(circleLayer, {
+                objectName: idOf(expressions.hwmEdgeLayerId()),
+                styleId: idOf(expressions.hwmEdgeLayerId()),
+                source: source,
+                layout: Qt.binding(() => expressions.hwmLayout(root.projectLayers.shownMarks)),
+                paint: Qt.binding(() => expressions.hwmEdgePaint(root.marks.hwmEdge))
+            });
+            root.add(circleLayer, {
+                objectName: idOf(expressions.hwmLayerId()),
+                styleId: idOf(expressions.hwmLayerId()),
+                source: source,
+                layout: Qt.binding(() => expressions.hwmLayout(root.projectLayers.shownMarks)),
+                paint: Qt.binding(() => expressions.hwmPaint(root.marks.hwmClasses, root.marks.hwmDry, root.marks.markerStroke, root.insideRings))
+            });
+        }
 
         // The project layers, above every catalog layer (project_layer_rank):
         // each layer's rings in its color, the hidden ones filtered out.
@@ -386,7 +389,8 @@ Style {
                 expression: Qt.binding(() => expressions.projectFilter(root.projectLayers.mapLayers))
             });
         }
-        for (const id of [expressions.hwmEdgeLayerId(), expressions.hwmLayerId()]) {
+        const markLayers = [expressions.hwmEdgeLayerId(), expressions.hwmLayerId()];
+        for (const id of [...markLayers, ...markLayers.map(root.selectedId)]) {
             root.add(layerFilter, {
                 styleId: id,
                 expression: Qt.binding(() => expressions.hwmFilter(root.projectLayers.shownMarks))

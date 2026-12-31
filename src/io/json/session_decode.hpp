@@ -74,7 +74,7 @@ struct MarksDraft {
   core::MarkUnit unit;
   core::ErrorClasses classes;
   core::Intercept intercept;
-  std::optional<MarkBand> band;
+  std::optional<core::MarkBand> band;
 };
 struct LayerDraft {
   core::StationText name;

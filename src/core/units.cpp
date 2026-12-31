@@ -96,7 +96,7 @@ constexpr std::array speed_spellings{
 };
 
 constexpr std::array pressure_spellings{
-    symbol_spelling("Pa", PressureUnit::pascal),
+    symbol_spelling("Pa", PressureUnit::newton_per_square_meter),
     symbol_spelling("hPa", PressureUnit::hectopascal),
     symbol_spelling("mb", PressureUnit::millibar),
     symbol_spelling("mbar", PressureUnit::millibar),

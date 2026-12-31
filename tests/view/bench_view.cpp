@@ -45,6 +45,7 @@
 #include "mov/core/unit_system.hpp"
 #include "mov/core/units.hpp"
 #include "mov/view/hwm_payload.hpp"
+#include "mov/view/hwm_plot.hpp"
 #include "mov/view/layer_id.hpp"
 #include "mov/view/min_max_index.hpp"
 #include "mov/view/nested_rings.hpp"
@@ -289,6 +290,7 @@ TEST_CASE("20,000 high-water marks", "[.][benchmark][view]") {
       std::views::iota(std::size_t{0}, count) |
       std::views::transform([&metres](std::size_t i) {
         const double error = (static_cast<double>(i % 41) * 0.1) - 2.0;
+        const double observed = 2.0 + (static_cast<double>(i % 1'009) * 0.005);
         const std::size_t column = i / 100;
         return core::HighWaterMark{
             .location =
@@ -297,10 +299,10 @@ TEST_CASE("20,000 high-water marks", "[.][benchmark][view]") {
                      .lon = -76.25 + (static_cast<double>(column) * 0.0075)})
                     .value(),
             .ground = metres(0),
-            .observed = metres(2),
+            .observed = metres(observed),
             .modeled = i % 9 == 0
                            ? core::WetDry{core::Dry{}}
-                           : core::WetDry{core::Wet{metres(2.0 + error)}}};
+                           : core::WetDry{core::Wet{metres(observed + error)}}};
       }));
   const core::ErrorClasses classes =
       core::ErrorClasses::defaults(core::MarkUnit::meter);
@@ -311,6 +313,22 @@ TEST_CASE("20,000 high-water marks", "[.][benchmark][view]") {
   };
   const view::HwmPayload payload =
       view::hwm_payload(view::LayerId{1}, marks, classes);
+  BENCHMARK("hwm_totals") { return view::hwm_totals(marks); };
+  const view::HwmTotals totals = view::hwm_totals(marks);
+  BENCHMARK("hwm_plot") {
+    return view::hwm_plot(totals, {}, core::LengthUnit::meter);
+  };
+  const auto axes = view::hwm_plot(totals, {}, core::LengthUnit::meter).axes;
+  REQUIRE(axes);
+  BENCHMARK("hwm_discs, 600 px") {
+    return view::hwm_discs(marks, payload.categories(), *axes, 600.0);
+  };
+  BENCHMARK("nearest_mark") {
+    return view::nearest_mark(marks, *axes, {.across = 0.5, .up = 0.5}, 0.02);
+  };
+  BENCHMARK("stepped_mark") {
+    return view::stepped_mark(marks, 100, view::PlotStep::right);
+  };
   const std::array layers{&payload};
   BENCHMARK("hwm_source") { return view::hwm_source(layers); };
   const std::array picked{

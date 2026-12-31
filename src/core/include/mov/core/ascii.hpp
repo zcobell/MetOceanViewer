@@ -97,8 +97,8 @@ template <std::predicate<char> IsSeparator>
   if (rest.empty()) {
     return std::nullopt;
   }
-  const auto last = std::ranges::find_if(rest, is_separator);
-  const auto length = static_cast<std::size_t>(last - rest.begin());
+  const auto end_of_word = std::ranges::find_if(rest, is_separator);
+  const auto length = static_cast<std::size_t>(end_of_word - rest.begin());
   const std::string_view word = rest.substr(0, length);
   rest.remove_prefix(length);
   return word;

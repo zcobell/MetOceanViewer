@@ -205,7 +205,9 @@ TEST_CASE("StationMapStyle stacks the layers in view's draw order",
       std::string{mov::ui::project_fill_id},
       std::string{mov::ui::project_style_ids.layer},
       std::string{mov::ui::style_id(HwmStyleLayer::edge)},
-      std::string{mov::ui::style_id(HwmStyleLayer::disc)}};
+      std::string{mov::ui::style_id(HwmStyleLayer::disc)},
+      "selected-" + std::string{mov::ui::style_id(HwmStyleLayer::edge)},
+      "selected-" + std::string{mov::ui::style_id(HwmStyleLayer::disc)}};
   for (const mov::view::CatalogLayer layer :
        mov::view::every_catalog_layer | std::views::reverse) {
     const mov::ui::LayerStyleIds ids = mov::ui::style_ids(layer);
@@ -225,9 +227,13 @@ TEST_CASE("StationMapStyle stacks the layers in view's draw order",
   // project stations' rings.
   expected.push_back(
       {.id = std::string{mov::ui::project_fill_id}, .type = "circle"});
-  for (const HwmStyleLayer layer : {HwmStyleLayer::edge, HwmStyleLayer::disc}) {
-    expected.push_back(
-        {.id = std::string{mov::ui::style_id(layer)}, .type = "circle"});
+  // The selected one again, over the others.
+  for (const std::string& prefix : {std::string{}, std::string{"selected-"}}) {
+    for (const HwmStyleLayer layer :
+         {HwmStyleLayer::edge, HwmStyleLayer::disc}) {
+      expected.push_back({.id = prefix + std::string{mov::ui::style_id(layer)},
+                          .type = "circle"});
+    }
   }
   expected.push_back(
       {.id = std::string{mov::ui::project_style_ids.layer}, .type = "circle"});

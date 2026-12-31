@@ -362,6 +362,18 @@ QtObject {
     readonly property int chartNowRoom: 16
     // A series' label in the readout card elides past this width.
     readonly property int readoutLabelMaxWidth: 160
+    // The scatter plot of high-water marks: the largest discs, the ring round a
+    // mark that stands out, the dashes of the band's limits, the least width of
+    // the values in its card; a line of the statistics, and their column in the
+    // Details card; the column of the classes in the expanded plot.
+    readonly property real plotDiscRadius: 6.5
+    readonly property int plotRingGap: 3
+    readonly property int plotRingWidth: tokens.highContrast ? 3 : 2
+    readonly property list<real> plotBandDashes: [3, 3]
+    readonly property int plotReadoutWidth: 112
+    readonly property int statisticRowHeight: 26
+    readonly property int statisticsWidth: 158
+    readonly property int plotClassesMinWidth: 200
     // The expanded chart: the column of its series, the least height of a pane
     // that shares the chart's, the overview strip and the handles of its window.
     readonly property int legendWidth: 272

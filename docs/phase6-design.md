@@ -811,7 +811,7 @@ own (D54).
 
 ### 4.2 Types and layers
 
-What P12 built of this, and how it differs, is §4.5.
+What P12 and P13 built of this, and how it differs, is §4.5 and §4.6.
 
 | Layer | New |
 |---|---|
@@ -822,11 +822,9 @@ What P12 built of this, and how it differs, is §4.5.
 - The class on the map, in the plot and in the legend is `core::classify`'s and nothing else's:
   its ties go by a decimal grid (CD §3), which a comparison in the map's style would not repeat.
   So a change of breaks makes the payload anew, on the pool; the marks are untouched.
-- `HwmPlot` uses `view::PlotRange` and `view::value_ticks` for both axes; `app::Chart` stays a
-  time chart.
-- **Drawing.** One filled `Shape` path per class, not an item per mark: an item each is what the
-  chart's markers cost (`decimate.hpp:29`). Marks of one class on one pixel are drawn once. P7
-  measures it with 10,000 marks.
+- `HwmPlot` uses `view::PlotRange` for both axes; `app::Chart` stays a time chart.
+- **Drawing.** Not an item per mark: an item each is what the chart's markers cost
+  (`decimate.hpp:29`). Marks of one class on one pixel are drawn once. What draws them is in §4.6.
 - `Selection` holds a `Selected`. Compare, favorites and search keep taking `StationRef`, so the
   compiler shows every place that must decide what a mark means to it (L5).
 
@@ -920,6 +918,80 @@ line, in both themes. The CLI's `hwm-stats` and the application give equal numbe
   the software renderer's drawing, and of the edges' 7 ms it is 5 ms. So the edges stay a layer of
   their own until a machine with a graphics card shows that they cost something there; a circle has
   only one stroke, which is the light outline.
+
+### 4.6 As built (P13)
+
+- **The settings** are `view::HwmPlotSettings`, a plain value of the layer (`HwmLayer::plot_settings`,
+  `ProjectLayerListModel::set_plot_settings`): the intercept and the band, by default through zero and 2 σ. A
+  session's layer of marks has the same two (`io::SessionMarks`), and P14 saves the one as the other.
+- **On the pool** are the sums over the marks (`HwmData::totals`, made with the layer) and, as before,
+  the classes. The fit, the axes and the lines come from the sums in 1.4 µs, so
+  a click on "Through zero" or on the band shows in the same turn. The discs' centers are made on the
+  GUI thread when the size or the classes change: that sorts the marks by class and pixel, and then
+  a new mesh of their triangles is made and uploaded in the next frame.
+- **Who has the panel.** `app::HwmPlotPanel` is the plot that is open, and its statistics, as words.
+  The plot, Compare and a selection share one card. Opening the plot ends comparing, and the other way
+  round. Choosing a station or a mark closes the plot, also when it is the selected one already
+  (`Selection::chosen`), as a tap on its ring on the map is. The plot closes with its layer, and is not
+  part of a session. The mark from whose card the plot was opened stays selected:
+  the plot rings it, and the card's button leads back to it, as from Compare.
+- **Two surfaces**, the card's and the expanded frame's (`app::HwmPlotSurface`): a side in, the discs
+  and the mark under the pointer out. One is active at a time.
+- **Which mark is pointed at** belongs to `app::Hover`, for the map and the plot. Each says what it
+  points at, and both are kept: shown is what the last one to point at something points at, and once
+  that one points at nothing, what the other does. `MapMarks` and the plot both draw the ring from it,
+  so a mark under the pointer on the map is ringed in the plot as well. The keys act only on the mark
+  that the plot itself points at.
+- **The axes** end on whole steps, the same for both and in the unit shown, so that they have a number
+  at each end (`view::HwmAxes`). They have the marks, the lines are clipped to them, and heights on
+  both sides of zero have it among the steps. The ends are found among the computed multiples of the
+  step, since neither 0.8 nor a step of 0.05 is a double. A mark that has the lowest height of all and the highest
+  is never in a corner, save where zero is: such axes get a step more.
+- **Drawing.** `mov::ui::MarkDiscs` is one item of one mesh, with a triangle fan for each disc's edge and
+  one for its fill. The design had one filled `Shape` path per class; 10,000 marks took 809 ms so
+  (debug build), at every new size, in Mesa's software renderer, and 43.6 s with the curve renderer. A path with a
+  stroke instead of the edge lost its fills under its neighbours' strokes, and round dots on a stroked
+  path (105 ms) had no edge. The lines, the band and the rings are still a `Shape`. Qt counts
+  a mesh's bytes in an `int`, so a mesh holds at most 2,982,616 discs (`MarkDiscs::max_discs`). Beyond
+  that the plot says "Too many marks to draw"; the statistics stay.
+- **No band** where all errors are equal: a deviation of nothing, or of rounding, has neither area nor
+  limits, and no key.
+- **Cost.** Of 20,000 marks: 0.53 ms for the sums, on the pool; 2.5 ms for the discs' centers at 600 px,
+  on the GUI thread; 1.9 ms to find the mark nearest the pointer (`tests/view/bench_view.cpp`, as
+  above). Of 10,000 marks in the window (`[scatter_plot_time]` in
+  `tests/ui/test_scatter_plot_pixels.cpp`, hidden; Release, Xvfb, Mesa's software renderer), the median
+  of three runs. The window was idle before each change, and the frame is the first whose sync came
+  after it:
+
+  | | GUI-thread call | that frame's sync, which blocks the GUI thread | seen after |
+  |---|---|---|---|
+  | plot opened, 279 px, 6,819 discs | 10 ms | 7.6 ms | 0.22 s |
+  | another band | 1.1 ms | 0.4 ms | 0.13 s |
+  | the next mark pointed at | 2.0 ms | 0.4 ms | 18 ms |
+  | expanded, 584 px, 9,088 discs | 20 ms | 5.1 ms | 0.18 s |
+  | expanded, another size | 3.9 ms | 3.6 ms | 0.14 s |
+
+- **Order.** The outer classes are drawn last, for they are few and are what one looks for.
+- **Discs** have the map's colors, its dark edge and its difference in size between the classes
+  (6.5 px for the outer two), but not its light outline: they lie closer than on the map. The edges of
+  a class are under all its fills, so that marks in a crowd run together and do not turn dark.
+- **Of marks at one place on the map** the selected one is on top: two circle layers over the marks',
+  whose source is the selection's ring. A mark that is only pointed at in the plot has its ring and its
+  label, and stays under those that cover it.
+- **Hover** shows the mark's name, both heights and the error in a card beside the mark, on the side
+  where there is room. A click or Enter selects the mark, which closes the expanded plot and the plot, and
+  shows its card.
+- **Keys.** Left and Right go by the observed height, Down and Up by the modeled one, Home and End to
+  the lowest and highest observed. A pointer that rests on the plot does not end the walk, one that
+  moves does. Escape ends the walk first and then closes the frame. A mark that is
+  walked to is announced once the keys rest for 150 ms.
+- **Expanded,** the classes stand beside the plot, with a bar for each and its count; the most
+  frequent class has the longest, whatever the number of dry marks. They are to read:
+  the way from a class to its marks is the legend. "Classes…" opens the dialog.
+- **No motion of its own.** The frame grows from its button as the chart's does; rings and values are
+  there at once.
+- **The CLI** fits through zero, as the application does. `--with-intercept` is v5's flag for the
+  other; `--through-origin` is gone.
 
 ---
 

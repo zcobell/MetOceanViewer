@@ -80,6 +80,9 @@ struct ComparePanelServices {
 /// - The rows follow the set's own signals, so a listener of them adds and
 ///   removes no member either (CompareSet), nor calls retry() or cancel().
 ///
+/// Opening a scatter plot of marks, which has the same card, ends Compare mode
+/// (HwmPlotPanel).
+///
 /// GUI thread. Registered for QML by ui as the uncreatable type
 /// `ComparePanel`. Not final: QML's registration derives from it.
 class ComparePanel : public QAbstractListModel {

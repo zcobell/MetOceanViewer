@@ -61,10 +61,10 @@ constexpr std::array convert_options{
     variable_option,     layer_option};
 
 // hwm-stats (and --format and --units of args.hpp)
-constexpr OptionSpec through_origin_option{.name = "--through-origin",
+constexpr OptionSpec with_intercept_option{.name = "--with-intercept",
                                            .arity = Arity::flag};
 constexpr OptionSpec breaks_option{.name = "--breaks", .arity = Arity::value};
-constexpr std::array hwm_stats_options{units_option, through_origin_option,
+constexpr std::array hwm_stats_options{units_option, with_intercept_option,
                                        breaks_option, format_option};
 
 // MetOceanHWMStats (docs/providers-design.md section 9.4).
@@ -75,7 +75,9 @@ constexpr std::array hwm_stats_legacy{
     LegacySpelling{.name = "--filename",
                    .replacement = "give the file as the argument: "
                                   "metocean-data hwm-stats FILE"},
-    LegacySpelling{.name = "-z", .replacement = "use --through-origin"},
+    LegacySpelling{
+        .name = "-z",
+        .replacement = "leave it out, the fit goes through the origin"},
 };
 
 std::expected<StationChoice, UsageError> parse_stations(
@@ -308,9 +310,9 @@ std::expected<Action, UsageError> to_hwm_stats(const CommandSpec& command,
   return Action{
       HwmStatsCommand{.input = *std::move(input),
                       .unit = *unit,
-                      .intercept = scanned.has(through_origin_option)
-                                       ? core::Intercept::through_origin
-                                       : core::Intercept::free,
+                      .intercept = scanned.has(with_intercept_option)
+                                       ? core::Intercept::free
+                                       : core::Intercept::through_origin,
                       .breaks = *std::move(breaks),
                       .format = *format}};
 }

@@ -66,6 +66,7 @@
 #include <format>
 #include <fstream>
 #include <functional>
+#include <iterator>
 #include <memory>
 #include <numbers>
 #include <optional>
@@ -75,6 +76,7 @@
 #include <string_view>
 #include <thread>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "../app/hwm_fixtures.hpp"
@@ -93,6 +95,8 @@
 #include "mov/app/hwm_breaks.hpp"
 #include "mov/app/hwm_card.hpp"
 #include "mov/app/hwm_classes_form.hpp"
+#include "mov/app/hwm_plot_panel.hpp"
+#include "mov/app/hwm_plot_types.hpp"
 #include "mov/app/layer_color.hpp"
 #include "mov/app/layer_key.hpp"
 #include "mov/app/map_camera.hpp"
@@ -3233,6 +3237,23 @@ TEST_CASE("Of marks at one place the first is drawn on top",
   rig.click_at(rig.scene_of(large_first));
   CHECK(rig.state().selection()->mark() ==
         mov::view::HwmRef{.layer = id, .mark = 2});
+
+  // The one that is chosen comes over the first, the smaller one too, and goes
+  // with its layer.
+  rig.state().selection()->select(mov::view::HwmRef{.layer = id, .mark = 1});
+  CHECK(rig.wait_for_frame(
+      [&](const QImage& frame) {
+        return near_colour(frame.pixelColor(rig.pixel_of(small_first)), ramp[7],
+                           12);
+      },
+      "marks-coincident-chosen-failed.png"));
+  projects.setShown(0, false);
+  CHECK(rig.wait_for_frame(
+      [&](const QImage& frame) {
+        return near_colour(frame.pixelColor(rig.pixel_of(small_first)), ramp[0],
+                           12);
+      },
+      "marks-coincident-hidden-failed.png"));
 }
 
 // Over imagery the rings of the project's stations are filled; the fill lies
@@ -3529,6 +3550,118 @@ TEST_CASE("Screenshots of high-water marks",
       rig.state().selection()->select(
           mov::view::HwmRef{.layer = id, .mark = 4});
       shoot("card-dry");
+      rig.state().selection()->clear();
+    }
+  }
+}
+
+namespace {
+
+// `marks`, with the observed heights spread over 1 to 4.4 m, and their errors
+// as they were.
+[[nodiscard]] std::vector<mov::core::HighWaterMark> with_spread_heights(
+    std::vector<mov::core::HighWaterMark> marks) {
+  std::ranges::for_each(marks, [i = 0](mov::core::HighWaterMark& mark) mutable {
+    const double observed = 1.0 + (3.4 * std::fmod(0.618 * i++, 1.0));
+    const auto error = mov::core::modeled_error(mark);
+    mark.observed = mov::test::app::metres(observed);
+    if (error) {
+      mark.modeled = mov::core::Wet{mark.observed + *error};
+    }
+  });
+  return marks;
+}
+
+}  // namespace
+
+// For a human to look at, beside the drawings of the design: the scatter plot
+// in the card and expanded, on OpenFreeMap's basemaps (network), as
+// scatter-<what>-<size>-<light|dark>.png. Hidden; run it by name.
+TEST_CASE("Screenshots of the scatter plot of high-water marks",
+          "[.][screenshot][scatter-screenshot]") {
+  mov::test::require_maplibre_provider();
+  MapRig rig{MapRigOptions{.real_basemaps = true}};
+  mov::app::ProjectLayerListModel& projects = *rig.state().projectLayers();
+  mov::app::HwmPlotPanel& panel = *rig.state().hwmPlot();
+  const auto few = with_spread_heights(marks_of_the_bay());
+  std::vector<mov::core::HighWaterMark> many;
+  std::ranges::for_each(std::views::iota(0, 87), [&](int) {
+    std::ranges::copy(few, std::back_inserter(many));
+  });
+  std::ranges::for_each(many, [i = 0](mov::core::HighWaterMark& mark) mutable {
+    const auto* const wet = std::get_if<mov::core::Wet>(&mark.modeled);
+    const double off = 0.9 * std::sin(12.9 * i);
+    mark.observed =
+        mark.observed + mov::test::app::metres(0.6 * std::cos(7.7 * i++));
+    if (wet != nullptr) {
+      mark.modeled =
+          mov::core::Wet{mark.observed + mov::test::app::metres(off)};
+    }
+  });
+  auto dry = few;
+  std::ranges::for_each(dry, [](mov::core::HighWaterMark& mark) {
+    mark.modeled = mov::core::Dry{};
+  });
+  const std::array layers{
+      std::pair{"few",
+                mov::test::app::add_marks(
+                    projects, QStringLiteral("Ivan high-water marks"), few)},
+      std::pair{"many", mov::test::app::add_marks(
+                            projects, QStringLiteral("10,092 marks"), many)},
+      std::pair{"dry", mov::test::app::add_marks(
+                           projects, QStringLiteral("Dry everywhere"), dry)},
+      std::pair{"one", mov::test::app::add_marks(projects,
+                                                 QStringLiteral("One wet mark"),
+                                                 {few[0], few[4]})}};
+  // Only the first on the map.
+  std::ranges::for_each(std::array{1, 2, 3},
+                        [&](int row) { projects.setShown(row, false); });
+  QQuickWindow& window = rig.window();
+  auto* const expanded =
+      window.findChild<QObject*>(QStringLiteral("expandedPlotDialog"));
+  REQUIRE(expanded != nullptr);
+  for (const QSize size : {QSize{1280, 800}, QSize{960, 600}}) {
+    window.resize(size);
+    REQUIRE(mov::test::drive_until(
+        [&] { return rig.map().height() == size.height(); }, 5s));
+    for (const bool dark : {false, true}) {
+      rig.state().appearance()->setTheme(
+          dark ? mov::app::Appearance::Theme::Dark
+               : mov::app::Appearance::Theme::Light);
+      rig.look_at(QGeoCoordinate{30.36, -87.15}, 11);
+      const auto shoot = [&](const std::string& what) {
+        static_cast<void>(rig.wait_for_settled_frames(30s));
+        const std::string name =
+            std::format("scatter-{}-{}x{}-{}.png", what, size.width(),
+                        size.height(), dark ? "dark" : "light");
+        WARN("Screenshot: "
+             << MapRig::save(window.grabWindow(), name.c_str()).toStdString());
+      };
+      for (const auto& [name, id] : layers) {
+        panel.open(id);
+        // The third mark from the lowest.
+        std::ranges::for_each(std::views::iota(0, 3), [&](int) {
+          panel.step(mov::app::HwmPlotPanel::Step::Right);
+        });
+        shoot(std::string{name} + "-card");
+        if (not panel.lines().plotted) {
+          continue;
+        }
+        REQUIRE(QMetaObject::invokeMethod(expanded, "open"));
+        REQUIRE(mov::test::drive_until(
+            [&] { return expanded->property("opened").toBool(); }, 5s));
+        panel.step(mov::app::HwmPlotPanel::Step::First);
+        panel.step(mov::app::HwmPlotPanel::Step::Right);
+        shoot(std::string{name} + "-expanded");
+        REQUIRE(QMetaObject::invokeMethod(expanded, "close"));
+        REQUIRE(mov::test::drive_until(
+            [&] { return not expanded->property("visible").toBool(); }, 5s));
+      }
+      panel.close();
+      // The way there, from a mark's card.
+      rig.state().selection()->select(
+          mov::view::HwmRef{.layer = layers[0].second, .mark = 9});
+      shoot("way");
       rig.state().selection()->clear();
     }
   }

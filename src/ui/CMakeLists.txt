@@ -46,6 +46,7 @@ mov_add_module(
         files_to_open.cpp
         fonts.cpp
         keychain_self_test.cpp
+        map_graphics.cpp
         maplibre_tile_cache.cpp
         mapbox_probe.cpp
         render_self_test.cpp

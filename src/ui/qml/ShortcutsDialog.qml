@@ -11,10 +11,10 @@ import MetOceanViewer.Design
 // keys, and its keys as the platform writes them. Built from the shell's
 // commands (ShellActions.all), so it lists what the keys do now; a command
 // not built yet is left out with its keys. Then the keys of the chart, the map,
-// the compared stations' list and the chart's table, which work while that has
-// the focus (chart/ChartKeys.qml and chart/ChartTable.qml, docs/chart-design.md
-// §7.5; StationMap.qml's mapKey, docs/gui-design.md §5.6; CompareMembers.qml):
-// they are no commands, so they are listed here, as those four read them.
+// the compared stations' list, the chart's table and the scatter plot, which
+// work while that has the focus (chart/ChartKeys.qml and chart/ChartTable.qml;
+// StationMap.qml's mapKey; CompareMembers.qml; ScatterPlot.qml): they are no
+// commands, so they are listed here, as those five read them.
 DialogFrame {
     id: dialog
 
@@ -114,6 +114,22 @@ DialogFrame {
         }
     ]
 
+    // The same of the scatter plot's, in step with ScatterPlot.qml.
+    readonly property var plotKeys: [
+        {
+            text: qsTr("Go from mark to mark"),
+            keys: qsTr("Arrow keys")
+        },
+        {
+            text: qsTr("Go to the lowest or highest"),
+            keys: qsTr("Home, End")
+        },
+        {
+            text: qsTr("Show the mark's card"),
+            keys: qsTr("Enter")
+        }
+    ]
+
     title: qsTr("Keyboard shortcuts")
     glyph: Icons.keyboard
 
@@ -180,10 +196,10 @@ DialogFrame {
         }
     }
 
-    // In two columns: in one they are taller than the smallest window.
+    // In three columns: in two they are taller than the smallest window.
     RowLayout {
         objectName: "shortcutList"
-        spacing: Tokens.space6
+        spacing: Tokens.space5
 
         ColumnLayout {
             Layout.alignment: Qt.AlignTop
@@ -202,9 +218,14 @@ DialogFrame {
 
             KeySection {
                 Layout.topMargin: Tokens.space2
-                heading: qsTr("On the chart")
-                keyRows: dialog.chartKeys
+                heading: qsTr("On the map")
+                keyRows: dialog.mapKeys
             }
+        }
+
+        KeySection {
+            heading: qsTr("On the chart")
+            keyRows: dialog.chartKeys
         }
 
         ColumnLayout {
@@ -212,12 +233,6 @@ DialogFrame {
             spacing: Tokens.space2
 
             KeySection {
-                heading: qsTr("On the map")
-                keyRows: dialog.mapKeys
-            }
-
-            KeySection {
-                Layout.topMargin: Tokens.space2
                 heading: qsTr("On a compared station")
                 keyRows: dialog.compareKeys
             }
@@ -226,6 +241,12 @@ DialogFrame {
                 Layout.topMargin: Tokens.space2
                 heading: qsTr("On the chart's table")
                 keyRows: dialog.tableKeys
+            }
+
+            KeySection {
+                Layout.topMargin: Tokens.space2
+                heading: qsTr("On a scatter plot")
+                keyRows: dialog.plotKeys
             }
         }
     }
