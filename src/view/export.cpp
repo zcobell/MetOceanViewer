@@ -1290,4 +1290,20 @@ std::string file_stem(const ExportStation& station) {
       station.ref());
 }
 
+std::string layer_file_name(std::string_view what, const NamedLayer& layer,
+                            std::string_view extension) {
+  // Not a path's: a file may be named with bytes that make none.
+  const std::size_t dot = layer.file.rfind('.');
+  const std::string_view suffix = dot == std::string_view::npos or dot == 0
+                                      ? std::string_view{}
+                                      : layer.file.substr(dot);
+  std::string_view name = layer.name;
+  if (name.ends_with(suffix)) {
+    name.remove_suffix(suffix.size());
+  }
+  const std::string part = name_part(name).text;
+  return std::format("{}{}{}.{}", what, part.empty() ? "" : "-", part,
+                     extension);
+}
+
 }  // namespace mov::view
