@@ -712,31 +712,3 @@ TEST_CASE("the request the state makes", "[view][query]") {
     }
   }
 }
-
-TEST_CASE(
-    "the range of a session is one that could be typed, of a year at most",
-    "[view][query_state]") {
-  using namespace std::chrono_literals;
-  using view::DayProblem;
-  using view::RangeTooLong;
-  const auto problem = [&](std::chrono::sys_days first,
-                           std::chrono::sys_days last) {
-    return view::imported_range_problem(
-        first, last,
-        {.earliest = std::chrono::sys_days{1970y / 1 / 1},
-         .today = today,
-         .horizon = view::Horizon::today});
-  };
-  CHECK_FALSE(problem(2012y / 8 / 20, 2012y / 8 / 31).has_value());
-  CHECK_FALSE(problem(today, today).has_value());
-  // All of a leap year, and a day more.
-  CHECK_FALSE(problem(2012y / 1 / 1, 2012y / 12 / 31).has_value());
-  CHECK(mov::test::must(problem(2012y / 1 / 1, 2013y / 1 / 1)) ==
-        std::variant<RangeTooLong, DayProblem>{RangeTooLong{}});
-  CHECK(mov::test::must(problem(1y / 1 / 1, 9999y / 12 / 31)) ==
-        std::variant<RangeTooLong, DayProblem>{RangeTooLong{}});
-  CHECK(mov::test::must(problem(1969y / 12 / 1, 1970y / 1 / 3)) ==
-        std::variant<RangeTooLong, DayProblem>{DayProblem::before_history});
-  CHECK(mov::test::must(problem(today, today + std::chrono::days{1})) ==
-        std::variant<RangeTooLong, DayProblem>{DayProblem::after_today});
-}

@@ -4,7 +4,6 @@
 #pragma once
 
 #include <array>
-#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -114,14 +113,11 @@ enum class RunQuestion : std::uint8_t {
   crs,
   units,
   datum,
-  cold_start,
-  /// What the time shift of an imported run was for (ImportedShift).
-  time_shift
+  cold_start
 };
 inline constexpr std::array run_questions{
-    RunQuestion::station_file, RunQuestion::crs,
-    RunQuestion::units,        RunQuestion::datum,
-    RunQuestion::cold_start,   RunQuestion::time_shift};
+    RunQuestion::station_file, RunQuestion::crs, RunQuestion::units,
+    RunQuestion::datum, RunQuestion::cold_start};
 enum class AnswerState : std::uint8_t {
   /// Answered, or not asked of this file.
   answered,
@@ -131,31 +127,12 @@ enum class AnswerState : std::uint8_t {
   wrong,
 };
 
-/// What a time shift was for.
-enum class ShiftMeant : std::uint8_t {
-  /// To put right the time zone that the run was drawn in: it goes.
-  time_zone,
-  /// To move the run: it stays.
-  the_run,
-};
-/// How much later a session of MetOceanViewer 4 drew the run. That program
-/// took the start of a run for a time in the computer's own zone, which is
-/// what many such shifts put right. Here the start is in UTC, so the same shift
-/// would move the run off its place; only the user knows which it was.
-struct ImportedShift {
-  std::chrono::milliseconds by;
-  /// None while the user has not answered.
-  std::optional<ShiftMeant> meant{};
-  friend bool operator==(const ImportedShift&, const ImportedShift&) = default;
-};
-
 struct RunForm {
   RunFile file;
   RunAnswers run;
   /// Which of x and y of the stations is the longitude: automatic until the
   /// user says it.
   io::AxisOrder axes = io::AxisOrder::automatic;
-  std::optional<ImportedShift> shift{};
   /// The answer that came last, which may be of an earlier question.
   std::optional<PlaceAnswer> places{};
   /// What the reader refused, until that is answered in another way
@@ -192,10 +169,6 @@ struct RunForm {
 /// else what is remembered, or none.
 [[nodiscard]] std::optional<Answer<io::AdcircUnits>> units_of(
     const RunForm& form);
-
-/// How much later the run is drawn than its start says; 0 while that is not
-/// answered.
-[[nodiscard]] std::chrono::milliseconds later_of(const RunForm& form);
 
 /// The first and the last time of the data, once the start is known; nullopt
 /// too when they are out of range or the file does not say them.
@@ -242,20 +215,6 @@ struct Cover {
 /// length in another order would put the stations in the wrong places unseen.
 [[nodiscard]] RunForm with_answers_of(const RunForm& form,
                                       const RunAnswers& given);
-
-/// What is known of a file before it is looked into, from where it was listed:
-/// a session of MetOceanViewer 4, for one.
-struct RunSeed {
-  /// Blank where nothing is known.
-  RunAnswers answers{};
-  std::optional<std::filesystem::path> station_file{};
-  /// How much later it was drawn; none for not at all.
-  std::optional<std::chrono::milliseconds> shift{};
-  friend bool operator==(const RunSeed&, const RunSeed&) = default;
-};
-/// `form` with the answers of `seed`, which are then the file's own. What its
-/// shift was for is still to ask.
-[[nodiscard]] RunForm seeded(RunForm form, const RunSeed& seed);
 
 /// The form `found` of a file that was looked into again, with what was
 /// answered `before`.

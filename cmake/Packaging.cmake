@@ -180,8 +180,8 @@ function(_mov_vcpkg_notices out_var)
     set(${out_var} "${notices}" PARENT_SCOPE)
 endfunction()
 
-# Linux desktop integration: the .desktop entry, the MIME types of .movs and
-# .mvs and the icons, all named after the application id. linuxdeploy reads the
+# Linux desktop integration: the .desktop entry, the MIME type of .movs
+# and the icons, all named after the application id. linuxdeploy reads the
 # first and the icons; the AppImage carries all three for desktop integrators.
 function(_mov_install_linux_desktop_files)
     install(FILES "${MOV_PACKAGING_DIR}/linux/${MOV_APP_ID}.desktop" DESTINATION share/applications)

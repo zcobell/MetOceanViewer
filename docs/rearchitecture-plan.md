@@ -304,9 +304,8 @@ A screenshot of a web app (`screenshot.png` at repo root) is the reference for
 - **Theming:** dark and light themes built on Qt Quick Controls (Basic style) with
   centrally defined theme tokens.
 - **Sessions** use a versioned JSON schema in `.movs` files that embed their data
-  (decision 57), with a one-time importer for legacy `.mvs` files. The legacy format is netCDF4 with `timeseries_*` variables over the
-  `ntimeseries` dimension, has no version attribute, and its variables are optional.
-  It must tolerate the old fixtures.
+  (decision 57). Legacy `.mvs` files are recognized and refused with a sentence that says to add
+  their data files themselves (the owner, 2026-12-31).
 - **Settings** use `QSettings`. Consider QtKeychain for API tokens.
 - **Updates:** check the GitHub Releases API for the latest tag, asynchronously and
   never at startup in a way that blocks.
@@ -437,7 +436,7 @@ CI-green; the tide track (H2–H9) may finish alongside Phase 4 (decision 36).
    - Image/PDF export and data export (CSV/IMEDS/netCDF).
 6. **Projects**
    - Model-vs-observed comparison and the HWM map/scatter/regression views.
-   - JSON sessions plus the legacy `.mvs` importer.
+   - JSON sessions.
 7. **Release v5.0**
    - Reach feature parity with the README feature list, retire the legacy build, and
      publish release notes.
@@ -523,7 +522,7 @@ open. Do not guess; ask before proceeding past the phase that needs them.
 19. **App identity:** bundle id `io.github.zcobell.metoceanviewer`, display name
     `MetOceanViewer`. Sessions keep the `.mvs` extension; v5 writes JSON and detects
     JSON vs. legacy netCDF on open. **Superseded for sessions by decision 57:** v5
-    sessions are `.movs`; `.mvs` is the legacy format, which the importer reads.
+    sessions are `.movs`; `.mvs` is the legacy format, which v5 does not open.
 20. **Hardening:** standard-library assertions (`_GLIBCXX_ASSERTIONS`, libc++ hardening,
     MSVC STL hardening) in all dev, sanitizer, coverage and CI builds. Shipped release
     builds do not use them for now.

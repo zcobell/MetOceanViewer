@@ -40,9 +40,6 @@ enum class AddRoute : std::uint8_t {
   /// (RunForm).
   inspect_netcdf,
   inspect_text,
-  /// Read on the netCDF queue: a session of MetOceanViewer 4, each of whose
-  /// files is then a file of the list of its own.
-  import_legacy_session,
   /// A kind of ours that Add data does not take yet: listed as arriving in a
   /// later version, with the row's reason.
   later,
@@ -54,8 +51,7 @@ enum class AddRoute : std::uint8_t {
 [[nodiscard]] constexpr bool reads_at_once(AddRoute route) noexcept {
   return route == AddRoute::read_netcdf or route == AddRoute::read_text;
 }
-/// Whether project layers come of a file on this route: of itself, or of the
-/// files that it names.
+/// Whether a file on this route becomes a project layer.
 [[nodiscard]] constexpr bool is_read(AddRoute route) noexcept {
   return route != AddRoute::later and route != AddRoute::unreadable;
 }
@@ -121,11 +117,13 @@ inline constexpr std::array file_kind_table{
                  .label = "MetOceanViewer session",
                  .reason = "This version can't open sessions yet.",
                  .patterns = {}},
-    FileKindInfo{.type = io::FileType::legacy_session,
-                 .route = AddRoute::import_legacy_session,
-                 .label = "MetOceanViewer 4 session",
-                 .reason = {},
-                 .patterns = "*.mvs"},
+    FileKindInfo{
+        .type = io::FileType::legacy_session,
+        .route = AddRoute::unreadable,
+        .label = "MetOceanViewer 4 session",
+        .reason = "Sessions of MetOceanViewer 4 can't be opened, but you can "
+                  "add their data files themselves.",
+        .patterns = {}},
     FileKindInfo{.type = io::FileType::unrecognized_text,
                  .route = AddRoute::unreadable,
                  .label = "Unrecognized file",
@@ -157,11 +155,9 @@ static_assert(std::ranges::all_of(file_kind_table, [](const FileKindInfo& k) {
 
 /// The file chooser's name filters (Qt's "Label (*.a *.b)"): the station
 /// files Add data reads, every pattern of file_kind_table's read kinds
-/// once, in the table's order; the sessions of MetOceanViewer 4; then every
-/// file, as detection goes by content.
+/// once, in the table's order; then every file, as detection goes by
+/// content.
 [[nodiscard]] std::vector<std::string> add_name_filters();
-/// Those of a chooser for such a session alone.
-[[nodiscard]] std::vector<std::string> legacy_session_name_filters();
 
 /// The kind's row.
 [[nodiscard]] constexpr const FileKindInfo& file_kind(
@@ -170,7 +166,7 @@ static_assert(std::ranges::all_of(file_kind_table, [](const FileKindInfo& k) {
 }
 
 /// Where a file of Add data's list is (docs/gui-design.md section 4.9).
-/// The first four are pending: queued, then running (detection and
+/// The first three are pending: queued, then running (detection and
 /// inspection; the read and the layer's build), then one of the others. A
 /// file that needs options goes back to queued once the user adds it.
 enum class AddStatus : std::uint8_t {
@@ -181,22 +177,11 @@ enum class AddStatus : std::uint8_t {
   detecting,
   /// Being read and made into a layer.
   reading,
-  /// A session names it, and it is being looked for in the folder that the user
-  /// said.
-  looking,
   /// It waits for the user, who says in the pane what the file does not
   /// (AddForm). No work of it is under way, and no other file waits for it.
   needs_options,
   /// Added as a project layer.
   added,
-  /// A session whose files are in the list now
-  /// (AddRoute::import_legacy_session).
-  imported,
-  /// It is not where the session that names it says.
-  missing,
-  /// It is on another computer than the session that names it, and nobody
-  /// looked there: the user says whether to.
-  elsewhere,
   /// A kind that arrives in a later version (AddRoute::later).
   later,
   /// No reader for it, or the read failed.
@@ -210,7 +195,7 @@ enum class AddStatus : std::uint8_t {
 /// Whether a file in `status` still has work under way.
 [[nodiscard]] constexpr bool pending(AddStatus status) noexcept {
   return status == AddStatus::queued or status == AddStatus::detecting or
-         status == AddStatus::reading or status == AddStatus::looking;
+         status == AddStatus::reading;
 }
 
 /// Where a file ended, or is: its status and how many warnings its read
@@ -224,14 +209,12 @@ struct AddOutcome {
 
 /// Whether a file's outcome needs the dialog (decision 55): anything but a
 /// pending file or one added without a warning, so a file that needs options
-/// too. So with a session. A cancel is the user's own doing and needs no
-/// dialog.
+/// too. A cancel is the user's own
+/// doing and needs no dialog.
 [[nodiscard]] constexpr bool needs_dialog(AddOutcome outcome) noexcept {
   return not pending(outcome.status) and
          outcome.status != AddStatus::cancelled and
-         ((outcome.status != AddStatus::added and
-           outcome.status != AddStatus::imported) or
-          outcome.warnings > 0);
+         (outcome.status != AddStatus::added or outcome.warnings > 0);
 }
 
 /// Decision 55: a batch of files ends silently, with no dialog (and a

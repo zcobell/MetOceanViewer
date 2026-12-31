@@ -3,7 +3,6 @@
 
 #include "mov/app/to_message.hpp"
 
-#include <QLatin1Char>
 #include <QString>
 #include <QStringList>
 #include <chrono>
@@ -53,12 +52,6 @@ namespace {
 }
 
 }  // namespace
-
-QString one_line(const Message& message) {
-  QStringList parts{message.title, message.body};
-  parts.removeAll(QString{});
-  return parts.join(QLatin1Char(' '));
-}
 
 QString thrown_sentence(fetch::Thrown thrown) {
   switch (thrown) {

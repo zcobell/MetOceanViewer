@@ -23,15 +23,11 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
-#include <span>
 #include <variant>
 #include <vector>
 
 #include "mov/app/clock.hpp"
 #include "mov/app/hwm_options.hpp"
-#include "mov/app/import_report.hpp"
-#include "mov/app/legacy_files.hpp"
-#include "mov/app/legacy_sessions.hpp"
 #include "mov/app/place_looks.hpp"
 #include "mov/app/project_layer.hpp"
 #include "mov/app/read_error.hpp"
@@ -40,27 +36,21 @@
 #include "mov/app/timer.hpp"
 #include "mov/app/toast.hpp"
 #include "mov/core/hwm.hpp"
-#include "mov/core/meta.hpp"
 #include "mov/core/station_table.hpp"
-#include "mov/core/time.hpp"
 #include "mov/io/error.hpp"
 #include "mov/io/file_type.hpp"
-#include "mov/io/legacy_path.hpp"
 #include "mov/io/read.hpp"
 #include "mov/io/warning.hpp"
 #include "mov/providers/serial_queue.hpp"
 #include "mov/view/add_data.hpp"
 #include "mov/view/add_form.hpp"
 #include "mov/view/layer_id.hpp"
-#include "mov/view/layer_looks.hpp"
-#include "mov/view/legacy_import.hpp"
 #include "mov/view/run_form.hpp"
 
 namespace mov::app {
 
 class NetcdfQueue;
 class NotificationListModel;
-class RangeField;
 class ProjectLayerListModel;
 class DisplaySetting;
 class SettingsStore;
@@ -77,38 +67,6 @@ enum class LookState : std::uint8_t {
   not_responding,
 };
 
-/// What a session of MetOceanViewer 4 says of a file that it names.
-struct SessionEntry {
-  /// The session's key in the list.
-  std::uint64_t session;
-  io::LegacyPath file;
-  std::optional<io::LegacyPath> station_file;
-  /// Where the file goes back to when it is found or opened and cannot be read.
-  FilePlace place;
-  view::LayerLooks looks;
-  view::LegacyDrawing drawn;
-  view::LegacyClaims claims;
-  /// The folder that it is looked for in (AddStatus::looking).
-  QString looked_in{};
-};
-
-/// A session of MetOceanViewer 4 itself.
-struct ImportedSession {
-  ImportReport report;
-  /// The days that it showed, until the first of its layers joins: then they
-  /// are the range.
-  std::optional<core::TimeRange> days;
-};
-
-/// A file to add, and what is known of it from the session that names it.
-struct NewFile {
-  QString path;
-  /// What a run is not asked. Every file of a session has one, for whether it
-  /// is a run is seen later.
-  std::optional<view::RunSeed> seed = std::nullopt;
-  std::optional<SessionEntry> from_session = std::nullopt;
-};
-
 /// What AddData works with; each must outlive it.
 struct AddDataServices {
   NetcdfQueue& queue;
@@ -120,8 +78,6 @@ struct AddDataServices {
   const DisplaySetting& display;
   /// The classes that a layer of marks starts with.
   const SettingsStore& settings;
-  /// It is given the days that a session of MetOceanViewer 4 showed.
-  RangeField& range;
 };
 
 /// A file of Add data's list, as AddData follows it.
@@ -135,7 +91,7 @@ struct AddFile {
   /// What detection found; none before, and for a folder.
   std::optional<io::FileType> kind;
   /// Why it was not added, or its read's warnings: the line under the
-  /// status. Empty for none, and for a session (imported).
+  /// status. Empty for none.
   QString message;
   std::size_t warnings;
   /// It came while the dialog was closed: it belongs to the batch that is
@@ -149,10 +105,6 @@ struct AddFile {
   /// order their reads end in. A folder's goes unused: ids are never
   /// given twice, so a gap is harmless.
   view::LayerId layer;
-  std::optional<view::RunSeed> seed = std::nullopt;
-  std::optional<SessionEntry> from_session = std::nullopt;
-  /// Of a session, whose report is what its row says.
-  std::optional<ImportedSession> imported = std::nullopt;
   /// What is asked of the user (AddStatus::needs_options), with the answers;
   /// kept while the file is read, which can lead back to it. None for a kind
   /// that nothing is asked of.
@@ -183,19 +135,6 @@ struct AddFile {
   std::shared_ptr<std::atomic<bool>> pool_stop = nullptr;
   /// Fires when its stage has run for not_responding.
   std::unique_ptr<Timer> watchdog = nullptr;
-
-  /// A session names it, and it is not there or nobody looked.
-  [[nodiscard]] bool away() const {
-    return status == view::AddStatus::missing or
-           status == view::AddStatus::elsewhere;
-  }
-  /// What its row says under the status, and how many warnings that has.
-  [[nodiscard]] QString told() const {
-    return imported ? imported->report.text() : message;
-  }
-  [[nodiscard]] std::size_t warning_count() const {
-    return imported ? imported->report.warning_count() : warnings;
-  }
 };
 [[nodiscard]] std::filesystem::path path_of(const AddFile& file);
 /// The form of a run that `file` asks; null for a file that asks none.
@@ -215,12 +154,8 @@ class AddFileListModel : public QAbstractListModel {
     Queued,
     Detecting,
     Reading,
-    Looking,
     NeedsOptions,
     Added,
-    Imported,
-    Missing,
-    Elsewhere,
     Later,
     Unreadable,
     Folder,
@@ -244,8 +179,6 @@ class AddFileListModel : public QAbstractListModel {
     RunningRole,
     /// One of its options does not go with it.
     WrongRole,
-    /// The message has a warning, not only what there is to know.
-    HasWarningsRole,
   };
 
   explicit AddFileListModel(QObject* parent = nullptr);
@@ -270,8 +203,7 @@ class AddFileListModel : public QAbstractListModel {
   /// The row of file `key`, or none.
   [[nodiscard]] std::optional<int> row_of(std::uint64_t key) const noexcept;
 
-  /// All of them at once: a session can name thousands.
-  void append(std::vector<AddFile> files);
+  void append(AddFile file);
   /// File `key` changed: its row is redrawn.
   void changed(std::uint64_t key);
   /// Applies `change` to every file, then redraws every row.
@@ -334,18 +266,6 @@ class AddFileListModel : public QAbstractListModel {
 ///   a file that the pane never showed, and that has a remembered or preset
 ///   answer or stations in doubt (view::may_go_unseen): it says "Check the
 ///   options", and the first such file is selected.
-/// - A session of MetOceanViewer 4 (AddRoute::import_legacy_session) is a file
-///   of the list, and so is each file that it names (LegacySessions), with
-///   what the session says of it: the run's answers, what v4 did to its values
-///   and the layer's looks. What is not taken over is said in one place, the
-///   session's row. The time shift of a run is in its form, that of any other
-///   file is put into the layer's settings. The days that the session showed
-///   are the range once the first of its layers joins.
-/// - A file that is not there says so (AddStatus::missing), and lookInFolder()
-///   looks for all of these in another folder. One on another computer than the
-///   session is neither opened nor looked for before openAnyway()
-///   (AddStatus::elsewhere). Either goes back there, with the reason, when it
-///   cannot be read or the user stops it, so that both can be tried again.
 /// - Each file shows its own status: waiting, then running (detecting,
 ///   reading), then where it ended. cancel(row) stops it at once while it
 ///   waits, and at its reader's next stop poll while it is read; a file whose
@@ -359,8 +279,8 @@ class AddFileListModel : public QAbstractListModel {
 ///   needs the dialog (a warning, a kind not read, an error, a folder),
 ///   the dialog opens with the list. With the dialog open, new files join
 ///   its list. Closing it lets the files that ended go, and drops those that
-///   still need options or are not here, which a toast tells ("2 files were not
-///   added"); those under way, a look in a folder too, go on, as a batch.
+///   still need options, which a toast tells ("2 files were not added"); those
+///   under way go on, as a batch.
 /// - Decision 110: a batch still under way after progress_delay shows a
 ///   toast, "Reading N files…", with its progress and Cancel (the whole
 ///   batch); it becomes the batch's done toast.
@@ -387,10 +307,6 @@ class AddData : public ToastSource {
   Q_PROPERTY(int problemCount READ problemCount NOTIFY filesChanged FINAL)
   /// The file chooser's name filters (view::add_name_filters).
   Q_PROPERTY(QStringList nameFilters READ nameFilters CONSTANT FINAL)
-  /// Those for a session of MetOceanViewer 4
-  /// (view::legacy_session_name_filters).
-  Q_PROPERTY(QStringList legacySessionNameFilters READ legacySessionNameFilters
-                 CONSTANT FINAL)
 
  public:
   /// How long a silent batch runs before its progress toast shows.
@@ -420,21 +336,12 @@ class AddData : public ToastSource {
   [[nodiscard]] Q_INVOKABLE static bool accepts(const QList<QUrl>& urls);
   /// Adds every local file of `urls`; other URLs are ignored.
   Q_INVOKABLE void addFiles(const QList<QUrl>& urls);
-  void add_files(const std::vector<NewFile>& files);
   /// Reads the file of row `row` with the options its form has, if they are
   /// complete.
   Q_INVOKABLE void add(int row);
   /// The same of every file whose options are complete and seen, or may go
   /// unseen.
   Q_INVOKABLE void addAll();
-  /// Opens file `file` (SelectedFile::fileKey), which is on another computer
-  /// than its session. The pane stays with it: a second press must not open the
-  /// next one, which the user did not read about.
-  Q_INVOKABLE void openAnyway(quint64 file);
-  /// Looks in `folder`, a local one, for every file that was not found or is
-  /// on another computer, by name, and adds those that are there. A look that
-  /// still runs ends: this one looks for its files too.
-  Q_INVOKABLE void lookInFolder(const QUrl& folder);
   /// Stops row `row`'s file, if it is under way.
   Q_INVOKABLE void cancel(int row);
   /// The dialog is asked to close (Done, Esc): called at once, not after
@@ -453,7 +360,6 @@ class AddData : public ToastSource {
   [[nodiscard]] int addedCount() const;
   [[nodiscard]] int problemCount() const;
   [[nodiscard]] static QStringList nameFilters();
-  [[nodiscard]] static QStringList legacySessionNameFilters();
 
   /// The progress toast's Cancel: cancels the batch `generation` names.
   void act(ActionId id, RequestGeneration generation) override;
@@ -492,9 +398,6 @@ class AddData : public ToastSource {
   /// Looks into file `key`, an output of ADCIRC.
   void inspect(std::uint64_t key, view::AddRoute route);
   void on_inspected(std::uint64_t key, QueuedRead<view::RunForm> found);
-  /// Reads file `key`, a session, and adds the files that it names.
-  void import_legacy_session(std::uint64_t key);
-  void on_legacy_session(std::uint64_t key, QueuedRead<ReadSession> read);
   /// The pane shows the form of its file, which the user then has seen.
   void on_pane_changed();
   /// Runs `work` (io::ReadContext -> expected<V, io::Error>) for file `key` on
@@ -584,7 +487,6 @@ class AddData : public ToastSource {
   AddFileListModel files_;
   /// Before the others that follow the list (PlaceLooks).
   PlaceLooks looks_;
-  LegacySessions legacy_;
   SelectedFile selected_;
   HwmOptions marks_;
   RunOptions run_;

@@ -28,7 +28,6 @@
 #include <variant>
 #include <vector>
 
-#include "fake_range.hpp"
 #include "model_fixtures.hpp"
 #include "mov/app/add_data.hpp"
 #include "mov/app/display_setting.hpp"
@@ -95,15 +94,13 @@ struct Rig {
   mov::test::FakeZones zones{{"UTC"}};
   mov::app::SettingsStore settings{mov::view::UserSettings{}};
   mov::app::DisplaySetting display{settings, zones, time};
-  mov::test::app::FakeRange range{time, display};
   AddData add{{.queue = queue,
                .projects = projects,
                .toasts = toasts,
                .timers = time,
                .clock = time,
                .display = display,
-               .settings = settings,
-               .range = range}};
+               .settings = settings}};
   RunOptions& run = *add.run();
 
   void drop(const QList<QUrl>& urls) {
@@ -1041,50 +1038,4 @@ TEST_CASE("stations outside the area of their system are in doubt",
   rig.run.setCrs(QStringLiteral("26915"));
   rig.look();
   CHECK(rig.run.placeWarning().isEmpty());
-}
-
-TEST_CASE("a file that came with its answers is read with them",
-          "[app][add_data][run][seed]") {
-  const auto seed = [] {
-    return mov::view::RunSeed{
-        .answers =
-            {.crs = {.value = "4326"},
-             .datum =
-                 mov::view::Answer{
-                     .value = mov::view::DatumAnswer{core::VerticalDatum::msl}},
-             .units = mov::view::Answer{.value = io::AdcircUnits::metric},
-             .start = {.value = {.date = "Sep 5, 2004", .time = "06:00"}}},
-        .station_file = mov::test::fixture(stations)};
-  };
-  const auto path = [](std::string_view relative) {
-    return QString::fromStdU16String(mov::test::fixture(relative).u16string());
-  };
-  Rig rig;
-  SECTION("silently when they are all there") {
-    rig.add.add_files({{.path = path(fort61), .seed = seed()}});
-    REQUIRE(
-        mov::test::drive_until([&] { return rig.projects.count() == 1; }, 30s));
-    CHECK_FALSE(rig.add.dialogOpen());
-    CHECK(rig.stated(0).datum == core::VerticalDatum::msl);
-    CHECK(rig.first_time(0) == sep5 + 6h + 10min);
-  }
-  SECTION("and shares what it did not know, but nothing that it knew") {
-    mov::view::RunSeed undated = seed();
-    undated.answers.start = {};
-    rig.add.add_files(
-        {{.path = path(fort61), .seed = undated}, {.path = path(fort62)}});
-    rig.drive();
-    REQUIRE(rig.add.askingCount() == 2);
-    rig.add.selected()->choose(1);
-    CHECK(rig.run.offersShare());
-    CHECK(rig.run.stationFile().isEmpty());
-    rig.run.setStartDate(QStringLiteral("Sep 6, 2004"));
-    rig.add.selected()->choose(0);
-    CHECK(rig.run.startDate() == QStringLiteral("Sep 6, 2004"));
-    CHECK(rig.add.selected()->complete());
-    rig.run.setStartDate(QStringLiteral("Sep 7, 2004"));
-    rig.add.selected()->choose(1);
-    CHECK(rig.run.startDate() == QStringLiteral("Sep 7, 2004"));
-    CHECK_FALSE(rig.add.selected()->complete());
-  }
 }

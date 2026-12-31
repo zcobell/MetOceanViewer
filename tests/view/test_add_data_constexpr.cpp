@@ -36,16 +36,13 @@ TEST_CASE("each kind of file has its route", "[view][add_data]") {
   STATIC_REQUIRE(view::is_read(AddRoute::inspect_text));
   STATIC_REQUIRE_FALSE(view::reads_at_once(AddRoute::inspect_text));
   STATIC_REQUIRE_FALSE(view::is_read(AddRoute::later));
-  STATIC_REQUIRE(view::file_kind(FileType::legacy_session).route ==
-                 AddRoute::import_legacy_session);
-  STATIC_REQUIRE_FALSE(view::reads_at_once(AddRoute::import_legacy_session));
   for (const FileType kind : {FileType::dflow_netcdf, FileType::session}) {
     CHECK(view::file_kind(kind).route == AddRoute::later);
     CHECK_FALSE(view::file_kind(kind).reason.empty());
   }
   for (const FileType kind :
-       {FileType::unrecognized_text, FileType::unsupported_netcdf,
-        FileType::other_format_netcdf}) {
+       {FileType::legacy_session, FileType::unrecognized_text,
+        FileType::unsupported_netcdf, FileType::other_format_netcdf}) {
     CHECK(view::file_kind(kind).route == AddRoute::unreadable);
     CHECK_FALSE(view::file_kind(kind).reason.empty());
   }
@@ -69,9 +66,6 @@ TEST_CASE("the pending states", "[view][add_data]") {
   STATIC_REQUIRE_FALSE(view::pending(AddStatus::unreadable));
   STATIC_REQUIRE_FALSE(view::pending(AddStatus::folder));
   STATIC_REQUIRE_FALSE(view::pending(AddStatus::cancelled));
-  STATIC_REQUIRE_FALSE(view::pending(AddStatus::imported));
-  STATIC_REQUIRE_FALSE(view::pending(AddStatus::missing));
-  STATIC_REQUIRE_FALSE(view::pending(AddStatus::elsewhere));
 }
 
 namespace {
@@ -97,15 +91,6 @@ TEST_CASE("the dialog opens for warnings, errors and kinds not read",
   STATIC_REQUIRE(view::needs_dialog(later));
   STATIC_REQUIRE(view::needs_dialog(broken));
   STATIC_REQUIRE(view::needs_dialog(folder));
-  // What a session has that is not taken over is a warning of it.
-  STATIC_REQUIRE_FALSE(
-      view::needs_dialog({.status = AddStatus::imported, .warnings = 0}));
-  STATIC_REQUIRE(
-      view::needs_dialog({.status = AddStatus::imported, .warnings = 1}));
-  STATIC_REQUIRE(
-      view::needs_dialog({.status = AddStatus::missing, .warnings = 0}));
-  STATIC_REQUIRE(
-      view::needs_dialog({.status = AddStatus::elsewhere, .warnings = 0}));
 }
 
 TEST_CASE("a batch is added silently only when every file was (decision 55)",

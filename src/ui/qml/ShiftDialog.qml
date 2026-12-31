@@ -9,10 +9,8 @@ import MetOceanViewer.Design
 // 52): what is added to every value of one of its series, whether its heights
 // are then on another datum, and how much later all of it is. ShiftForm holds
 // what is entered and says what comes of it: at the foot the highest value
-// before and after, or why the shift cannot be applied. A factor that came with a
-// session of MetOceanViewer 4 is told above the shift, and can only be removed.
-// Nothing changes until Apply: "Remove factor" and "Remove shift" take theirs
-// out of the entries.
+// before and after, or why the shift cannot be applied. Nothing changes until
+// Apply: Remove shift takes all of it out of the entries.
 DialogFrame {
     id: dialog
 
@@ -96,32 +94,6 @@ DialogFrame {
                     model: dialog.form.columnNames
                     currentIndex: dialog.form.column
                     onActivated: index => dialog.form.column = index
-                }
-            }
-
-            RowLayout {
-                objectName: "factorRow"
-                Layout.fillWidth: true
-                visible: dialog.form.factor !== ""
-                spacing: Tokens.space2
-
-                TextLabel {
-                    objectName: "factorText"
-                    Layout.fillWidth: true
-                    text: qsTr("Every value is first multiplied by a factor: %1").arg(dialog.form.factor)
-                    wrapMode: Text.Wrap
-                }
-                LinkButton {
-                    id: removeFactor
-
-                    objectName: "removeFactorButton"
-                    text: qsTr("Remove factor")
-                    // It goes with the factor.
-                    onClicked: {
-                        const reason = removeFactor.focusReason;
-                        dialog.form.removeFactor();
-                        QuietFocus.give(amount.field, reason);
-                    }
                 }
             }
 

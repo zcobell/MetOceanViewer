@@ -216,7 +216,7 @@ that hangs in a graphics driver does not reach its own 30 s:
   administrative mode (though the test passes `/ALLUSERS`), the uninstaller
   registered under `HKCU`, the Start menu entry in the user's own menu, and
   nothing new in `HKLM`, the shared Start menu or `PATH`. It checks the
-  registry entries of `.movs` and `.mvs`, that the open command is the installed
+  registry entries of `.movs`, that its open command is the installed
   executable, that `opengl32sw.dll` and the MSVC runtime's DLLs are beside
   it, and that no `vc_redist` installer came along. While a `metocean-data`
   runs, neither the installer nor the uninstaller may touch anything. A file
@@ -227,10 +227,9 @@ that hangs in a graphics driver does not reach its own 30 s:
   the user, since it would remove it. A script cannot see a UAC prompt; the
   administrative mode in the log stands for it.
 
-In each package it checks that `.movs` and MetOceanViewer 4's `.mvs` are
-registered. On Windows it checks too that the installer does not become the
-default program of `.mvs`, and first writes the `.mvs` entry that early test
-builds left, which the installer must delete.
+In each package it checks that `.movs` is
+registered and MetOceanViewer 4's `.mvs` is not. On Windows it first writes the
+`.mvs` entries that earlier test builds left, which the installer must delete.
 
 Then it runs the packaged `metocean-data` offline, through the AppImage's
 two entry points (first argument, and a link named `metocean-data`), from
@@ -514,8 +513,7 @@ libfontconfig1 libxkbcommon-x11-0 libdbus-1-3 libssl3 libglib2.0-0`.
 
 The desktop entry, the icons and the MIME type are installed under
 `usr/share`, all named after the application id. A session (`.movs`) is
-`application/x-metoceanviewer-session`, and one of MetOceanViewer 4 (`.mvs`)
-`application/x-metoceanviewer-legacy-session`; the desktop entry names both. The file
+`application/x-metoceanviewer-session`, which the desktop entry names. The file
 comes as an argument. Desktop integrators (appimaged, Gear Lever) read them
 from there.
 
@@ -531,11 +529,9 @@ its `x86_64` file. GitHub shows the digest on the release page, or run
 - **Info.plist** (`packaging/macos/Info.plist.in`): bundle id
   `io.github.zcobell.metoceanviewer`, name `MetOceanViewer`, version, icon,
   `LSMinimumSystemVersion` from `CMAKE_OSX_DEPLOYMENT_TARGET` (14.0; the
-  configure fails without one), and the document types. `.movs` files are
+  configure fails without one), and the document type. `.movs` files are
   ours: exported as `io.github.zcobell.metoceanviewer.session`, which conforms
-  to `public.data` only, with the handler rank Owner. MetOceanViewer 4's `.mvs`
-  files are only opened: an imported type, `<id>.legacy-session`, with the role
-  Viewer and the rank Alternate. Opening a document from
+  to `public.data` only, with the handler rank Owner. Opening a document from
   Finder arrives as a `QFileOpenEvent`, not as an argument; `ui::FilesToOpen`
   takes both.
 - **Deployment.** The install step puts the QMapLibre frameworks in
@@ -610,7 +606,6 @@ documentation; not yet run.*
   | Desktop shortcut, if the user ticks it | their desktop (`{autodesktop}`) |
   | Start menu entry | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\MetOceanViewer` (`{group}`) |
   | `.movs` and its ProgID `MetOceanViewer.Session` | `HKCU\Software\Classes` (`installer.iss`) |
-  | The ProgID `MetOceanViewer.LegacySession`, under "Open with" of `.mvs` (`.mvs\OpenWithProgids`) | the same |
   | Uninstaller | `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall` |
 
   It writes nothing to `HKLM`, Program Files or `PATH`. The ctest
@@ -627,8 +622,10 @@ documentation; not yet run.*
   program, and when run silently they stop.
   It requires Windows 10 build 19045 (22H2) and offers to start the
   application. A session file is passed to the application as an
-  argument. The installer never sets the default program of `.mvs`, which MetOceanViewer 4
-  may have, and deletes the `.mvs` entry that early test builds of v5 made.
+  argument. The installer deletes the `.mvs` entries that test builds of v5 made: an
+  upgrade over one would keep offering the application for files that it does not
+  open. MetOceanViewer 4 registered nothing for `.mvs`. The entries can go once nobody
+  has such a build.
 - **MetOceanViewer 4** in Program Files stays as it is: it has another
   installer, and removing it needs an administrator. The user removes it in
   Settings, Apps, if they want it gone.
@@ -819,7 +816,6 @@ Values repeated across files; change them together.
 |---|---|
 | Application id `io.github.zcobell.metoceanviewer` | `cmake/Packaging.cmake` (`MOV_APP_ID`: Info.plist, manifest, `app_identity.hpp`, Inno `AppId`), the uninstaller's registry key `<id>_is1` in `installer.iss` and `smoke-test.sh`, the file names `packaging/linux/<id>.desktop` and `<id>.xml`, the `Icon=` line of the `.desktop` file and the `<icon>` of the MIME file |
 | Session file type `.movs` | Info.plist (`UTExportedTypeDeclarations`, `<id>.session`), `packaging/windows/installer.iss` (ProgID `MetOceanViewer.Session`), `packaging/smoke-test.sh` (the registry entries it checks), `packaging/linux/<id>.xml` (`application/x-metoceanviewer-session`) and the `.desktop` `MimeType=` |
-| MetOceanViewer 4's `.mvs` | the same files: `UTImportedTypeDeclarations` (`<id>.legacy-session`), the ProgID `MetOceanViewer.LegacySession`, `application/x-metoceanviewer-legacy-session` |
 | The mutex `MetOceanViewer.Running` | `packaging/windows/running_mutex.cpp`, `AppMutex` in `installer.cmake` (the ctest `windows_installer_script` compares them), `smoke-test.sh` |
 | The names of a release's files | `packaging/CMakeLists.txt`, `packaging/linux/appimage.cmake`, `tools/source_archive.py`, and `files_of` in `tools/release.py`, which refuses any other |
 | Install layout | `cmake/Packaging.cmake` (`MOV_INSTALL_*`, `MOV_APP_PROJ_DATA_DIR`); repeated in the layout table above, `installer.iss` (`{app}\bin`, `plugins`, `qml`), `appimage.cmake` (`usr/plugins/geoservices`, `usr/qml/MapLibre/Location`, `usr/share/...`) and `smoke-test.sh` (`bin/metoceanviewer.exe`, `MetOceanViewer.app`) |

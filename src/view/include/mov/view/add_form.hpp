@@ -3,7 +3,6 @@
 
 #pragma once
 
-#include <chrono>
 #include <cstdint>
 #include <expected>
 #include <filesystem>
@@ -86,12 +85,11 @@ struct AsciiRead {
   io::AdcircAsciiRequest request;
   friend bool operator==(const AsciiRead&, const AsciiRead&) = default;
 };
-/// An output of ADCIRC, the datum of its water levels, if the user states one,
-/// and how much later it is drawn.
+/// An output of ADCIRC, and the datum of its water levels, if the user states
+/// one.
 struct RunPlan {
   std::variant<AsciiRead, io::AdcircNcRequest> read;
   std::optional<core::VerticalDatum> datum{};
-  std::chrono::milliseconds later{};
   friend bool operator==(const RunPlan&, const RunPlan&) = default;
 };
 /// How a file is read, and what its layer is given besides.
@@ -101,9 +99,8 @@ using LayerPlan = std::variant<AsDetected, HwmPlan, RunPlan>;
 /// netCDF-C is, and not on the pool.
 [[nodiscard]] bool reads_netcdf(const LayerPlan& plan);
 
-/// The settings of a layer read as `plan` says, whose table has `schema`: how
-/// much later it is, and the datum that was stated, of the series that leave it
-/// open. An error is a fault
+/// The settings of a layer read as `plan` says, whose table has `schema`: the
+/// datum that was stated, of the series that leave it open. An error is a fault
 /// of the program: the statement does not fit the series that the plan asked
 /// for.
 [[nodiscard]] std::expected<core::SeriesSettings, core::SettingsError>
