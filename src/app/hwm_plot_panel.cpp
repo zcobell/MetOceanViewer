@@ -70,6 +70,7 @@ namespace {
   };
   return {.plotted = true,
           .ticks = to_list(axes.ticks.values() | std::views::transform(tick)),
+          .agreement = {{0.0, 1.0}, {1.0, 0.0}},
           .regression = line_of(plot.regression),
           .band = to_list(band.outline | std::views::transform(point_of)),
           .band_upper = line_of(band.upper),
@@ -289,6 +290,13 @@ void HwmPlotPanel::announce() {
 
 // ---- What is shown ----
 
+std::optional<HwmPlotted> HwmPlotPanel::plotted() const {
+  // update() sets both.
+  return content_.transform([this](const HwmPlotContent& content) {
+    return HwmPlotted{.shown = shown_, .content = content};
+  });
+}
+
 void HwmPlotPanel::update_marks() {
   HwmPlotMark pointed = described(hover_.current());
   HwmPlotMark chosen = described(selection_.current());
@@ -314,18 +322,22 @@ HwmPlotShown HwmPlotPanel::shown_of(const HwmLayer& layer,
                                            settings.intercept);
   const HwmPlotKeys keys =
       hwm_plot_keys::keys(locale, plot, settings.band, unit);
-  return {.title = row->name,
-          .facts = facts,
-          .unit = to_qstring(core::symbol(unit)),
-          .statistics = hwm_plot_words::statistics(locale, layer.data()->totals,
-                                                   plot, unit),
-          .problem = problem,
-          .keys = keys,
-          .lines = lines_of(locale, plot),
-          .legend = legend_of(locale, layer.payload(), unit),
-          .description = QStringLiteral("%1. %2").arg(
-              facts, plot.stats ? keys.regression : problem),
-          .settings = settings};
+  const QList<HwmLegendRow> legend = legend_of(locale, layer.payload(), unit);
+  return {
+      .title = row->name,
+      .facts = facts,
+      .unit = to_qstring(core::symbol(unit)),
+      .statistics =
+          hwm_plot_words::statistics(locale, layer.data()->totals, plot, unit),
+      .problem = problem,
+      .keys = keys,
+      .lines = lines_of(locale, plot),
+      .classes = to_list(legend | std::views::filter([](const HwmLegendRow& r) {
+                           return not r.hwm_class.dry();
+                         })),
+      .description = QStringLiteral("%1. %2").arg(
+          facts, plot.stats ? keys.regression : problem),
+      .settings = settings};
 }
 
 void HwmPlotPanel::update() {
@@ -335,19 +347,19 @@ void HwmPlotPanel::update() {
     close();
     return;
   }
-  HwmPlotShown shown;
-  content_.reset();
-  if (plotted != nullptr) {
-    const view::HwmPlot plot =
-        view::hwm_plot(plotted->data()->totals, plotted->plot_settings(),
-                       core::units_of(layers_.units()).length);
-    shown = shown_of(*plotted, plot);
-    content_ = plot.axes.transform([plotted](const view::HwmAxes& axes) {
-      return HwmPlotContent{.data = plotted->data(),
-                            .payload = plotted->shared_payload(),
-                            .axes = axes};
-    });
-  }
+  const std::optional<view::HwmPlot> plot =
+      plotted == nullptr
+          ? std::nullopt
+          : std::optional{view::hwm_plot(
+                plotted->data()->totals, plotted->plot_settings(),
+                core::units_of(layers_.units()).length)};
+  HwmPlotShown shown = plot ? shown_of(*plotted, *plot) : HwmPlotShown{};
+  content_ = plot.and_then(&view::HwmPlot::axes)
+                 .transform([plotted](const view::HwmAxes& axes) {
+                   return HwmPlotContent{.data = plotted->data(),
+                                         .payload = plotted->shared_payload(),
+                                         .axes = axes};
+                 });
   card_.show(content_);
   expanded_.show(content_);
   if (shown != shown_) {

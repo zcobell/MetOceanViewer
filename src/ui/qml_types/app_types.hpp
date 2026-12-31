@@ -39,6 +39,7 @@
 #include "mov/app/details.hpp"
 #include "mov/app/display_setting.hpp"
 #include "mov/app/export.hpp"
+#include "mov/app/file_saver.hpp"
 #include "mov/app/first_run.hpp"
 #include "mov/app/geo_point.hpp"
 #include "mov/app/hwm_breaks.hpp"
@@ -317,7 +318,8 @@ struct HwmStatisticForeign {
   QML_VALUE_TYPE(hwmStatistic)
 };
 
-/// What can be saved of a layer of marks (AppState::hwmExport).
+/// What can be saved of a layer of marks (AppState::hwmExport). QML names an
+/// image's format `HwmExport.Png` and `HwmExport.Pdf`.
 struct HwmExportForeign {
   Q_GADGET
   QML_FOREIGN(mov::app::HwmExport)
@@ -378,13 +380,21 @@ QML_FOREIGN_NAMESPACE(mov::app::Severity)
 QML_NAMED_ELEMENT(Severity)
 }  // namespace severity_foreign
 
-/// Saving a chart's data or its image, the Details chart's or the comparison's
-/// (AppState::exporter). QML names its choices `Export.Csv`, `Export.Shown`,
-/// `Export.Window` and so on.
+/// A chart's data or its image as a file, the Details chart's or the
+/// comparison's (AppState::exporter). QML names its choices `Export.Csv`,
+/// `Export.Shown`, `Export.Window` and so on.
 struct ExportForeign {
   Q_GADGET
   QML_FOREIGN(mov::app::Export)
   QML_NAMED_ELEMENT(Export)
+  QML_UNCREATABLE("Created by the composition")
+};
+
+/// Saving one file at a time, whoever made it ready (AppState::fileSaver).
+struct FileSaverForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::FileSaver)
+  QML_NAMED_ELEMENT(FileSaver)
   QML_UNCREATABLE("Created by the composition")
 };
 

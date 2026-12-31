@@ -7,39 +7,37 @@
 #include <QString>
 #include <QUrl>
 #include <optional>
+#include <ostream>
 #include <string>
 #include <string_view>
 #include <utility>
 
 #include "mov/app/clock.hpp"
-#include "mov/app/export.hpp"
+#include "mov/app/file_saver.hpp"
 #include "mov/app/hwm_plot_panel.hpp"
-#include "mov/app/hwm_plot_surface.hpp"
+#include "mov/app/hwm_plot_shown.hpp"
 #include "mov/app/layer_key.hpp"
 #include "mov/app/plot_picture.hpp"
 #include "mov/app/project_layer.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/core/hwm.hpp"
+#include "mov/core/stop_token.hpp"
 #include "mov/io/hwm_file.hpp"
 #include "mov/view/export.hpp"
+#include "mov/view/layer_id.hpp"
 
 namespace mov::app {
 
 namespace {
 
-[[nodiscard]] std::optional<view::ImageFormat> image_format(
-    Export::Format format) noexcept {
+[[nodiscard]] view::ImageFormat to_view(HwmExport::PlotFormat format) noexcept {
   switch (format) {
-    case Export::Format::Png:
+    case HwmExport::PlotFormat::Png:
       return view::ImageFormat::png;
-    case Export::Format::Pdf:
-      return view::ImageFormat::pdf;
-    case Export::Format::Csv:
-    case Export::Format::Imeds:
-    case Export::Format::StationNetcdf:
+    case HwmExport::PlotFormat::Pdf:
       break;
   }
-  return std::nullopt;
+  return view::ImageFormat::pdf;
 }
 
 [[nodiscard]] std::string file_name(std::string_view what, const QString& layer,
@@ -52,39 +50,39 @@ namespace {
 
 }  // namespace
 
-HwmExport::HwmExport(const Sources& sources, PlotPageSource page,
-                     Export& exporter, QObject* parent)
-    : QObject{parent},
-      sources_{sources},
-      page_{std::move(page)},
-      exporter_{exporter} {}
+HwmExport::HwmExport(const Services& services, PlotPageSource page,
+                     QObject* parent)
+    : QObject{parent}, services_{services}, page_{std::move(page)} {}
 
 QUrl HwmExport::proposeMarks(const LayerKey& layer) {
-  const HwmLayer* const marks = sources_.layers.marks(layer);
+  const std::optional<view::LayerId> id = layer.id();
+  const ProjectLayer* const row = id ? services_.layers.find(*id) : nullptr;
+  const HwmLayer* const marks = row != nullptr ? marks_of(*row) : nullptr;
   if (marks == nullptr) {
     return {};
   }
-  return exporter_.propose(TextToSave{
-      .file_name = file_name("marks", sources_.layers.find(marks->id())->name,
-                             *marks->data(), "csv"),
-      .text = [data = marks->data()] {
-        return io::format_hwm_csv(data->content.marks,
-                                  core::length_unit(data->content.unit));
-      }});
+  return services_.saver.propose(
+      {.file_name = file_name("marks", row->name, *marks->data(), "csv"),
+       .content = TextWriter{[data = marks->data()](
+                                 std::ostream& out,
+                                 const core::StopToken& stop) {
+         return io::write_hwm_csv(out, data->content.marks,
+                                  core::length_unit(data->content.unit), stop);
+       }}});
 }
 
-QUrl HwmExport::proposePlot(Export::Format format) {
-  const std::optional<view::ImageFormat> image = image_format(format);
-  const std::optional<HwmPlotContent>& content = sources_.plot.content();
-  if (not image or not content) {
-    return {};
+QUrl HwmExport::proposePlot(PlotFormat format) {
+  std::optional<HwmPlotted> plot = services_.plot.plotted();
+  if (not plot or not services_.saver.idle()) {
+    return {};  // before the page is made
   }
-  return exporter_.propose(ImageToSave{
-      .file_name =
-          file_name("scatter", sources_.plot.shown().title, *content->data,
-                    *image == view::ImageFormat::png ? "png" : "pdf"),
-      .image = plot_job(sources_.plot.shown(), *content, page_(*image),
-                        sources_.clock.now())});
+  const view::ImageFormat image = to_view(format);
+  std::string name = file_name("scatter", plot->shown.title,
+                               *plot->content.data, view::extension(image));
+  return services_.saver.propose(
+      {.file_name = std::move(name),
+       .content =
+           plot_job(*std::move(plot), page_(image), services_.clock.now())});
 }
 
 }  // namespace mov::app

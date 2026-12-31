@@ -13,7 +13,7 @@ IconButton {
 
     required property HwmPlotPanel panel
 
-    // Save the plot in this format, one of Export.Format.
+    // Save the plot in this format, one of HwmExport.PlotFormat.
     signal plotRequested(int format)
     // Save the marks as CSV.
     signal marksRequested
@@ -35,14 +35,14 @@ IconButton {
             glyph: Icons.image
             text: qsTr("Plot as PNG image…")
             enabled: button.panel.lines.plotted
-            onTriggered: button.plotRequested(Export.Png)
+            onTriggered: button.plotRequested(HwmExport.Png)
         }
         MenuRow {
             objectName: "exportPlotPdf"
             glyph: Icons.picture_as_pdf
             text: qsTr("Plot as PDF…")
             enabled: button.panel.lines.plotted
-            onTriggered: button.plotRequested(Export.Pdf)
+            onTriggered: button.plotRequested(HwmExport.Pdf)
         }
         MenuSeparator {}
         MenuRow {

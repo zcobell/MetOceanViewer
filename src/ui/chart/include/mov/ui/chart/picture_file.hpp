@@ -12,7 +12,7 @@
 #include <utility>
 
 #include "mov/app/chart_picture.hpp"
-#include "mov/app/image_page.hpp"
+#include "mov/app/image_job.hpp"
 #include "mov/ui/chart/chart_painter.hpp"
 
 class QPainter;
@@ -44,12 +44,11 @@ using PaintPicture = std::function<bool(QPainter&)>;
 /// What app::PageFor has of a file's kind alone.
 struct Sheet {
   QSizeF size;
-  double max_height;
   double dpi;
   app::PaintThread paint_on;
 };
 /// Of a PNG of so many logical pixels in height, all as wide.
-[[nodiscard]] Sheet png_sheet(double height, double max_height);
+[[nodiscard]] Sheet png_sheet(double height);
 [[nodiscard]] Sheet pdf_sheet(const QPageLayout& page);
 
 template <class Picture, class Paint>
@@ -57,9 +56,7 @@ template <class Picture, class Paint>
                                              const PictureStyle& style,
                                              Paint paint) {
   return {.size = sheet.size,
-          .max_height = sheet.max_height,
           .dpi = sheet.dpi,
-          .line_widths = style.line_widths,
           .text_size =
               [faces = style.faces, scale = sheet.dpi / app::logical_dpi](
                   const QString& text, app::PictureFont font) {

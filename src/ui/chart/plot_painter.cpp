@@ -13,11 +13,13 @@
 #include <QRectF>
 #include <QtCore/QtTypes>
 #include <algorithm>
+#include <optional>
 
 #include "mov/app/hwm_legend.hpp"
 #include "mov/app/plot_picture.hpp"
 #include "mov/core/stop_token.hpp"
 #include "mov/ui/chart/chart_painter.hpp"
+#include "mov/ui/chart/disc_look.hpp"
 
 namespace mov::ui {
 
@@ -38,7 +40,8 @@ namespace {
     case Kind::band_limit:
       break;
   }
-  QPen pen{style.accent, scale, Qt::SolidLine, Qt::FlatCap};
+  QPen pen{style.accent, scale * style.band_line_width, Qt::SolidLine,
+           Qt::FlatCap};
   pen.setDashPattern(style.band_dashes);
   return pen;
 }
@@ -65,20 +68,25 @@ namespace {
 [[nodiscard]] bool discs(QPainter& painter, const app::PlotDiscs& of,
                          const PlotStyle& style, double scale,
                          const core::StopToken& stop) {
-  const double radius = scale * style.disc_radius * of.hwm_class.share();
-  return circles(painter, of.centers, radius, style.edge, stop) and
-         circles(painter, of.centers, radius - (scale * style.edge_width),
-                 style.classes.value(of.hwm_class.ramp()), stop);
+  const std::optional<DiscLook> look = look_of(of.hwm_class, style.discs);
+  return not look or (circles(painter, of.centers, scale * look->radius,
+                              look->edge, stop) and
+                      circles(painter, of.centers, scale * look->fill_radius(),
+                              look->fill, stop));
 }
 
 void bar(QPainter& painter, const app::PlotBar& of, const PlotStyle& style,
          double scale) {
-  const double edge = scale * style.edge_width;
+  const std::optional<DiscLook> look = look_of(of.hwm_class, style.discs);
+  if (not look) {
+    return;
+  }
+  const double edge = scale * look->edge_width;
   // Its edge is inside its box.
   const QRectF box =
       of.box.adjusted(edge / 2.0, edge / 2.0, -edge / 2.0, -edge / 2.0);
-  painter.setPen(QPen{style.edge, edge});
-  painter.setBrush(style.classes.value(of.hwm_class.ramp()));
+  painter.setPen(QPen{look->edge, edge});
+  painter.setBrush(look->fill);
   painter.drawRoundedRect(box, box.height() / 2.0, box.height() / 2.0);
 }
 

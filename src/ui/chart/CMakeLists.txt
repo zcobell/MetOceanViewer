@@ -16,11 +16,13 @@ add_library(
     frame_timers.cpp
     line_feeder.cpp
     line_geometry.cpp
+    disc_look.cpp
     mark_discs.cpp
     picture_file.cpp
     plot_painter.cpp
     # AUTOMOC finds a header only beside its source file or listed here.
     include/mov/ui/chart/line_feeder.hpp
+    include/mov/ui/chart/disc_look.hpp
     include/mov/ui/chart/mark_discs.hpp
 )
 target_include_directories(mov_ui_chart PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")

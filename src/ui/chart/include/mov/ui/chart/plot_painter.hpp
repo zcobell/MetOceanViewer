@@ -9,6 +9,7 @@
 #include "mov/app/plot_picture.hpp"
 #include "mov/core/stop_token.hpp"
 #include "mov/ui/chart/chart_painter.hpp"
+#include "mov/ui/chart/disc_look.hpp"
 
 class QPainter;
 
@@ -22,12 +23,10 @@ struct PlotStyle {
   QColor accent;
   /// Opaque, as it is on the surface.
   QColor band;
-  /// By app::HwmClass::ramp, and the edge of every disc and bar.
-  QList<QColor> classes;
-  QColor edge;
-  double edge_width;
-  /// Of the largest class' discs, the edge included.
-  double disc_radius;
+  /// The bars have the same colors and edges.
+  DiscStyle discs;
+  /// Of the band's limits.
+  double band_line_width;
   /// Dash and gap in line widths.
   QList<qreal> band_dashes;
   PictureStyle picture;

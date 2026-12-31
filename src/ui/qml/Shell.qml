@@ -85,15 +85,13 @@ Item {
     readonly property ShellActions actions: ShellActions {
         // Not the chart of what waits behind a mark's card or a scatter plot; but
         // the export under way, whose Cancel is in the dialog.
-        canOpenExport: shell.exportOffered && !shell.choosingExportFile && (details.hasSeries || shell.appState.exporter.busy)
+        canOpenExport: shell.exportOffered && !shell.appState.fileSaver.pending && (details.hasSeries || shell.appState.fileSaver.busy)
         canCompare: shell.appState.comparePanel.count > 0
         canRefresh: details.visible && details.hasSeries && shell.cardShown.refreshNote === ""
     }
-    // Main.qml's save dialog for an export is open: another cannot start.
-    property bool choosingExportFile: false
     // The export dialog has something to do: a chart to export, or an export
     // under way to cancel.
-    readonly property bool exportOffered: shell.appState.details.hasChart || shell.comparePanel.hasChart || shell.appState.exporter.busy
+    readonly property bool exportOffered: shell.appState.details.hasChart || shell.comparePanel.hasChart || shell.appState.fileSaver.busy
     readonly property ComparePanel comparePanel: shell.appState.comparePanel
     // What the card shows in either mode, and which of the two it does.
     readonly property StationShown stationShown: StationShown {
@@ -136,8 +134,9 @@ Item {
     signal addFilesRequested
     // The same for the station file of a run, which goes to addData.run.
     signal stationFileRequested
-    // The export's save dialog, on `file` and with `nameFilter`: Main.qml opens
-    // the platform's (ExportFileDialog).
+    // The save dialog of the FileSaver's proposal, on `file` and with
+    // `nameFilter`: Main.qml opens the platform's (ExportFileDialog), which ends
+    // the proposal.
     signal saveFileRequested(file: url, nameFilter: string)
     // A page of the project to open in the browser (Documentation, Settings,
     // the update toast), only ever from openLink: Main.qml opens it.
@@ -187,27 +186,22 @@ Item {
         }
     }
 
-    // Save the scatter plot that is open, in one of Export.Format.
+    // Save the scatter plot that is open, in one of HwmExport.PlotFormat.
     function savePlot(format: int) {
-        if (!shell.exportsAlready())
-            shell.askWhere(shell.appState.hwmExport.proposePlot(format), format === Export.Png ? qsTr("PNG image (%1)").arg("*.png") : qsTr("PDF (%1)").arg("*.pdf"));
+        shell.askWhere(shell.appState.hwmExport.proposePlot(format), format === HwmExport.Png ? qsTr("PNG image (%1)").arg("*.png") : qsTr("PDF (%1)").arg("*.pdf"));
     }
     // Save a layer's high-water marks.
     function saveMarks(layer: layerKey) {
-        if (!shell.exportsAlready())
-            shell.askWhere(shell.appState.hwmExport.proposeMarks(layer), qsTr("CSV (%1)").arg("*.csv"));
+        shell.askWhere(shell.appState.hwmExport.proposeMarks(layer), qsTr("CSV (%1)").arg("*.csv"));
     }
-    // One export at a time: another one's save dialog is open, or it is being
-    // saved, which the export dialog shows and can cancel.
-    function exportsAlready(): bool {
-        if (shell.appState.exporter.busy)
-            shell.openExport();
-        return shell.choosingExportFile || shell.appState.exporter.busy;
-    }
-    // Opens the save dialog on a proposal; none is empty.
+    // Opens the save dialog on what is proposed as `file`. It is empty while
+    // another file is being saved: the export dialog shows that one, with its
+    // Cancel.
     function askWhere(file: url, nameFilter: string) {
         if (file.toString() !== "")
             shell.saveFileRequested(file, nameFilter);
+        else if (shell.appState.fileSaver.busy)
+            shell.openExport();
     }
 
     // Opens the export dialog, one at a time with its save dialog. Not every
@@ -215,7 +209,7 @@ Item {
     // and that is not disabled meanwhile, since it would lose the focus it gets
     // back.
     function openExport() {
-        if (!shell.choosingExportFile)
+        if (!shell.appState.fileSaver.pending)
             exportDialog.open();
     }
 
@@ -737,6 +731,7 @@ Item {
         id: exportDialog
 
         exporter: shell.appState.exporter
+        saver: shell.appState.fileSaver
         details: shell.appState.details
         // Its stations may still load: the dialog says of each what it lacks.
         compareChart: shell.comparePanel.count > 0 ? shell.comparePanel.chart : null

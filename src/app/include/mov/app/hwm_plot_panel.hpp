@@ -83,8 +83,9 @@ class HwmPlotPanel : public QObject {
   Q_PROPERTY(QString differenceName READ differenceName CONSTANT FINAL)
   Q_PROPERTY(mov::app::HwmPlotKeys keys READ keys NOTIFY changed FINAL)
   Q_PROPERTY(mov::app::HwmPlotLines lines READ lines NOTIFY changed FINAL)
+  /// The legend's rows without the dry marks, which are not in the plot.
   Q_PROPERTY(
-      QList<mov::app::HwmLegendRow> legend READ legend NOTIFY changed FINAL)
+      QList<mov::app::HwmLegendRow> classes READ classes NOTIFY changed FINAL)
   /// For a screen reader: what the plot shows in one sentence.
   Q_PROPERTY(QString description READ description NOTIFY changed FINAL)
   /// The regression goes through zero.
@@ -164,7 +165,7 @@ class HwmPlotPanel : public QObject {
   }
   [[nodiscard]] HwmPlotKeys keys() const { return shown_.keys; }
   [[nodiscard]] HwmPlotLines lines() const { return shown_.lines; }
-  [[nodiscard]] QList<HwmLegendRow> legend() const { return shown_.legend; }
+  [[nodiscard]] QList<HwmLegendRow> classes() const { return shown_.classes; }
   [[nodiscard]] QString description() const { return shown_.description; }
   [[nodiscard]] bool throughZero() const noexcept;
   void setThroughZero(bool through_zero);
@@ -173,14 +174,8 @@ class HwmPlotPanel : public QObject {
   [[nodiscard]] HwmPlotMark pointed() const { return pointed_; }
   [[nodiscard]] HwmPlotMark chosen() const { return chosen_; }
   [[nodiscard]] bool walking() const noexcept { return walking_; }
-  /// All of these texts and lines, for an image.
-  [[nodiscard]] const HwmPlotShown& shown() const& noexcept { return shown_; }
-  [[nodiscard]] const HwmPlotShown& shown() const&& = delete;
-  /// What the surfaces draw; nullopt without a plot or a wet mark.
-  [[nodiscard]] const std::optional<HwmPlotContent>& content() const& noexcept {
-    return content_;
-  }
-  [[nodiscard]] const std::optional<HwmPlotContent>& content() const&& = delete;
+  /// The plot as it is now, for an image. nullopt without a plot or a wet mark.
+  [[nodiscard]] std::optional<HwmPlotted> plotted() const;
   [[nodiscard]] HwmPlotSurface* card() noexcept { return &card_; }
   [[nodiscard]] HwmPlotSurface* expanded() noexcept { return &expanded_; }
 

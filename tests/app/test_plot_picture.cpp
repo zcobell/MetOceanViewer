@@ -14,8 +14,6 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <cstddef>
-#include <iterator>
-#include <numeric>
 #include <optional>
 #include <ranges>
 #include <utility>
@@ -28,6 +26,7 @@
 #include "mov/app/hwm_plot_panel.hpp"
 #include "mov/app/hwm_plot_types.hpp"
 #include "mov/app/plot_picture.hpp"
+#include "mov/app/to_list.hpp"
 #include "mov/core/hwm.hpp"
 #include "mov/core/to_vector.hpp"
 #include "mov/test/must.hpp"
@@ -62,8 +61,7 @@ struct Rig : PointerRig {
   }
   [[nodiscard]] app::PlotPictureInputs inputs(QSizeF logical,
                                               double scale = 2.0) const {
-    return {.shown = plot.shown(),
-            .content = must(plot.content()),
+    return {.plot = must(plot.plotted()),
             .size = logical * scale,
             .dpi = scale * app::logical_dpi,
             .footer = QStringLiteral("made here"),
@@ -76,10 +74,8 @@ struct Rig : PointerRig {
 constexpr QSizeF usual{960.0, 720.0};
 
 [[nodiscard]] QStringList texts_of(const PlotPicture& picture) {
-  QStringList texts;
-  std::ranges::transform(picture.texts, std::back_inserter(texts),
-                         &PictureText::text);
-  return texts;
+  return app::to_list(picture.texts |
+                      std::views::transform(&PictureText::text));
 }
 
 [[nodiscard]] QRectF box_of(const PictureText& text, double scale) {
@@ -92,13 +88,10 @@ constexpr QSizeF usual{960.0, 720.0};
 }
 
 [[nodiscard]] qsizetype discs_in_plot(const PlotPicture& picture) {
-  return std::accumulate(
-      picture.discs.begin(), picture.discs.end(), qsizetype{0},
-      [&](qsizetype n, const app::PlotDiscs& of) {
-        return n + std::ranges::count_if(of.centers, [&](QPointF at) {
-                 return picture.plot.contains(at);
-               });
-      });
+  return std::ranges::count_if(
+      picture.discs | std::views::transform(&app::PlotDiscs::centers) |
+          std::views::join,
+      [&](QPointF at) { return picture.plot.contains(at); });
 }
 
 [[nodiscard]] qsizetype lines_of_kind(const PlotPicture& picture,
@@ -113,7 +106,7 @@ TEST_CASE("the image of a plot says what the plot says",
   const Rig rig;
   const PlotPicture picture = must(app::plot_picture(rig.inputs(usual)));
   const QStringList texts = texts_of(picture);
-  const app::HwmPlotShown& shown = rig.plot.shown();
+  const app::HwmPlotShown shown = must(rig.plot.plotted()).shown;
   INFO(texts.join(QStringLiteral(" | ")).toStdString());
   CHECK(picture.title == QStringLiteral("Ivan"));
   CHECK(picture.scale == 2.0);
@@ -133,10 +126,10 @@ TEST_CASE("the image of a plot says what the plot says",
     CHECK(texts.contains(row.label));
     CHECK(texts.contains(row.value));
   }
-  for (const app::HwmLegendRow& row : shown.legend) {
+  CHECK(shown.classes.size() == 8);
+  for (const app::HwmLegendRow& row : shown.classes) {
     CAPTURE(row.range.toStdString());
-    // The dry marks are not in the plot, but among the statistics.
-    CHECK(texts.contains(row.range) == not row.hwm_class.dry());
+    CHECK(texts.contains(row.range));
   }
 }
 
@@ -171,28 +164,35 @@ TEST_CASE("a mark is where its heights are on the axes",
   const Rig rig{{observed_mark(1.0, 3.0), observed_mark(2.0, 2.0),
                  observed_mark(3.0, 1.0)}};
   const PlotPicture picture = must(app::plot_picture(rig.inputs(usual)));
-  const mov::view::HwmAxes& axes = must(rig.plot.content()).axes;
+  const mov::view::HwmAxes& axes = must(rig.plot.plotted()).content.axes;
   const auto at = must(axes.place(observed_mark(1.0, 3.0)));
   const QPointF expected{
       picture.plot.left() + (at.across * picture.plot.width()),
       picture.plot.bottom() - (at.up * picture.plot.height())};
-  CHECK(std::ranges::any_of(picture.discs, [&](const app::PlotDiscs& of) {
-    return std::ranges::any_of(of.centers, [&](QPointF center) {
-      // To a logical pixel.
-      return (center - expected).manhattanLength() <= 2.0;
-    });
-  }));
+  // No other mark is near, for which its disc could stand.
+  CHECK(std::ranges::any_of(
+      picture.discs | std::views::transform(&app::PlotDiscs::centers) |
+          std::views::join,
+      [&](QPointF center) {
+        return (center - expected).manhattanLength() < 1e-6;
+      }));
 }
 
-TEST_CASE("why there is no regression is in the image too",
+TEST_CASE("why there is no regression is in the image too, to its last word",
           "[app][hwm_plot][image]") {
-  Rig rig{{observed_mark(1.0, 1.5)}};
+  // One wet mark; and two that were observed at one height, which takes more
+  // than the column's width to say.
+  const std::vector<core::HighWaterMark> marks =
+      GENERATE(std::vector{observed_mark(1.0, 1.5)},
+               std::vector{observed_mark(1.0, 1.5), observed_mark(1.0, 1.7)});
+  Rig rig{marks};
   rig.plot.setThroughZero(false);
-  REQUIRE_FALSE(rig.plot.shown().problem.isEmpty());
+  REQUIRE_FALSE(rig.plot.problem().isEmpty());
   const PlotPicture picture = must(app::plot_picture(rig.inputs(usual)));
   CHECK(lines_of_kind(picture, PlotLine::Kind::regression) == 0);
-  CHECK(texts_of(picture).join(u' ').contains(
-      rig.plot.shown().problem.first(10)));
+  const QStringList texts = texts_of(picture);
+  INFO(texts.join(QStringLiteral(" | ")).toStdString());
+  CHECK(texts.join(u' ').contains(rig.plot.problem()));
 }
 
 TEST_CASE("nothing in the image of a plot is outside it or on another text",
@@ -205,7 +205,7 @@ TEST_CASE("nothing in the image of a plot is outside it or on another text",
   CAPTURE(logical.width(), scale);
   app::PlotPictureInputs in = rig.inputs(logical, scale);
   if (GENERATE(false, true)) {
-    in.shown.title = QStringLiteral("a long name ").repeated(40);
+    in.plot.shown.title = QStringLiteral("a long name ").repeated(40);
   }
   const PlotPicture picture = must(app::plot_picture(in));
   const QRectF page{QPointF{}, picture.size};

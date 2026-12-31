@@ -49,7 +49,8 @@ mov_add_module(
         hwm_plot_words.cpp
         hwm_walk.cpp
         hwm_words.cpp
-        image_page.cpp
+        chart_page.cpp
+        image_job.cpp
         chart_keys.cpp
         chart_letters.cpp
         chart_models.cpp
@@ -82,6 +83,7 @@ mov_add_module(
         export.cpp
         export_source.cpp
         export_words.cpp
+        file_saver.cpp
         drawn_stations.cpp
         first_run.cpp
         keychain_thread.cpp
@@ -180,6 +182,7 @@ mov_add_module(
         include/mov/app/display_setting.hpp
         include/mov/app/export.hpp
         include/mov/app/export_source.hpp
+        include/mov/app/file_saver.hpp
         include/mov/app/first_run.hpp
         include/mov/app/geo_point.hpp
         include/mov/app/hover.hpp

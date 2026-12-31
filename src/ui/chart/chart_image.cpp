@@ -20,8 +20,8 @@
 #include <cstddef>
 #include <utility>
 
+#include "mov/app/chart_page.hpp"
 #include "mov/app/chart_picture.hpp"
-#include "mov/app/image_page.hpp"
 #include "mov/app/plot_picture.hpp"
 #include "mov/core/stop_token.hpp"
 #include "mov/ui/chart/chart_painter.hpp"
@@ -125,10 +125,11 @@ PlotStyle plot_style(QQmlEngine& engine, PictureTheme theme) {
   return {
       .accent = color(theme_colors.chart, "textAccent"),
       .band = laid_on(picture.surface, color(theme_colors.chart, "accentSoft")),
-      .classes = colors(theme_colors.map, "hwmClasses"),
-      .edge = color(theme_colors.map, "hwmEdge"),
-      .edge_width = tokens.property("outlineWidth").toDouble(),
-      .disc_radius = tokens.property("plotDiscRadius").toDouble(),
+      .discs = {.fills = colors(theme_colors.map, "hwmClasses"),
+                .edge = color(theme_colors.map, "hwmEdge"),
+                .edge_width = tokens.property("outlineWidth").toDouble(),
+                .radius = tokens.property("plotDiscRadius").toDouble()},
+      .band_line_width = tokens.property("plotBandLineWidth").toDouble(),
       .band_dashes = tokens.property("plotBandDashes").value<QList<qreal>>(),
       .picture = std::move(picture)};
 }
@@ -152,28 +153,31 @@ app::ImageBytes paint_pdf(const app::ChartPicture& picture,
   });
 }
 
-app::ImagePage image_page(QQmlEngine& engine, view::ImageFormat format,
+app::ChartPage chart_page(QQmlEngine& engine, view::ImageFormat format,
                           std::size_t panes, const QLocale& locale) {
   if (format == view::ImageFormat::png) {
     const double further =
         panes > 2 ? png_pane_height * static_cast<double>(panes - 2) : 0.0;
     const PictureStyle style = picture_style(engine, PictureTheme::shown);
-    return page_for<app::ChartPicture>(
-        png_sheet(std::min(png_height + further, png_max_height),
-                  png_max_height),
-        style,
-        [style](const app::ChartPicture& picture, const core::StopToken& stop) {
-          return paint_png(picture, style, stop);
-        });
+    return {
+        page_for<app::ChartPicture>(
+            png_sheet(std::min(png_height + further, png_max_height)), style,
+            [style](const app::ChartPicture& picture,
+                    const core::StopToken& stop) {
+              return paint_png(picture, style, stop);
+            }),
+        png_sheet(png_max_height).size.height(), style.line_widths};
   }
   const PictureStyle style = picture_style(engine, PictureTheme::light);
   const QPageLayout page = pdf_page(locale);
-  return page_for<app::ChartPicture>(
-      pdf_sheet(page), style,
-      [style, page](const app::ChartPicture& picture,
-                    const core::StopToken& stop) {
-        return paint_pdf(picture, style, page, stop);
-      });
+  const Sheet sheet = pdf_sheet(page);
+  return {page_for<app::ChartPicture>(
+              sheet, style,
+              [style, page](const app::ChartPicture& picture,
+                            const core::StopToken& stop) {
+                return paint_pdf(picture, style, page, stop);
+              }),
+          sheet.size.height(), style.line_widths};
 }
 
 app::ImageBytes paint_plot_png(const app::PlotPicture& picture,
@@ -198,7 +202,7 @@ app::PlotPage plot_page(QQmlEngine& engine, view::ImageFormat format,
   if (format == view::ImageFormat::png) {
     const PlotStyle style = plot_style(engine, PictureTheme::shown);
     return page_for<app::PlotPicture>(
-        png_sheet(plot_png_height, plot_png_height), style.picture,
+        png_sheet(plot_png_height), style.picture,
         [style](const app::PlotPicture& picture, const core::StopToken& stop) {
           return paint_plot_png(picture, style, stop);
         });

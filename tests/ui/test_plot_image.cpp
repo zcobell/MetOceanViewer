@@ -33,8 +33,10 @@
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
+#include <format>
 #include <iterator>
 #include <optional>
+#include <random>
 #include <ranges>
 #include <utility>
 #include <vector>
@@ -44,11 +46,11 @@
 #include "mov/app/app_state.hpp"
 #include "mov/app/appearance.hpp"
 #include "mov/app/hwm_plot_panel.hpp"
-#include "mov/app/image_page.hpp"
 #include "mov/app/plot_picture.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/core/hwm.hpp"
 #include "mov/core/stop_token.hpp"
+#include "mov/core/total_size.hpp"
 #include "mov/test/must.hpp"
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/scratch_dir.hpp"
@@ -90,10 +92,11 @@ struct PlotImageRig {
   [[nodiscard]] mov::app::PlotPage page(ImageFormat format) {
     return mov::ui::plot_page(shell.harness.engine(), format, american);
   }
+  [[nodiscard]] mov::app::HwmPlotted plotted() {
+    return must(shell.state().hwmPlot()->plotted());
+  }
   [[nodiscard]] PlotPicture picture(const mov::app::PlotPage& page) {
-    const mov::app::HwmPlotPanel& plot = *shell.state().hwmPlot();
-    return must(mov::app::plot_picture({.shown = plot.shown(),
-                                        .content = must(plot.content()),
+    return must(mov::app::plot_picture({.plot = plotted(),
                                         .size = page.size,
                                         .dpi = page.dpi,
                                         .footer = QStringLiteral("made here"),
@@ -165,10 +168,10 @@ TEST_CASE("a PNG of the plot is the plot in the theme shown",
         picture.plot.left() + (picture.plot.width() * observed / 5.0),
         picture.plot.bottom() - (picture.plot.height() * modeled / 5.0)};
   };
-  CHECK(shows(image, place(1.0, 2.0), style.classes[6], 0));
-  CHECK(shows(image, place(2.0, 3.0), style.classes[6], 0));
-  CHECK(shows(image, place(3.0, 4.5), style.classes[7], 0));
-  CHECK(shows(image, place(2.0, 3.0), style.edge, 14));
+  CHECK(shows(image, place(1.0, 2.0), style.discs.fills[6], 0));
+  CHECK(shows(image, place(2.0, 3.0), style.discs.fills[6], 0));
+  CHECK(shows(image, place(3.0, 4.5), style.discs.fills[7], 0));
+  CHECK(shows(image, place(2.0, 3.0), style.discs.edge, 14));
   CHECK(shows(image, place(4.55, 4.55), style.picture.text_secondary, 2));
   CHECK(shows(image, place(2.55, 3.92), style.accent, 2));
   // In the band, and under it.
@@ -177,7 +180,8 @@ TEST_CASE("a PNG of the plot is the plot in the theme shown",
   CHECK(shows(image, place(4.6, 1.5), style.picture.surface, 0));
   // The bars have their classes' colors.
   REQUIRE(picture.bars.size() == 2);
-  CHECK(shows(image, picture.bars.front().box.center(), style.classes[6], 0));
+  CHECK(
+      shows(image, picture.bars.front().box.center(), style.discs.fills[6], 0));
 }
 
 TEST_CASE("a plot's colors are opaque, and those of the window",
@@ -190,16 +194,38 @@ TEST_CASE("a plot's colors are opaque, and those of the window",
   CHECK(light.accent != shown.accent);
   CHECK(light.picture.surface == QColor{Qt::white});
   for (const mov::ui::PlotStyle& style : {shown, light}) {
-    CHECK(style.classes.size() == 8);
+    CHECK(style.discs.fills.size() == 8);
     CHECK(style.band.alpha() == 255);
-    CHECK(style.edge.alpha() == 255);
+    CHECK(style.discs.edge.alpha() == 255);
     CHECK(style.band_dashes.size() == 2);
-    CHECK(style.disc_radius > style.edge_width);
-    CHECK(style.edge_width > 0.0);
+    CHECK(style.discs.radius > style.discs.edge_width);
+    CHECK(style.discs.edge_width > 0.0);
   }
   rig.set_dark(false);
   CHECK(rig.style(PictureTheme::shown).accent == light.accent);
   CHECK(rig.style(PictureTheme::shown).band == light.band);
+}
+
+TEST_CASE("a class without a color is not drawn", "[ui][plot_image]") {
+  PlotImageRig rig{{app::observed_mark(1.0, 2.0)}};
+  const PlotPicture picture = rig.picture(rig.page(ImageFormat::png));
+  mov::ui::PlotStyle style = rig.style(PictureTheme::light);
+  style.discs.fills.clear();
+  const auto bytes = mov::ui::paint_plot_png(picture, style, {});
+  REQUIRE(bytes.has_value());
+  const QImage image = decoded(*bytes);
+  const auto unpainted = [&image, &style](QPointF at) {
+    return alike(image.pixelColor(at.toPoint()), style.picture.surface);
+  };
+  const auto in_plot =
+      std::ranges::find_if(picture.discs, [&](const mov::app::PlotDiscs& of) {
+        return not of.centers.isEmpty() and
+               picture.plot.contains(of.centers.front());
+      });
+  REQUIRE(in_plot != picture.discs.end());
+  CHECK(unpainted(in_plot->centers.front()));
+  REQUIRE(picture.bars.size() == 1);
+  CHECK(unpainted(picture.bars.front().box.center()));
 }
 
 TEST_CASE("a PDF of the plot has its words as text, for paper",
@@ -214,11 +240,11 @@ TEST_CASE("a PDF of the plot has its words as text, for paper",
   // Joined: a σ comes from another font, so it is a text of its own.
   const QString text = pdf.texts().join(QString{});
   INFO(text.toStdString());
-  const mov::app::HwmPlotShown& shown = rig.shell.state().hwmPlot()->shown();
+  const mov::app::HwmPlotShown shown = rig.plotted().shown;
   for (const QString& wanted :
        {shown.title, shown.facts, shown.keys.regression, shown.keys.agreement,
         shown.keys.band, shown.statistics.back().label,
-        shown.statistics.back().value, shown.legend.front().range,
+        shown.statistics.back().value, shown.classes.front().range,
         QStringLiteral("Observed"), QStringLiteral("Modeled"),
         QStringLiteral("Modeled − observed"), QStringLiteral("made here")}) {
     INFO(wanted.toStdString());
@@ -296,4 +322,38 @@ TEST_CASE("Pictures of the plot's images", "[.][screenshot][plot_image]") {
   REQUIRE(wait_until_opened(*menu));
   REQUIRE(window.grabWindow().save(
       QString::fromStdString((dir / "plot-export-menu.png").string())));
+}
+
+// For the bound on what a PDF may take of the GUI thread. In a release build:
+//   mov_ui_tests "[benchmark][plot_image]"
+TEST_CASE("Many marks as an image", "[.][benchmark][plot_image]") {
+  const int count = GENERATE(10'000, 100'000, 1'000'000);
+  // Scattered over the whole plot, so that few discs share a place.
+  std::mt19937 any{1};
+  std::uniform_real_distribution<double> height{0.0, 5.0};
+  std::vector<mov::core::HighWaterMark> marks;
+  std::ranges::generate_n(std::back_inserter(marks), count, [&] {
+    const double observed = height(any);
+    return app::observed_mark(observed, height(any));
+  });
+  PlotImageRig rig{std::move(marks)};
+  for (const ImageFormat format : {ImageFormat::png, ImageFormat::pdf}) {
+    const mov::app::PlotPage page = rig.page(format);
+    using Clock = std::chrono::steady_clock;
+    const auto before = Clock::now();
+    const PlotPicture picture = rig.picture(page);
+    const auto laid_out = Clock::now();
+    const QByteArray bytes = page.paint(picture, {}).value();
+    const auto painted = Clock::now();
+    using Milliseconds = std::chrono::duration<double, std::milli>;
+    WARN(std::format(
+        "{} marks as {}: {} discs, laid out in {:.0f} ms, painted in {:.0f} "
+        "ms, {} KB",
+        count, format == ImageFormat::png ? "PNG" : "PDF",
+        mov::core::total_size(
+            picture.discs |
+            std::views::transform(&mov::app::PlotDiscs::centers)),
+        Milliseconds{laid_out - before}.count(),
+        Milliseconds{painted - laid_out}.count(), bytes.size() / 1000));
+  }
 }

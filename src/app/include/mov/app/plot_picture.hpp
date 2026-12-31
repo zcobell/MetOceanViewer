@@ -17,8 +17,7 @@
 #include "mov/app/chart_picture.hpp"
 #include "mov/app/hwm_legend.hpp"
 #include "mov/app/hwm_plot_shown.hpp"
-#include "mov/app/hwm_plot_surface.hpp"
-#include "mov/app/image_page.hpp"
+#include "mov/app/image_job.hpp"
 #include "mov/core/time.hpp"
 #include "mov/view/export.hpp"
 
@@ -71,14 +70,14 @@ struct PlotPicture {
 
 /// A plot's page.
 using PlotPage = PageFor<PlotPicture>;
-/// mov::ui::plot_page: as ImagePageSource gives a chart's.
+/// mov::ui::plot_page: the page for an image in a format, in the window's
+/// theme as it is now (a PDF's always light). Called on the GUI thread.
 using PlotPageSource = std::function<PlotPage(view::ImageFormat format)>;
 
 /// All of a plot that its picture depends on, as values: safe to hand to the
 /// pool. It shares the marks.
 struct PlotPictureInputs {
-  HwmPlotShown shown;
-  HwmPlotContent content;
+  HwmPlotted plot;
   /// The picture's size in device units, and how many of them an inch has.
   QSizeF size;
   double dpi;
@@ -96,7 +95,7 @@ struct PlotPictureInputs {
     const PlotPictureInputs& in);
 
 /// The job of the plot's picture, made at `made`.
-[[nodiscard]] ImageJob plot_job(HwmPlotShown shown, HwmPlotContent content,
-                                const PlotPage& page, core::Time made);
+[[nodiscard]] ImageJob plot_job(HwmPlotted plot, const PlotPage& page,
+                                core::Time made);
 
 }  // namespace mov::app

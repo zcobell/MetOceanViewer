@@ -200,7 +200,7 @@ TEST_CASE("the plot tells the layer, its statistics and the regression",
   CHECK(rig.plot.problem().isEmpty());
   CHECK(rig.plot.description() ==
         QStringLiteral("5 marks · 1 dry. Regression, y = 1.01 x"));
-  CHECK(rig.plot.legend().size() == 9);
+  CHECK(rig.plot.classes().size() == 8);
 
   rig.plot.close();
   CHECK_FALSE(rig.plot.active());
@@ -381,7 +381,7 @@ TEST_CASE("other classes move the map, the plot and the legend in one turn",
   const auto& surface = rig.open();
   const auto counts = [&rig] {
     QStringList out;
-    std::ranges::transform(rig.plot.legend(), std::back_inserter(out),
+    std::ranges::transform(rig.plot.classes(), std::back_inserter(out),
                            &mov::app::HwmLegendRow::count);
     return out;
   };
@@ -400,7 +400,7 @@ TEST_CASE("other classes move the map, the plot and the legend in one turn",
           .value());
   // No event has run since.
   CHECK(rig.projects.hwmGeoJson() != map);
-  CHECK(counts() == QStringList{"0", "0", "0", "1", "1", "1", "1", "0", "1"});
+  CHECK(counts() == QStringList{"0", "0", "0", "1", "1", "1", "1", "0"});
   const auto discs = surface.discs();
   const auto top = std::ranges::find(
       discs, 6, [](const auto& c) { return c.hwm_class.ramp(); });

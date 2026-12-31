@@ -339,19 +339,19 @@ Item {
                     PlotLine {
                         ends: own.lines.bandUpper
                         strokeColor: Tokens.textAccent
-                        strokeWidth: 1
+                        strokeWidth: Tokens.plotBandLineWidth
                         strokeStyle: ShapePath.DashLine
                         dashPattern: Tokens.plotBandDashes
                     }
                     PlotLine {
                         ends: own.lines.bandLower
                         strokeColor: Tokens.textAccent
-                        strokeWidth: 1
+                        strokeWidth: Tokens.plotBandLineWidth
                         strokeStyle: ShapePath.DashLine
                         dashPattern: Tokens.plotBandDashes
                     }
                     PlotLine {
-                        ends: [Qt.point(0, 1), Qt.point(1, 0)]
+                        ends: own.lines.agreement
                         strokeColor: Tokens.textSecondary
                         strokeWidth: Tokens.chartSecondaryLineWidth
                     }

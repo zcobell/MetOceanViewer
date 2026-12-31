@@ -10,6 +10,8 @@
 #include <QRectF>
 #include <QSizeF>
 #include <QString>
+#include <QStringList>
+#include <QtCore/QtTypes>
 #include <algorithm>
 #include <cmath>
 #include <iterator>
@@ -25,9 +27,8 @@
 #include "mov/app/hwm_plot_shown.hpp"
 #include "mov/app/hwm_plot_surface.hpp"
 #include "mov/app/hwm_plot_types.hpp"
-#include "mov/app/image_page.hpp"
+#include "mov/app/image_job.hpp"
 #include "mov/app/to_list.hpp"
-#include "mov/core/filter_map.hpp"
 #include "mov/core/time.hpp"
 #include "mov/fetch/describe.hpp"
 
@@ -64,18 +65,19 @@ class Layout {
     const double margin = px(picture_margin_px);
     const double room = in_.size.width() - (2.0 * margin);
     double y = margin;
-    y += line({margin, y}, in_.shown.title, PictureFont::title,
+    y += line({margin, y}, in_.plot.shown.title, PictureFont::title,
               PictureInk::text_primary, room);
-    y += line({margin, y}, in_.shown.facts, PictureFont::label,
+    y += line({margin, y}, in_.plot.shown.facts, PictureFont::label,
               PictureInk::text_secondary, room);
     const double foot = in_.size.height() - margin - label_;
     line({margin, foot}, in_.footer, PictureFont::label,
          PictureInk::text_secondary, room);
-    if (not plot(y + px(part_gap), foot - px(part_gap))) {
+    const double ticks = tick_width();
+    if (not plot(y + px(part_gap), foot - px(part_gap), ticks)) {
       return std::nullopt;
     }
-    column();
-    return {{.title = in_.shown.title,
+    column(plot_.right() + px(column_gap) + (ticks / 2.0));
+    return {{.title = in_.plot.shown.title,
              .size = in_.size,
              .scale = scale_,
              .plot = plot_,
@@ -91,6 +93,14 @@ class Layout {
   [[nodiscard]] double px(double logical) const { return logical * scale_; }
   [[nodiscard]] double width_of(const QString& text, PictureFont font) const {
     return in_.text_size(text, font).width();
+  }
+  /// Of labels; 0 of none.
+  [[nodiscard]] double widest(std::ranges::input_range auto&& labels) const {
+    return std::ranges::fold_left(
+        labels | std::views::transform([this](const QString& text) {
+          return width_of(text, PictureFont::label);
+        }),
+        0.0, std::ranges::max);
   }
   [[nodiscard]] double line_height(PictureFont font) const {
     return in_.text_size(QStringLiteral("0"), font).height();
@@ -122,16 +132,13 @@ class Layout {
     label(left, Align::left, PictureInk::text_primary, name,
           PictureFont::strong);
     label(left + QPointF{width_of(name, PictureFont::strong) + px(gap), 0.0},
-          Align::left, PictureInk::text_secondary, in_.shown.unit);
+          Align::left, PictureInk::text_secondary, in_.plot.shown.unit);
   }
 
-  [[nodiscard]] double widest_tick() const {
-    return std::ranges::fold_left(
-        in_.shown.lines.ticks |
-            std::views::transform([this](const HwmPlotTick& tick) {
-              return width_of(tick.text, PictureFont::label);
-            }),
-        0.0, std::ranges::max);
+  /// Of the labels at the left axis, and half of it beside the last below.
+  [[nodiscard]] double tick_width() const {
+    return widest(in_.plot.shown.lines.ticks |
+                  std::views::transform(&HwmPlotTick::text));
   }
 
   /// A place in shares of the side, on the page.
@@ -139,10 +146,10 @@ class Layout {
     return plot_.topLeft() + (share * plot_.width());
   }
 
-  /// The plot between `top` and `bottom`, or none without room.
-  [[nodiscard]] bool plot(double top, double bottom) {
-    const double tick = widest_tick();
-    const double left = px(picture_margin_px) + tick + px(gap);
+  /// The plot between `top` and `bottom` with `ticks` for the labels at its
+  /// left, or none without room.
+  [[nodiscard]] bool plot(double top, double bottom, double ticks) {
+    const double left = px(picture_margin_px) + ticks + px(gap);
     // The highest label of the axis at the left reaches over the plot.
     const double above = (1.5 * label_) + px(gap);
     const double below = 2.0 * (label_ + px(gap));
@@ -157,7 +164,7 @@ class Layout {
               hwm_plot_keys::modeled());
     const QString observed = hwm_plot_keys::observed();
     axis_name({plot_.right() - width_of(observed, PictureFont::strong) -
-                   px(gap) - width_of(in_.shown.unit, PictureFont::label),
+                   px(gap) - width_of(in_.plot.shown.unit, PictureFont::label),
                plot_.bottom() + below - (label_ / 2.0)},
               observed);
     axes();
@@ -167,7 +174,7 @@ class Layout {
   }
 
   void axes() {
-    for (const HwmPlotTick& tick : in_.shown.lines.ticks) {
+    for (const HwmPlotTick& tick : in_.plot.shown.lines.ticks) {
       const PictureInk ink =
           tick.share == 0.0 ? PictureInk::axis : PictureInk::grid;
       const double x = plot_.left() + (tick.share * plot_.width());
@@ -192,7 +199,7 @@ class Layout {
   }
 
   void under_the_discs() {
-    const HwmPlotLines& lines = in_.shown.lines;
+    const HwmPlotLines& lines = in_.plot.shown.lines;
     if (not lines.band.isEmpty()) {
       bands_.push_back(to_list(
           lines.band |
@@ -200,7 +207,7 @@ class Layout {
     }
     meaningful_line(lines.band_upper, PlotLine::Kind::band_limit);
     meaningful_line(lines.band_lower, PlotLine::Kind::band_limit);
-    meaningful_line({{0.0, 1.0}, {1.0, 0.0}}, PlotLine::Kind::agreement);
+    meaningful_line(lines.agreement, PlotLine::Kind::agreement);
     meaningful_line(lines.regression, PlotLine::Kind::regression);
   }
 
@@ -212,7 +219,7 @@ class Layout {
       return plot_.topLeft() + (at * step);
     };
     std::ranges::transform(
-        discs_of(in_.content, side), std::back_inserter(discs_),
+        discs_of(in_.plot.content, side), std::back_inserter(discs_),
         [&](const HwmPlotDiscs& of) {
           return PlotDiscs{
               .hwm_class = of.hwm_class,
@@ -222,21 +229,21 @@ class Layout {
 
   // ---- The column beside it ----
 
-  void column() {
-    const double left = plot_.right() + px(column_gap) + (widest_tick() / 2.0);
+  void column(double left) {
     const double right = std::min(in_.size.width() - px(picture_margin_px),
                                   left + px(column_width));
     // Its first line beside the plot's top.
-    double y = plot_.top();
-    y = statistics(left, right, y) + px(part_gap);
-    y = keys(left, right, y) + px(part_gap);
-    classes(left, right, y);
+    const double below_statistics = statistics(left, right, plot_.top());
+    const double below_keys =
+        keys(left, right, below_statistics + px(part_gap));
+    classes(left, right, below_keys + px(part_gap));
   }
 
   [[nodiscard]] double line_step() const { return label_ + px(line_gap); }
 
+  /// This and the other parts of the column, from `y` down: where it ends.
   [[nodiscard]] double statistics(double left, double right, double y) {
-    for (const HwmStatistic& row : in_.shown.statistics) {
+    for (const HwmStatistic& row : in_.plot.shown.statistics) {
       const double middle = y + (label_ / 2.0);
       label({left, middle}, Align::left, PictureInk::text_secondary, row.label);
       label({right, middle}, Align::right, PictureInk::text_primary, row.value);
@@ -245,9 +252,31 @@ class Layout {
     return y;
   }
 
+  /// `text` as it fits in `room`: whole, or broken after the most words that do
+  /// with all others below. Nothing for an empty text.
+  [[nodiscard]] QStringList on_two_lines(const QString& text,
+                                         double room) const {
+    if (text.isEmpty()) {
+      return {};
+    }
+    const QStringList words = text.split(u' ');
+    const auto first = [&words](qsizetype count) {
+      return words.first(count).join(u' ');
+    };
+    const auto counts = std::views::iota(qsizetype{1}, words.size() + 1);
+    const auto too_many =
+        std::ranges::partition_point(counts, [&](qsizetype count) {
+          return width_of(first(count), PictureFont::label) <= room;
+        });
+    const qsizetype fit = std::max(qsizetype{1}, *too_many - 1);
+    return fit == words.size()
+               ? QStringList{text}
+               : QStringList{first(fit), words.sliced(fit).join(u' ')};
+  }
+
   /// A piece of each line, and what it means.
   [[nodiscard]] double keys(double left, double right, double y) {
-    const HwmPlotKeys& keys = in_.shown.keys;
+    const HwmPlotKeys& keys = in_.plot.shown.keys;
     const auto key = [&](const QString& meaning, const auto& piece) {
       if (meaning.isEmpty()) {
         return;
@@ -276,35 +305,28 @@ class Layout {
       lines_.push_back({.line = {box.bottomLeft(), box.bottomRight()},
                         .kind = PlotLine::Kind::band_limit});
     });
-    if (not in_.shown.problem.isEmpty()) {
-      y += line({left, y}, in_.shown.problem, PictureFont::label,
-                PictureInk::text_secondary, right - left) +
+    for (const QString& part :
+         on_two_lines(in_.plot.shown.problem, right - left)) {
+      y += line({left, y}, part, PictureFont::label, PictureInk::text_secondary,
+                right - left) +
            px(line_gap);
     }
     return y;
   }
 
-  /// The classes with how many marks each has. The dry marks, which are not in
-  /// the plot, are among the statistics.
+  /// The classes with how many marks each has.
   void classes(double left, double right, double y) {
     y += line({left, y}, hwm_plot_keys::difference(), PictureFont::strong,
               PictureInk::text_primary, right - left) +
          px(gap);
-    const auto rows =
-        core::filter_map(in_.shown.legend, [](const HwmLegendRow& row) {
-          return row.hwm_class.dry() ? std::nullopt : std::optional{row};
-        });
-    const auto widest = [&](QString HwmLegendRow::* text) {
-      return std::ranges::fold_left(
-          rows | std::views::transform([this, text](const HwmLegendRow& row) {
-            return width_of(row.*text, PictureFont::label);
-          }),
-          0.0, std::ranges::max);
-    };
+    const QList<HwmLegendRow>& rows = in_.plot.shown.classes;
     const double range = left + px(swatch_width) + px(gap);
-    const double bar = range + widest(&HwmLegendRow::range) + px(2.0 * gap);
-    const double longest =
-        std::max(0.0, right - bar - px(gap) - widest(&HwmLegendRow::count));
+    const double bar =
+        range + widest(rows | std::views::transform(&HwmLegendRow::range)) +
+        px(2.0 * gap);
+    const double longest = std::max(
+        0.0, right - bar - px(gap) -
+                 widest(rows | std::views::transform(&HwmLegendRow::count)));
     for (const HwmLegendRow& row : rows) {
       const double middle = y + (label_ / 2.0);
       discs_.push_back({.hwm_class = row.hwm_class,
@@ -312,15 +334,12 @@ class Layout {
       label({range, middle}, Align::left,
             row.any ? PictureInk::text_primary : PictureInk::text_secondary,
             row.range);
-      // One mark among many still has a bar.
-      const double length =
-          row.any ? std::max(px(bar_height), longest * row.bar_share) : 0.0;
+      const QRectF box{bar, middle - (px(bar_height) / 2.0),
+                       row.barLength(longest, px(bar_height)), px(bar_height)};
       if (row.any) {
-        bars_.push_back({.box = {bar, middle - (px(bar_height) / 2.0), length,
-                                 px(bar_height)},
-                         .hwm_class = row.hwm_class});
+        bars_.push_back({.box = box, .hwm_class = row.hwm_class});
       }
-      label({bar + length + (row.any ? px(gap) : 0.0), middle}, Align::left,
+      label({row.any ? box.right() + px(gap) : bar, middle}, Align::left,
             PictureInk::text_secondary, row.count);
       y += line_step();
     }
@@ -345,14 +364,12 @@ std::optional<PlotPicture> plot_picture(const PlotPictureInputs& in) {
   return Layout{in}.run();
 }
 
-ImageJob plot_job(HwmPlotShown shown, HwmPlotContent content,
-                  const PlotPage& page, core::Time made) {
+ImageJob plot_job(HwmPlotted plot, const PlotPage& page, core::Time made) {
   // The user or a file gave it.
-  shown.title =
-      QString::fromStdString(fetch::printable(shown.title.toStdString()));
+  plot.shown.title =
+      QString::fromStdString(fetch::printable(plot.shown.title.toStdString()));
   return image_job<PlotPicture>(
-      [in = PlotPictureInputs{.shown = std::move(shown),
-                              .content = std::move(content),
+      [in = PlotPictureInputs{.plot = std::move(plot),
                               .size = page.size,
                               .dpi = page.dpi,
                               .footer = made_line(QLocale{}, made),

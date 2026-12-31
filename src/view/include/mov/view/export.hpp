@@ -580,6 +580,10 @@ struct NamedLayer {
   std::string_view name;
   std::string_view file;
 };
+/// Of a file in this format, without a dot: "csv", "pdf".
+[[nodiscard]] std::string_view extension(DataFormat format);
+[[nodiscard]] std::string_view extension(ImageFormat format);
+
 /// The file name to propose for what is made of a layer,
 /// `<what>-<its name>.<extension>`: "marks-ivan_marks.csv" of a layer
 /// "ivan_marks.txt". The name loses the extension of the layer's file and is

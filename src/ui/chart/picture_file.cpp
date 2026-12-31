@@ -22,7 +22,7 @@
 #include <expected>
 
 #include "mov/app/chart_picture.hpp"
-#include "mov/app/image_page.hpp"
+#include "mov/app/image_job.hpp"
 #include "mov/app/write_error.hpp"
 
 namespace mov::ui {
@@ -116,17 +116,14 @@ QPageLayout pdf_page(const QLocale& locale) {
           QPageLayout::Point};
 }
 
-Sheet png_sheet(double height, double max_height) {
+Sheet png_sheet(double height) {
   return {.size = QSizeF{png_width, height} * png_scale,
-          .max_height = max_height * png_scale,
           .dpi = png_scale * app::logical_dpi,
           .paint_on = app::PaintThread::pool};
 }
 
 Sheet pdf_sheet(const QPageLayout& page) {
-  const QSizeF size = page.paintRectPixels(pdf_dpi).size();
-  return {.size = size,
-          .max_height = size.height(),
+  return {.size = page.paintRectPixels(pdf_dpi).size(),
           .dpi = pdf_dpi,
           .paint_on = app::PaintThread::gui};
 }

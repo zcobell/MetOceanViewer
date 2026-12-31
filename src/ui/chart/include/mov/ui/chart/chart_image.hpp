@@ -8,8 +8,8 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "mov/app/chart_page.hpp"
 #include "mov/app/chart_picture.hpp"
-#include "mov/app/image_page.hpp"
 #include "mov/app/plot_picture.hpp"
 #include "mov/core/stop_token.hpp"
 #include "mov/ui/chart/chart_painter.hpp"
@@ -19,7 +19,7 @@
 class QQmlEngine;
 
 /// A chart and a scatter plot as the bytes of a PNG or a PDF file, and their
-/// pages for app::Export, which has them made.
+/// pages for app::Export and app::HwmExport, which have them made.
 namespace mov::ui {
 
 /// Which of Tokens.palette's themes: the window's, or the light one, for paper.
@@ -53,10 +53,10 @@ enum class PictureTheme : std::uint8_t { shown, light };
                                              const QPageLayout& page,
                                              const core::StopToken& stop);
 
-/// app::ImagePageSource's answer. A PNG is 960 logical pixels wide in twice as
+/// app::ChartPageSource's answer. A PNG is 960 logical pixels wide in twice as
 /// many, whatever the window's size and screen, and as tall as `panes` need; a
 /// PDF is pdf_page at 300 dots per inch.
-[[nodiscard]] app::ImagePage image_page(QQmlEngine& engine,
+[[nodiscard]] app::ChartPage chart_page(QQmlEngine& engine,
                                         view::ImageFormat format,
                                         std::size_t panes,
                                         const QLocale& locale);

@@ -34,7 +34,7 @@
 #include "mov/app/app_state.hpp"
 #include "mov/app/compare.hpp"
 #include "mov/app/compare_panel.hpp"
-#include "mov/app/export.hpp"
+#include "mov/app/file_saver.hpp"
 #include "mov/app/hwm_export.hpp"
 #include "mov/app/hwm_legend.hpp"
 #include "mov/app/hwm_plot_panel.hpp"
@@ -569,9 +569,37 @@ TEST_CASE("The plot and its marks are saved from the plot's menus",
           QString::fromUtf8(file));
     CHECK(shell.property("lastSaveFilter").toString() ==
           QString::fromUtf8(filter));
+    // Its save dialog is dismissed.
+    rig.shell.state().fileSaver()->dropProposal();
     REQUIRE(drive_until([&] { return not menu->property("visible").toBool(); },
                         5s));
   }
+}
+
+// Not every platform's save dialog keeps the window from being used.
+TEST_CASE("While a save dialog is open, nothing else is proposed",
+          "[ui][scatter_plot][export]") {
+  PlotRig rig;
+  rig.open();
+  QObject& shell = rig.shell.shell();
+  mov::app::FileSaver& saver = *rig.shell.state().fileSaver();
+  const auto save_marks = [&] {
+    REQUIRE(QMetaObject::invokeMethod(
+        &shell, "saveMarks",
+        Q_ARG(mov::app::LayerKey, mov::app::LayerKey{rig.id})));
+  };
+  save_marks();
+  CHECK(rig.shell.counter("saveFileRequests") == 1);
+  REQUIRE(QMetaObject::invokeMethod(
+      &shell, "savePlot",
+      Q_ARG(int, static_cast<int>(mov::app::HwmExport::PlotFormat::Png))));
+  CHECK(rig.shell.counter("saveFileRequests") == 1);
+  const std::filesystem::path file = rig.dir / "marks.csv";
+  saver.saveTo(QUrl::fromLocalFile(QString::fromStdString(file.string())));
+  REQUIRE(drive_until([&] { return not saver.busy(); }, 30s));
+  CHECK(mov::test::read_bytes(file).starts_with("longitude,latitude,"));
+  save_marks();
+  CHECK(rig.shell.counter("saveFileRequests") == 2);
 }
 
 TEST_CASE("A layer's marks are saved from its menu",
@@ -603,13 +631,13 @@ TEST_CASE("While a file is saved, the plot's menu leads to the way to stop it",
           "[ui][scatter_plot][export]") {
   PlotRig rig;
   rig.open();
-  mov::app::Export& exporter = *rig.shell.state().exporter();
+  mov::app::FileSaver& saver = *rig.shell.state().fileSaver();
   GlobalPool pool{1};
   pool.hold(1);
   REQUIRE_FALSE(rig.shell.state().hwmExport()->proposeMarks(rig.id).isEmpty());
-  exporter.saveTo(QUrl::fromLocalFile(
+  saver.saveTo(QUrl::fromLocalFile(
       QString::fromStdString((rig.dir / "marks.csv").string())));
-  REQUIRE(exporter.busy());
+  REQUIRE(saver.busy());
   const QQuickItem& button = *item_in(rig.frame(), "exportPlotButton");
   auto* const menu = button.findChild<QObject*>("hwmExportMenu");
   click_as_shown(rig.harness(), button);
@@ -618,9 +646,9 @@ TEST_CASE("While a file is saved, the plot's menu leads to the way to stop it",
   CHECK(rig.shell.counter("saveFileRequests") == 0);
   QObject* const dialog = popup_named(rig.harness(), "exportDialog");
   CHECK(wait_until_opened(*dialog));
-  CHECK(exporter.busy());
+  CHECK(saver.busy());
   pool.release();
-  CHECK(drive_until([&] { return not exporter.busy(); }, 30s));
+  CHECK(drive_until([&] { return not saver.busy(); }, 30s));
 }
 
 TEST_CASE("Of marks that are all dry there is a file, but no image",

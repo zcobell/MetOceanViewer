@@ -15,7 +15,7 @@
 #include <utility>
 
 #include "mac_quit_reasons.hpp"
-#include "mov/app/export.hpp"
+#include "mov/app/file_saver.hpp"
 
 #if defined(__APPLE__)
 #include <QtLogging>
@@ -24,14 +24,14 @@
 namespace mov::ui {
 
 QMetaObject::Connection cancel_export_at_session_end(
-    const QGuiApplication& application, app::Export& exporter,
+    const QGuiApplication& application, app::FileSaver& saver,
     std::function<bool()> session_ends) {
   // Direct, as Qt asks for: the windows may be closed right after it.
   return QObject::connect(
-      &application, &QGuiApplication::commitDataRequest, &exporter,
-      [&exporter, session_ends = std::move(session_ends)] {
+      &application, &QGuiApplication::commitDataRequest, &saver,
+      [&saver, session_ends = std::move(session_ends)] {
         if (session_ends()) {
-          exporter.cancel();
+          saver.cancel();
         }
       },
       Qt::DirectConnection);

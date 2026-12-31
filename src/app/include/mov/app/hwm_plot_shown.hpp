@@ -8,6 +8,7 @@
 
 #include "mov/app/hwm_legend.hpp"
 #include "mov/app/hwm_plot_keys.hpp"
+#include "mov/app/hwm_plot_surface.hpp"
 #include "mov/app/hwm_plot_types.hpp"
 #include "mov/app/hwm_plot_words.hpp"
 #include "mov/view/hwm_plot.hpp"
@@ -29,11 +30,20 @@ struct HwmPlotShown {
   QString problem;
   HwmPlotKeys keys;
   HwmPlotLines lines;
-  QList<HwmLegendRow> legend;
+  /// The classes with how many marks each has. Without the dry marks, which are
+  /// not in the plot, but among the statistics.
+  QList<HwmLegendRow> classes;
   /// For a screen reader, in one sentence.
   QString description;
   view::HwmPlotSettings settings;
   friend bool operator==(const HwmPlotShown&, const HwmPlotShown&) = default;
+};
+
+/// A plot with its discs. Both parts are of one state of the layer and its
+/// settings: the ticks and lines are of the axes that `content` has.
+struct HwmPlotted {
+  HwmPlotShown shown;
+  HwmPlotContent content;
 };
 
 }  // namespace mov::app

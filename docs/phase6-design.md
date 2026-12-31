@@ -1332,23 +1332,30 @@ register the type.
   shifts, the time covered and why a peak is withheld, so that a number can be traced.
 - **Marks** as CSV: v4's six columns under a header that names the unit, so the file reads back
   as an HWM file. The class is left out: our own reader would refuse a seventh column.
-- **The scatter plot** as PNG and PDF, through `ChartPainter` and `ImagePage` with a page of its
-  own (CH §6.4).
+- **The scatter plot** as PNG and PDF, with a painter (`paint_plot`) and a page of its own
+  (`PlotPage`).
 
-**The seam, as built.** `app::Export` plans its two charts itself (`propose(scope, ...)`). What is no
-chart comes ready to be made, from an object that knows what there is to save. Two more overloads of
-`propose` take it, behind the same one save at a time, the same toasts and the same folder; `saveTo()`
-is the same for all:
-- `TextToSave`: a proposed name and a function that makes the text, which runs on the pool, so that
-  many marks do not stop the window. The statistics and the marks are texts;
-- `ImageToSave`: a proposed name and an `ImageJob`: what lays a picture out, and the thread that may
-  paint it. `image_job()` makes one of any kind of picture and its `PageFor<Picture>`; the chart's
-  images go through it too, so `Export` knows no picture.
+**The seam, as built.** `app::FileSaver` saves one file at a time: the folder, the tasks, the toasts
+and Cancel are the same for all. Whoever knows what there is to save proposes it as a `FileToSave`: a
+name, what the toast says of it, and one of
+- a `view::DataPlan`: the series of a chart, which `app::Export` plans;
+- a `TextWriter`, which writes a text into the file's stream on the pool, piece by piece, and asks
+  the stop token before each: so a long one can be cancelled and never is in memory whole. The marks
+  are such a text, and the statistics will be;
+- an `ImageJob`: what lays a picture out, and the thread that may paint it. `image_job()` makes one of
+  any kind of picture and its `PageFor<Picture>`, so `FileSaver` knows no picture.
+
+From `propose()` to the end of its save dialog a file is pending. Another one is refused meanwhile, since
+not every platform's dialog keeps the window from being used.
 
 `app::HwmExport` (`AppState::hwmExport`) proposes both files of a layer of marks:
-- **Marks**: `marks-<layer>.csv`, `io::format_hwm_csv`, beside its reader in `io`. Heights are in the
+- **Marks**: `marks-<layer>.csv`, `io::write_hwm_csv`, beside its reader in `io`. Heights are in the
   file's own unit, not the one shown, with at most nine decimals, on which the classes compare them. A
-  mark where the model is dry has ADCIRC's -99999, and its sixth cell is empty.
+  mark where the model is dry has ADCIRC's -99999, and its sixth cell is empty. What the round trip
+  does not keep is in `hwm_file.hpp`: the seventh column of an ADCIRCModules file (how far the wet
+  node is), and heights beyond a billionth of the unit.
+  *Open, for the owner:* the header names the unit, but the reader takes the unit chosen in Add data
+  and skips the header with a warning. Should it warn when the header names another unit?
 - **The plot**: `scatter-<layer>.png` or `.pdf`. `app::plot_picture` lays out what the plot in the
   window has: the name and the counts, the axes in the units shown, the band, the lines, the
   statistics, the lines' meanings and the classes with their counts. The words are

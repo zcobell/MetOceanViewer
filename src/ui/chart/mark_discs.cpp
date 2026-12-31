@@ -24,6 +24,7 @@
 
 #include "mov/app/hwm_plot_types.hpp"
 #include "mov/core/total_size.hpp"
+#include "mov/ui/chart/disc_look.hpp"
 
 namespace mov::ui {
 
@@ -95,7 +96,7 @@ constinit const std::size_t MarkDiscs::max_discs =
 void add_discs(DiscMesh& mesh, std::span<const QPointF> centers,
                const DiscLook& look) {
   add_filled(mesh, centers, look.radius, look.edge);
-  add_filled(mesh, centers, look.radius - look.edge_width, look.fill);
+  add_filled(mesh, centers, look.fill_radius(), look.fill);
 }
 
 MarkDiscs::MarkDiscs(QQuickItem* parent) : QQuickItem{parent} {
@@ -124,13 +125,15 @@ void MarkDiscs::set_look(T& look, const T& value) {
 }
 
 void MarkDiscs::setClassColors(const QList<QColor>& colors) {
-  set_look(class_colors_, colors);
+  set_look(style_.fills, colors);
 }
 void MarkDiscs::setEdgeColor(const QColor& color) {
-  set_look(edge_color_, color);
+  set_look(style_.edge, color);
 }
-void MarkDiscs::setEdgeWidth(double width) { set_look(edge_width_, width); }
-void MarkDiscs::setRadius(double radius) { set_look(radius_, radius); }
+void MarkDiscs::setEdgeWidth(double width) {
+  set_look(style_.edge_width, width);
+}
+void MarkDiscs::setRadius(double radius) { set_look(style_.radius, radius); }
 
 DiscMesh MarkDiscs::mesh() const {
   DiscMesh mesh;
@@ -140,14 +143,8 @@ DiscMesh MarkDiscs::mesh() const {
   mesh.corners.reserve(count_ * outlines * outline_corners);
   mesh.triangles.reserve(count_ * outlines * fan.size());
   std::ranges::for_each(discs_, [&](const app::HwmPlotDiscs& discs) {
-    // No color is given for the class, before the tokens are bound.
-    const qsizetype ramp = discs.hwm_class.ramp();
-    if (ramp >= 0 and ramp < class_colors_.size()) {
-      add_discs(mesh, discs.centers,
-                {.radius = radius_ * discs.hwm_class.share(),
-                 .edge_width = edge_width_,
-                 .fill = class_colors_[ramp],
-                 .edge = edge_color_});
+    if (const auto look = look_of(discs.hwm_class, style_)) {
+      add_discs(mesh, discs.centers, *look);
     }
   });
   return mesh;

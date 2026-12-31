@@ -56,9 +56,9 @@
 #include "../app/chart_test_support.hpp"
 #include "mov/app/chart.hpp"
 #include "mov/app/chart_content.hpp"
+#include "mov/app/chart_page.hpp"
 #include "mov/app/chart_picture.hpp"
 #include "mov/app/chart_surface.hpp"
-#include "mov/app/image_page.hpp"
 #include "mov/app/station_facts.hpp"
 #include "mov/core/datum.hpp"
 #include "mov/core/provider/coops.hpp"
@@ -279,12 +279,12 @@ class ImageRig {
   [[nodiscard]] mov::ui::PictureStyle style(PictureTheme theme) {
     return mov::ui::picture_style(engine(), theme);
   }
-  [[nodiscard]] app::ImagePage page(ImageFormat format,
+  [[nodiscard]] app::ChartPage page(ImageFormat format,
                                     const QLocale& locale = american) {
-    return mov::ui::image_page(engine(), format, app::picture_panes(chart_),
+    return mov::ui::chart_page(engine(), format, app::picture_panes(chart_),
                                locale);
   }
-  [[nodiscard]] app::ChartPicture picture(const app::ImagePage& page) {
+  [[nodiscard]] app::ChartPicture picture(const app::ChartPage& page) {
     return app::chart_picture(
         app::picture_inputs(chart_, must(chart_.viewport()),
                             app::station_words(facts_), page, time_.now()));
@@ -292,7 +292,7 @@ class ImageRig {
   /// The file, as Export has it made.
   [[nodiscard]] QByteArray file(ImageFormat format,
                                 const QLocale& locale = american) {
-    const app::ImagePage its_page = page(format, locale);
+    const app::ChartPage its_page = page(format, locale);
     const auto bytes = its_page.paint(picture(its_page), {});
     REQUIRE(bytes.has_value());
     return *bytes;
@@ -388,7 +388,7 @@ TEST_CASE("a PNG is the chart in the theme shown", "[ui][chart_image]") {
   for (const bool dark : {false, true}) {
     CAPTURE(dark);
     rig.set_token("dark", dark);
-    const app::ImagePage page = rig.page(ImageFormat::png);
+    const app::ChartPage page = rig.page(ImageFormat::png);
     const app::ChartPicture picture = rig.picture(page);
     const auto bytes = page.paint(picture, {});
     REQUIRE(bytes.has_value());
@@ -429,7 +429,7 @@ TEST_CASE("an image has the compared stations' letters at their lines' ends",
   for (const bool dark : {false, true}) {
     CAPTURE(dark);
     rig.set_token("dark", dark);
-    const app::ImagePage page = rig.page(ImageFormat::png);
+    const app::ChartPage page = rig.page(ImageFormat::png);
     const app::ChartPicture picture = rig.picture(page);
     REQUIRE(picture.letters.size() == 3);
     const QImage image = decoded(made(page.paint(picture, {})));
@@ -470,7 +470,7 @@ TEST_CASE("a PNG has room for every pane", "[ui][chart_image]") {
     rig.chart().set_content(panes_of_their_own(panes), app::Reset{});
     CAPTURE(panes);
     CHECK(app::picture_panes(rig.chart()) == panes);
-    const app::ImagePage page = rig.page(ImageFormat::png);
+    const app::ChartPage page = rig.page(ImageFormat::png);
     const app::ChartPicture picture = rig.picture(page);
     REQUIRE(picture.panes.size() == panes);
     CHECK(picture.panes.back().plot.height() > 100.0 * picture.scale / 2.0);
@@ -494,7 +494,7 @@ TEST_CASE("a value absurdly far outside the window does not fill the pane",
   };
   ImageRig rig{chart::content_from(specs)};
   rig.chart().zoomAt(0.5, 0.5);
-  const app::ImagePage page = rig.page(ImageFormat::png);
+  const app::ChartPage page = rig.page(ImageFormat::png);
   const app::ChartPicture picture = rig.picture(page);
   const QRect pane = picture.panes.front().plot.toRect();
   const QImage image = decoded(made(page.paint(picture, {})));
@@ -595,7 +595,7 @@ TEST_CASE("a line stroked in pieces is one line", "[ui][chart_image]") {
 TEST_CASE("a paint told to stop makes no file", "[ui][chart_image]") {
   ImageRig rig{made_tide(365)};
   for (const ImageFormat format : {ImageFormat::png, ImageFormat::pdf}) {
-    const app::ImagePage page = rig.page(format);
+    const app::ChartPage page = rig.page(format);
     const app::ChartPicture picture = rig.picture(page);
     int polls = 0;
     REQUIRE(page.paint(picture, core::StopToken{[&polls] {
@@ -619,7 +619,7 @@ TEST_CASE("a paint told to stop makes no file", "[ui][chart_image]") {
 TEST_CASE("a picture is laid out and painted the same on the pool",
           "[ui][chart_image]") {
   ImageRig rig{made_tide(3)};
-  const app::ImagePage page = rig.page(ImageFormat::png);
+  const app::ChartPage page = rig.page(ImageFormat::png);
   const app::PictureInputs inputs = app::picture_inputs(
       rig.chart(), must(rig.chart().viewport()),
       app::station_words(facts(QStringLiteral("Pensacola"))), page, chart::t0);
@@ -658,7 +658,7 @@ TEST_CASE("a PDF is one landscape page that says what it is",
   CHECK(texts.back().endsWith(QStringLiteral("made Dec 27, 2026, 14:00 UTC")));
 
   // The chart's own margin and the page's are half an inch.
-  const app::ImagePage page = rig.page(ImageFormat::pdf);
+  const app::ChartPage page = rig.page(ImageFormat::pdf);
   const app::ChartPicture picture = rig.picture(page);
   double left = page.size.width();
   for (const app::PictureText& text : picture.texts) {
@@ -740,7 +740,7 @@ TEST_CASE("a PDF carries its fonts, and nothing transparent",
 TEST_CASE("a PDF's lines are paths, in light colors", "[ui][chart_image]") {
   ImageRig rig{made_tide(1)};
   rig.set_token("dark", true);
-  const app::ImagePage page = rig.page(ImageFormat::pdf);
+  const app::ChartPage page = rig.page(ImageFormat::pdf);
   const app::ChartPicture picture = rig.picture(page);
   // At 300 dots per inch, half an inch free on every side with the layout's
   // own margin.
@@ -810,7 +810,7 @@ TEST_CASE("a layer's style is in its lines and its swatch, in both formats",
   }
 
   // The PNG is of the same picture.
-  const app::ImagePage page = rig.page(ImageFormat::png);
+  const app::ChartPage page = rig.page(ImageFormat::png);
   const app::ChartPicture picture = rig.picture(page);
   const app::PictureCurves& curves = picture.panes.front().series.front();
   CHECK(curves.pattern == view::pattern_of(c.style));
@@ -878,7 +878,7 @@ TEST_CASE("Pictures of exported charts", "[ui][chart_image][screenshot]") {
       .line = QStringLiteral("Water level · Observed"),
       .legend_notes = QStringList(6, QStringLiteral("NOAA CO-OPS · 8729840"))};
   const auto of_six = [&](ImageFormat format) {
-    const app::ImagePage page = six.page(format);
+    const app::ChartPage page = six.page(format);
     return made(page.paint(
         app::chart_picture(app::picture_inputs(
             six.chart(), must(six.chart().viewport()), words, page, chart::t0)),
@@ -935,7 +935,7 @@ TEST_CASE("Six series in one pane as images", "[.][benchmark][chart_image]") {
   for (const ImageFormat format : {ImageFormat::png, ImageFormat::pdf}) {
     const std::string name =
         load.name + (format == ImageFormat::png ? ", PNG" : ", PDF");
-    const app::ImagePage page = rig.page(format);
+    const app::ChartPage page = rig.page(format);
     const app::ChartPicture picture = rig.picture(page);
     REQUIRE(picture.panes.size() == 1);
     const bool dashed = std::ranges::all_of(

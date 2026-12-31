@@ -29,13 +29,14 @@
 #include "compare_data_rig.hpp"
 #include "export_test_support.hpp"
 #include "mov/app/chart.hpp"
+#include "mov/app/chart_page.hpp"
 #include "mov/app/chart_surface.hpp"
 #include "mov/app/compare_chart_feed.hpp"
 #include "mov/app/compare_set.hpp"
 #include "mov/app/details.hpp"
 #include "mov/app/export.hpp"
 #include "mov/app/export_source.hpp"
-#include "mov/app/image_page.hpp"
+#include "mov/app/file_saver.hpp"
 #include "mov/app/netcdf_queue.hpp"
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/toast.hpp"
@@ -132,9 +133,8 @@ struct Rig : mov::test::app::CompareDataRig {
                                     Range range = Range::Whole) {
     REQUIRE(
         not exporter.propose(Scope::Compare, format, series, range).isEmpty());
-    exporter.saveTo(url_of(dir / "target"));
-    REQUIRE(
-        mov::test::drive_until([this] { return not exporter.busy(); }, 60s));
+    saver.saveTo(url_of(dir / "target"));
+    REQUIRE(mov::test::drive_until([this] { return not saver.busy(); }, 60s));
     REQUIRE(toasts.data(toasts.index(0), NotificationListModel::KindRole)
                 .value<Toast::Kind>() == Toast::Kind::success);
     return read_bytes(dir / "target");
@@ -155,15 +155,17 @@ struct Rig : mov::test::app::CompareDataRig {
   mov::test::app::FakePage page;
   app::NetcdfQueue queue;
   QThreadPool image_pool;
+  app::FileSaver saver{app::FileSaverServices{.netcdf = queue,
+                                              .image_pool = image_pool,
+                                              .toasts = toasts,
+                                              .clock = time,
+                                              .timers = time}};
   Export exporter{
       app::ExportServices{.station = station_source(details, stations()),
                           .compare = compare_source(sources(), stations()),
-                          .netcdf = queue,
-                          .image_page = page.source(),
-                          .image_pool = image_pool,
-                          .toasts = toasts,
+                          .chart_page = page.source(),
                           .clock = time,
-                          .timers = time}};
+                          .saver = saver}};
 };
 
 /// The rows of `csv` of station `id`, and those of them that end in `end`.
@@ -329,9 +331,10 @@ TEST_CASE("predictions that stand in for observations are not left unsaid",
                                  Range::Whole);
   };
   const auto proposed = [&rig](Format format) {
-    return rig.exporter
-        .propose(Scope::Compare, format, Series::Shown, Range::Whole)
-        .fileName();
+    const QUrl file = rig.exporter.propose(Scope::Compare, format,
+                                           Series::Shown, Range::Whole);
+    rig.saver.dropProposal();
+    return file.fileName();
   };
   const QString named = QStringLiteral("Predicted, not observed: A Pensacola");
 
@@ -523,8 +526,8 @@ TEST_CASE("a comparison's file is of the press of Export",
   rig.set.remove(a);
   rig.set.set_shown(b, false);
   rig.feed.set_measure(Measure::residual);
-  rig.exporter.saveTo(url_of(rig.dir / "later"));
-  REQUIRE(mov::test::drive_until([&] { return not rig.exporter.busy(); }, 60s));
+  rig.saver.saveTo(url_of(rig.dir / "later"));
+  REQUIRE(mov::test::drive_until([&] { return not rig.saver.busy(); }, 60s));
   CHECK(read_bytes(rig.dir / "later") ==
         (format == Format::Csv ? at_press : image));
 }
