@@ -16,7 +16,7 @@
 #include <QPointF>
 #include <QQuickItem>
 #include <QQuickWindow>
-#include <QSize>
+#include <QSizeF>
 #include <QString>
 #include <QtCore/QtTypes>
 #include <algorithm>
@@ -272,11 +272,14 @@ TEST_CASE("Time to draw a scatter plot of 10,000 marks",
   REQUIRE(wait_until_opened(*popup_named(rig.harness, "expandedPlotDialog")));
   WARN(discs_in(*panel.expanded())
        << " discs, " << panel.expanded()->side() << " px");
+  // The shell, as the harness's window does not size it. In both directions, as
+  // either may be the one that limits the square.
+  auto* const shell = qobject_cast<QQuickItem*>(&rig.shell());
+  REQUIRE(shell != nullptr);
   for (int again = 0; again < 3; ++again) {
     const double before = panel.expanded()->side();
     watch.time(
-        "window resized",
-        [&, size = window.size()] { window.resize(size - QSize{0, 40}); },
+        "resized", [&] { shell->setSize(shell->size() - QSizeF{40.0, 40.0}); },
         [&, before] { return panel.expanded()->side() != before; });
   }
 }

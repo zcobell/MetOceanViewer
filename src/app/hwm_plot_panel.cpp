@@ -31,6 +31,7 @@
 #include "mov/app/timer.hpp"
 #include "mov/app/to_list.hpp"
 #include "mov/app/to_qstring.hpp"
+#include "mov/core/filter_map.hpp"
 #include "mov/core/hwm.hpp"
 #include "mov/core/hwm_stats.hpp"
 #include "mov/core/unit_system.hpp"
@@ -171,11 +172,11 @@ int HwmPlotPanel::band() const noexcept {
 void HwmPlotPanel::setBand(int deviations) {
   constexpr std::array bands{core::MarkBand::one, core::MarkBand::two,
                              core::MarkBand::three};
-  const auto* const found = std::ranges::find(
-      bands, deviations,
-      [](core::MarkBand band) { return static_cast<int>(band); });
   view::HwmPlotSettings settings = shown_.settings;
-  settings.band = found != bands.end() ? std::optional{*found} : std::nullopt;
+  settings.band = core::find_map(bands, [deviations](core::MarkBand band) {
+    return static_cast<int>(band) == deviations ? std::optional{band}
+                                                : std::nullopt;
+  });
   set(settings);
 }
 

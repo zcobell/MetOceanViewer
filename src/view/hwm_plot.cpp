@@ -260,10 +260,10 @@ HwmPlot hwm_plot(const HwmTotals& totals, const HwmPlotSettings& settings,
                  core::LengthUnit unit) {
   std::expected<core::HwmStats, core::HwmStatsError> stats =
       core::hwm_stats(totals.moments, settings.intercept);
-  std::optional<HwmAxes> axes = axes_of(totals.heights, unit);
+  const std::optional<HwmAxes> axes = axes_of(totals.heights, unit);
   if (not stats or not axes) {
     return {.stats = std::move(stats),
-            .axes = std::move(axes),
+            .axes = axes,
             .regression = std::nullopt,
             .band = std::nullopt};
   }
@@ -274,10 +274,11 @@ HwmPlot hwm_plot(const HwmTotals& totals, const HwmPlotSettings& settings,
                              share_of(*axes, deviation));
     });
   };
-  std::optional<PlotSegment> regression = regression_in(*axes, stats->fit);
+  const std::optional<PlotSegment> regression =
+      regression_in(*axes, stats->fit);
   std::optional<HwmBand> around = settings.band.and_then(band);
   return {.stats = std::move(stats),
-          .axes = std::move(axes),
+          .axes = axes,
           .regression = regression,
           .band = std::move(around)};
 }
@@ -296,7 +297,8 @@ HwmDiscs hwm_discs(std::span<const core::HighWaterMark> marks,
     return static_cast<std::int64_t>(share * side);
   };
   const auto disc_of = [&](const auto& mark_in_class) {
-    const auto& [mark, category] = mark_in_class;
+    const core::HighWaterMark& mark = std::get<0>(mark_in_class);
+    const core::HwmCategory category = std::get<1>(mark_in_class);
     return core::class_index(category).and_then([&](std::size_t index) {
       return axes.place(mark).transform([&](const PlotPlace& at) {
         return Disc{.pixel = {index, pixel_of(at.across), pixel_of(at.up)},

@@ -234,7 +234,7 @@ TEST_CASE("the plot and the command line give equal numbers",
         rounded(number_after("Correlation (R2):")));
   CHECK(rig.statistic("Average error") ==
         QStringLiteral("+%1 m").arg(rounded(number_after("Mean Error:"))));
-  CHECK(rig.statistic(QStringLiteral("Std. deviation of error, σ")) ==
+  CHECK(rig.statistic(QStringLiteral("Std. deviation, σ")) ==
         rounded(number_after("Standard Deviation:")) + " m");
 }
 
@@ -269,7 +269,7 @@ TEST_CASE("one wet mark has a slope through zero and no R²",
   rig.plot.open(rig.id);
   CHECK(rig.statistic("Slope") == "1.25");
   CHECK(rig.statistic(QStringLiteral("R²")) == "Not defined");
-  CHECK(rig.statistic(QStringLiteral("Std. deviation of error, σ")) ==
+  CHECK(rig.statistic(QStringLiteral("Std. deviation, σ")) ==
         "Not defined");
   CHECK(rig.plot.lines().band.isEmpty());
 }

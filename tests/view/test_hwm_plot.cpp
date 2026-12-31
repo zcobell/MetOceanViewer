@@ -171,7 +171,8 @@ TEST_CASE("no height in tenths puts its mark in a corner", "[view][hwm_plot]") {
       }
     }
   }
-  CHECK(in_a_corner == std::vector<std::string>{});
+  CAPTURE(in_a_corner);
+  CHECK(in_a_corner.empty());
 }
 
 TEST_CASE("the axes are in the unit asked for", "[view][hwm_plot]") {
@@ -258,7 +259,8 @@ TEST_CASE("an axis in tenths has a tick at each end and holds the heights",
       }
     }
   }
-  CHECK(without == std::vector<std::string>{});
+  CAPTURE(without);
+  CHECK(without.empty());
 }
 
 // ---- The regression ----

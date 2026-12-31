@@ -79,7 +79,7 @@ QList<HwmStatistic> statistics(const QLocale& locale,
                     : none},
       {.label = QStringLiteral("Average error"),
        .value = hwm_words::error(locale, stats.mean_error, unit)},
-      {.label = QStringLiteral("Std. deviation of error, σ"),
+      {.label = QStringLiteral("Std. deviation, σ"),
        .value = stats.error_stddev
                     ? hwm_words::height(locale, *stats.error_stddev, unit)
                     : none}};
