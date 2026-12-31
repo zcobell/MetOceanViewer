@@ -27,6 +27,7 @@
 #include <QVariantMap>
 #include <algorithm>
 #include <atomic>
+#include <barrier>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <chrono>
@@ -35,8 +36,10 @@
 #include <exception>
 #include <limits>
 #include <memory>
+#include <ranges>
 #include <thread>
 #include <utility>
+#include <vector>
 
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/quick_harness.hpp"
@@ -413,6 +416,33 @@ TEST_CASE("store_sprite deletes older renderings of its stem", "[sprite]") {
   CHECK_FALSE(QFile::exists(stray));
   CHECK(QFile::exists(*other_stem));
   CHECK(QFile::exists(unrelated));
+}
+
+TEST_CASE("store_sprite makes a missing directory from many threads at once",
+          "[sprite]") {
+  // As at a first start, which stores every sprite of the map. On Windows
+  // QDir::mkpath fails here for the threads that come second.
+  constexpr int threads = 8;
+  const QImage image = mov::ui::render_glyph(spec(1.0));
+  std::atomic<int> failed = 0;
+  for (int round = 0; round < 20; ++round) {
+    const QTemporaryDir scratch;
+    REQUIRE(scratch.isValid());
+    const QString directory = scratch.filePath(QStringLiteral("a/b/c/sprites"));
+    std::barrier start{threads};
+    std::vector<std::thread> writers;
+    std::ranges::for_each(std::views::iota(0, threads), [&](int i) {
+      writers.emplace_back([&, i] {
+        start.arrive_and_wait();
+        failed += static_cast<int>(
+            not mov::ui::store_sprite(image, directory,
+                                      QStringLiteral("letter%1").arg(i))
+                    .has_value());
+      });
+    });
+    std::ranges::for_each(writers, &std::thread::join);
+  }
+  CHECK(failed == 0);
 }
 
 TEST_CASE("store_sprite reports what it cannot write", "[sprite]") {
