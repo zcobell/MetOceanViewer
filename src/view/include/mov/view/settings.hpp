@@ -40,6 +40,7 @@
 #include "mov/core/hwm.hpp"
 #include "mov/core/joined.hpp"
 #include "mov/core/time.hpp"
+#include "mov/core/units.hpp"
 #include "mov/core/version.hpp"
 #include "mov/fetch/spec/wire.hpp"
 #include "mov/view/basemap.hpp"
@@ -338,6 +339,52 @@ struct TileCacheSize {
   }
 };
 
+/// How far a gauge can be from a run's station that it is compared with, in
+/// whole meters: min to max.
+class PairingTolerance {
+ public:
+  static constexpr std::int32_t min = 1;
+  static constexpr std::int32_t max = 10'000;
+
+  [[nodiscard]] static constexpr std::expected<PairingTolerance, ValueFault>
+  make(std::int64_t meters) noexcept {
+    if (meters < min or meters > max) {
+      return std::unexpected{ValueFault::out_of_range};
+    }
+    return PairingTolerance{static_cast<std::int32_t>(meters)};
+  }
+
+  [[nodiscard]] constexpr std::int32_t meters() const noexcept {
+    return meters_;
+  }
+  [[nodiscard]] constexpr core::Length length() const noexcept {
+    return core::Length::in(meters_, core::LengthUnit::meter);
+  }
+  friend constexpr bool operator==(PairingTolerance,
+                                   PairingTolerance) = default;
+
+ private:
+  explicit constexpr PairingTolerance(std::int32_t meters) noexcept
+      : meters_{meters} {}
+
+  std::int32_t meters_;
+};
+
+/// `defaults/pairingToleranceMeters`' codec: a decimal integer that
+/// PairingTolerance::make takes.
+struct PairingToleranceSize {
+  [[nodiscard]] static std::expected<PairingTolerance, ValueFault> parse(
+      std::string_view text) noexcept {
+    return IntegerIn<std::int64_t>{.min = PairingTolerance::min,
+                                   .max = PairingTolerance::max}
+        .parse(text)
+        .and_then(PairingTolerance::make);
+  }
+  [[nodiscard]] static std::string format(PairingTolerance tolerance) {
+    return std::to_string(tolerance.meters());
+  }
+};
+
 /// `state/favorites` and `state/recents`' codec (docs/gui-design.md §4.8):
 /// saved stations separated by commas (an id has none), at most `cap`, each
 /// once. Reading drops an entry that names no station (parse_saved_station)
@@ -443,6 +490,8 @@ struct Preferences {
   TileCacheMiB tile_cache = *TileCacheMiB::make(1024);
   /// `defaults/hwmBreaksMeters` and `defaults/hwmBreaksFeet`.
   HwmClassDefaults hwm_classes{};
+  /// `defaults/pairingToleranceMeters`: a new session starts with it.
+  PairingTolerance pairing_tolerance = *PairingTolerance::make(100);
   friend bool operator==(const Preferences&, const Preferences&) = default;
 };
 

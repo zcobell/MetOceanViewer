@@ -332,6 +332,13 @@ struct DisplayedSeries {
 [[nodiscard]] DisplayedSeries display_series(std::vector<SeriesInput> inputs,
                                              core::UnitSystem units);
 
+/// The tiles of `series`, as DisplayedSeries::tiles has them, of the values
+/// `within` a range; of all for nullopt. A series without a value there gives
+/// none. O(n) where a mean is among them.
+[[nodiscard]] std::vector<StatTile> tiles_of(
+    std::span<const ShownSeries> series,
+    const std::optional<core::TimeRange>& within);
+
 /// The series' label: "Observed", "Predicted" or "Residual" by its role;
 /// for any other its metadata's label, else its quantity's long name. Its note
 /// is apart (ShownSeries::note).

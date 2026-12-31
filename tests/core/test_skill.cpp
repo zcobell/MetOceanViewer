@@ -481,6 +481,59 @@ TEST_CASE("matched agrees with a brute-force join, at the hour's limit",
 
 // ---- measures ---------------------------------------------------------------
 
+// ---- the same times for several runs ----------------------------------------
+
+TEST_CASE("The peak of the air pressure alone is its lowest value",
+          "[core][skill][common]") {
+  CHECK(core::peak_is_lowest(Quantity::air_pressure));
+  CHECK_FALSE(core::peak_is_lowest(Quantity::water_level));
+  CHECK_FALSE(core::peak_is_lowest(Quantity::wind_speed));
+}
+
+TEST_CASE("common_times has the times of every matched run",
+          "[core][skill][common]") {
+  const core::TimeSeries gauge =
+      hourly({val(1.0), val(2.0), val(3.0), val(4.0), val(5.0)}, navd_meters());
+  const auto of = [&gauge](std::vector<Sample> run) {
+    return must_match(pair_of(gauge, hourly(std::move(run), navd_meters())));
+  };
+  const Matched whole_time =
+      of({val(1.0), val(2.0), val(3.0), val(4.0), val(5.0)});
+  const Matched early = of({val(1.5), val(2.5), val(3.5)});
+  const Matched broken = of({val(0.0), Missing{}, val(2.0), val(3.0)});
+
+  CHECK(core::common_times({}).empty());
+  CHECK(core::common_times(std::array{early}) ==
+        std::vector{at_minute(0), at_minute(60), at_minute(120)});
+  CHECK(core::common_times(std::array{whole_time, early, broken}) ==
+        std::vector{at_minute(0), at_minute(120)});
+}
+
+TEST_CASE("at_times keeps the matched values of these times alone",
+          "[core][skill][common]") {
+  const Matched m = must_match(
+      pair_of(hourly({val(1.0), val(2.0), val(3.0)}, navd_meters()),
+              hourly({val(1.5), val(2.0), val(2.0)}, navd_meters())));
+
+  // One that `m` has not is left out.
+  const auto two = core::at_times(
+      m, std::array{at_minute(0), at_minute(30), at_minute(120)});
+  REQUIRE(two.has_value());
+  CHECK(std::ranges::equal(
+      two->values(),
+      std::array{
+          MatchedValue{.time = at_minute(0), .observed = 1.0, .modeled = 1.5},
+          MatchedValue{
+              .time = at_minute(120), .observed = 3.0, .modeled = 2.0}}));
+  CHECK(two->unit() == m.unit());
+  CHECK(two->quantity() == m.quantity());
+  CHECK(must_measure(*two).bias == -0.25);
+
+  CHECK(core::at_times(m, std::array{at_minute(60)}) ==
+        std::unexpected{TooFewTimes{.matched = 1}});
+  CHECK(core::at_times(m, {}) == std::unexpected{TooFewTimes{.matched = 0}});
+}
+
 TEST_CASE("skill: a perfect model", "[core][skill]") {
   const TimeSeries s =
       hourly({val(0.1), val(0.7), val(-0.3), val(1.9)}, navd_meters());
