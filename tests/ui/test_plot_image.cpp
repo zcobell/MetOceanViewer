@@ -288,11 +288,10 @@ TEST_CASE("Pictures of the plot's images", "[.][screenshot][plot_image]") {
   write("plot-image-dark.png", rig.file(ImageFormat::png));
   // The menu that asks for them.
   QQuickWindow& window = rig.shell.harness.window();
-  const auto* const button =
-      window.findChild<QQuickItem*>(QStringLiteral("exportPlotButton"));
-  REQUIRE(button != nullptr);
-  click_as_shown(rig.shell.harness, *button);
-  auto* const menu = button->findChild<QObject*>("hwmExportMenu");
+  const QQuickItem& button = *item_in(
+      *item_named(rig.shell.harness, "detailsFrame"), "exportPlotButton");
+  click_as_shown(rig.shell.harness, button);
+  auto* const menu = button.findChild<QObject*>("hwmExportMenu");
   REQUIRE(menu != nullptr);
   REQUIRE(wait_until_opened(*menu));
   REQUIRE(window.grabWindow().save(
