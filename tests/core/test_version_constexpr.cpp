@@ -179,15 +179,18 @@ TEST_CASE("parse_running_version rejects anything else", "[core][version]") {
 
 TEST_CASE("a development build is told of releases only, its own included",
           "[core][version]") {
-  static constexpr std::array builds{running("5.0.0-dev"),
-                                     running("5.0.0-dev+abc1234")};
-  STATIC_REQUIRE(std::ranges::all_of(builds, [](const RunningVersion& build) {
-    return version_of("5.0.0").is_update_for(build) and
-           version_of("5.0.1").is_update_for(build) and
-           not version_of("4.5.1").is_update_for(build) and
-           not version_of("5.0.0-rc.1").is_update_for(build) and
-           not version_of("6.0.0-beta.1").is_update_for(build);
-  }));
+  // Called with values: GCC's -fsanitize=undefined does not take the address of
+  // an element of a static array for a constant that is not null.
+  static constexpr auto told_of_releases_only =
+      [](const RunningVersion& build) {
+        return version_of("5.0.0").is_update_for(build) and
+               version_of("5.0.1").is_update_for(build) and
+               not version_of("4.5.1").is_update_for(build) and
+               not version_of("5.0.0-rc.1").is_update_for(build) and
+               not version_of("6.0.0-beta.1").is_update_for(build);
+      };
+  STATIC_REQUIRE(told_of_releases_only(running("5.0.0-dev")));
+  STATIC_REQUIRE(told_of_releases_only(running("5.0.0-dev+abc1234")));
 }
 
 TEST_CASE("only a version without a pre-release is a finished one",
