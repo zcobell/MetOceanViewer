@@ -1307,6 +1307,10 @@ instants v4 drew; a wind row; missing files found in another folder; a hostile s
   `RunSeed` and an `app::SessionEntry`: the session's key, where the file is, the layer's looks
   (`view::LayerLooks`), what v4 did to the values (`view::LegacyDrawing`) and what the session took the
   file for (`view::LegacyClaims`). A session that another one names is refused, so none can name itself.
+- **`app::LegacySessions` has all that is about these sessions** (`mov/app/legacy_sessions.hpp`), as
+  `PlaceLooks` has the looks for stations: reading one, its report, the days that it showed, the look in
+  a folder and the way back of a file that was not read. `AddData` takes every file through its stages,
+  in the order of the list, and tells it how each went.
 - **A session's file has one name everywhere,** in the list, the pane, the toasts and the report: the
   session's, with the file's beside it, "Ivan (fort.61)". A session often names several files alike.
 - **What is not taken over is said in one place: the session's row**, which grows while its files are

@@ -31,6 +31,7 @@
 #include "mov/app/hwm_options.hpp"
 #include "mov/app/import_report.hpp"
 #include "mov/app/legacy_files.hpp"
+#include "mov/app/legacy_sessions.hpp"
 #include "mov/app/place_looks.hpp"
 #include "mov/app/project_layer.hpp"
 #include "mov/app/read_error.hpp"
@@ -334,7 +335,7 @@ class AddFileListModel : public QAbstractListModel {
 ///   answer or stations in doubt (view::may_go_unseen): it says "Check the
 ///   options", and the first such file is selected.
 /// - A session of MetOceanViewer 4 (AddRoute::import_legacy_session) is a file
-///   of the list, and so is each file that it names (legacy_files.hpp), with
+///   of the list, and so is each file that it names (LegacySessions), with
 ///   what the session says of it: the run's answers, what v4 did to its values
 ///   and the layer's looks. What is not taken over is said in one place, the
 ///   session's row. The time shift of a run is in its form, that of any other
@@ -493,38 +494,7 @@ class AddData : public ToastSource {
   void on_inspected(std::uint64_t key, QueuedRead<view::RunForm> found);
   /// Reads file `key`, a session, and adds the files that it names.
   void import_legacy_session(std::uint64_t key);
-  /// The session, and what can be told of it at once.
-  struct ReadSession {
-    FoundLegacySession found;
-    ImportReport report;
-  };
   void on_legacy_session(std::uint64_t key, QueuedRead<ReadSession> read);
-  /// A look in a folder ended: of each file that still waits for it, what was
-  /// found, or why nothing was.
-  struct LookedFor {
-    std::uint64_t key;
-    /// AddFile::stage as the look began.
-    std::uint64_t stage;
-  };
-  void on_looked_in(const std::vector<LookedFor>& files,
-                    const QueuedRead<std::vector<FileInFolder>>& found);
-  /// `file` of a session was not read, as its message says: it is `away` again,
-  /// where the session has it.
-  static void put_back(AddFile& file, view::AddStatus away);
-  /// Stops the look when no file waits for it any more.
-  void stop_idle_look();
-  /// The report of the session that names file `key`; null for a file of no
-  /// session. What is told is drawn with legacy_told(key).
-  [[nodiscard]] ImportReport* legacy_report(std::uint64_t key);
-  void legacy_told(std::uint64_t key);
-  /// Tells the session what turned out of file `key` as it was detected, as it
-  /// was looked into, and as its layer was made.
-  void tell_kind(std::uint64_t key, io::FileType kind);
-  void tell_run(std::uint64_t key, const view::RunForm& run);
-  void tell_series(std::uint64_t key, const view::ImportedSeries& series,
-                   std::span<const core::SeriesMeta> schema);
-  /// File `key` is a layer: the days that its session showed are the range now.
-  void take_days(std::uint64_t key);
   /// The pane shows the form of its file, which the user then has seen.
   void on_pane_changed();
   /// Runs `work` (io::ReadContext -> expected<V, io::Error>) for file `key` on
@@ -611,10 +581,10 @@ class AddData : public ToastSource {
   TimerSource& timers_;
   const DisplaySetting& display_;
   const SettingsStore& settings_;
-  RangeField& range_;
   AddFileListModel files_;
   /// Before the others that follow the list (PlaceLooks).
   PlaceLooks looks_;
+  LegacySessions legacy_;
   SelectedFile selected_;
   HwmOptions marks_;
   RunOptions run_;
@@ -633,8 +603,6 @@ class AddData : public ToastSource {
   std::uint64_t batch_ = 0;
   bool progress_shown_ = false;
   std::unique_ptr<Timer> progress_timer_;
-  /// Stops the last lookInFolder.
-  std::shared_ptr<std::atomic<bool>> folder_stop_ = nullptr;
   /// The file whose task on the queue stopped responding; the task may outlive
   /// the file's Cancel.
   std::optional<std::uint64_t> blocker_;

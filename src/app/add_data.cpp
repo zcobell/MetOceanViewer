@@ -47,7 +47,6 @@
 #include "mov/app/place_looks.hpp"
 #include "mov/app/project_layer.hpp"
 #include "mov/app/project_layer_list_model.hpp"
-#include "mov/app/range_field.hpp"
 #include "mov/app/read_error.hpp"
 #include "mov/app/run_options.hpp"
 #include "mov/app/selected_file.hpp"
@@ -557,8 +556,8 @@ AddData::AddData(const AddDataServices& services, QObject* parent)
       timers_{services.timers},
       display_{services.display},
       settings_{services.settings},
-      range_{services.range},
       looks_{files_, services.queue, services.timers},
+      legacy_{files_, services.range},
       selected_{files_},
       marks_{selected_, services.settings},
       run_{files_, selected_, services.clock},
@@ -583,6 +582,10 @@ AddData::AddData(const AddDataServices& services, QObject* parent)
                    });
   QObject::connect(&looks_, &PlaceLooks::queueBlocked, this,
                    &AddData::on_queue_blocked);
+  QObject::connect(&legacy_, &LegacySessions::fileFound, this,
+                   &AddData::detect);
+  QObject::connect(&legacy_, &LegacySessions::lookEnded, this,
+                   &AddData::after_end);
 }
 
 AddData::~AddData() {
@@ -591,9 +594,6 @@ AddData::~AddData() {
     if (file.pool_stop) {
       file.pool_stop->store(true);
     }
-  }
-  if (folder_stop_) {
-    folder_stop_->store(true);
   }
 }
 
@@ -733,6 +733,20 @@ void AddData::addAll() {
   }
 }
 
+void AddData::openAnyway(quint64 file) {
+  const AddFile* const wanted = files_.find(file);
+  if (wanted == nullptr or wanted->status != AddStatus::elsewhere) {
+    return;
+  }
+  selected_.choose(files_.row_of(file).value_or(-1));
+  files_.find(file)->message.clear();
+  detect(file);
+}
+
+void AddData::lookInFolder(const QUrl& folder) {
+  legacy_.look_in_folder(folder);
+}
+
 void AddData::cancel(int row) {
   if (row < 0 or row >= files_.rowCount({})) {
     return;
@@ -750,7 +764,6 @@ void AddData::cancel(int row) {
          file.asked and dialog_open_ ? AddStatus::needs_options
                                      : AddStatus::cancelled,
          QString{});
-  stop_idle_look();
 }
 
 void AddData::act(ActionId id, RequestGeneration generation) {
@@ -907,7 +920,7 @@ void AddData::on_detected(std::uint64_t key,
   }
   const io::FileType kind = io::file_type_of(*detected);
   files_.find(key)->kind = kind;
-  tell_kind(key, kind);
+  legacy_.told_kind(key, kind);
   const view::FileKindInfo& info = view::file_kind(kind);
   switch (info.route) {
     case view::AddRoute::read_netcdf:
@@ -945,16 +958,22 @@ void AddData::import_legacy_session(std::uint64_t key) {
       key,
       queue_.look(
           [path = path_of(*files_.find(key))](const io::ReadContext& ctx) {
-            return find_legacy_session(path, ctx).transform(
-                [](FoundLegacySession found) {
-                  ImportReport report = import_words::report(found);
-                  return ReadSession{.found = std::move(found),
-                                     .report = std::move(report)};
-                });
+            return LegacySessions::read(path, ctx);
           }),
       AddStatus::reading, [this, key](QueuedRead<ReadSession> read) {
         on_legacy_session(key, std::move(read));
       });
+}
+
+void AddData::on_legacy_session(std::uint64_t key,
+                                QueuedRead<ReadSession> read) {
+  if (not read) {
+    on_failed(key, read.error());
+    return;
+  }
+  // The files first: a session that ends with none under way ends its batch.
+  add_files(legacy_.take(key, *std::move(read)));
+  finish(key, AddStatus::imported, QString{});
 }
 
 std::expected<AddData::FileRead, io::Error> AddData::read_file(
@@ -1042,7 +1061,7 @@ void AddData::on_inspected(std::uint64_t key, QueuedRead<view::RunForm> found) {
     on_failed(key, found.error());
     return;
   }
-  tell_run(key, *found);
+  legacy_.told_run(key, *found);
   const AddFile& file = *files_.find(key);
   if (const auto* const before =
           file.form ? std::get_if<view::RunForm>(&*file.form) : nullptr) {
@@ -1236,7 +1255,7 @@ void AddData::on_stations(std::uint64_t key, const view::LayerPlan& plan,
     }
     const view::ImportedSeries series = view::imported_series(
         schema, settings, file.from_session->drawn, is_run);
-    tell_series(key, series, schema);
+    legacy_.told_series(key, series, schema);
     return series.settings;
   };
   auto made = view::settings_of(plan, schema)
@@ -1293,7 +1312,7 @@ void AddData::commit_in_order() {
                          }},
         *std::move(built));
     projects_.setShown(projects_.count() - 1, looks.shown);
-    take_days(key);
+    legacy_.told_added(key);
   }
 }
 
@@ -1400,10 +1419,8 @@ void AddData::end(std::uint64_t key, view::AddStatus status, QString message,
   // would open against the Cancel in the toast.
   const bool not_read = status == AddStatus::unreadable or
                         (status == AddStatus::cancelled and dialog_open_);
-  if (not_read and file->from_session) {
-    if (const auto away = away_status(file->from_session->place)) {
-      put_back(*file, *away);
-    }
+  if (not_read) {
+    LegacySessions::put_back(*file);
   }
   files_.changed(key);
 }

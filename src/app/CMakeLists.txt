@@ -24,7 +24,6 @@ mov_add_module(
     app
     SOURCES
         add_data.cpp
-        add_data_import.cpp
         app_services.cpp
         also_here.cpp
         app_state.cpp
@@ -84,6 +83,7 @@ mov_add_module(
         layer_color.cpp
         layer_words.cpp
         legacy_files.cpp
+        legacy_sessions.cpp
         locale_country.cpp
         map_camera.cpp
         map_marks.cpp
@@ -185,6 +185,7 @@ mov_add_module(
         include/mov/app/hwm_options.hpp
         include/mov/app/hwm_walk.hpp
         include/mov/app/layer_color.hpp
+        include/mov/app/legacy_sessions.hpp
         include/mov/app/map_camera.hpp
         include/mov/app/map_marks.hpp
         include/mov/app/map_pointer.hpp

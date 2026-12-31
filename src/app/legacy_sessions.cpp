@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
-// The part of AddData (mov/app/add_data.hpp) that is about the sessions of
-// MetOceanViewer 4: the files that one names, where they are, and what of them
-// is not taken over.
+#include "mov/app/legacy_sessions.hpp"
 
+#include <QAbstractItemModel>
 #include <QDir>
 #include <QLocale>
+#include <QObject>
 #include <QString>
 #include <QUrl>
 #include <QtCore/QtTypes>
@@ -15,6 +15,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <filesystem>
 #include <memory>
 #include <optional>
@@ -30,11 +31,11 @@
 #include "mov/app/legacy_files.hpp"
 #include "mov/app/range_field.hpp"
 #include "mov/app/read_error.hpp"
-#include "mov/app/selected_file.hpp"
 #include "mov/app/task_watch.hpp"
 #include "mov/app/to_message.hpp"
 #include "mov/core/meta.hpp"
 #include "mov/core/time.hpp"
+#include "mov/io/error.hpp"
 #include "mov/io/file_type.hpp"
 #include "mov/io/legacy_path.hpp"
 #include "mov/io/legacy_session.hpp"
@@ -90,17 +91,35 @@ void take_found(AddFile& file, const FileInFolder& there) {
 
 }  // namespace
 
-void AddData::on_legacy_session(std::uint64_t key,
-                                QueuedRead<ReadSession> read) {
-  if (not read) {
-    on_failed(key, read.error());
-    return;
+std::expected<ReadSession, io::Error> LegacySessions::read(
+    const std::filesystem::path& path, const io::ReadContext& ctx) {
+  return find_legacy_session(path, ctx).transform([](FoundLegacySession found) {
+    ImportReport report = import_words::report(found);
+    return ReadSession{.found = std::move(found), .report = std::move(report)};
+  });
+}
+
+LegacySessions::LegacySessions(AddFileListModel& files, RangeField& range,
+                               QObject* parent)
+    : QObject{parent}, files_{files}, range_{range} {
+  QObject::connect(&files_, &QAbstractItemModel::dataChanged, this,
+                   &LegacySessions::stop_idle_look);
+  QObject::connect(&files_, &QAbstractItemModel::rowsRemoved, this,
+                   &LegacySessions::stop_idle_look);
+}
+
+LegacySessions::~LegacySessions() {
+  if (look_stop_) {
+    look_stop_->store(true);
   }
-  FoundLegacySession& found = read->found;
+}
+
+std::vector<NewFile> LegacySessions::take(std::uint64_t key,
+                                          ReadSession session) {
+  FoundLegacySession& found = session.found;
   files_.find(key)->imported = ImportedSession{
-      .report = std::move(read->report),
+      .report = std::move(session.report),
       .days = found.dates.value_or(std::nullopt).transform(view::days_of)};
-  // The files first: a session that ends with none under way ends its batch.
   std::vector<NewFile> files;
   files.reserve(found.rows.size());
   // A loop: a row without a file gives none, and the others are moved out.
@@ -109,13 +128,12 @@ void AddData::on_legacy_session(std::uint64_t key,
       files.push_back(file_of(key, *std::move(row)));
     }
   }
-  add_files(files);
-  finish(key, AddStatus::imported, QString{});
+  return files;
 }
 
 // ---- What the session is told ----
 
-ImportReport* AddData::legacy_report(std::uint64_t key) {
+ImportReport* LegacySessions::report_for(std::uint64_t key) {
   const AddFile* const file = files_.find(key);
   AddFile* const session = file != nullptr and file->from_session
                                ? files_.find(file->from_session->session)
@@ -124,14 +142,14 @@ ImportReport* AddData::legacy_report(std::uint64_t key) {
                                                   : nullptr;
 }
 
-void AddData::legacy_told(std::uint64_t key) {
+void LegacySessions::redraw_session(std::uint64_t key) {
   files_.changed(files_.find(key)->from_session->session);
 }
 
-void AddData::tell_kind(std::uint64_t key, io::FileType kind) {
+void LegacySessions::told_kind(std::uint64_t key, io::FileType kind) {
   const AddFile& file = *files_.find(key);
   const view::AddRoute route = view::file_kind(kind).route;
-  ImportReport* const report = legacy_report(key);
+  ImportReport* const report = report_for(key);
   if (report == nullptr or route == view::AddRoute::unreadable) {
     return;  // its own row says enough
   }
@@ -147,13 +165,13 @@ void AddData::tell_kind(std::uint64_t key, io::FileType kind) {
     told = report->note(import_words::runs_moved()) or told;
   }
   if (told) {
-    legacy_told(key);
+    redraw_session(key);
   }
 }
 
-void AddData::tell_run(std::uint64_t key, const view::RunForm& run) {
+void LegacySessions::told_run(std::uint64_t key, const view::RunForm& run) {
   const AddFile& file = *files_.find(key);
-  ImportReport* const report = legacy_report(key);
+  ImportReport* const report = report_for(key);
   if (report == nullptr) {
     return;
   }
@@ -172,14 +190,15 @@ void AddData::tell_run(std::uint64_t key, const view::RunForm& run) {
            told;
   }
   if (told) {
-    legacy_told(key);
+    redraw_session(key);
   }
 }
 
-void AddData::tell_series(std::uint64_t key, const view::ImportedSeries& series,
-                          std::span<const core::SeriesMeta> schema) {
+void LegacySessions::told_series(std::uint64_t key,
+                                 const view::ImportedSeries& series,
+                                 std::span<const core::SeriesMeta> schema) {
   const AddFile& file = *files_.find(key);
-  ImportReport* const report = legacy_report(key);
+  ImportReport* const report = report_for(key);
   if (report == nullptr) {
     return;
   }
@@ -197,11 +216,11 @@ void AddData::tell_series(std::uint64_t key, const view::ImportedSeries& series,
            told;
   }
   if (told) {
-    legacy_told(key);
+    redraw_session(key);
   }
 }
 
-void AddData::take_days(std::uint64_t key) {
+void LegacySessions::told_added(std::uint64_t key) {
   const AddFile* const file = files_.find(key);
   AddFile* const session = file != nullptr and file->from_session
                                ? files_.find(file->from_session->session)
@@ -215,38 +234,33 @@ void AddData::take_days(std::uint64_t key) {
   }
   const std::optional<QString> why_not = range_.choose_imported(*days);
   // Looked for again: the range's signals went out meanwhile.
-  if (ImportReport* const report = legacy_report(key)) {
+  if (ImportReport* const report = report_for(key)) {
     if (why_not) {
       report->warn(import_words::range_stays(*days, *why_not));
     } else {
       report->note(import_words::range_is(*days));
     }
-    legacy_told(key);
+    redraw_session(key);
   }
 }
 
 // ---- Files that are not here ----
 
-void AddData::put_back(AddFile& file, view::AddStatus away) {
+void LegacySessions::put_back(AddFile& file) {
+  const auto away =
+      file.from_session ? away_status(file.from_session->place) : std::nullopt;
+  if (not away) {
+    return;
+  }
   const io::LegacyPath& stored = file.from_session->file;
   file.path = path_text(stored);
   file.message = import_words::not_opened(stored, file.message);
   file.kind.reset();
   file.warnings = 0;
-  file.status = away;
+  file.status = *away;
 }
 
-void AddData::openAnyway(quint64 file) {
-  const AddFile* const wanted = files_.find(file);
-  if (wanted == nullptr or wanted->status != AddStatus::elsewhere) {
-    return;
-  }
-  selected_.choose(files_.row_of(file).value_or(-1));
-  files_.find(file)->message.clear();
-  detect(file);
-}
-
-void AddData::lookInFolder(const QUrl& folder) {
+void LegacySessions::look_in_folder(const QUrl& folder) {
   if (not folder.isLocalFile()) {
     return;
   }
@@ -274,10 +288,10 @@ void AddData::lookInFolder(const QUrl& folder) {
   if (files.empty()) {
     return;
   }
-  if (folder_stop_) {
-    folder_stop_->store(true);
+  if (look_stop_) {
+    look_stop_->store(true);
   }
-  folder_stop_ = std::make_shared<std::atomic<bool>>(false);
+  look_stop_ = std::make_shared<std::atomic<bool>>(false);
   watch(
       *this,
       start_on_global_pool(
@@ -285,41 +299,39 @@ void AddData::lookInFolder(const QUrl& folder) {
            wanted = std::move(wanted)](const io::ReadContext& ctx) {
             return look_in(at, wanted, ctx);
           },
-          folder_stop_),
+          look_stop_),
       [] {},
       [this, files = std::move(files)](auto future) {
-        on_looked_in(files, providers::take_finished(future));
+        on_looked(files, providers::take_finished(future));
       });
 }
 
-void AddData::stop_idle_look() {
-  if (folder_stop_ and
+void LegacySessions::stop_idle_look() {
+  if (look_stop_ and
       not std::ranges::contains(files_.files(), AddStatus::looking,
                                 &AddFile::status)) {
-    folder_stop_->store(true);
+    look_stop_->store(true);
+    look_stop_.reset();
   }
 }
 
-void AddData::on_looked_in(const std::vector<LookedFor>& files,
-                           const QueuedRead<std::vector<FileInFolder>>& found) {
-  // Those that nobody stopped, nor looked for in another folder since.
-  std::unordered_map<std::uint64_t, std::size_t> waiting;
+void LegacySessions::on_looked(
+    const std::vector<LookedFor>& files,
+    const QueuedRead<std::vector<FileInFolder>>& found) {
+  std::unordered_map<std::uint64_t, std::size_t> looked;
   for (std::size_t i = 0; i < files.size(); ++i) {
-    if (is_at(files[i].key, files[i].stage)) {
-      waiting.emplace(files[i].key, i);
-    }
+    looked.emplace(files[i].key, i);
   }
   std::vector<std::uint64_t> here;
   files_.update_each([&](AddFile& file) {
-    const auto place = waiting.find(file.key);
-    if (place == waiting.end() or not file.from_session) {
+    // Not one that the user stopped, or looked for in another folder since.
+    const auto place = looked.find(file.key);
+    if (place == looked.end() or file.stage != files[place->second].stage) {
       return;
     }
     if (not found) {
       file.message = one_line(to_message(found.error()));
-      put_back(
-          file,
-          away_status(file.from_session->place).value_or(AddStatus::missing));
+      put_back(file);
       return;
     }
     const FileInFolder& there = (*found)[place->second];
@@ -333,13 +345,14 @@ void AddData::on_looked_in(const std::vector<LookedFor>& files,
       entry.place = there.place;
       entry.file.location = *there.location;
     }
-    put_back(file, away_status(entry.place).value_or(AddStatus::missing));
+    put_back(file);
     if (not there.location) {
       file.message = import_words::not_there(entry.file, entry.looked_in);
     }
   });
-  std::ranges::for_each(here, [this](std::uint64_t key) { detect(key); });
-  after_end();
+  std::ranges::for_each(here,
+                        [this](std::uint64_t key) { Q_EMIT fileFound(key); });
+  Q_EMIT lookEnded();
 }
 
 }  // namespace mov::app
