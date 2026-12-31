@@ -17,6 +17,8 @@
 #include <QPoint>
 #include <QPointF>
 #include <QProcess>
+#include <QQuickItem>
+#include <QQuickWindow>
 #include <QRegularExpression>
 #include <QSize>
 #include <QSizeF>
@@ -38,6 +40,7 @@
 #include <vector>
 
 #include "../app/hwm_fixtures.hpp"
+#include "control_checklist.hpp"
 #include "mov/app/app_state.hpp"
 #include "mov/app/appearance.hpp"
 #include "mov/app/hwm_plot_panel.hpp"
@@ -283,4 +286,15 @@ TEST_CASE("Pictures of the plot's images", "[.][screenshot][plot_image]") {
   write("plot-image.pdf", rig.file(ImageFormat::pdf));
   rig.set_dark(true);
   write("plot-image-dark.png", rig.file(ImageFormat::png));
+  // The menu that asks for them.
+  QQuickWindow& window = rig.shell.harness.window();
+  const auto* const button =
+      window.findChild<QQuickItem*>(QStringLiteral("exportPlotButton"));
+  REQUIRE(button != nullptr);
+  click_as_shown(rig.shell.harness, *button);
+  auto* const menu = button->findChild<QObject*>("hwmExportMenu");
+  REQUIRE(menu != nullptr);
+  REQUIRE(wait_until_opened(*menu));
+  REQUIRE(window.grabWindow().save(
+      QString::fromStdString((dir / "plot-export-menu.png").string())));
 }
