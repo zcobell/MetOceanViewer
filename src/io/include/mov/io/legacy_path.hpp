@@ -94,4 +94,12 @@ enum class LegacyPathFault : std::uint8_t {
     std::string_view stored, const std::filesystem::path& session_folder,
     PathStyle style = native_path_style);
 
+/// Where a symbolic link in `folder` leads whose text is `target`: by the rules
+/// of a stored path, but it can lead to a folder too. Only a text again: ask
+/// before you go on to a NetworkFile. ForeignFile for a text that leads nowhere
+/// a stored path could.
+[[nodiscard]] LegacyLocation link_target(std::string_view target,
+                                         const std::filesystem::path& folder,
+                                         PathStyle style = native_path_style);
+
 }  // namespace mov::io
