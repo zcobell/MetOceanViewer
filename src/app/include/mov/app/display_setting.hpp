@@ -52,7 +52,7 @@ class DisplaySetting : public QObject {
   Q_PROPERTY(int quickZoneIndex READ quickZoneIndex NOTIFY zoneChanged FINAL)
   /// The zone's label: "UTC", "System (America/Chicago)".
   Q_PROPERTY(QString zoneName READ zoneName NOTIFY zoneChanged FINAL)
-  /// Its abbreviation now, as the platform gives it: "UTC", "CST".
+  /// What its clocks are called now (clock_name): "UTC", "CST", "UTC−03:00".
   Q_PROPERTY(
       QString zoneAbbreviation READ zoneAbbreviation NOTIFY zoneChanged FINAL)
   /// "Times in CST (America/Chicago)": the Range popover's zone line.

@@ -6,6 +6,7 @@
 
 #include <QByteArray>
 #include <QDateTime>
+#include <QString>
 #include <QTimeZone>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
@@ -90,7 +91,7 @@ TEST_CASE("zone_offsets names every setting", "[app][chart][zone_offsets]") {
   CHECK(chicago.clock_at(utc(2026, 1, 2)).abbreviation == "CST");
   CHECK(chicago.clock_at(utc(2026, 7, 2)).abbreviation == "CDT");
 #endif
-  // The tz database gives Sao Paulo a number, "-03".
+  // The tz database gives Sao Paulo a number, "-03", and Windows "GMT-3".
   const auto sao_paulo = app::zone_offsets(zone("America/Sao_Paulo"), year);
   CHECK(sao_paulo.clock_at(utc(2026, 7, 2)).abbreviation == "UTC−03:00");
 }
@@ -108,6 +109,31 @@ TEST_CASE("zone_offsets is total", "[app][chart][zone_offsets]") {
     CHECK(table.covers() == ever);
     CHECK(table.transitions().empty());
   }
+}
+
+TEST_CASE("clock_name takes the platform's abbreviation, and no other text",
+          "[app][chart][zone_offsets]") {
+  struct Case {
+    const char* given;
+    std::chrono::seconds offset;
+    const char* shown;
+  };
+  // As Linux, macOS and Windows give them.
+  const Case c = GENERATE(
+      Case{"CST", -6h, "CST"}, Case{"AEDT", 11h, "AEDT"},
+      Case{"ChST", 10h, "ChST"}, Case{"UTC", 0h, "UTC"}, Case{"GMT", 0h, "GMT"},
+      Case{"", -3h, "UTC−03:00"}, Case{"-03", -3h, "UTC−03:00"},
+      Case{"+0545", 5h + 45min, "UTC+05:45"}, Case{"GMT-3", -3h, "UTC−03:00"},
+      Case{"GMT−3", -3h, "UTC−03:00"},
+      Case{"GMT+5:30", 5h + 30min, "UTC+05:30"},
+      Case{"GMT+11", 11h, "UTC+11:00"}, Case{"UTC+3", 3h, "UTC+03:00"},
+      Case{"UTC+05:45", 5h + 45min, "UTC+05:45"},
+      Case{"Moscow Standard Time", 3h, "UTC+03:00"},
+      Case{"Moskauer Normalzeit", 3h, "UTC+03:00"},
+      Case{"Москва, стандартное время", 3h, "UTC+03:00"},
+      Case{"Московское", 3h, "UTC+03:00"}, Case{"МСК", 3h, "UTC+03:00"});
+  INFO(c.given);
+  CHECK(app::clock_name(QString::fromUtf8(c.given), c.offset) == c.shown);
 }
 
 TEST_CASE("offset_name", "[app][chart][zone_offsets]") {

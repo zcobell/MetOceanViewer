@@ -44,6 +44,7 @@ namespace core = mov::core;
 using Catch::Matchers::WithinAbs;
 using mov::test::chart_view::all_shown;
 using mov::test::chart_view::ChartViewRig;
+using mov::test::chart_view::texts;
 using mov::test::chart_view::whole_gauge;
 using namespace std::chrono_literals;
 
@@ -51,14 +52,6 @@ namespace {
 
 [[nodiscard]] QString text_of(const QQuickItem& item) {
   return item.property("text").toString();
-}
-
-[[nodiscard]] QStringList texts(const QList<QQuickItem*>& items) {
-  QStringList out;
-  for (const QQuickItem* const item : items) {
-    out << text_of(*item);
-  }
-  return out;
 }
 
 /// The one shown item of a name.
@@ -306,13 +299,24 @@ TEST_CASE("A date at the plot's end stays, and the hour beside it goes",
 
 TEST_CASE("One zone's name is never cut off", "[ui][chart_view]") {
   // Offsets in minutes are names as wide as any, and "AEST/AEDT" the widest
-  // of a common pair.
+  // of a common pair. Where a zone has no name, its two offsets are told: in
+  // Santiago everywhere, on Windows in Sydney too, whose names it knows in
+  // Australian English only.
+#ifdef Q_OS_WIN
+  constexpr const char* sydney = "UTC+11/+10";
+#else
+  constexpr const char* sydney = "AEDT/AEST";
+#endif
   const core::Time new_year{
       std::chrono::sys_days{std::chrono::year{2026} / 1 / 1}};
   const core::Time sydney_change{
       std::chrono::sys_days{std::chrono::year{2026} / 4 / 4} + 16h};
   const core::Time anchorage_change{
       std::chrono::sys_days{std::chrono::year{2026} / 3 / 8} + 11h};
+  const core::Time santiago_change{
+      std::chrono::sys_days{std::chrono::year{2026} / 4 / 5} + 3h};
+  const core::Time lord_howe_change{
+      std::chrono::sys_days{std::chrono::year{2026} / 4 / 4} + 15h};
   struct Case {
     const char* zone = nullptr;
     core::Time begin;
@@ -329,7 +333,13 @@ TEST_CASE("One zone's name is never cut off", "[ui][chart_view]") {
              .name = "AKST/AKDT"},
         Case{.zone = "Australia/Sydney",
              .begin = sydney_change - 36h,
-             .name = "AEDT/AEST"}}) {
+             .name = sydney},
+        Case{.zone = "America/Santiago",
+             .begin = santiago_change - 36h,
+             .name = "UTC\u221203/\u221204"},
+        Case{.zone = "Australia/Lord_Howe",
+             .begin = lord_howe_change - 36h,
+             .name = "UTC+11:00/+10:30"}}) {
     INFO(c.zone);
     std::vector<app::ChartSeries> series;
     series.push_back(
@@ -387,6 +397,12 @@ TEST_CASE("Time labels keep apart in a repeated hour of one zone name",
   // the zone has one name in all of it, and still "01:15 CST" is as wide as in
   // a window over the change. Moscow kept its one name over the change of
   // October 2014, so there the times name their offset, "01:15 UTC+03:00".
+  // Windows has a long name for it only, so there the axis names it too.
+#ifdef Q_OS_WIN
+  constexpr const char* moscow = "UTC+03:00";
+#else
+  constexpr const char* moscow = "MSK";
+#endif
   struct Case {
     const char* zone = nullptr;
     core::Time change;
@@ -402,7 +418,7 @@ TEST_CASE("Time labels keep apart in a repeated hour of one zone name",
         Case{.zone = "Europe/Moscow",
              .change =
                  std::chrono::sys_days{std::chrono::year{2014} / 10 / 25} + 22h,
-             .axis_name = "MSK",
+             .axis_name = moscow,
              .time_name = "UTC+03:00"}}) {
     INFO(c.zone);
     std::vector<app::ChartSeries> series;

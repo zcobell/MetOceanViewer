@@ -50,6 +50,7 @@ using Catch::Matchers::WithinAbs;
 using mov::test::item_named;
 using mov::test::chart_view::all_shown;
 using mov::test::chart_view::ChartViewRig;
+using mov::test::chart_view::texts;
 using mov::test::chart_view::whole_gauge;
 using mov::test::expanded_chart::ExpandedRig;
 using mov::test::expanded_chart::Window;
@@ -59,14 +60,6 @@ namespace {
 
 [[nodiscard]] QString text_of(const QQuickItem& item) {
   return item.property("text").toString();
-}
-
-[[nodiscard]] QStringList texts(const QList<QQuickItem*>& items) {
-  QStringList out;
-  for (const QQuickItem* const item : items) {
-    out << text_of(*item);
-  }
-  return out;
 }
 
 /// The window, drawn or not yet.

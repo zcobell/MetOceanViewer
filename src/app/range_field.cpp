@@ -25,6 +25,7 @@
 #include "mov/app/clock.hpp"
 #include "mov/app/display_setting.hpp"
 #include "mov/app/to_qstring.hpp"
+#include "mov/app/zone_offsets.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/provider/query.hpp"
 #include "mov/core/time.hpp"
@@ -226,7 +227,7 @@ QString RangeField::dates_of(core::TimeRange range) const {
 QString RangeField::bounds_of(core::TimeRange range) const {
   return QStringLiteral("%1 to %2 %3")
       .arg(bound_text(range.begin(), true), bound_text(range.end(), true),
-           zoned(ms_of(range.end())).timeZoneAbbreviation());
+           clock_name(zoned(ms_of(range.end()))));
 }
 
 view::DayLimits RangeField::limits_now() const {

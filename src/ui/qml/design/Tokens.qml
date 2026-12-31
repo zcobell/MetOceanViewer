@@ -332,9 +332,9 @@ QtObject {
     // of the plots and the plots.
     readonly property int chartValueSpacing: 24
     readonly property int chartLabelGap: tokens.space2
-    // The two names of a zone whose clocks change in the window: "AEDT/AEST"
-    // fits. A name alone has the room it needs.
-    readonly property int chartZoneMaxWidth: 64
+    // The names of a zone whose clocks change in the window: the widest two,
+    // "UTC+10:30/+11:00", fit. A name alone has the room it needs.
+    readonly property int chartZoneMaxWidth: 104
     readonly property int chartRuleWidth: 1 // a gridline, the axis line, a tick
     readonly property int chartTickLength: 4
     // The observed series' line, then the others'.
