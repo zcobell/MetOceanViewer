@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
+#include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
 #include <cstddef>
 #include <expected>
+#include <ios>
 #include <optional>
+#include <span>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -29,6 +33,7 @@ using mov::core::Length;
 using mov::core::LengthUnit;
 using mov::core::Location;
 using mov::core::Wet;
+using mov::core::WetDry;
 using mov::io::Cancelled;
 using mov::io::FileError;
 using mov::io::format_hwm_csv;
@@ -37,6 +42,7 @@ using mov::io::ParseErrc;
 using mov::io::ReadContext;
 using mov::io::StopToken;
 using mov::io::WarningCode;
+using mov::io::write_hwm_csv;
 using mov::test::fixture_text;
 using mov::test::parse_error_of;
 using namespace std::string_literals;
@@ -539,4 +545,59 @@ TEST_CASE("written marks read back as the marks they were", "[io][hwm][csv]") {
     REQUIRE(marks.has_value());
     CHECK(read(format_hwm_csv(marks->value, unit), unit) == marks->value);
   }
+}
+
+TEST_CASE("a height is written to a billionth of its unit", "[io][hwm][csv]") {
+  const auto again = [](double modeled) {
+    const std::vector<HighWaterMark> marks{
+        {.location = Location::make({.lat = 29.9, .lon = -90.1}).value(),
+         .ground = m(0.123456789012),
+         .observed = m(1.0),
+         .modeled = Wet{.elevation = m(modeled)}}};
+    const auto parsed =
+        parse(format_hwm_csv(marks, LengthUnit::meter), LengthUnit::meter);
+    REQUIRE(parsed.has_value());
+    REQUIRE(parsed->value.size() == 1);
+    return parsed->value.front();
+  };
+  CHECK(again(1.5).ground == m(0.123456789));
+  // The nearest to dry that stays wet, and one that nine decimals make dry.
+  CHECK(again(-998.999999999).modeled ==
+        WetDry{Wet{.elevation = m(-998.999999999)}});
+  CHECK(again(-998.9999999999).modeled == WetDry{Dry{}});
+}
+
+TEST_CASE("marks are written in pieces, and a stop ends it between two",
+          "[io][hwm][csv]") {
+  const std::vector<HighWaterMark> marks(5000,
+                                         marks_of("-90.1,29.9,0.5,1,1.5\n")[0]);
+  const std::string whole = format_hwm_csv(marks, LengthUnit::meter);
+  // The header and every mark, wherever the pieces end.
+  CHECK(std::ranges::count(whole, '\n') == 5001);
+  CHECK(whole.ends_with("\r\n-90.1,29.9,0.5,1,1.5,0.5\r\n"));
+  for (const std::size_t count : {std::size_t{1023}, std::size_t{1024},
+                                  std::size_t{1025}, std::size_t{2048}}) {
+    CHECK(
+        parse(format_hwm_csv(std::span{marks}.first(count), LengthUnit::meter),
+              LengthUnit::meter)
+            ->value.size() == count);
+  }
+  int polls = 0;
+  std::ostringstream out;
+  const auto stopped =
+      write_hwm_csv(out, marks, LengthUnit::meter,
+                    StopToken{[&polls] { return ++polls == 3; }});
+  REQUIRE_FALSE(stopped.has_value());
+  CHECK(std::holds_alternative<Cancelled>(stopped.error()));
+  CHECK(polls == 3);
+  CHECK(whole.starts_with(out.view()));
+  CHECK(std::ranges::count(out.view(), '\n') == 2049);
+  // A stream that fails is asked for nothing more.
+  std::ostringstream full;
+  full.setstate(std::ios::badbit);
+  polls = 0;
+  CHECK(write_hwm_csv(full, marks, LengthUnit::meter,
+                      StopToken{[&polls] { return ++polls == 100; }})
+            .has_value());
+  CHECK(polls == 1);
 }
