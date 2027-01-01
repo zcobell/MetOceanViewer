@@ -237,7 +237,9 @@ struct AllStationsRig : CardRig {
   }
   /// Until what the pool has to do, a plan too, is done and has been taken.
   void wait_for_the_pool() {
-    QThreadPool::globalInstance()->waitForDone();
+    REQUIRE(until([] {
+      return QThreadPool::globalInstance()->activeThreadCount() == 0;
+    }));
     take_turns(2);
   }
   void take_turns(int count) {
