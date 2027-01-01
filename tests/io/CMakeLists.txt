@@ -59,6 +59,7 @@ mov_add_test(
         test_adcirc_station_file.cpp
         test_adcirc_ascii.cpp
         test_hwm_file.cpp
+        test_skill_csv.cpp
         test_hwm_golden.cpp
         test_throughput.cpp
     LIBRARIES mov::io

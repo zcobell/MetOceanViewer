@@ -15,26 +15,38 @@
 #include <QQuickItem>
 #include <QRectF>
 #include <QString>
+#include <QUrl>
 #include <QVariant>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <cstddef>
+#include <filesystem>
 #include <optional>
 
 #include "../app/comparison_rig.hpp"
 #include "control_checklist.hpp"
+#include "mov/app/app_state.hpp"
 #include "mov/app/chart.hpp"
 #include "mov/app/comparison_card.hpp"
 #include "mov/app/comparison_models.hpp"
 #include "mov/app/details.hpp"
+#include "mov/app/file_saver.hpp"
 #include "mov/app/pair_picker.hpp"
+#include "mov/app/query.hpp"
+#include "mov/app/selection.hpp"
 #include "mov/app/series_list_model.hpp"
+#include "mov/app/station_layers.hpp"
+#include "mov/core/provider/coops.hpp"
 #include "mov/core/units.hpp"
 #include "mov/test/providers/fake_transport.hpp"
 #include "mov/test/providers/station_answers.hpp"
+#include "mov/test/qt_drive.hpp"
 #include "mov/test/quick_harness.hpp"
+#include "mov/test/scratch_dir.hpp"
 #include "mov/view/layer_id.hpp"
 #include "mov/view/station_ref.hpp"
+#include "shell_rig.hpp"
+#include "station_rig.hpp"
 
 namespace {
 
@@ -61,6 +73,7 @@ Item {
     required property Details details
     required property DisplaySetting display
     required property ComparisonCard card
+    property int exportsAsked: 0
     property real room: 1000
     width: 960
     height: 1000
@@ -99,6 +112,7 @@ Item {
         id: measures
         card: scene.card
         focusFallback: fallback
+        onExportRequested: scene.exportsAsked += 1
     }
     Item {
         id: fallback
@@ -394,6 +408,10 @@ TEST_CASE("All measures of the runs", "[ui][details][comparison]") {
     CHECK(screen.text("comparisonTime") ==
           QStringLiteral("At the times that both runs have"));
   }
+  SECTION("they can be saved") {
+    screen.harness.click(*part("exportStatisticsButton"));
+    CHECK(screen.harness.root().property("exportsAsked").toInt() == 1);
+  }
   SECTION("Done closes it") {
     screen.harness.click(*part("doneButton"));
     CHECK(mov::test::wait_until_closed(dialog));
@@ -403,6 +421,49 @@ TEST_CASE("All measures of the runs", "[ui][details][comparison]") {
     rig.projects.remove(0);
     CHECK(mov::test::wait_until_closed(dialog));
   }
+}
+
+TEST_CASE("The statistics are saved from their dialog",
+          "[ui][comparison][export]") {
+  const mov::test::ScratchDir dir;
+  mov::test::ShellRig rig{dir.path(), mov::test::ShellWindow::usual,
+                          mov::test::app::answer_every_hour};
+  mov::app::AppState& state = rig.state();
+  state.stationLayers()->install<mov::core::provider::Coops>(
+      mov::test::four_coops_layer());
+  mov::test::app::without_other_networks(*state.stationLayers());
+  const QObject& dialog =
+      *mov::test::popup_named(rig.harness, "measuresDialog");
+  const auto* const save =
+      dialog.findChild<QQuickItem*>(QStringLiteral("exportStatisticsButton"));
+  REQUIRE(save != nullptr);
+  CHECK_FALSE(save->isEnabled());
+
+  static_cast<void>(add_run(*state.projectLayers(),
+                            mov::test::app::run_of_five_days(),
+                            QStringLiteral("Fine mesh")));
+  state.selection()->select(mov::test::app::pensacola());
+  const auto days = mov::test::app::five_days();
+  state.query()->setCustomRange(days.begin().time_since_epoch().count(),
+                                days.end().time_since_epoch().count());
+  const ComparisonCard& card = *state.comparisonCard();
+  REQUIRE(mov::test::drive_until(
+      [&] { return card.on_screen() and card.is_settled(); }, 30s));
+  REQUIRE(QMetaObject::invokeMethod(
+      mov::test::popup_named(rig.harness, "measuresDialog"), "open"));
+  REQUIRE(mov::test::wait_until_opened(dialog));
+  REQUIRE(save->isEnabled());
+  mov::test::click_as_shown(rig.harness, *save);
+  CHECK(rig.counter("saveFileRequests") == 1);
+  CHECK(rig.shell().property("lastSaveFile").toUrl().fileName() ==
+        QStringLiteral("statistics-Pensacola.csv"));
+
+  mov::app::FileSaver& saver = *state.fileSaver();
+  CHECK(saver.pending());
+  const std::filesystem::path file = dir / "statistics.csv";
+  saver.saveTo(QUrl::fromLocalFile(QString::fromStdString(file.string())));
+  REQUIRE(mov::test::drive_until([&] { return not saver.busy(); }, 30s));
+  CHECK(mov::test::read_bytes(file).contains("Fine mesh,"));
 }
 
 TEST_CASE("What is read of a run's measures", "[ui][details][comparison]") {

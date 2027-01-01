@@ -36,6 +36,7 @@
 #include "mov/app/catalog_refresher.hpp"
 #include "mov/app/compare_panel.hpp"
 #include "mov/app/comparison_card.hpp"
+#include "mov/app/comparison_export.hpp"
 #include "mov/app/comparison_models.hpp"
 #include "mov/app/data_state.hpp"
 #include "mov/app/details.hpp"
@@ -431,6 +432,14 @@ struct ComparisonCardForeign {
   Q_GADGET
   QML_FOREIGN(mov::app::ComparisonCard)
   QML_NAMED_ELEMENT(ComparisonCard)
+  QML_UNCREATABLE("Created by the composition")
+};
+
+/// What can be saved of it (AppState::comparisonExport).
+struct ComparisonExportForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::ComparisonExport)
+  QML_NAMED_ELEMENT(ComparisonExport)
   QML_UNCREATABLE("Created by the composition")
 };
 

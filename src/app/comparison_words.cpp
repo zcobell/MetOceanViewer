@@ -139,6 +139,23 @@ namespace {
            at_start ? QStringLiteral("start") : QStringLiteral("end"));
 }
 
+/// "not observed".
+[[nodiscard]] QString withheld(const core::PeakWithheld& why,
+                               const view::Compared& run) {
+  return std::visit(
+      core::Overloaded{
+          [](const core::NotObserved&) {
+            return QStringLiteral("not observed");
+          },
+          [&run](const core::AtEdge& edge) { return at_edge(edge, run); },
+          [](const core::NotModeled&) { return QStringLiteral("not modeled"); },
+          [](const core::NoPeakNearby&) {
+            return QStringLiteral("no peak within %1")
+                .arg(duration(core::peak_reach));
+          }},
+      why);
+}
+
 /// Runs whose peaks the same gap hides.
 struct Hidden {
   core::Gap gap;
@@ -355,29 +372,33 @@ QString distance(const QLocale& locale, core::Length length) {
 PeakText peak(const QLocale& locale, const view::Compared& run,
               view::LabelNotation notation) {
   return std::visit(
+      core::Overloaded{[&](const core::PeakDifference& peak) {
+                         return PeakText{
+                             {.height = signed_quantity(locale, peak.height(),
+                                                        notation, peak.unit),
+                              .timing = timing(peak)}};
+                       },
+                       [&run](const core::PeakWithheld& why) -> PeakText {
+                         return std::unexpected{withheld(why, run)};
+                       }},
+      run.peak);
+}
+
+QString peak_remark(const view::Compared& run) {
+  return std::visit(
       core::Overloaded{
-          [&](const core::PeakDifference& peak) {
-            return PeakText{{.height = signed_quantity(locale, peak.height(),
-                                                       notation, peak.unit),
-                             .timing = timing(peak)}};
+          [&run](const core::PeakDifference& peak) {
+            return peak.beyond_reach
+                       ? QStringLiteral(
+                             "The %1 value of the run is more than %2 from "
+                             "the observed peak.")
+                             .arg(core::peak_is_lowest(run.matched.quantity())
+                                      ? QStringLiteral("lowest")
+                                      : QStringLiteral("highest"),
+                                  duration(core::peak_reach))
+                       : QString{};
           },
-          [&](const core::PeakWithheld& why) -> PeakText {
-            return std::unexpected{std::visit(
-                core::Overloaded{[](const core::NotObserved&) {
-                                   return QStringLiteral("not observed");
-                                 },
-                                 [&run](const core::AtEdge& edge) {
-                                   return at_edge(edge, run);
-                                 },
-                                 [](const core::NotModeled&) {
-                                   return QStringLiteral("not modeled");
-                                 },
-                                 [](const core::NoPeakNearby&) {
-                                   return QStringLiteral("no peak within %1")
-                                       .arg(duration(core::peak_reach));
-                                 }},
-                why)};
-          }},
+          [&run](const core::PeakWithheld& why) { return withheld(why, run); }},
       run.peak);
 }
 
