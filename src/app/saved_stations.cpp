@@ -95,11 +95,9 @@ void Favorites::toggleSelected() {
 Recents::Recents(SettingsStore& settings, const Selection& selection,
                  QObject* parent)
     : QObject{parent}, settings_{settings}, selection_{selection} {
-  QObject::connect(&selection_, &Selection::changed, this, &Recents::record);
-  // A station chosen again (search's choice of the station already
-  // selected): no change, but it goes first all the same.
-  QObject::connect(&selection_, &Selection::revealRequested, this,
-                   &Recents::record);
+  // Not changed: a station that a session brings back was not looked for now.
+  // One that is chosen again is no change, but goes first all the same.
+  QObject::connect(&selection_, &Selection::chosen, this, &Recents::record);
 }
 
 Recents::~Recents() = default;

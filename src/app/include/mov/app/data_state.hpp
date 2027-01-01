@@ -37,10 +37,10 @@ struct Loading {
 
 /// What a fetch that got no data ended in.
 using Unanswered =
-    std::variant<Unlisted, NotOffered, Failed, Stalled, Cancelled>;
+    std::variant<Unlisted, NotOffered, Failed, Stalled, Cancelled, HeldBack>;
 
 /// What a fetch for newer data than those shown ended in, which are shown
-/// still. Of a Cancel the user knows.
+/// still. Of a Cancel the user knows, and what was held back was no refresh.
 using WhyNotRefreshed = std::variant<Unlisted, NotOffered, Failed, Stalled>;
 
 /// `ended` as that; nullopt for any other state.

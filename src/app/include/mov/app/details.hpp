@@ -50,7 +50,7 @@ struct Empty {
 };
 
 using DetailsState = std::variant<Empty, Unlisted, NotOffered, Loading, Ready,
-                                  Failed, Stalled, Cancelled>;
+                                  Failed, Stalled, Cancelled, HeldBack>;
 
 /// Newer data than those shown are on their way: they stay until those come.
 struct Refreshing {
@@ -172,7 +172,8 @@ class Details : public QObject {
   Q_PROPERTY(QString messageBody READ messageBody NOTIFY stateChanged FINAL)
   Q_PROPERTY(
       QString messageDetails READ messageDetails NOTIFY stateChanged FINAL)
-  /// Failed, Stalled and Cancelled offer Retry (can_retry).
+  /// Failed, Stalled, Cancelled and HeldBack offer Retry (can_retry), the last
+  /// one as "Load".
   Q_PROPERTY(bool canRetry READ canRetry NOTIFY stateChanged FINAL)
   /// The message's, or notRefreshed's.
   Q_PROPERTY(mov::app::Severity::Level severity READ severity NOTIFY
@@ -228,6 +229,7 @@ class Details : public QObject {
     Failed,
     Stalled,
     Cancelled,
+    HeldBack,
   };
   Q_ENUM(Kind)
 
@@ -293,6 +295,7 @@ class Details : public QObject {
   /// with its owner; series() has a row for each of them all, stats() tiles of
   /// the station's own alone.
   [[nodiscard]] Chart* chart() noexcept { return &chart_; }
+  [[nodiscard]] const Chart* chart() const noexcept { return &chart_; }
   [[nodiscard]] SeriesListModel* series() noexcept { return &series_; }
   /// Of the chart's whole time; ComparisonCard::tiles are those to show.
   [[nodiscard]] StatListModel* stats() noexcept { return &stats_; }

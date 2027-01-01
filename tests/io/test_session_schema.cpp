@@ -68,6 +68,8 @@ TEST_CASE("the session schema's limits are the reader's",
   CHECK(at("work/properties/types/maxProperties") == limits::shown_types);
   CHECK(at("work/properties/pairing/properties/manual/maxItems") ==
         limits::manual_pairs);
+  CHECK(at("work/properties/pairing/properties/against_tide/maxItems") ==
+        limits::layers);
   CHECK(at("stations/properties/columns/maxItems") == limits::columns);
   CHECK(at("stations/properties/station/maxItems") == limits::stations);
   CHECK(at("answer_line/properties/answer/properties/columns/maxItems") ==

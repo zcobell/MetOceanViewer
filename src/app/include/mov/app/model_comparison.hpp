@@ -310,6 +310,7 @@ class ModelComparison : public QObject {
   RunPairs* pairs_;
   const ProjectLayerListModel* layers_;
   const Query* query_;
+  SavedAnswers* saved_;
   std::optional<ComparisonSubject> subject_;
   core::UnitSystem units_ = core::UnitSystem::metric;
   std::optional<view::Pairing> pairing_;

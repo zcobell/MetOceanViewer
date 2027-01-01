@@ -12,11 +12,11 @@
 
 #include "mov/app/hwm_legend.hpp"
 #include "mov/app/hwm_words.hpp"
+#include "mov/app/plain_line.hpp"
 #include "mov/app/position_text.hpp"
 #include "mov/app/project_layer.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/selection.hpp"
-#include "mov/app/to_qstring.hpp"
 #include "mov/core/hwm.hpp"
 #include "mov/core/unit_system.hpp"
 #include "mov/core/units.hpp"
@@ -63,7 +63,7 @@ HwmCard::Texts HwmCard::texts() const {
       .active = true,
       .title = QStringLiteral("%1 of %2")
                    .arg(hwm_words::name(locale, ref->mark),
-                        to_qstring(found->layer->data()->content.file)),
+                        plain_line(found->layer->data()->content.file)),
       .position = position_text(mark.location),
       .hwm_class = HwmClass{found->category},
       .error = error ? hwm_words::error(locale, *error, unit) : QString{},

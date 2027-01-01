@@ -188,12 +188,13 @@ class ComparePanel : public QAbstractListModel {
   };
   Q_ENUM(RowKind)
 
-  /// What a row's button does: the slot of the same name.
+  /// What a row's button does: the slot of the same name, but for Load.
   enum class RowAction : quint8 {
     NoAction,
     Retry,
     Cancel,
     ShowRange,  ///< its values are all outside the set's range
+    Load,       ///< its data were not asked for yet: retry()
   };
   Q_ENUM(RowAction)
 

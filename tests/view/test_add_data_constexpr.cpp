@@ -36,10 +36,12 @@ TEST_CASE("each kind of file has its route", "[view][add_data]") {
   STATIC_REQUIRE(view::is_read(AddRoute::inspect_text));
   STATIC_REQUIRE_FALSE(view::reads_at_once(AddRoute::inspect_text));
   STATIC_REQUIRE_FALSE(view::is_read(AddRoute::later));
-  for (const FileType kind : {FileType::dflow_netcdf, FileType::session}) {
-    CHECK(view::file_kind(kind).route == AddRoute::later);
-    CHECK_FALSE(view::file_kind(kind).reason.empty());
-  }
+  STATIC_REQUIRE_FALSE(view::is_read(AddRoute::open_session));
+  STATIC_REQUIRE(view::file_kind(FileType::session).route ==
+                 AddRoute::open_session);
+  STATIC_REQUIRE(view::file_kind(FileType::dflow_netcdf).route ==
+                 AddRoute::later);
+  STATIC_REQUIRE_FALSE(view::file_kind(FileType::dflow_netcdf).reason.empty());
   for (const FileType kind :
        {FileType::legacy_session, FileType::unrecognized_text,
         FileType::unsupported_netcdf, FileType::other_format_netcdf}) {

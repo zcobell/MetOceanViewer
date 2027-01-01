@@ -36,7 +36,7 @@ struct Restored {
 /// What a selection's fetch ends in: its StationFetch's outcomes, and Restored.
 using SelectionOutcome =
     std::variant<Idle, InMemory, Unlisted, NotOffered, Fetched, Failed, Stalled,
-                 Cancelled, Restored>;
+                 Cancelled, HeldBack, Restored>;
 
 /// What a SelectionFetch follows, and where it looks before it asks.
 struct SelectionFetchSources {
@@ -92,6 +92,9 @@ enum class AskFirst : std::uint8_t {
 ///   can be made. Newer data are
 ///   told of (SavedAnswers::newer_came). Another question, a selection and
 ///   cancel() end that.
+/// - **What a session file asks** is limited (SavedAnswers::budget_for) and can
+///   end HeldBack, until the user selects the station, asks for its data
+///   (ask_network(), "Fetch range") or for another range.
 /// - **Asked again.** A fetch that asks the question which the data that came
 ///   last answer (a refresh, "Fetch range", a new catalog) says so
 ///   (asks_again): who shows those data keeps them until better ones come.
@@ -171,6 +174,9 @@ class SelectionFetch : public QObject {
 
  private:
   void on_selection_changed();
+  /// The user asked for the selected station's data, which a session file had
+  /// asked for before.
+  void lift_limit();
   void on_request_edited();
   void on_fetch_asked();
   /// Whether the query's range ends after `now`, when it was sent: its
@@ -193,6 +199,7 @@ class SelectionFetch : public QObject {
       const core::StationId<core::provider::Usgs>& station,
       core::usgs::SiteSeries series, core::Time now);
 
+  const Selection* selection_;
   Query* query_;
   SavedAnswers* saved_;
   const Clock* clock_;

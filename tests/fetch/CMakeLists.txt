@@ -6,6 +6,7 @@ mov_add_test(
     SOURCES
         test_describe.cpp
         test_error.cpp
+        test_estimate.cpp
         test_gate.cpp
         test_machine.cpp
         test_machine_properties.cpp

@@ -27,6 +27,8 @@ namespace mov::app {
 [[nodiscard]] Message failure_words(const fetch::Failure& failure,
                                     const QString& provider,
                                     view::Published published);
+/// Why data that a session file asks for were not loaded.
+[[nodiscard]] Message held_back_words(const HeldBack& held);
 /// What a fetch from `provider` ended in without data. A Cancelled one has the
 /// words of a download that the user stopped.
 [[nodiscard]] Message unanswered_words(const Unanswered& ended,

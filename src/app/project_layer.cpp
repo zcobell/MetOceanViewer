@@ -152,7 +152,7 @@ std::optional<view::GeoBounds> bounds_of(const ProjectLayer& layer) {
 }
 
 StationContentBuild build_station_content(
-    view::LayerId id, io::FileType kind,
+    view::LayerId id, std::optional<io::FileType> kind,
     std::shared_ptr<const core::StationTable> table) noexcept {
   auto task = [&]() -> StationContentBuild {
     const core::StationTable& stations = *table;

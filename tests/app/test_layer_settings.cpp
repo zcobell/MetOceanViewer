@@ -27,6 +27,7 @@
 #include "mov/app/chart_content.hpp"
 #include "mov/app/layer_color.hpp"
 #include "mov/app/layer_key.hpp"
+#include "mov/app/layer_name.hpp"
 #include "mov/app/project_layer.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/core/hwm.hpp"
@@ -62,9 +63,8 @@ using R = ProjectLayerListModel::Role;
 namespace core = mov::core;
 namespace view = mov::view;
 
-view::LayerId add_run(ProjectLayerListModel& projects, QString name) {
-  return mov::test::app::add_table(projects, mov::test::app::run_table(),
-                                   std::move(name));
+view::LayerId add_run(ProjectLayerListModel& projects, const QString& name) {
+  return mov::test::app::add_table(projects, mov::test::app::run_table(), name);
 }
 
 [[nodiscard]] QVariant role(const ProjectLayerListModel& model, int row, R of) {
@@ -110,6 +110,21 @@ TEST_CASE("a layer is renamed", "[app][project_layers]") {
   projects.rename({}, QStringLiteral("x"));             // no layer
   CHECK(role(projects, 0, R::NameRole) == QStringLiteral("Coarse mesh"));
   CHECK(told.layers == 1);
+}
+
+TEST_CASE("a layer's name is the one that a session gives back",
+          "[app][project_layers]") {
+  ProjectLayerListModel projects;
+  add_run(projects, QStringLiteral("two\nlines.nc"));
+  CHECK(projects.layers()[0].name == QStringLiteral("two lines.nc"));
+  // The file's own name stays.
+  CHECK(projects.layers()[0].source == "two\nlines.nc");
+  const mov::app::LayerKey run{projects.layers()[0].id};
+  // Too long, and cut between the two halves of a character.
+  projects.rename(run, QString(254, u'n') + QStringLiteral("\U0001F30A"));
+  CHECK(projects.layers()[0].name == QString(254, u'n'));
+  const QString name = projects.layers()[0].name;
+  CHECK(mov::app::layer_name(name.toStdString()) == name);
 }
 
 TEST_CASE("a layer takes a palette color or one of its own",

@@ -359,6 +359,8 @@ class MemoryBudget {
 
 // ---- text ----------------------------------------------------------------
 
+/// The bytes that a layer takes in line 2, with the comma after it.
+[[nodiscard]] std::uint64_t layer_size(const SessionLayer& layer);
 /// The bytes of line 2 and of an answer's line as they are written, the line
 /// end included. Little memory, however long: the text is not kept.
 [[nodiscard]] std::uint64_t header_line_size(const SessionFile& session);

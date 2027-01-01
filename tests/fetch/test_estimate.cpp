@@ -1,0 +1,74 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+// How many requests a fetch starts with (mov/fetch/estimate.hpp).
+
+#include <catch2/catch_test_macros.hpp>
+#include <chrono>
+#include <cstddef>
+
+#include "mov/core/provider/coops.hpp"
+#include "mov/core/provider/ndbc.hpp"
+#include "mov/core/provider/query.hpp"
+#include "mov/core/provider/usgs.hpp"
+#include "mov/core/station.hpp"
+#include "mov/core/time.hpp"
+#include "mov/fetch/estimate.hpp"
+
+namespace {
+
+namespace core = mov::core;
+using mov::fetch::first_requests;
+using std::chrono::days;
+
+const core::Time now{std::chrono::sys_days{std::chrono::year{2026} / 10 / 1}};
+
+[[nodiscard]] core::TimeRange last(days length) {
+  return core::TimeRange::make(now - length, now).value();
+}
+[[nodiscard]] core::ProviderRequest level(core::coops::LevelKind kind,
+                                          days length) {
+  return core::coops::Request{
+      .station =
+          core::StationId<core::provider::Coops>::make("8761724").value(),
+      .range = last(length),
+      .product = core::coops::WaterLevel{.kind = kind,
+                                         .datum = core::coops::Datum::mllw}};
+}
+
+}  // namespace
+
+TEST_CASE("a fetch starts with a request for each window or file",
+          "[fetch][estimate]") {
+  using core::coops::Observed;
+  using core::coops::ObservedLevel;
+  using core::coops::ObservedVsPredicted;
+  const ObservedLevel level_now{.series = Observed::six_minute};
+  CHECK(first_requests(level(level_now, days{3}), now) == 1);
+  CHECK(first_requests(level(level_now, days{366}), now) == 12);
+  const ObservedLevel minutes{.series = Observed::one_minute};
+  CHECK(first_requests(level(minutes, days{366}), now) == 92);
+  CHECK(first_requests(
+            level(ObservedVsPredicted{.grid =
+                                          core::coops::PairedGrid::six_minute},
+                  days{3}),
+            now) == 2);
+
+  const auto site =
+      core::StationId<core::provider::Usgs>::make("USGS-07374000").value();
+  const auto stage = core::usgs::ParameterCode::make("00065").value();
+  const auto continuous = [&](days length) {
+    return core::ProviderRequest{core::usgs::Request{core::usgs::Continuous{
+        .station = site,
+        .series = core::usgs::ByParameter{.parameter = stage},
+        .range = last(length)}}};
+  };
+  CHECK(first_requests(continuous(days{366}), now) == 1);
+  CHECK(first_requests(continuous(days{2001}), now) == 3);
+
+  const core::ProviderRequest buoy = core::ndbc::StdMet{
+      .station = core::StationId<core::provider::Ndbc>::make("42040").value(),
+      .range = last(days{3})};
+  CHECK(first_requests(buoy, now) >= 1);
+  CHECK(first_requests(buoy, now) <= 3);
+}

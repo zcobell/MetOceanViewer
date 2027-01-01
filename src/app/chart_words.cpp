@@ -24,6 +24,7 @@
 
 #include "mov/app/chart_content.hpp"
 #include "mov/app/chart_values.hpp"
+#include "mov/app/plain_line.hpp"
 #include "mov/app/to_list.hpp"
 #include "mov/app/to_qstring.hpp"
 #include "mov/app/zone_offsets.hpp"
@@ -213,7 +214,7 @@ QString quantity(const QLocale& locale, double value,
                  const std::optional<core::Unit>& unit) {
   QString text = number(locale, value, notation);
   if (unit) {
-    text += QLatin1Char(' ') + to_qstring(core::symbol(*unit));
+    text += QLatin1Char(' ') + plain_line(core::symbol(*unit));
   }
   return text;
 }

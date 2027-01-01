@@ -48,6 +48,8 @@
 #include "mov/app/secret_store.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/selection_fetch.hpp"
+#include "mov/app/session_parts.hpp"
+#include "mov/app/sessions.hpp"
 #include "mov/app/settings_file.hpp"
 #include "mov/app/settings_page.hpp"
 #include "mov/app/settings_store.hpp"
@@ -268,6 +270,22 @@ class AppState : public QObject {
   [[nodiscard]] SelectionFetch& selection_fetch() noexcept {
     return selection_fetch_;
   }
+  /// What a session is taken from and put into.
+  [[nodiscard]] SessionParts session_parts() noexcept {
+    return {.files = add_data_,
+            .layers = project_layers_,
+            .networks = station_layers_,
+            .answers = saved_answers_,
+            .camera = map_camera_,
+            .selection = selection_,
+            .pairs = run_pairs_,
+            .query = query_,
+            .comparison = model_comparison_,
+            .details = details_,
+            .compare = compare_};
+  }
+  /// The session: opened, saved, started anew.
+  [[nodiscard]] Sessions& sessions() noexcept { return sessions_; }
   /// The open session's answers, for whoever restores one: fill it before the
   /// query and the comparison are told of what to show.
   [[nodiscard]] SavedAnswers& saved_answers() noexcept {
@@ -317,6 +335,10 @@ class AppState : public QObject {
             .stations = stations()};
   }
 
+  [[nodiscard]] AddDataServices add_data_services(
+      const AppStateServices& services) noexcept;
+  [[nodiscard]] SessionsServices sessions_services(
+      const AppStateServices& services) noexcept;
   /// The connections between the parts, once all stand.
   void connect_parts(const AppStateServices& services);
 
@@ -368,6 +390,7 @@ class AppState : public QObject {
   HwmPlotPanel hwm_plot_;
   HwmExport hwm_export_;
   AddData add_data_;
+  Sessions sessions_;
 };
 
 }  // namespace mov::app

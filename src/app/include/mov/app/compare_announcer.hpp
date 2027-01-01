@@ -5,6 +5,7 @@
 
 #include <QObject>
 #include <QString>
+#include <concepts>
 #include <cstddef>
 #include <map>
 #include <optional>
@@ -71,6 +72,17 @@ class CompareAnnouncer final : public ToastSource {
   CompareAnnouncer& operator=(CompareAnnouncer&&) = delete;
   ~CompareAnnouncer() override;
 
+  /// Runs `change`, which puts another session's stations into the set, and
+  /// says nothing of it: the user opened a session, and added or removed no
+  /// station. A toast about the set before goes.
+  template <std::invocable Change>
+  void in_silence(Change change) {
+    withdraw_toast();
+    silent_ = true;
+    change();
+    silent_ = false;
+  }
+
   /// The toast's Compare: the card shows the set.
   void act(ActionId id, RequestGeneration generation) override;
 
@@ -85,6 +97,7 @@ class CompareAnnouncer final : public ToastSource {
   void on_state_changed(MemberId id);
   /// Says `text` where the user is: in the card, or in a toast.
   void say(const QString& text);
+  void withdraw_toast();
   /// Says how many have loaded, when none is on its way any more and data have
   /// come since the last time.
   void tell_loaded();
@@ -93,6 +106,8 @@ class CompareAnnouncer final : public ToastSource {
   [[nodiscard]] QString name_of(const view::StationRef& station) const;
 
   CompareAnnouncerServices services_;
+  /// Within in_silence.
+  bool silent_ = false;
   /// The members on their way to data.
   std::set<MemberId> under_way_;
   /// Data have come that tell_loaded has not told of.

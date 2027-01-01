@@ -253,12 +253,12 @@ struct RunPlace {
 /// Adds `table` to `projects` as a layer named `name`; its id.
 inline view::LayerId add_table(mov::app::ProjectLayerListModel& projects,
                                std::shared_ptr<const core::StationTable> table,
-                               QString name) {
+                               const QString& name) {
   const view::LayerId id = projects.reserve_id();
   auto built = mov::app::build_station_content(id, io::FileType::station_netcdf,
                                                std::move(table));
   REQUIRE(built);
-  projects.add(std::move(name), *std::move(built));
+  projects.add(name, *std::move(built));
   return id;
 }
 
@@ -311,12 +311,13 @@ inline view::LayerId add_table(mov::app::ProjectLayerListModel& projects,
 /// Adds IMEDS fixture `fixture` to `projects` as a layer named `name`;
 /// its id.
 inline view::LayerId add_project(mov::app::ProjectLayerListModel& projects,
-                                 std::string_view fixture, QString name) {
+                                 std::string_view fixture,
+                                 const QString& name) {
   const view::LayerId id = projects.reserve_id();
   auto built = mov::app::build_station_content(id, io::FileType::imeds,
                                                imeds_table(fixture));
   REQUIRE(built);
-  projects.add(std::move(name), *std::move(built));
+  projects.add(name, *std::move(built));
   return id;
 }
 

@@ -61,6 +61,8 @@ HwmClassesForm::HwmClassesForm(ProjectLayerListModel& layers,
                        close();
                      }
                    });
+  QObject::connect(&layers_, &ProjectLayerListModel::replaced, this,
+                   [this] { close(); });
 }
 
 HwmClassesForm::~HwmClassesForm() = default;

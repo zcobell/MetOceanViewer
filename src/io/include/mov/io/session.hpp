@@ -13,6 +13,7 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <utility>
@@ -82,6 +83,8 @@ inline constexpr std::size_t marks = 1'000'000;
 inline constexpr std::size_t answers = 1000;
 inline constexpr std::size_t manual_pairs = 100'000;
 inline constexpr std::size_t shown_types = 1024;
+/// Meters from a station to its partner, when one is looked for.
+inline constexpr std::int32_t tolerance = 10'000;
 inline constexpr std::size_t site_series = 4096;
 /// A name, a label or any other text.
 inline constexpr std::size_t string_bytes = std::size_t{4} << 10;
@@ -143,9 +146,8 @@ struct CoopsStation {
 
 struct UsgsPick {
   core::usgs::ByParameter series;
-  /// nullopt while the user has nothing to do with it: the series is on the
-  /// datum that the site has.
-  std::optional<DatumPickedBy> datum_by{};
+  /// Not written while it is the site's own datum.
+  DatumPickedBy datum_by = DatumPickedBy::by_default;
   friend bool operator==(const UsgsPick&, const UsgsPick&) = default;
 };
 /// A USGS site; no pick while its series are not known.
@@ -234,8 +236,14 @@ struct SessionLayer {
 using ManualPairs = std::map<LayerStation, std::optional<SessionStation>>;
 
 struct SessionPairing {
-  core::Length tolerance;
+  /// How far a partner may be that is looked for, in meters: 1 to
+  /// session_limits::tolerance. nullopt while the session follows the
+  /// application's setting.
+  std::optional<std::int32_t> tolerance{};
   ManualPairs manual{};
+  /// The runs whose water level is compared with the predicted tide, and not
+  /// with a measured one: layers whose role is `model`.
+  std::set<LayerIndex> against_tide{};
   friend bool operator==(const SessionPairing&,
                          const SessionPairing&) = default;
 };
@@ -263,17 +271,13 @@ struct ComparedStation {
                          const ComparedStation&) = default;
 };
 
-/// A range, with the instants that it was once something was asked for it.
-using CompareRange = std::variant<core::QueryRange, core::ResolvedRange>;
-
-/// The range of either.
-[[nodiscard]] core::QueryRange query_range(const CompareRange& range);
-
 struct SessionCompare {
   /// The places A to F: a station keeps its place.
   static constexpr std::size_t slots = 6;
 
-  CompareRange range;
+  /// As it was asked for. The instants that it was are no work of the user's:
+  /// CompareLook::at.
+  core::QueryRange range;
   SessionMeasure measure;
   /// At least one, and no station twice: with none there is no SessionCompare.
   std::array<std::optional<ComparedStation>, slots> members{};
@@ -281,22 +285,17 @@ struct SessionCompare {
                          const SessionCompare&) = default;
 };
 
-/// What the user has made: a change of it (is_same_work) is a change of the
-/// session.
+/// What the user has made: a change of it is a change of the session.
 struct SessionWork {
   /// In the order of the application's list.
   std::vector<SessionLayer> layers{};
   /// The station types that were switched, by token; a token that this version
   /// does not know is kept.
   std::map<std::string, bool, std::less<>> types{};
-  SessionPairing pairing;
+  SessionPairing pairing{};
   std::optional<SessionCompare> compare{};
   friend bool operator==(const SessionWork&, const SessionWork&) = default;
 };
-
-/// Whether the user has changed nothing between the two: they are equal, but
-/// for the instants that Compare's range was, which each new answer moves.
-[[nodiscard]] bool is_same_work(const SessionWork& a, const SessionWork& b);
 
 // ---- the view ------------------------------------------------------------
 
@@ -314,6 +313,18 @@ struct LayerMark {
                                    const LayerMark&) = default;
 };
 
+/// How the user looked at the compared stations.
+struct CompareLook {
+  /// The instants that SessionCompare::range was; nullopt while nothing was
+  /// asked over it.
+  std::optional<core::TimeRange> at{};
+  /// The place of the highlighted station: one that is taken.
+  std::optional<std::size_t> highlighted{};
+  /// They are what is shown.
+  bool comparing;
+  friend bool operator==(const CompareLook&, const CompareLook&) = default;
+};
+
 /// Where the user was looking: saved, and no change of the session.
 struct SessionView {
   SessionCamera camera;
@@ -322,12 +333,11 @@ struct SessionView {
   std::optional<std::variant<StationPick, LayerMark>> selected{};
   /// The part of the time axis that the chart shows; nullopt for all of it.
   std::optional<core::TimeRange> window{};
-  /// The place in Compare of the highlighted station: one that is taken.
-  std::optional<std::size_t> highlighted{};
+  /// Something exactly when SessionWork::compare is.
+  std::optional<CompareLook> compare{};
   /// The datum that the user last picked of a CO-OPS station, for the next one;
   /// nullopt while none was, and for one that this version does not know.
   std::optional<core::coops::Datum> picked_datum{};
-  bool comparing;
   friend bool operator==(const SessionView&, const SessionView&) = default;
 };
 
@@ -402,6 +412,30 @@ struct SessionFile {
     std::span<const core::HighWaterMark> marks) noexcept;
 [[nodiscard]] std::uint64_t session_load(
     const core::TimeSeries& series) noexcept;
+
+/// What one layer or one answer takes of what a session has room for.
+struct SessionShare {
+  /// Of `memory_bytes`.
+  std::uint64_t memory;
+  /// Of `header_line_bytes`; nothing of an answer.
+  std::uint64_t header;
+  friend constexpr bool operator==(const SessionShare&,
+                                   const SessionShare&) = default;
+};
+/// The share of a layer or an answer that a session can hold; for another, what
+/// check_session would say of it. A session holds all those whose shares fit
+/// together, but for what lines 1 and 2 have beside the layers.
+[[nodiscard]] std::expected<SessionShare, FormatError> session_share(
+    const SessionLayer& layer);
+[[nodiscard]] std::expected<SessionShare, FormatError> session_share(
+    const SessionAnswer& answer);
+
+/// Takes the answers out of `session` that keep it from being written: one that
+/// no session can hold, and one that has no room beside the layers and the
+/// answers before it. They can be fetched again, and what the user has made
+/// cannot. Returned in their order.
+[[nodiscard]] std::vector<SessionAnswer> take_answers_without_room(
+    SessionFile& session);
 
 /// Whether `session` can be written: the first thing the format cannot hold,
 /// as the FormatError that write_session gives. `over_limit` names the limit;

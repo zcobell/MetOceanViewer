@@ -216,6 +216,8 @@ class Chart : public QObject {
   Q_INVOKABLE void panStartTo(qint64 start_ms);
   Q_INVOKABLE void setWindowStart(qint64 start_ms);
   Q_INVOKABLE void setWindowEnd(qint64 end_ms);
+  /// The window from the one time to the other, within the span.
+  void set_window(const core::TimeRange& window);
   /// The whole span again.
   Q_INVOKABLE void resetZoom();
   /// Brings `at` into the window: half a window its way, or centered on it

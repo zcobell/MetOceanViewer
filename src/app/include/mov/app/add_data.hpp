@@ -97,6 +97,8 @@ struct AddFile {
   /// It came while the dialog was closed: it belongs to the batch that is
   /// added silently, unless a file of it needs the dialog (decision 55).
   bool silent;
+  /// No other file came with it.
+  bool alone;
   /// Counts its stages (detection, inspection, read, build): a stage's result
   /// lands only while it is the current one, so a cancelled stage's is dropped.
   std::uint64_t stage;
@@ -159,6 +161,7 @@ class AddFileListModel : public QAbstractListModel {
     Later,
     Unreadable,
     Folder,
+    NotAlone,
     Cancelled,
   };
   Q_ENUM(Status)
@@ -344,6 +347,12 @@ class AddData : public ToastSource {
   Q_INVOKABLE void addAll();
   /// Stops row `row`'s file, if it is under way.
   Q_INVOKABLE void cancel(int row);
+  /// Ends every unfinished() file, which says `why`: none becomes a layer any
+  /// more. For another session, which they were not added to.
+  void cancel_all(const QString& why);
+  /// The files that would still become layers: those under way, and those that
+  /// need options. By AddFile::key, in their order.
+  [[nodiscard]] std::vector<std::uint64_t> unfinished() const;
   /// The dialog is asked to close (Done, Esc): called at once, not after
   /// its exit transition, so a file that ends meanwhile is settled as the
   /// silent batch it now is.
@@ -368,6 +377,9 @@ class AddData : public ToastSource {
   void dialogOpenChanged();
   /// A file's status changed, or files came or went.
   void filesChanged();
+  /// The only file that was added is a session, to be opened in place of the
+  /// one that is open. It is in the list no more.
+  void sessionFound(const std::filesystem::path& path);
 
  private:
   /// What a read gives, whatever the reader: stations, never null, or marks,
@@ -395,6 +407,8 @@ class AddData : public ToastSource {
   void detect(std::uint64_t key);
   void on_detected(std::uint64_t key,
                    const QueuedRead<io::FileDetection>& detected);
+  /// Tells of file `key`, a session, or refuses it.
+  void open_session(std::uint64_t key);
   /// Looks into file `key`, an output of ADCIRC.
   void inspect(std::uint64_t key, view::AddRoute route);
   void on_inspected(std::uint64_t key, QueuedRead<view::RunForm> found);

@@ -20,6 +20,7 @@
 #include <tuple>
 #include <utility>
 #include <variant>
+#include <vector>
 
 #include "axis_pool.hpp"
 #include "json_blocks.hpp"
@@ -293,6 +294,11 @@ class Places {
                      FormatErrc::bad_option, "pair");
     });
   }
+  [[nodiscard]] Checked check_run(LayerIndex layer) const {
+    const auto* const stations = data_of<SessionStations>(layer);
+    return require(stations != nullptr and stations->role == SessionRole::model,
+                   FormatErrc::bad_option, "run");
+  }
   [[nodiscard]] Checked check(const SessionMeasure& measure) const {
     return std::visit(
         core::Overloaded{[](SeriesMeasure /*measure*/) { return Checked{}; },
@@ -317,8 +323,8 @@ class Places {
 
 [[nodiscard]] Checked check_pairing(const SessionPairing& pairing,
                                     const Places& places) {
-  const double tolerance = pairing.tolerance.as(LengthUnit::meter);
-  return require(std::isfinite(tolerance) and tolerance >= 0.0,
+  const std::int32_t tolerance = pairing.tolerance.value_or(1);
+  return require(tolerance >= 1 and tolerance <= limits::tolerance,
                  FormatErrc::bad_option, "tolerance")
       .and_then([&] {
         return within(pairing.manual.size(), limits::manual_pairs, "pairs");
@@ -330,18 +336,17 @@ class Places {
             return with ? places.check_partner(*with, station) : Checked{};
           });
         });
+      })
+      .and_then([&] {
+        return each(pairing.against_tide, [&places](LayerIndex layer) {
+          return places.check_run(layer);
+        });
       });
 }
 
 [[nodiscard]] Checked check_compare(const SessionCompare& compare,
                                     const Places& places) {
-  const auto* const resolved = std::get_if<core::ResolvedRange>(&compare.range);
-  return check_range(query_range(compare.range), "compare range")
-      .and_then([&] {
-        return resolved != nullptr
-                   ? check_range(resolved->at(), "compare range")
-                   : Checked{};
-      })
+  return check_range(compare.range, "compare range")
       .and_then([&] { return places.check(compare.measure); })
       .and_then([&] {
         return each(compare.members,
@@ -357,11 +362,22 @@ class Places {
       });
 }
 
-// Whether `slot` is one that is taken.
-[[nodiscard]] bool is_compared(const std::optional<SessionCompare>& compare,
-                               std::size_t slot) {
-  return compare and slot < SessionCompare::slots and
-         compare->members.at(slot).has_value();
+[[nodiscard]] Checked check_look(const CompareLook& look,
+                                 const SessionCompare& compare) {
+  const auto is_taken = [&compare](std::size_t slot) {
+    return slot < SessionCompare::slots and
+           compare.members.at(slot).has_value();
+  };
+  return (look.at ? check_range(*look.at, "compare range").and_then([&] {
+           return require(
+               core::ResolvedRange::make(compare.range, *look.at).has_value(),
+               FormatErrc::bad_option, "compare range");
+         })
+                  : Checked{})
+      .and_then([&] {
+        return require(not look.highlighted or is_taken(*look.highlighted),
+                       FormatErrc::bad_option, "highlighted");
+      });
 }
 
 [[nodiscard]] Checked check_view(const SessionView& view,
@@ -382,9 +398,12 @@ class Places {
         return view.window ? check_range(*view.window, "window") : Checked{};
       })
       .and_then([&] {
-        return require(not view.highlighted or
-                           is_compared(work.compare, *view.highlighted),
-                       FormatErrc::bad_option, "highlighted");
+        return require(view.compare.has_value() == work.compare.has_value(),
+                       FormatErrc::bad_option, "compare");
+      })
+      .and_then([&] {
+        return view.compare ? check_look(*view.compare, *work.compare)
+                            : Checked{};
       });
 }
 
@@ -471,27 +490,6 @@ SessionStation station_of(const StationPick& pick) {
       pick);
 }
 
-core::QueryRange query_range(const CompareRange& range) {
-  return std::visit(
-      core::Overloaded{
-          [](const core::QueryRange& asked) { return asked; },
-          [](const core::ResolvedRange& resolved) { return resolved.range(); }},
-      range);
-}
-
-bool is_same_work(const SessionWork& a, const SessionWork& b) {
-  const auto without_instants = [](std::optional<SessionCompare> compare) {
-    return std::move(compare).transform([](SessionCompare c) {
-      c.range = query_range(c.range);
-      return c;
-    });
-  };
-  // Bound by name, so that a new member is not forgotten here.
-  const auto& [layers, types, pairing, compare] = a;
-  return layers == b.layers and types == b.types and pairing == b.pairing and
-         without_instants(compare) == without_instants(b.compare);
-}
-
 std::uint64_t session_load(const core::StationTable& table) {
   // The table's axes can be equal.
   detail::AxisPool pool;
@@ -514,6 +512,45 @@ std::uint64_t session_load(
 std::uint64_t session_load(const core::TimeSeries& series) noexcept {
   return axis_load(series.size()) + words::series_bytes +
          (words::value_bytes * std::uint64_t{series.size()});
+}
+
+std::expected<SessionShare, FormatError> session_share(
+    const SessionLayer& layer) {
+  return check_layer(layer).transform([&layer] {
+    return SessionShare{.memory = load_of(layer),
+                        .header = words::layer_size(layer)};
+  });
+}
+
+std::expected<SessionShare, FormatError> session_share(
+    const SessionAnswer& answer) {
+  return check_answer(answer).and_then(
+      [&answer]() -> std::expected<SessionShare, FormatError> {
+        const std::uint64_t text = words::answer_line_size(answer);
+        return within(text, limits::line_bytes, "answer line")
+            .transform([&answer, text] {
+              return SessionShare{.memory = load_of(answer) + text,
+                                  .header = 0};
+            });
+      });
+}
+
+std::vector<SessionAnswer> take_answers_without_room(SessionFile& session) {
+  std::uint64_t taken = std::transform_reduce(
+      session.work.layers.begin(), session.work.layers.end(), std::uint64_t{0},
+      std::plus{}, [](const SessionLayer& layer) { return load_of(layer); });
+  std::vector<SessionAnswer> stay;
+  std::vector<SessionAnswer> left;
+  // A loop: whether one has room depends on those that have before it.
+  for (SessionAnswer& answer : session.answers) {
+    const auto share = session_share(answer);
+    const bool has_room = share and stay.size() < limits::answers and
+                          taken + share->memory <= limits::memory_bytes;
+    taken += has_room ? share->memory : 0;
+    (has_room ? stay : left).push_back(std::move(answer));
+  }
+  session.answers = std::move(stay);
+  return left;
 }
 
 std::expected<void, FormatError> check_session(const SessionFile& session) {

@@ -10,6 +10,8 @@
 #include <QString>
 #include <QVariant>
 #include <QVariantMap>
+#include <algorithm>
+#include <array>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <memory>
@@ -20,6 +22,7 @@
 #include <variant>
 #include <vector>
 
+#include "hwm_fixtures.hpp"
 #include "map_pointer_rig.hpp"
 #include "mov/app/geo_point.hpp"
 #include "mov/app/layer_color.hpp"
@@ -42,6 +45,7 @@ namespace {
 
 using namespace std::chrono_literals;
 using mov::app::ProjectLayerListModel;
+namespace core = mov::core;
 namespace io = mov::io;
 namespace view = mov::view;
 
@@ -49,8 +53,8 @@ using mov::test::app::add_project;
 
 /// Adds `fixture` (an IMEDS file) to `projects` as a layer; its id.
 view::LayerId add(ProjectLayerListModel& projects, std::string_view fixture,
-                  QString name) {
-  return add_project(projects, fixture, std::move(name));
+                  const QString& name) {
+  return add_project(projects, fixture, name);
 }
 
 /// Counts `signal`'s emissions.
@@ -158,6 +162,10 @@ namespace {
 [[nodiscard]] QString expected_source(const ProjectLayerListModel& projects) {
   const auto layers = mov::core::to_vector(
       projects.layers() |
+      // Marks have a source of their own.
+      std::views::filter([](const mov::app::ProjectLayer& layer) {
+        return stations_of(layer) != nullptr;
+      }) |
       std::views::transform([&projects](const mov::app::ProjectLayer& layer) {
         return view::SourceLayer{
             .payload = &stations_of(layer)->data()->payload,
@@ -196,6 +204,51 @@ TEST_CASE("the map's source holds every layer's stations",
   // Showing or hiding changes the style, not the source.
   projects.setShown(0, false);
   CHECK_FALSE(mov::test::drive_until([&] { return *sources > 2; }, 50ms));
+}
+
+TEST_CASE("layers prepared elsewhere are as if they had been added",
+          "[app][project_layers]") {
+  ProjectLayerListModel added;
+  add(added, "io/imeds/msl_small.imeds", QStringLiteral("a"));
+  add(added, "io/imeds/msl_small.imeds", QStringLiteral("b"));
+  mov::test::app::add_marks(added, QStringLiteral("marks.csv"),
+                            mov::test::app::spread_marks());
+  added.setShown(0, false);
+  REQUIRE(mov::test::drive_until(
+      [&] { return added.geoJson() == expected_source(added); }, 5s));
+
+  ProjectLayerListModel other;
+  // The two models count alike: this one is past the ids of the first.
+  static_cast<void>(other.reserve_ids<10>());
+  const view::LayerId old =
+      add(other, "io/imeds/mllw_small.imeds", QStringLiteral("old"));
+  const auto resets = count(other, &ProjectLayerListModel::modelReset);
+  const auto replaced = count(other, &ProjectLayerListModel::replaced);
+  const auto sources = count(other, &ProjectLayerListModel::geoJsonChanged);
+  const mov::app::PreparedLayers before =
+      other.replace(mov::app::PreparedLayers{core::to_vector(added.layers())});
+  REQUIRE(before.layers().size() == 1);
+  CHECK(before.layers().front().id == old);
+  CHECK(other.find(old) == nullptr);
+  CHECK(other.count() == 3);
+  CHECK(other.geoJson() == added.geoJson());
+  CHECK(other.hwmGeoJson() == added.hwmGeoJson());
+  CHECK(other.mapLayers() == added.mapLayers());
+  CHECK(other.shownMarks() == added.shownMarks());
+  CHECK(*resets == 1);
+  CHECK(*replaced == 1);
+  // The join that the add had asked for is not made any more.
+  CHECK_FALSE(mov::test::drive_until([&] { return *sources > 1; }, 50ms));
+}
+
+TEST_CASE("ids reserved for later are nobody else's", "[app][project_layers]") {
+  ProjectLayerListModel projects;
+  const std::array<view::LayerId, 3> ids = projects.reserve_ids<3>();
+  const view::LayerId next =
+      add(projects, "io/imeds/msl_small.imeds", QStringLiteral("a"));
+  CHECK(ids[0] != ids[1]);
+  CHECK(ids[1] != ids[2]);
+  CHECK_FALSE(std::ranges::contains(ids, next));
 }
 
 TEST_CASE("many adds make one source, byte for byte", "[app][project_layers]") {

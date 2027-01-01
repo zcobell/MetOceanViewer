@@ -1415,6 +1415,9 @@ left, 52 px a row, and the pane of the selected file at the right.
   tells AddData of its close as the close starts (`aboutToHide`: Done, Close, Escape), so a
   file that ends during the exit transition is the silent batch's; the files that ended
   go.
+- **A session** (`.movs`) that is the only file added is opened in place of the one there
+  (`AddData::sessionFound`, `Sessions::open`) and is in no list. With other files it is refused in its
+  row (`NotAlone`).
 - `app::ProjectLayerListModel` holds the layers. A `ProjectLayer` has an id, a name, the shown
   flag and its content: a `StationLayer` or a `HwmLayer` (P4 of `phase6-design.md`). A station
   layer is a `StationContent` (the table, the payload with its GeoJSON features, the search
@@ -1573,13 +1576,14 @@ exists:
   `state/networkTypes` (D122), which is what a start without a session file shows;
 - project layers and their colors;
 - the selection and the query;
-- the camera;
-- the pairing tolerance (`defaults/pairingToleranceMeters`, 100 m, D71) and manual pairings;
+- the camera, which `state/camera` does not follow while a session has a file;
+- the pairing tolerance (`defaults/pairingToleranceMeters`, 100 m, D71), manual pairings and the runs
+  compared with the tide;
+- the compared stations, their range and measure;
 - the HWM breaks of each HWM layer (`defaults/hwmBreaksMeters`, `…Feet`; `core::ErrorClasses` defaults).
 
 Values that stay with the user: theme, translucency, basemap, units and display zone
-(decision 120: one setting, applied at once; whether a `.movs` carries them is a Phase 6
-question), favorites, recents, update and cache settings, secrets, and the harmonics file
+(decision 120: one setting, applied at once; a `.movs` names them for information only), favorites, recents, update and cache settings, secrets, and the harmonics file
 (with H9).
 
 **The dialog (G12).** `SettingsDialog.qml` has a rail of sections and one page per section:
