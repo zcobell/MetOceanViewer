@@ -978,8 +978,8 @@ TEST_CASE("a row shows its peak against the highlighted station's",
   rig.panel().toggleHighlight(0);
   CHECK_FALSE(against(0)->isVisible());
   CHECK(against(1)->isVisible());
-  // They have the same answer.
-  CHECK(text_of(*against(1)).starts_with("as high as A"));
+  // Both answers stop at their highest value, long before the range does.
+  CHECK(text_of(*against(1)) == "a gap may hide the peak, here or at A");
 }
 
 TEST_CASE("the bar says that a range goes past the stations' data",
