@@ -5,17 +5,17 @@
 
 #include <QObject>
 
-#include "mov/app/export.hpp"
+#include "mov/app/file_saver.hpp"
 
 namespace mov::app {
 
-QuitGuard::QuitGuard(Export& exporter, QObject* parent)
-    : QObject{parent}, exporter_{exporter} {
-  connect(&exporter, &Export::ended, this, &QuitGuard::on_export_ended);
+QuitGuard::QuitGuard(FileSaver& saver, QObject* parent)
+    : QObject{parent}, saver_{saver} {
+  connect(&saver, &FileSaver::ended, this, &QuitGuard::on_save_ended);
 }
 
 bool QuitGuard::requestQuit() {
-  if (not exporter_.saving()) {
+  if (not saver_.saving()) {
     return true;
   }
   set_asking(true);
@@ -29,16 +29,16 @@ void QuitGuard::quitAnyway() {
     return;
   }
   set_asking(false);
-  exporter_.cancel();
+  saver_.cancel();
   Q_EMIT quitAgreed();
 }
 
-void QuitGuard::on_export_ended(Export::End end) {
+void QuitGuard::on_save_ended(FileSaver::End end) {
   if (not asking_) {
     return;
   }
   set_asking(false);
-  if (end == Export::End::Saved) {
+  if (end == FileSaver::End::Saved) {
     Q_EMIT quitAgreed();
   }
 }

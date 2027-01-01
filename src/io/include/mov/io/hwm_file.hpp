@@ -5,6 +5,9 @@
 
 #include <expected>
 #include <filesystem>
+#include <iosfwd>
+#include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -58,5 +61,37 @@ parse_hwm_csv(std::string_view text, core::LengthUnit unit,
 [[nodiscard]] std::expected<Read<std::vector<core::HighWaterMark>>, Error>
 read_hwm_csv(const std::filesystem::path& path, core::LengthUnit unit,
              const ReadContext& ctx);
+
+/// Writes `marks` to `out` as such a file, which parse_hwm_csv reads: v4's six
+/// columns (longitude, latitude, ground, observed, modeled and modeled -
+/// observed) under a header that names `unit`, rows ended by CRLF:
+///
+///   -90.1,29.9,0.5,1,1.5,0.5
+///   -90.3,30,0,1,-99999,
+///
+/// A mark where the model is dry has ADCIRC's -99999 and no difference.
+///
+/// Read back in `unit`, the marks are those that were written, in their order:
+/// - at the same positions, to the bit;
+/// - their heights to a billionth of `unit`, for a height has at most
+///   nine decimals. So what a file had with no more reads back equal.
+/// - A wet height so close above core::dry_threshold, -999 in `unit`, that nine
+///   decimals make it that reads back as dry. Give the unit of the file they
+///   are from: a mark at -500 m would be dry in feet.
+/// - The seventh column of an ADCIRCModules file, how far the wet node is, is
+///   not among them, so it is lost to who saves over such a file.
+///
+/// Precondition: finite heights, as the reader's are. No mark at all is the
+/// header alone, which the reader refuses as empty.
+///
+/// It is written in pieces of some thousand rows, `stop` asked before each:
+/// Cancelled. A stream that fails ends it too; that is the caller's to see.
+[[nodiscard]] std::expected<void, Error> write_hwm_csv(
+    std::ostream& out, std::span<const core::HighWaterMark> marks,
+    core::LengthUnit unit, const StopToken& stop = {});
+
+/// The text that write_hwm_csv writes, whole.
+[[nodiscard]] std::string format_hwm_csv(
+    std::span<const core::HighWaterMark> marks, core::LengthUnit unit);
 
 }  // namespace mov::io

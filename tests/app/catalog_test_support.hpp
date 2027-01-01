@@ -27,7 +27,7 @@
 #include "fake_tile_cache_clearer.hpp"
 #include "mov/app/app_state.hpp"
 #include "mov/app/catalog_refresher.hpp"
-#include "mov/app/image_page.hpp"
+#include "mov/app/chart_page.hpp"
 #include "mov/app/mapbox_token_check.hpp"
 #include "mov/app/netcdf_queue.hpp"
 #include "mov/app/notification_list_model.hpp"
@@ -217,8 +217,10 @@ struct AppStateRig {
             .secrets = secrets,
             .mapbox_check = mapbox_check,
             .netcdf = netcdf,
-            .image_page = [](mov::view::ImageFormat,
-                             std::size_t) { return mov::app::ImagePage{}; },
+            .chart_page = [](mov::view::ImageFormat,
+                             std::size_t) { return mov::app::ChartPage{}; },
+            .plot_page =
+                [](mov::view::ImageFormat) { return mov::app::PlotPage{}; },
             .image_pool = image_pool,
             .home_country = std::nullopt})} {}
 

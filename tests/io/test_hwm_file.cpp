@@ -1,13 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
+#include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
 #include <cstddef>
 #include <expected>
+#include <ios>
 #include <optional>
+#include <span>
+#include <sstream>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -28,13 +33,16 @@ using mov::core::Length;
 using mov::core::LengthUnit;
 using mov::core::Location;
 using mov::core::Wet;
+using mov::core::WetDry;
 using mov::io::Cancelled;
 using mov::io::FileError;
+using mov::io::format_hwm_csv;
 using mov::io::parse_hwm_csv;
 using mov::io::ParseErrc;
 using mov::io::ReadContext;
 using mov::io::StopToken;
 using mov::io::WarningCode;
+using mov::io::write_hwm_csv;
 using mov::test::fixture_text;
 using mov::test::parse_error_of;
 using namespace std::string_literals;
@@ -482,4 +490,114 @@ TEST_CASE("read_hwm_csv passes a ParseError through", "[io][hwm][files]") {
       mov::io::read_hwm_csv(mov::test::fixture("io/hwm/hwm_four_columns.csv"),
                             LengthUnit::meter, ReadContext{});
   CHECK(parse_error_of(read).code() == ParseErrc::wrong_field_count);
+}
+
+// ---- writing ----
+
+TEST_CASE("marks are written under a header that names the unit",
+          "[io][hwm][csv]") {
+  const auto marks = marks_of(
+      "-90.1,29.9,0.5,1,1.5\n"
+      "-90.25,29.9,-0.25,2.3,1.8\n"
+      "-90.3,30,0,1,-99999\n");
+  CHECK(format_hwm_csv(marks, LengthUnit::meter) ==
+        "longitude,latitude,ground (m),observed (m),modeled (m),"
+        "modeled - observed (m)\r\n"
+        "-90.1,29.9,0.5,1,1.5,0.5\r\n"
+        "-90.25,29.9,-0.25,2.3,1.8,-0.5\r\n"
+        "-90.3,30,0,1,-99999,\r\n");
+  CHECK(format_hwm_csv(marks, LengthUnit::foot)
+            .starts_with("longitude,latitude,ground (ft),observed (ft),"));
+}
+
+TEST_CASE("written marks have no noise of the conversion", "[io][hwm][csv]") {
+  // 0.1 ft and 2.3 ft come back from metres as 0.10000000000000002 and so on.
+  const std::string row = "-90.1,29.9,0.1,2.3,-0.3,-2.6\r\n";
+  const std::string text =
+      format_hwm_csv(marks_of(row, LengthUnit::foot), LengthUnit::foot);
+  CHECK(text.ends_with("\r\n" + row));
+  // Nothing is no "-0".
+  const std::vector<HighWaterMark> level{
+      {.location = Location::make({.lat = 0.0, .lon = 0.0}).value(),
+       .ground = m(-1e-12),
+       .observed = m(1.0),
+       .modeled = Wet{.elevation = m(1.0)}}};
+  CHECK(format_hwm_csv(level, LengthUnit::meter)
+            .ends_with("\r\n0,0,0,1,1,0\r\n"));
+}
+
+TEST_CASE("written marks read back as the marks they were", "[io][hwm][csv]") {
+  const auto read = [](std::string_view text, LengthUnit unit) {
+    auto parsed = parse(text, unit);
+    REQUIRE(parsed.has_value());
+    // The header, and nothing else.
+    REQUIRE(parsed->warnings.size() == 1);
+    CHECK(parsed->warnings.front().code == WarningCode::header_line_skipped);
+    return std::move(parsed->value);
+  };
+  for (const auto& [name, unit] :
+       {std::pair{"core/hwm/hwm_basic.csv", LengthUnit::meter},
+        std::pair{"core/hwm/hwm_ft.csv", LengthUnit::foot},
+        std::pair{"core/hwm/hwm_ties_ft.csv", LengthUnit::foot},
+        std::pair{"io/hwm/hwm_dry_marks.csv", LengthUnit::meter}}) {
+    CAPTURE(name);
+    const auto marks = parse(fixture_text(name), unit);
+    REQUIRE(marks.has_value());
+    CHECK(read(format_hwm_csv(marks->value, unit), unit) == marks->value);
+  }
+}
+
+TEST_CASE("a height is written to a billionth of its unit", "[io][hwm][csv]") {
+  const auto again = [](double modeled) {
+    const std::vector<HighWaterMark> marks{
+        {.location = Location::make({.lat = 29.9, .lon = -90.1}).value(),
+         .ground = m(0.123456789012),
+         .observed = m(1.0),
+         .modeled = Wet{.elevation = m(modeled)}}};
+    const auto parsed =
+        parse(format_hwm_csv(marks, LengthUnit::meter), LengthUnit::meter);
+    REQUIRE(parsed.has_value());
+    REQUIRE(parsed->value.size() == 1);
+    return parsed->value.front();
+  };
+  CHECK(again(1.5).ground == m(0.123456789));
+  // The nearest to dry that stays wet, and one that nine decimals make dry.
+  CHECK(again(-998.999999999).modeled ==
+        WetDry{Wet{.elevation = m(-998.999999999)}});
+  CHECK(again(-998.9999999999).modeled == WetDry{Dry{}});
+}
+
+TEST_CASE("marks are written in pieces, and a stop ends it between two",
+          "[io][hwm][csv]") {
+  const std::vector<HighWaterMark> marks(5000,
+                                         marks_of("-90.1,29.9,0.5,1,1.5\n")[0]);
+  const std::string whole = format_hwm_csv(marks, LengthUnit::meter);
+  // The header and every mark, wherever the pieces end.
+  CHECK(std::ranges::count(whole, '\n') == 5001);
+  CHECK(whole.ends_with("\r\n-90.1,29.9,0.5,1,1.5,0.5\r\n"));
+  for (const std::size_t count : {std::size_t{1023}, std::size_t{1024},
+                                  std::size_t{1025}, std::size_t{2048}}) {
+    CHECK(
+        parse(format_hwm_csv(std::span{marks}.first(count), LengthUnit::meter),
+              LengthUnit::meter)
+            ->value.size() == count);
+  }
+  int polls = 0;
+  std::ostringstream out;
+  const auto stopped =
+      write_hwm_csv(out, marks, LengthUnit::meter,
+                    StopToken{[&polls] { return ++polls == 3; }});
+  REQUIRE(not stopped.has_value());
+  CHECK(std::holds_alternative<Cancelled>(stopped.error()));
+  CHECK(polls == 3);
+  CHECK(whole.starts_with(out.view()));
+  CHECK(std::ranges::count(out.view(), '\n') == 2049);
+  // A stream that fails is asked for nothing more.
+  std::ostringstream full;
+  full.setstate(std::ios::badbit);
+  polls = 0;
+  CHECK(write_hwm_csv(full, marks, LengthUnit::meter,
+                      StopToken{[&polls] { return ++polls == 100; }})
+            .has_value());
+  CHECK(polls == 1);
 }

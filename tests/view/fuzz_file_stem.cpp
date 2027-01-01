@@ -8,6 +8,7 @@
 //  - it has no separator, control or other character a file system refuses,
 //    none that a reader cannot see, and does not end in a space or a dot;
 //  - a name that says all it said before is written as it was.
+// The same of layer_file_name, but that its name loses what was changed.
 // The input is the id, a NUL, and the name; bytes that are not UTF-8 are
 // taken as Latin-1, so that every input is a station.
 
@@ -115,5 +116,11 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data,
   if (not stem.ends_with("-n1")) {  // nothing changed
     require(stem.contains(id->view()) and stem.contains(name->view()));
   }
+  // A layer's name comes from its file too: the id is the file's here.
+  const std::string made = view::layer_file_name(
+      "marks", {.name = name->view(), .file = id->view()}, "csv");
+  require(made.starts_with("marks") and made.ends_with(".csv"));
+  require(made.size() <= 80 and core::is_valid_utf8(made));
+  require(std::ranges::all_of(made, legal) and not has_unseen(made));
   return 0;
 }

@@ -1359,19 +1359,50 @@ register the type.
   shifts, the time covered and why a peak is withheld, so that a number can be traced.
 - **Marks** as CSV: v4's six columns under a header that names the unit, so the file reads back
   as an HWM file. The class is left out: our own reader would refuse a seventh column.
-- **The scatter plot** as PNG and PDF, through `ChartPainter` and `ImagePage` with a page of its
-  own (CH §6.4).
+- **The scatter plot** as PNG and PDF, with a painter (`paint_plot`) and a page of its own
+  (`PlotPage`).
 
-**The seam to build first (P17).** `app::Export` has no way in for the last three. As Phase 5 left
-it, `propose(scope, ...)` and `saveTo()` know two fixed scopes, the selected station and the compare
-set; `view::plan_export` shapes their series and nothing else; `ExportSource::chart` is a
-`const Chart&`; and `write_bytes`, which writes atomically and can be cancelled, is private to
-`src/app/export.cpp`. P17 adds two entries beside the scopes, behind the same one save at a time,
-the same toasts and the same folder:
-- a **text** ready to write, with its proposed name: the statistics and the marks, each worded by a
-  pure function of `view`;
-- an **image source that is no `Chart`**: what makes an `ImagePage` of a size and a theme, which the
-  scatter plot has as well as the chart.
+**The seam, as built.** `app::FileSaver` saves one file at a time: the folder, the tasks, the toasts
+and Cancel are the same for all. Whoever knows what there is to save proposes it as a `FileToSave`: a
+name, what the toast says of it, and one of
+- a `view::DataPlan`: the series of a chart, which `app::Export` plans;
+- a `TextWriter`, which writes a text into the file's stream on the pool, piece by piece, and asks
+  the stop token before each: so a long one can be cancelled and never is in memory whole. The marks
+  are such a text, and the statistics will be;
+- an `ImageJob`: what lays a picture out, and the thread that may paint it. `image_job()` makes one of
+  any kind of picture and its `PageFor<Picture>`, so `FileSaver` knows no picture.
+
+From `propose()` to the end of its save dialog a file is pending. Another one is refused meanwhile, since
+not every platform's dialog keeps the window from being used.
+
+`app::HwmExport` (`AppState::hwmExport`) proposes both files of a layer of marks:
+- **Marks**: `marks-<layer>.csv`, `io::write_hwm_csv`, beside its reader in `io`. Heights are in the
+  file's own unit, not the one shown, with at most nine decimals, on which the classes compare them. A
+  mark where the model is dry has ADCIRC's -99999, and its sixth cell is empty. What the round trip
+  does not keep is in `hwm_file.hpp`: the seventh column of an ADCIRCModules file (how far the wet
+  node is), and heights beyond a billionth of the unit.
+  *Open, for the owner:* the header names the unit, but the reader takes the unit chosen in Add data
+  and skips the header with a warning. Should it warn when the header names another unit?
+- **The plot**: `scatter-<layer>.png` or `.pdf`. `app::plot_picture` lays out what the plot in the
+  window has: the name and the counts, the axes in the units shown, the band, the lines, the
+  statistics, the lines' meanings and the classes with their counts. The words are
+  `hwm_plot_words`' and `hwm_plot_keys`', for the window and the image alike. The rings of the selected mark and of the
+  one pointed at are the window's alone. A PNG is 960 by 720 logical pixels at 2 to one, in the theme
+  shown; a PDF is the chart's page, in light colors. Of discs of one class within half a logical pixel
+  one is drawn. A PDF has at most 5,000 discs (`ui::pdf_most_discs`): beyond that the pixel grows as far
+  as it takes, and the counts beside the plot stay those of all marks. Only the GUI thread can paint a
+  PDF, at 7 to 9 µs a disc: 84 ms for 10,000 scattered marks with a disc each, 0.7 s for 100,000 and
+  4.7 s for a million; with the limit 43, 35 and 33 ms. A PNG is painted on the pool (0.4, 2.4 and 16 s) and has them all.
+
+A layer's name in a file's name is data from outside: `view::layer_file_name` makes it a legal part of
+one on every system, as `view` does a station's. A cell of text in a CSV that a spreadsheet would take
+for a formula begins with `'` (`io::csv_text`, the one rule for every CSV we write, the command line's
+too); a number that we write is none, so `-0.7` stays as it is.
+
+The ways to it: the export button of the plot's card and of the expanded plot has a menu (Plot as PNG
+image…, Plot as PDF…, Marks as CSV…), and the layer's menu has Export marks as CSV…. There is no
+export dialog, since there is nothing else to choose. While another file is being saved they open the
+export dialog, which can cancel that one.
 
 **The composed chart of P10** has series of several stations, each with its own in
 `view::ChartedSeries`. In a file of several stations a layer's has the layer's name behind its own

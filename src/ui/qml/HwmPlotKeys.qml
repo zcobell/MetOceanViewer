@@ -29,6 +29,7 @@ Column {
         property bool isBand: false
 
         width: keys.width
+        visible: key.text !== ""
         implicitHeight: Math.max(Tokens.space4, meaning.implicitHeight)
         Accessible.role: Accessible.StaticText
         Accessible.name: key.text
@@ -75,21 +76,18 @@ Column {
 
     Key {
         objectName: "regressionKey"
-        visible: keys.panel.equation !== ""
-        text: qsTr("Regression, %1").arg(keys.panel.equation)
+        text: keys.panel.keys.regression
         lineColor: Tokens.textAccent
         lineWidth: Tokens.chartLineWidth
     }
     Key {
         objectName: "agreementKey"
-        visible: keys.panel.lines.plotted
-        text: qsTr("Modeled = observed")
+        text: keys.panel.keys.agreement
         lineColor: Tokens.textSecondary
     }
     Key {
         objectName: "bandKey"
-        visible: keys.panel.lines.band.length > 0
-        text: qsTr("Average error ± %1 σ").arg(keys.panel.band)
+        text: keys.panel.keys.band
         lineColor: Tokens.textAccent
         isBand: true
     }

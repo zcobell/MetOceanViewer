@@ -123,7 +123,8 @@ TEST_CASE("StationMapStyle stacks the layers in view's draw order",
                             .secrets = secrets,
                             .mapbox_check = mapbox_check,
                             .netcdf = netcdf,
-                            .image_page = {},
+                            .chart_page = {},
+                            .plot_page = {},
                             .image_pool = image_pool,
                             .home_country = std::nullopt}};
   mov::test::QuickHarness harness;
@@ -383,7 +384,8 @@ TEST_CASE("StationMapStyle draws the marks for the ground they lie on",
                             .secrets = secrets,
                             .mapbox_check = mapbox_check,
                             .netcdf = netcdf,
-                            .image_page = {},
+                            .chart_page = {},
+                            .plot_page = {},
                             .image_pool = image_pool,
                             .home_country = std::nullopt}};
   mov::test::QuickHarness harness;
@@ -502,7 +504,8 @@ TEST_CASE("StationMapStyle binds each catalog source to its provider's layer",
                             .secrets = secrets,
                             .mapbox_check = mapbox_check,
                             .netcdf = netcdf,
-                            .image_page = {},
+                            .chart_page = {},
+                            .plot_page = {},
                             .image_pool = image_pool,
                             .home_country = std::nullopt}};
   mov::test::QuickHarness harness;

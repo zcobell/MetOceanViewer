@@ -4,7 +4,7 @@
 #pragma once
 
 // What the tests of exports share: ui's image page and painter, played by a
-// test.
+// test, and a way to meet a save's tasks as they run.
 
 #include <QByteArray>
 #include <QCoreApplication>
@@ -22,11 +22,12 @@
 #include <memory>
 #include <new>
 #include <optional>
+#include <thread>
+#include <utility>
 
+#include "mov/app/chart_page.hpp"
 #include "mov/app/chart_picture.hpp"
-#include "mov/app/image_page.hpp"
 #include "mov/core/stop_token.hpp"
-#include "mov/view/dash.hpp"
 #include "mov/view/export.hpp"
 
 namespace mov::test::app {
@@ -39,45 +40,45 @@ namespace mov::test::app {
 /// and "bytes" that name the picture.
 class FakePage {
  public:
-  /// ExportServices::image_page.
-  [[nodiscard]] mov::app::ImagePageSource source() {
+  /// ExportServices::chart_page.
+  [[nodiscard]] mov::app::ChartPageSource source() {
     return [this](view::ImageFormat format, std::size_t panes) {
       asked_for = format;
       asked_panes = panes;
-      return mov::app::ImagePage{
-          .size = size,
-          .max_height = size.height(),
-          .dpi = 96.0,
-          .line_widths = {},
-          .text_size =
-              [](const QString& text, mov::app::PictureFont) {
-                return QSizeF{7.0 * static_cast<double>(text.size()), 14.0};
-              },
-          .paint = [painted = painted_, fails = fails, throws = throws](
-                       const mov::app::ChartPicture& picture,
-                       const core::StopToken& stop)
-              -> std::expected<QByteArray, mov::app::ExportError> {
-            painted->on_gui_thread = QThread::currentThread() ==
-                                     QCoreApplication::instance()->thread();
-            ++painted->times;
-            painted->texts.clear();
-            std::ranges::transform(picture.texts,
-                                   std::back_inserter(painted->texts),
-                                   &mov::app::PictureText::text);
-            if (stop.stop_requested()) {
-              return std::unexpected{mov::app::export_cancelled()};
-            }
-            if (throws) {
-              throw std::bad_alloc{};
-            }
-            if (fails) {
-              return std::unexpected{*fails};
-            }
-            return bytes_of(picture);
-          },
-          .paint_on = format == view::ImageFormat::pdf
-                          ? mov::app::PaintThread::gui
-                          : mov::app::PaintThread::pool};
+      return mov::app::ChartPage{
+          {.size = size,
+           .dpi = 96.0,
+           .text_size =
+               [](const QString& text, mov::app::PictureFont) {
+                 return QSizeF{7.0 * static_cast<double>(text.size()), 14.0};
+               },
+           .paint = [painted = painted_, fails = fails, throws = throws](
+                        const mov::app::ChartPicture& picture,
+                        const core::StopToken& stop)
+               -> std::expected<QByteArray, mov::app::ExportError> {
+             painted->on_gui_thread = QThread::currentThread() ==
+                                      QCoreApplication::instance()->thread();
+             ++painted->times;
+             painted->texts.clear();
+             std::ranges::transform(picture.texts,
+                                    std::back_inserter(painted->texts),
+                                    &mov::app::PictureText::text);
+             if (stop.stop_requested()) {
+               return std::unexpected{mov::app::export_cancelled()};
+             }
+             if (throws) {
+               throw std::bad_alloc{};
+             }
+             if (fails) {
+               return std::unexpected{*fails};
+             }
+             return bytes_of(picture);
+           },
+           .paint_on = format == view::ImageFormat::pdf
+                           ? mov::app::PaintThread::gui
+                           : mov::app::PaintThread::pool},
+          size.height(),
+          {}};
     };
   }
   [[nodiscard]] static QByteArray bytes_of(
@@ -107,6 +108,40 @@ class FakePage {
     QStringList texts;
   };
   std::shared_ptr<Painted> painted_ = std::make_shared<Painted>();
+};
+
+/// Where a test meets a save's tasks: at poll `at` of their stop token, from
+/// 0, the task waits for go_on(). Its polls are counted either way.
+class Meeting {
+ public:
+  explicit Meeting(std::optional<int> at) : at_{at} {}
+
+  /// FileSaverServices::watch_stop.
+  [[nodiscard]] auto watch() const {
+    return [state = state_, at = at_](core::StopToken real) {
+      return core::StopToken{[state, at, real = std::move(real)] {
+        if (state->polls++ == at) {
+          state->arrived = true;
+          while (not state->go_on) {
+            std::this_thread::yield();
+          }
+        }
+        return real.stop_requested();
+      }};
+    };
+  }
+  [[nodiscard]] int polls() const { return state_->polls; }
+  [[nodiscard]] bool arrived() const { return state_->arrived; }
+  void go_on() const { state_->go_on = true; }
+
+ private:
+  struct State {
+    std::atomic<int> polls{0};
+    std::atomic<bool> arrived{false};
+    std::atomic<bool> go_on{false};
+  };
+  std::optional<int> at_;
+  std::shared_ptr<State> state_ = std::make_shared<State>();
 };
 
 }  // namespace mov::test::app

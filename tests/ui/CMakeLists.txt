@@ -249,6 +249,7 @@ mov_add_test(
         test_chart_motion_pixels.cpp
         test_chart_view_pixels.cpp
         test_expanded_chart_pixels.cpp
+        test_plot_image.cpp
         test_scatter_plot_pixels.cpp
         test_line_layer_pixels.cpp
         bench_catalog_refresh.cpp

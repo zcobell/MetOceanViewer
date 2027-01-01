@@ -544,6 +544,18 @@ TEST_CASE("columns_of: the columns a request names", "[cli][fetched]") {
 
 // ---- station lists ----------------------------------------------------------
 
+TEST_CASE("format_station_list: a name is no formula in a CSV",
+          "[cli][stations][regression]") {
+  const auto coops = catalog<Coops>("io/station_catalog/coops_lists.json");
+  io::CatalogEntry<Coops> entry = *coops.find(id<Coops>("8769858"));
+  entry.station.name = core::StationText::make("=1+1").value();
+  const std::vector<io::CatalogEntry<Coops>> entries{entry};
+  const auto csv = cli::format_station_list<Coops>(coops.header(), entries,
+                                                   cli::ListFormat::csv);
+  REQUIRE(csv.has_value());
+  CHECK(csv->contains("\n8769858,'=1+1,29.812700,"));
+}
+
 TEST_CASE("format_station_list: text, CSV and a catalog", "[cli][stations]") {
   const auto coops = catalog<Coops>("io/station_catalog/coops_lists.json");
   // Pensacola, East Sabine Lake (predictions only), San Luis Pass.

@@ -77,7 +77,6 @@ Shell {
         shell.linkRequests += 1;
         shell.lastLink = link;
     }
-    choosingExportFile: saveDialog.visible
     onSaveFileRequested: (file, nameFilter) => {
         shell.saveFileRequests += 1;
         shell.lastSaveFile = file;
@@ -88,7 +87,7 @@ Shell {
     ExportFileDialog {
         id: saveDialog
         objectName: "exportFileDialog"
-        exporter: shell.appState.exporter
+        saver: shell.appState.fileSaver
     }
     Component.onCompleted: {
         for (const name of ["newSession", "openSession", "saveSession", "saveSessionAs"])
