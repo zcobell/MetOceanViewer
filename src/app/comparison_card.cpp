@@ -99,8 +99,7 @@ struct Ratio {
 [[nodiscard]] std::vector<Ratio> ratios() {
   return {
       {.name = QStringLiteral("R²"),
-       .meaning = QStringLiteral("Squared correlation, 1 is best; not the "
-                                 "R² of high-water marks"),
+       .meaning = QStringLiteral("Squared correlation, 1 is best"),
        .value = &core::Skill::r_squared,
        .only_where_known = false},
       {.name = QStringLiteral("Willmott index"),

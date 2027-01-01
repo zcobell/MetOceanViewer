@@ -689,6 +689,8 @@ the measure is Observed again.
 - A gauge that is selected beside runs starts on their datum (`Query`, `DatumBy::follows_run`) unless
   the user picked one. Where the pair waits for a station list, the datum follows when that has come. A
   run that comes later does not change the datum of the gauge that is shown.
+- A run's compared series has its layer's color, and its layer's name while another line is beside it.
+  Alone on its chart it is named by its quantity ("Wind speed").
 - A run of wind or current components is compared, and named in its layer's color, by its speed, also
   where no network observes one (a current). Its components stay hidden and the gauge gives its speed
   alone. In a data export each station's speed brings that station's own components.
