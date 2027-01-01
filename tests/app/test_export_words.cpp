@@ -17,8 +17,8 @@
 #include <system_error>
 #include <vector>
 
+#include "mov/app/chart_page.hpp"
 #include "mov/app/export_words.hpp"
-#include "mov/app/image_page.hpp"
 #include "mov/app/message.hpp"
 #include "mov/app/toast.hpp"
 #include "mov/app/write_error.hpp"
@@ -474,7 +474,8 @@ TEST_CASE("a rename refused because the target is open",
   // Elsewhere an open file can be replaced: the refusal has another cause.
 #if defined(_WIN32)
   CHECK(toast.message.body.contains(
-      QStringLiteral("a.csv is open in another program")));
+      QStringLiteral("a.csv could not be replaced. It may be open in another "
+                     "program")));
 #else
   CHECK_FALSE(toast.message.body.contains(QStringLiteral("another program")));
 #endif

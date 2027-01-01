@@ -75,7 +75,12 @@ QString CompareAnnouncer::name_of(const view::StationRef& station) const {
   return facts_of(services_.stations, station).name;
 }
 
+void CompareAnnouncer::withdraw_toast() { withdraw(only_generation); }
+
 void CompareAnnouncer::say(const QString& text) {
+  if (silent_) {
+    return;
+  }
   if (services_.panel.comparing()) {
     services_.panel.announce(text);
   } else {
@@ -84,7 +89,7 @@ void CompareAnnouncer::say(const QString& text) {
 }
 
 void CompareAnnouncer::tell_loaded() {
-  if (under_way_.empty() and std::exchange(arrived_, false)) {
+  if (not silent_ and under_way_.empty() and std::exchange(arrived_, false)) {
     services_.panel.announce(services_.panel.loadedText());
   }
 }

@@ -9,7 +9,7 @@ import MetOceanViewer.Design
 // One compared station (CompareMembers.qml; docs/chart-design.md §7.3): its
 // letter, its name, where its line comes from, the highest value and when.
 // Without a line it has the reason instead, and a button for what can be done:
-// Cancel while it loads, Retry when that can help, and "Show its days" when its
+// Cancel while it loads, Retry when that can help, Load for data that were held back, and "Show its days" when its
 // values are of other days, which sets the range to those. At the end are the
 // eye, which shows or hides its line (filled while it shows, struck while it is
 // hidden), and the cross, which takes the station out. `compact`, for two
@@ -53,7 +53,7 @@ Item {
     // It has no line to see, for now or at all.
     readonly property bool dimmed: !row.shown || row.kind === ComparePanel.NoLine
     readonly property bool actionOffered: row.action !== ComparePanel.NoAction
-    readonly property string actionText: row.action === ComparePanel.Retry ? qsTr("Retry") : row.action === ComparePanel.ShowRange ? qsTr("Show its days") : qsTr("Cancel")
+    readonly property string actionText: row.action === ComparePanel.Retry ? qsTr("Retry") : row.action === ComparePanel.Load ? qsTr("Load") : row.action === ComparePanel.ShowRange ? qsTr("Show its days") : qsTr("Cancel")
     // What it does, for who does not see the row beside it.
     readonly property string actionName: row.action === ComparePanel.ShowRange ? qsTr("Show the days of %1: changes the range of all stations").arg(row.name) : qsTr("%1, %2").arg(row.actionText).arg(row.name)
 
@@ -80,6 +80,7 @@ Item {
     function act() {
         switch (row.action) {
         case ComparePanel.Retry:
+        case ComparePanel.Load:
             row.panel.retry(row.index);
             break;
         case ComparePanel.Cancel:
@@ -278,7 +279,7 @@ Item {
             objectName: "compareSmallAction"
             visible: row.compact && row.actionOffered
             Layout.preferredWidth: Tokens.compactButtonWidth
-            glyph: row.action === ComparePanel.Retry ? Icons.refresh : row.action === ComparePanel.ShowRange ? Icons.calendar_today : Icons.stop_circle
+            glyph: row.action === ComparePanel.Retry ? Icons.refresh : row.action === ComparePanel.Load ? Icons.download : row.action === ComparePanel.ShowRange ? Icons.calendar_today : Icons.stop_circle
             text: row.actionName
             focusPolicy: row.current ? Qt.StrongFocus : Qt.NoFocus
             onVisibleChanged: row.followFocus(smallButton)

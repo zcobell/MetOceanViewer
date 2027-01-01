@@ -9,6 +9,7 @@
 #include <QObject>
 #include <QString>
 #include <QStringList>
+#include <QTimeZone>
 #include <algorithm>
 #include <cassert>
 #include <cstddef>
@@ -32,6 +33,7 @@
 #include "mov/app/displayed.hpp"
 #include "mov/app/model_comparison.hpp"
 #include "mov/app/pair_picker.hpp"
+#include "mov/app/plain_line.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/query.hpp"
 #include "mov/app/range_field.hpp"
@@ -39,7 +41,6 @@
 #include "mov/app/run_statistics.hpp"
 #include "mov/app/station_facts.hpp"
 #include "mov/app/to_list.hpp"
-#include "mov/app/to_qstring.hpp"
 #include "mov/core/filter_map.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/quantity.hpp"
@@ -99,8 +100,7 @@ struct Ratio {
 [[nodiscard]] std::vector<Ratio> ratios() {
   return {
       {.name = QStringLiteral("R²"),
-       .meaning = QStringLiteral("Squared correlation, 1 is best; not the "
-                                 "R² of high-water marks"),
+       .meaning = QStringLiteral("Squared correlation, 1 is best"),
        .value = &core::Skill::r_squared,
        .only_where_known = false},
       {.name = QStringLiteral("Willmott index"),
@@ -449,6 +449,43 @@ std::ptrdiff_t ComparisonCard::measured_runs() const {
       [](const view::Comparison& run) { return run.has_value(); });
 }
 
+bool ComparisonCard::at_common_times() const {
+  return same_times_ and measured_runs() > 1;
+}
+
+std::optional<ComparisonCard::OnScreen> ComparisonCard::on_screen() const {
+  const std::span<const view::Comparison> all = comparisons();
+  if (all.empty()) {
+    return std::nullopt;
+  }
+  // Of the same runs as the table, though their series can be older.
+  const StatisticsSubject& subject = numbers().subject;
+  if (not subject.compared or subject.compared->runs.size() != all.size()) {
+    return std::nullopt;
+  }
+  const StatisticsSubject::AtGauge& at = *subject.compared;
+  const comparison_words::Times in_file{.zone = QTimeZone::utc(),
+                                        .now = clock_->now()};
+  return OnScreen{
+      .gauge = facts_of(stations_, table().gauge),
+      .at = at,
+      .within = subject.within,
+      .at_common_times = at_common_times(),
+      .runs = core::to_vector(
+          std::views::iota(std::size_t{0}, all.size()) |
+          std::views::transform([&](std::size_t i) {
+            const Run& run = table().runs[i];
+            return OnScreen::Run{
+                .station = facts_of(stations_, run.station),
+                .distance = run.distance,
+                .series = at.runs[i],
+                .comparison = all[i],
+                .remark = all[i]
+                              ? comparison_words::peak_remark(*all[i])
+                              : reason_of_row(i, all[i].error(), in_file).text};
+          }))};
+}
+
 bool ComparisonCard::of_a_window() const {
   return numbers_ and numbers_->subject.is_window;
 }
@@ -491,7 +528,8 @@ comparison_words::MeasureTexts ComparisonCard::texts_of(
 }
 
 Reason ComparisonCard::reason_of_row(std::size_t run,
-                                     const view::NotCompared& why) const {
+                                     const view::NotCompared& why,
+                                     const comparison_words::Times& in) const {
   const Run& of = table().runs[run];
   const auto datum_of = [](const view::ShownSeries* series) {
     return series != nullptr ? series->series().meta().datum() : std::nullopt;
@@ -517,7 +555,7 @@ Reason ComparisonCard::reason_of_row(std::size_t run,
                     .gauge = facts_of(stations_, table().gauge).name,
                     .run_datum = datum_of(modeled),
                     .gauge_datum = datum_of(observed_by(run))},
-                   pairs_->inputs(), times());
+                   pairs_->inputs(), in);
 }
 
 std::pair<RunRow, WayOut> ComparisonCard::row_of(std::size_t run) const {
@@ -548,7 +586,7 @@ std::pair<RunRow, WayOut> ComparisonCard::row_of(std::size_t run) const {
     put(row, texts_of(run, *compared));
     return {std::move(row), WayOut{}};
   }
-  Reason why = reason_of_row(run, compared.error());
+  Reason why = reason_of_row(run, compared.error(), times());
   row.reason = std::move(why.text);
   row.way_out = button_text(why.way_out, stations_);
   return {std::move(row), std::move(why.way_out)};
@@ -675,7 +713,7 @@ QString ComparisonCard::range_text(const core::TimeRange& range) const {
 }
 
 QString ComparisonCard::time_text_now() const {
-  const bool together = same_times_ and measured_runs() > 1;
+  const bool together = at_common_times();
   const QString times = together ? QStringLiteral("at the times that %1 have")
                                        .arg(all_of(table().runs.size()))
                                  : QString{};
@@ -698,7 +736,7 @@ QString ComparisonCard::subtitle_text() const {
                         : QStringLiteral("%1 %2").arg(gauge.name, gauge.id)};
   if (not comparisons().empty()) {
     if (const view::ShownSeries* const observed = observed_by(0)) {
-      parts << to_qstring(view::unit_line(observed->series().meta()));
+      parts << plain_line(view::unit_line(observed->series().meta()));
     }
     parts << (of_a_window() ? range_text(numbers().subject.within)
                             : days_text(numbers().subject.within,
@@ -815,7 +853,8 @@ void ComparisonCard::take(const WayOut& way) {
             query_->setCustomRange(at.time.begin().time_since_epoch().count(),
                                    at.time.end().time_since_epoch().count());
           },
-          [this](TryAgain) { details_->refresh(); }},
+          [this](TryAgain) { details_->refresh(); },
+          [this](LoadGauge) { details_->refresh(); }},
       way);
 }
 

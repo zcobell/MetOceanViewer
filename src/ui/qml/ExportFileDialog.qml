@@ -5,8 +5,8 @@ import QtQuick.Dialogs as Dialogs
 import MetOceanViewer
 
 // Where to save an export (docs/chart-design.md §7.4): the platform's save
-// dialog where there is one, Qt's own otherwise. It ends the proposal that the
-// export dialog made: accepted, the file is written; dismissed, it is dropped.
+// dialog where there is one, Qt's own otherwise. It ends the FileSaver's
+// proposal: accepted, the file is written; dismissed, it is dropped.
 //
 // It must not write a file that nobody was asked about. So it sets no
 // defaultSuffix: Qt adds that after the dialog has closed, and Qt's own dialog,
@@ -17,18 +17,21 @@ import MetOceanViewer
 Dialogs.FileDialog {
     id: chooser
 
-    required property Export exporter
+    required property FileSaver saver
 
     // Opens on `file`, in its folder, for files that `nameFilter` names.
     function choose(file: url, nameFilter: string) {
         chooser.nameFilters = [nameFilter];
         chooser.selectedFile = file;
         chooser.open();
+        // A proposal that nobody is asked about would keep all others out.
+        if (!chooser.visible)
+            chooser.saver.dropProposal();
     }
 
     title: qsTr("Export")
     fileMode: Dialogs.FileDialog.SaveFile
 
-    onAccepted: chooser.exporter.saveTo(chooser.selectedFile)
-    onRejected: chooser.exporter.dropProposal()
+    onAccepted: chooser.saver.saveTo(chooser.selectedFile)
+    onRejected: chooser.saver.dropProposal()
 }

@@ -89,6 +89,8 @@ class CompareUndo : public QObject {
   /// Takes every station out of the set, and offers them; nothing, and an
   /// offer that stands goes on, when the set is empty.
   void clear();
+  /// Offers nothing any more: what was cleared is of another session.
+  void withdraw() { set_offer(std::nullopt); }
   /// Puts back what is offered; nothing without an offer.
   void undo();
 

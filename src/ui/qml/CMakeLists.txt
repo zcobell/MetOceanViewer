@@ -62,6 +62,7 @@ qt_add_qml_module(
         HwmFields.qml
         HwmHeading.qml
         HwmLegend.qml
+        HwmExportButton.qml
         HwmMenu.qml
         HwmPanel.qml
         HwmPlotCard.qml

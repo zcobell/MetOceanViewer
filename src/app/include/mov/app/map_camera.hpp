@@ -75,6 +75,19 @@ class MapCamera : public QObject {
   Q_INVOKABLE void setPosition(const mov::app::GeoPoint& center,
                                double zoomLevel);
 
+  /// Takes the map to `position`, which a session has: moveRequested(). A map
+  /// that is made later opens there.
+  void go_to(const view::CameraPosition& position);
+  /// Where the map is, or opens.
+  [[nodiscard]] view::CameraPosition position() const noexcept {
+    return position_.value_or(start_);
+  }
+  /// Whether the settings are to have where the map is. Not while a session is
+  /// open, which keeps its own.
+  void set_remembering(bool remembering) noexcept {
+    remembering_ = remembering;
+  }
+
   /// Where a map made now opens: the position setPosition last took, else
   /// the start. A map made again (a switch to or from Mapbox, §5.1) opens
   /// where the last one was.
@@ -121,6 +134,8 @@ class MapCamera : public QObject {
   void viewChanged();
   /// The view has not changed for settle_delay: settled_view() is it.
   void settled();
+  /// The map should go to `center` and `zoomLevel` (go_to).
+  void moveRequested(mov::app::GeoPoint center, double zoomLevel);
 
  private:
   void settle();
@@ -132,6 +147,7 @@ class MapCamera : public QObject {
   view::CameraPosition home_;
   /// The last position setPosition took, stored at the next settle.
   std::optional<view::CameraPosition> position_;
+  bool remembering_ = true;
   std::optional<view::CameraView> current_;
   std::optional<view::CameraView> settled_;
   std::unique_ptr<Timer> settle_timer_;

@@ -24,13 +24,14 @@ Menu {
     required property ProjectLayerListModel layers
 
     // What a layer's menu asks its owner for (Shell.actOnLayer): dialogs, and
-    // the scatter plot's card. Classes and ScatterPlot are HwmMenu's.
+    // the scatter plot's card. From Classes on they are HwmMenu's.
     enum LayerAction {
         Rename,
         Units,
         Shift,
         Classes,
-        ScatterPlot
+        ScatterPlot,
+        ExportMarks
     }
 
     // One of LayerAction is wanted for the layer.

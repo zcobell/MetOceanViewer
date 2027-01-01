@@ -321,6 +321,8 @@ template <class Member, class Line>
       return QStringLiteral("its download was cancelled");
     case not_offered:
       return QStringLiteral("it does not offer this data");
+    case held_back:
+      return QStringLiteral("its data are not loaded yet");
     case unlisted:
       break;
   }

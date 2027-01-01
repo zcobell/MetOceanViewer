@@ -36,17 +36,21 @@ mov_add_module(
         chart_drawing.cpp
         chart_frame_models.cpp
         hover.cpp
+        fitted_text.cpp
         hwm_breaks.cpp
         hwm_card.cpp
         hwm_classes_form.cpp
+        hwm_export.cpp
         hwm_legend.cpp
         hwm_options.cpp
+        hwm_plot_keys.cpp
         hwm_plot_panel.cpp
         hwm_plot_surface.cpp
         hwm_plot_words.cpp
         hwm_walk.cpp
         hwm_words.cpp
-        image_page.cpp
+        chart_page.cpp
+        image_job.cpp
         chart_keys.cpp
         chart_letters.cpp
         chart_models.cpp
@@ -69,6 +73,7 @@ mov_add_module(
         compare_words.cpp
         compared_marks.cpp
         comparison_card.cpp
+        comparison_export.cpp
         comparison_models.cpp
         comparison_reason.cpp
         comparison_words.cpp
@@ -83,6 +88,7 @@ mov_add_module(
         export.cpp
         export_source.cpp
         export_words.cpp
+        file_saver.cpp
         drawn_stations.cpp
         first_run.cpp
         keychain_thread.cpp
@@ -109,6 +115,7 @@ mov_add_module(
         pair_picker.cpp
         place_looks.cpp
         place_words.cpp
+        plot_picture.cpp
         position_text.cpp
         project_layer.cpp
         project_layer_list_model.cpp
@@ -132,6 +139,10 @@ mov_add_module(
         selection.cpp
         selection_fetch.cpp
         series_list_model.cpp
+        session_capture.cpp
+        session_install.cpp
+        session_words.cpp
+        sessions.cpp
         settings_file.cpp
         settings_page.cpp
         settings_store.cpp
@@ -179,20 +190,24 @@ mov_add_module(
         include/mov/app/compare_undo.hpp
         include/mov/app/compare_words.hpp
         include/mov/app/comparison_card.hpp
+        include/mov/app/comparison_export.hpp
         include/mov/app/comparison_models.hpp
         include/mov/app/data_state.hpp
         include/mov/app/details.hpp
         include/mov/app/display_setting.hpp
         include/mov/app/export.hpp
         include/mov/app/export_source.hpp
+        include/mov/app/file_saver.hpp
         include/mov/app/first_run.hpp
         include/mov/app/geo_point.hpp
         include/mov/app/hover.hpp
         include/mov/app/hwm_breaks.hpp
         include/mov/app/hwm_card.hpp
         include/mov/app/hwm_classes_form.hpp
+        include/mov/app/hwm_export.hpp
         include/mov/app/hwm_legend.hpp
         include/mov/app/hwm_options.hpp
+        include/mov/app/hwm_plot_keys.hpp
         include/mov/app/hwm_plot_panel.hpp
         include/mov/app/hwm_plot_surface.hpp
         include/mov/app/hwm_plot_types.hpp
@@ -227,6 +242,7 @@ mov_add_module(
         include/mov/app/selection.hpp
         include/mov/app/selection_fetch.hpp
         include/mov/app/series_list_model.hpp
+        include/mov/app/sessions.hpp
         include/mov/app/settings_page.hpp
         include/mov/app/settings_store.hpp
         include/mov/app/settings_writer.hpp

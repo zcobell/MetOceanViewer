@@ -152,6 +152,12 @@ class Query : public RangeField {
   /// gets them from the catalog, if that is installed.
   void start_with(view::MemberChoice made);
 
+  /// Takes the range and the last picked datum of a session, or of a new one,
+  /// before its station is selected. The datum is none that the user has picked
+  /// since the session was opened.
+  void restore(const core::QueryRange& range,
+               std::optional<core::coops::Datum> picked);
+
   /// Has heights shown on `datum`, as if the user had picked it: the selected
   /// station's, where it serves that, and those of a gauge beside a run.
   void show_on(core::coops::Datum datum);

@@ -132,12 +132,12 @@ QtObject {
     // Text and icons in the accent color: a secondary button's label on
     // accentSoft, a checked icon button's icon. Not `accent`, on which
     // white text must pass, so it cannot lighten in the dark theme.
-    readonly property color textAccent: tokens.dark ? "#4c9aff" : "#1567e3"
+    readonly property color textAccent: tokens._shown.textAccent
 
     // ---- accent and state --------------------------------------------------
 
     readonly property color accent: tokens.dark ? "#2676d8" : "#1f6feb"
-    readonly property color accentSoft: tokens.dark ? Qt.rgba(0.30, 0.60, 1.0, 0.16) : Qt.rgba(0.12, 0.44, 0.92, 0.10)
+    readonly property color accentSoft: tokens._shown.accentSoft
     readonly property color focusRing: tokens._shownMap.selectionRing
     readonly property color positive: tokens.dark ? "#3fb68b" : "#12805c"
     readonly property color warning: tokens.dark ? "#e0a33a" : "#b26b00"
@@ -346,9 +346,9 @@ QtObject {
     // of the plots and the plots.
     readonly property int chartValueSpacing: 24
     readonly property int chartLabelGap: tokens.space2
-    // The two names of a zone whose clocks change in the window: "AEDT/AEST"
-    // fits. A name alone has the room it needs.
-    readonly property int chartZoneMaxWidth: 64
+    // The names of a zone whose clocks change in the window: the widest two,
+    // "UTC+10:30/+11:00", fit. A name alone has the room it needs.
+    readonly property int chartZoneMaxWidth: 104
     readonly property int chartRuleWidth: 1 // a gridline, the axis line, a tick
     readonly property int chartTickLength: 4
     // The observed series' line, then the others'.
@@ -374,12 +374,13 @@ QtObject {
     // A series' label in the readout card elides past this width.
     readonly property int readoutLabelMaxWidth: 160
     // The scatter plot of high-water marks: the largest discs, the ring round a
-    // mark that stands out, the dashes of the band's limits, the least width of
+    // mark that stands out, the band's limits and their dashes, the least width of
     // the values in its card; a line of the statistics, and their column in the
     // Details card; the column of the classes in the expanded plot.
     readonly property real plotDiscRadius: 6.5
     readonly property int plotRingGap: 3
     readonly property int plotRingWidth: tokens.highContrast ? 3 : 2
+    readonly property int plotBandLineWidth: 1
     readonly property list<real> plotBandDashes: [3, 3]
     readonly property int plotReadoutWidth: 112
     readonly property int statisticRowHeight: 26

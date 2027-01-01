@@ -3,121 +3,55 @@
 
 #pragma once
 
-#include <QFutureWatcher>
 #include <QObject>
 #include <QString>
 #include <QStringList>
 #include <QUrl>
 #include <QtCore/QtTypes>
-#include <atomic>
-#include <chrono>
-#include <cstdint>
 #include <expected>
-#include <filesystem>
-#include <functional>
-#include <memory>
-#include <optional>
 #include <variant>
 #include <vector>
 
-#include "mov/app/chart_picture.hpp"
-#include "mov/app/clock.hpp"
+#include "mov/app/chart_page.hpp"
 #include "mov/app/export_source.hpp"
-#include "mov/app/image_page.hpp"
-#include "mov/app/timer.hpp"
-#include "mov/app/toast.hpp"
-#include "mov/app/write_error.hpp"
-#include "mov/core/station_table.hpp"
-#include "mov/core/stop_token.hpp"
-#include "mov/io/file_written.hpp"
-#include "mov/providers/serial_queue.hpp"
+#include "mov/app/image_job.hpp"
 #include "mov/view/export.hpp"
-
-class QThreadPool;
 
 namespace mov::app {
 
-class NetcdfQueue;
-class NotificationListModel;
+class Clock;
+class FileSaver;
 
-/// What Export reads and tells. Each must outlive it.
+/// What Export reads, and who saves. Each must outlive it.
 struct ExportServices {
   /// Details' station (Export::Scope::Station), and the comparison.
   ExportSource station;
   ExportSource compare;
-  NetcdfQueue& netcdf;
   /// The pages of images, and their painter.
-  ImagePageSource image_page;
-  /// Where images are laid out, painted and written. Not the global pool: they
-  /// use fonts, which are gone before that one is joined at quit. It goes after
-  /// Export, whose destructor tells the task to stop, and before the
-  /// application.
-  QThreadPool& image_pool;
-  NotificationListModel& toasts;
+  ChartPageSource chart_page;
   const Clock& clock;
-  TimerSource& timers;
-  /// For tests: takes the token that an export's tasks would poll and returns
-  /// the one they poll instead, on the pool and on the netCDF queue. So a test
-  /// can meet a task at any of its polls.
-  std::function<core::StopToken(core::StopToken)> watch_stop = {};
+  FileSaver& saver;
 };
 
-/// Saves the series of the Details chart or of the comparison as a file, or
-/// that chart as an image (docs/chart-design.md §6.4), one export at a time.
-/// For its dialog, in this order:
+/// The Details chart or the comparison as a file: its series as data, or the
+/// chart as an image. For the export dialog, in this order:
 ///
 ///   refusal(...)     for each format: why it cannot hold the chart, or ""
 ///   leftOut(...)     the compared stations that a file would not have
 ///   standIns(...)    those it has with predictions for observations
 ///   computed(...)    the computed series that a file would not have
-///   propose(...)     at the press: takes the snapshot and the plan, and gives
-///                    the file to propose in the save dialog
-///   saveTo(file)     the save dialog was accepted, or
-///   dropProposal()   it was dismissed
+///   altered(...)     the series that a file has with the user's changes
+///   propose(...)     at the press: gives it to the FileSaver
 ///
-/// One save dialog at a time: a propose() while one is open replaces what that
-/// one will write.
-///
-/// - What is written is the chart as it was at propose(): what the user does
-///   while the save dialog is open, or while the file is written, does not
-///   reach it.
-/// - The file dialog has asked before it named an existing file, so saveTo
-///   replaces it (what a symbolic link names, not the link). The writers write
-///   beside it and rename, so until then, and after a cancel or an error, it is
-///   as it was. The price of the rename: the file is a new one, so a hard link
-///   keeps the old content, a colleague's file becomes the user's own (its
-///   permission bits are kept), and a FIFO becomes a regular file.
-/// - What a crash left of an earlier export in that folder is removed after a
-///   day (io::remove_abandoned_writes).
-/// - The samples are shaped on the global pool. CSV and IMEDS are written in
-///   the same task; a station netCDF file is then written on the netCDF queue,
-///   behind the reads already there.
-/// - An image is of the visible series and window, as ImagePageSource gives
-///   the page at propose(). It is laid out on its own pool. A PNG is
-///   painted and written in the same task. A PDF is painted on the GUI thread,
-///   in one go, and written on the pool.
-/// - An export still under way after progress_delay shows a toast with Cancel,
-///   which becomes the toast it ends in (export_toast). A quick one shows that
-///   one only.
-/// - Cancel raises a flag that the writers poll between chunks (station netCDF:
-///   also between variables), and for the last time right before the rename: a
-///   cancel by then leaves the target as it was. busy() lasts until the task
-///   has seen the flag, and nothing interrupts an fsync. A task that runs is
-///   never cancelled through its future: a stop that came after the rename
-///   would then report a file that was written as cancelled. A netCDF write
-///   still queued behind a read is taken out at once.
-/// - The destructor raises the flag too and waits for nothing: the tasks hold
-///   values and the flag, never this object.
+/// What is written is the chart as it was at propose(): what the user does
+/// while the save dialog is open, or while the file is written, does not reach
+/// it. A chart's image is of the visible series and window, as ChartPageSource
+/// gives the page then.
 ///
 /// GUI thread. Registered for QML by ui as the uncreatable type `Export`. Not
 /// final: QML's registration derives from it.
-class Export : public ToastSource {
+class Export : public QObject {
   Q_OBJECT
-  /// A file is being written: propose() refuses, so disable Export.
-  Q_PROPERTY(bool busy READ busy NOTIFY busyChanged FINAL)
-  /// Busy, and not told to stop. Busy without it, the export is being
-  /// cancelled.
-  Q_PROPERTY(bool saving READ saving NOTIFY savingChanged FINAL)
 
  public:
   /// What is exported: the Details chart's station, or the compared ones.
@@ -132,25 +66,8 @@ class Export : public ToastSource {
   Q_ENUM(Series)
   enum class Range : quint8 { Whole, Window };
   Q_ENUM(Range)
-  /// How an export ended: its file was written with nothing to add; written,
-  /// and its toast has a remark (a warning of the writer's, a station left out,
-  /// a disk that did not confirm); or not written, after a cancel or an error.
-  enum class End : quint8 { Saved, SavedWithRemarks, NotSaved };
 
-  /// How long an export runs before its progress toast shows.
-  static constexpr std::chrono::milliseconds progress_delay{1000};
-  /// The progress toast's action.
-  static constexpr ActionId cancel_action{1};
-
-  explicit Export(const ExportServices& services, QObject* parent = nullptr);
-  Export(const Export&) = delete;
-  Export& operator=(const Export&) = delete;
-  Export(Export&&) = delete;
-  Export& operator=(Export&&) = delete;
-  ~Export() override;
-
-  [[nodiscard]] bool busy() const noexcept { return running_.has_value(); }
-  [[nodiscard]] bool saving() const noexcept;
+  explicit Export(ExportServices services, QObject* parent = nullptr);
 
   /// Why the scope as it is now cannot be exported so, in a sentence or two;
   /// empty when it can. It reads no sample. Ask again when sourceChanged says
@@ -182,84 +99,18 @@ class Export : public ToastSource {
   [[nodiscard]] Q_INVOKABLE QStringList altered(Scope scope, Format format,
                                                 Series series,
                                                 Range range) const;
-  /// Takes the chart as it is now for saveTo, in place of an earlier
-  /// proposal, and gives the file to propose: a local URL in the folder of the
-  /// last export of this session, first the user's documents folder. Empty,
-  /// with nothing taken, while busy and for what refusal() refuses.
+  /// Gives the chart as it is now to the FileSaver and returns where to propose
+  /// the file (FileSaver::propose). Empty, with nothing taken, unless the saver
+  /// is idle and refusal() is.
   [[nodiscard]] Q_INVOKABLE QUrl propose(Scope scope, Format format,
                                          Series series, Range range);
-  /// Writes the proposal to `file`. Only a local file: any other URL ends in an
-  /// error toast, and so does a call without a proposal, which is a bug of the
-  /// caller's.
-  Q_INVOKABLE void saveTo(const QUrl& file);
-  /// Lets go of the proposal and the series it shares.
-  Q_INVOKABLE void dropProposal();
-  /// Stops the export under way (see the class comment); nothing without one,
-  /// and nothing the second time. A toast says so until the export has ended.
-  Q_INVOKABLE void cancel();
-
-  /// The progress toast's Cancel: cancel().
-  void act(ActionId id, RequestGeneration generation) override;
 
  Q_SIGNALS:
-  void busyChanged();
-  void savingChanged();
-  /// An export has ended: busy() is false, and its toast is shown.
-  void ended(mov::app::Export::End end);
   /// What refusal(), leftOut(), standIns(), computed() and altered() say of
   /// `scope` may differ (ExportSource::on_change).
   void sourceChanged(mov::app::Export::Scope scope);
 
  private:
-  /// Read by the task, raised by Cancel and the destructor.
-  using StopFlag = std::shared_ptr<std::atomic<bool>>;
-  /// An image to make: the picture to lay out and what paints it.
-  struct ImageTask {
-    PictureInputs inputs;
-    ImagePainter paint;
-    PaintThread paint_on;
-  };
-  /// What propose() took.
-  struct Proposal {
-    std::variant<view::DataPlan, ImageTask> task;
-    view::MemberNotes notes;
-  };
-
-  /// A station netCDF table on its way from the pool to the queue. Never null.
-  struct ShapedNetcdf {
-    /// Never null.
-    std::shared_ptr<const core::StationTable> table;
-    /// view::StationNetcdfTable::comment.
-    std::optional<std::string> comment;
-  };
-  /// A PDF's picture on its way from the pool to the GUI thread.
-  struct LaidOutPdf {
-    ChartPicture picture;
-    ImagePainter paint;
-  };
-  /// What a task of the pool did: wrote the file, or made the table for the
-  /// queue or the picture for the GUI thread.
-  using PoolStage =
-      std::expected<std::variant<io::FileWritten, ShapedNetcdf, LaidOutPdf>,
-                    ExportError>;
-
-  /// The export under way.
-  struct Running {
-    std::filesystem::path file;
-    view::MemberNotes notes;
-    StopFlag stop;
-    /// `stop` as the tasks ask it.
-    core::StopToken token;
-    /// Of the netCDF queue's write, once posted.
-    providers::TaskStop queued = {};
-  };
-
-  [[nodiscard]] static PoolStage shape_and_write(
-      const view::DataPlan& plan, const std::filesystem::path& file,
-      const core::StopToken& stop);
-  [[nodiscard]] static PoolStage lay_out_and_write(
-      const ImageTask& image, const std::filesystem::path& file,
-      const core::StopToken& stop);
   /// Why there is no plan: the scope has nothing now, or the request cannot be
   /// carried out.
   using Refused = std::variant<NoSnapshot, view::ExportProblem>;
@@ -278,36 +129,11 @@ class Export : public ToastSource {
       const std::expected<view::ExportPlan, Refused>& planned);
   /// The chart of `of` as it is now, to be painted. `plan` and `notes` are of
   /// its state now.
-  [[nodiscard]] ImageTask image_task(const ExportSource& of,
+  [[nodiscard]] ImageJob chart_image(const ExportSource& of,
                                      const view::ImagePlan& plan,
                                      const view::MemberNotes& notes) const;
-  void start(Proposal proposal, std::filesystem::path file);
-  /// Runs `task` on `pool`, then on_pool_stage. The pool may be done
-  /// before the continuation is attached: then the export goes on, and may end,
-  /// inside this call, so nothing may follow it.
-  void run_on(QThreadPool& pool, std::function<PoolStage()> task);
-  void show_progress();
-  /// Shows `toast` as the export's, in place of the one it has.
-  void show(Toast toast, std::vector<ToastAction> actions);
-  void on_pool_stage(PoolStage stage);
-  void write_netcdf(ShapedNetcdf shaped);
-  void paint_pdf(const LaidOutPdf& pdf);
-  /// The one end of an export, however it ends: releases it, shows its toast.
-  void finish(const Exported& written);
 
   ExportServices services_;
-  /// Taken at propose(); none while busy.
-  std::optional<Proposal> proposal_;
-  /// Of the last file written; where propose() puts its file.
-  QString folder_;
-  std::optional<Running> running_;
-  /// Counts the exports: the toasts' request.
-  std::uint64_t generation_ = 0;
-  std::unique_ptr<Timer> progress_timer_;
-  /// Of the netCDF queue's task. A watcher rather than a continuation: it
-  /// also hears the end of a task that the queue cancelled, so busy() cannot
-  /// stick.
-  QFutureWatcher<Written> netcdf_written_;
 };
 
 }  // namespace mov::app

@@ -61,8 +61,10 @@ Item {
     readonly property SeriesListModel series: probe.details.series
     readonly property StatListModel stats: probe.details.stats
     readonly property Export exporter: probe.appState.exporter
-    readonly property bool exporting: probe.exporter.busy
+    readonly property FileSaver fileSaver: probe.appState.fileSaver
+    readonly property bool saving: probe.fileSaver.busy
     readonly property string csvRefusal: probe.exporter.refusal(Export.Station, Export.Csv, Export.Shown, Export.Whole)
+    readonly property string noStatistics: probe.appState.comparisonExport.proposeStatistics().toString()
     readonly property bool refreshing: probe.catalogRefresher.refreshing
     readonly property FirstRun firstRun: probe.appState.firstRun
     readonly property bool firstRunShown: probe.firstRun.shown

@@ -1914,3 +1914,39 @@ TEST_CASE("two names that clean to one text stay two", "[view][export]") {
   CHECK(view::file_stem(project_station("/", "/", 0xFFFFFFFFU)) ==
         "project-n4294967296");
 }
+
+TEST_CASE("a file made of a layer is named after it", "[view][export]") {
+  const auto named = [](std::string_view name, std::string_view file) {
+    return view::layer_file_name("marks", {.name = name, .file = file}, "csv");
+  };
+  CHECK(named("ivan_marks.txt", "ivan_marks.txt") == "marks-ivan_marks.csv");
+  // Renamed: only its own file's extension is one.
+  CHECK(named("Ivan v2.1", "ivan_marks.txt") == "marks-Ivan v2.1.csv");
+  CHECK(named("Ivan.txt", "marks") == "marks-Ivan.txt.csv");
+  CHECK(named(".hidden", ".hidden") == "marks-hidden.csv");
+  CHECK(view::layer_file_name("scatter", {.name = "Ivan", .file = "i.csv"},
+                              "png") == "scatter-Ivan.png");
+}
+
+TEST_CASE("a layer's name is made safe for a file", "[view][export]") {
+  const auto named = [](std::string_view name) {
+    return view::layer_file_name("marks", {.name = name, .file = "a.csv"},
+                                 "csv");
+  };
+  // Windows has devices of these names, whatever the extension.
+  CHECK(named("CON") == "marks-CON.csv");
+  CHECK(named("nul.csv") == "marks-nul.csv");
+  CHECK(named("../../etc/passwd") == "marks-etc_passwd.csv");
+  CHECK(named("C:\\a?b*c") == "marks-C_a_b_c.csv");
+  CHECK(named("a\r\n\tb\x7F") == "marks-a_b.csv");
+  // A right-to-left override would show "vsc.exe" as "exe.csv".
+  CHECK(named("x\xE2\x80\xAEvsc") == "marks-x_vsc.csv");
+  CHECK(named("Fort-de-France, \xC3\x89") ==
+        "marks-Fort-de-France, \xC3\x89.csv");
+  CHECK(named("a \xFF"
+              "b") == "marks-a _b.csv");
+  CHECK(named("...") == "marks.csv");
+  CHECK(named("") == "marks.csv");
+  CHECK(named(std::string(300, 'a')) ==
+        "marks-" + std::string(64, 'a') + ".csv");
+}

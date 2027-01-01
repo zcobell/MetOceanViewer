@@ -80,6 +80,7 @@
 #include "mov/app/details.hpp"
 #include "mov/app/display_setting.hpp"
 #include "mov/app/export.hpp"
+#include "mov/app/file_saver.hpp"
 #include "mov/app/first_run.hpp"
 #include "mov/app/map_settings.hpp"
 #include "mov/app/mapbox_setting.hpp"
@@ -1987,14 +1988,14 @@ class ExportWindow {
         Export::Scope::Station, Export::Format::Csv, Export::Series::Shown,
         Export::Range::Whole);
     REQUIRE(proposed.isLocalFile());
-    state().exporter()->saveTo(
+    state().fileSaver()->saveTo(
         QUrl::fromLocalFile(QFileInfo{file()}.absoluteFilePath()));
-    REQUIRE(state().exporter()->saving());
+    REQUIRE(state().fileSaver()->saving());
   }
   void let_go() {
     pool_.release();
     REQUIRE(mov::test::drive_until(
-        [this] { return not state().exporter()->busy(); }, 30s));
+        [this] { return not state().fileSaver()->busy(); }, 30s));
   }
   [[nodiscard]] std::filesystem::path file() const {
     return dir_.path() / "a.csv";
@@ -2015,9 +2016,7 @@ class ExportWindow {
 TEST_CASE("Export opens the main window's save dialog", "[export]") {
   ExportWindow rig;
   const QObject& save_dialog = rig.object("exportFileDialog");
-  const auto choosing = [&rig] {
-    return rig.object("shell").property("choosingExportFile").toBool();
-  };
+  const auto choosing = [&rig] { return rig.state().fileSaver()->pending(); };
   CHECK_FALSE(choosing());
   rig.press("downloadDataButton");
   REQUIRE(mov::test::drive_until(
@@ -2563,10 +2562,11 @@ TEST_CASE("Screenshots of the comparison over the window",
                     .propose(Export::Scope::Compare, Export::Format::Png,
                              Export::Series::Shown, Export::Range::Window)
                     .isEmpty());
-  exporter.saveTo(QUrl::fromLocalFile(
+  state.fileSaver()->saveTo(QUrl::fromLocalFile(
       QDir(QStringLiteral(MOV_SCREENSHOT_DIR))
           .filePath(QStringLiteral("export-compare-notes-file.png"))));
-  REQUIRE(mov::test::drive_until([&] { return not exporter.busy(); }, 30s));
+  REQUIRE(mov::test::drive_until([&] { return not state.fileSaver()->busy(); },
+                                 30s));
 }
 
 // For review: three runs whose lines are solid, in long dashes and dotted
@@ -2626,11 +2626,12 @@ TEST_CASE("Screenshots of the line styles",
                         .propose(scope, format, Export::Series::Shown,
                                  Export::Range::Window)
                         .isEmpty());
-      exporter.saveTo(
+      state.fileSaver()->saveTo(
           QUrl::fromLocalFile(QDir(QStringLiteral(MOV_SCREENSHOT_DIR))
                                   .filePath(QString::fromStdString(
                                       "line-styles-" + name + ending))));
-      REQUIRE(mov::test::drive_until([&] { return not exporter.busy(); }, 30s));
+      REQUIRE(mov::test::drive_until(
+          [&] { return not state.fileSaver()->busy(); }, 30s));
     }
   };
   for (std::size_t i = 0; i < runs.size(); ++i) {

@@ -916,6 +916,42 @@ namespace {
 
 }  // namespace
 
+TEST_CASE("a run alone on its chart is named by what it is of",
+          "[app][details][chart][composed]") {
+  using enum view::SeriesRole;
+  const view::StationRef run =
+      view::ProjectStationRef{.layer = view::LayerId{1}, .station = 0};
+  const mov::app::ChartContent own =
+      content_of({line_of(model, 0, run, QStringLiteral("Wind speed"))});
+  const mov::app::RunLook look{
+      .name = QStringLiteral("fort.72.nc"),
+      .color = view::LayerColor{must(view::PaletteSlot::make(3))},
+      .line = view::LineStyle::long_dashes};
+  const auto beside = [&](std::vector<mov::app::ChartSeries> lines) {
+    return mov::app::composed(
+        {.own = own,
+         .run = mov::app::ComparedRun{.series = 0, .look = look},
+         .lines = std::move(lines),
+         .before = {},
+         .debut = std::nullopt,
+         .late = {.serial = 7}});
+  };
+  const mov::app::ChartContent alone = beside({});
+  const mov::app::ChartContent compared =
+      beside({line_of(observed, 0, pensacola(), QStringLiteral("Observed"))});
+  const mov::app::ChartSeries& before = alone.series().front();
+  const mov::app::ChartSeries& after = compared.series().front();
+
+  CHECK(before.label == QStringLiteral("Wind speed"));
+  CHECK(before.color == look.color);
+  CHECK(before.line == look.line);
+  CHECK(after.label == look.name);
+  CHECK(after.color == look.color);
+  // It is the same line: one that was switched off stays off.
+  CHECK(mov::app::kept_visibility(compared.series(), alone.series(), {false}) ==
+        std::vector{false, true});
+}
+
 TEST_CASE("a run's compared series stands for it, whatever its color",
           "[app][details][chart][composed]") {
   using enum view::SeriesRole;

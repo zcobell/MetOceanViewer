@@ -43,12 +43,14 @@ mov_add_module(
     SOURCES
         application.cpp
         color_scheme.cpp
+        crash_stack.cpp
         files_to_open.cpp
         fonts.cpp
         keychain_self_test.cpp
         map_graphics.cpp
         maplibre_tile_cache.cpp
         mapbox_probe.cpp
+        offscreen_surfaces.cpp
         render_self_test.cpp
         renderer.cpp
         startup.cpp
@@ -67,6 +69,10 @@ mov_add_module(
         mov_ui_qmlplugin
         mov_ui_designplugin
 )
+if(WIN32)
+    # The stack of a crash (crash_stack.cpp).
+    target_link_libraries(mov_ui PRIVATE dbghelp)
+endif()
 if(APPLE)
     target_sources(mov_ui PRIVATE session_end_mac.mm)
     target_link_libraries(mov_ui PRIVATE "-framework CoreServices" "-framework Foundation")

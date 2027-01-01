@@ -107,6 +107,9 @@ Card {
     signal refreshRequested
     // The export button was pressed: the Shell opens the export dialog.
     signal exportRequested
+    // As HwmExportButton's, of the scatter plot.
+    signal savePlotRequested(int format)
+    signal saveMarksRequested
     // All compared stations are to go. `byKeyboard`: the button's ring showed.
     signal clearCompareRequested(bool byKeyboard)
 
@@ -268,6 +271,17 @@ Card {
                     text: qsTr("Export data")
                     enabled: frame.exportOffered
                     onClicked: frame.exportRequested()
+                }
+
+                Loader {
+                    active: frame.hwmPlot !== null
+                    visible: frame.mode === DetailsFrame.Plot
+                    sourceComponent: HwmExportButton {
+                        objectName: "exportPlotButton"
+                        panel: frame.hwmPlot
+                        onPlotRequested: format => frame.savePlotRequested(format)
+                        onMarksRequested: frame.saveMarksRequested()
+                    }
                 }
 
                 IconButton {

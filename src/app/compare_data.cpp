@@ -293,6 +293,7 @@ const CompareRange* CompareData::range() const {
 
 void CompareData::on_added(const Member& member) {
   const MemberId id = member.id;
+  saved_->lift(view::station_of(member.choice));
   auto* const fetch = new StationFetch{
       providers_,
       fetch::Priority::secondary,
@@ -353,6 +354,11 @@ void CompareData::set_range(const core::QueryRange& range) {
   if (entries_.empty()) {
     return;
   }
+  std::ranges::for_each(set_->members(), [this](const auto& member) {
+    if (member) {
+      saved_->lift(view::station_of(member->choice));
+    }
+  });
   const CompareRange settling = SettlingRange{
       .asked = range, .shown = range_ ? instants_of(*range_) : std::nullopt};
   settle_timer_->start(range_settle);
@@ -774,7 +780,12 @@ void CompareData::start(MemberId id, const SettledRange& of_set) {
       return;
     }
   }
-  member.fetch->start(std::move(sent.request), now, cache_use(due.first));
+  RequestBudget* const budget =
+      due.first == AskFirst::session
+          ? saved_->budget_for(std::get<Asked>(member.question).question)
+          : nullptr;
+  member.fetch->start(std::move(sent.request), now, cache_use(due.first),
+                      budget);
 }
 
 view::EditedRequest CompareData::adopt(

@@ -196,11 +196,11 @@ TEST_CASE("the plot tells the layer, its statistics and the regression",
   CHECK(rig.statistic("Slope") == "1.01");
   CHECK(rig.statistic("Intercept") == "0");
   CHECK(rig.statistic("Average error") == QStringLiteral("+0.10 m"));
-  CHECK(rig.plot.equation() == "y = 1.01 x");
+  CHECK(rig.plot.keys().regression == QStringLiteral("Regression, y = 1.01 x"));
   CHECK(rig.plot.problem().isEmpty());
   CHECK(rig.plot.description() ==
         QStringLiteral("5 marks · 1 dry. Regression, y = 1.01 x"));
-  CHECK(rig.plot.legend().size() == 9);
+  CHECK(rig.plot.classes().size() == 8);
 
   rig.plot.close();
   CHECK_FALSE(rig.plot.active());
@@ -248,7 +248,8 @@ TEST_CASE("without a regression the plot says why", "[app][hwm_plot]") {
     Rig rig{std::move(marks)};
     rig.plot.open(rig.id);
     rig.plot.setThroughZero(through_zero);
-    CHECK(rig.plot.equation().isEmpty() == not rig.plot.problem().isEmpty());
+    CHECK(rig.plot.keys().regression.isEmpty() ==
+          not rig.plot.problem().isEmpty());
     CHECK(rig.plot.description().contains(rig.plot.problem()));
     CHECK(rig.statistic("Marks") != "");
     return rig.plot.problem();
@@ -304,7 +305,8 @@ TEST_CASE("the layer keeps how it is plotted", "[app][hwm_plot]") {
   CHECK_FALSE(rig.has_statistic(QStringLiteral("R²")));
 
   rig.plot.setThroughZero(false);
-  CHECK(rig.plot.equation() == QStringLiteral("y = 0.90 x + 0.38"));
+  CHECK(rig.plot.keys().regression ==
+        QStringLiteral("Regression, y = 0.90 x + 0.38"));
   CHECK(rig.statistic("Intercept") == "0.38 m");
   CHECK_FALSE(rig.has_statistic(QStringLiteral("R², about zero")));
   CHECK(rig.has_statistic(QStringLiteral("R²")));
@@ -379,7 +381,7 @@ TEST_CASE("other classes move the map, the plot and the legend in one turn",
   const auto& surface = rig.open();
   const auto counts = [&rig] {
     QStringList out;
-    std::ranges::transform(rig.plot.legend(), std::back_inserter(out),
+    std::ranges::transform(rig.plot.classes(), std::back_inserter(out),
                            &mov::app::HwmLegendRow::count);
     return out;
   };
@@ -398,7 +400,7 @@ TEST_CASE("other classes move the map, the plot and the legend in one turn",
           .value());
   // No event has run since.
   CHECK(rig.projects.hwmGeoJson() != map);
-  CHECK(counts() == QStringList{"0", "0", "0", "1", "1", "1", "1", "0", "1"});
+  CHECK(counts() == QStringList{"0", "0", "0", "1", "1", "1", "1", "0"});
   const auto discs = surface.discs();
   const auto top = std::ranges::find(
       discs, 6, [](const auto& c) { return c.hwm_class.ramp(); });

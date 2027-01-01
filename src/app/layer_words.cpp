@@ -18,6 +18,7 @@
 #include <span>
 #include <variant>
 
+#include "mov/app/plain_line.hpp"
 #include "mov/app/project_layer.hpp"
 #include "mov/app/to_qstring.hpp"
 #include "mov/core/datum.hpp"
@@ -212,7 +213,7 @@ QString signed_amount(const QLocale& locale, double value,
   const QString size = amount(locale, std::abs(value));
   QString text = value < 0.0 ? below_zero(size) : locale.positiveSign() + size;
   if (unit) {
-    text += QStringLiteral(" ") + to_qstring(core::symbol(*unit));
+    text += QStringLiteral(" ") + plain_line(core::symbol(*unit));
   }
   return text;
 }
@@ -234,7 +235,7 @@ QString shift(const QLocale& locale, const core::SeriesMeta& meta,
   const double by = raise->by.as(unit);
   return QStringLiteral("%1 %2 %3")
       .arg(by < 0.0 ? QStringLiteral("lowered") : QStringLiteral("raised"),
-           amount(locale, std::abs(by)), to_qstring(core::symbol(unit)));
+           amount(locale, std::abs(by)), plain_line(core::symbol(unit)));
 }
 
 QString later(const QLocale& locale, std::chrono::milliseconds later) {
@@ -255,7 +256,7 @@ QString stated(const core::SeriesMeta& meta, const core::ColumnStatement& by) {
                      view::quantity_title(core::stated_meta(meta, by))));
   }
   if (by.unit) {
-    parts << QStringLiteral("unit %1").arg(to_qstring(core::symbol(*by.unit)));
+    parts << QStringLiteral("unit %1").arg(plain_line(core::symbol(*by.unit)));
   }
   if (by.datum) {
     parts << QStringLiteral("datum %1")
@@ -326,7 +327,7 @@ QString example(const QLocale& locale, const view::ShiftExample& example,
                         const std::optional<core::VerticalDatum>& datum) {
     QStringList parts{amount(locale, value)};
     if (example.unit) {
-      parts << to_qstring(core::symbol(*example.unit));
+      parts << plain_line(core::symbol(*example.unit));
     }
     if (datum) {
       parts << QStringLiteral("above") << to_qstring(core::to_string(*datum));
@@ -336,7 +337,7 @@ QString example(const QLocale& locale, const view::ShiftExample& example,
   const auto& datums = example.datums;
   const auto none = std::optional<core::VerticalDatum>{};
   return QStringLiteral("At %1, the %2 highest value goes from %3 to %4.")
-      .arg(to_qstring(station.name.empty() ? station.id.view()
+      .arg(plain_line(station.name.empty() ? station.id.view()
                                            : station.name.view()),
            role == view::LayerRole::model ? QStringLiteral("run's")
                                           : QStringLiteral("layer's"),

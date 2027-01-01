@@ -85,6 +85,8 @@ CompareUndo::CompareUndo(CompareSet& set, CompareData& data,
                        set_offer(offer_->without(layer));
                      }
                    });
+  QObject::connect(&stations.projects, &ProjectLayerListModel::replaced, this,
+                   [this] { set_offer(std::nullopt); });
   QObject::connect(&stations.catalogs, &StationLayers::installed, this,
                    [this, catalogs = &stations.catalogs] {
                      const auto* const catalog = choice_catalog(*catalogs);

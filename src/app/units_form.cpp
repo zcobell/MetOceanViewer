@@ -94,6 +94,8 @@ UnitsForm::UnitsForm(ProjectLayerListModel& layers, QObject* parent)
                        close();
                      }
                    });
+  QObject::connect(&layers_, &ProjectLayerListModel::replaced, this,
+                   [this] { close(); });
 }
 
 UnitsForm::~UnitsForm() = default;

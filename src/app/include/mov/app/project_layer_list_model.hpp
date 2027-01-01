@@ -41,6 +41,28 @@
 
 namespace mov::app {
 
+/// Layers to put in place of all others, with everything of theirs that takes
+/// time in their size: how their rings nest, and the map's two sources. So make
+/// it on the pool; ProjectLayerListModel::replace then takes no time. The
+/// default one has no layer.
+class PreparedLayers {
+ public:
+  explicit PreparedLayers(std::vector<ProjectLayer> layers = {});
+
+  [[nodiscard]] std::span<const ProjectLayer> layers() const noexcept {
+    return layers_;
+  }
+
+ private:
+  friend class ProjectLayerListModel;
+
+  std::vector<ProjectLayer> layers_;
+  /// One for each layer.
+  std::vector<view::LayerRings> rings_;
+  QString geojson_;
+  QString hwm_geojson_;
+};
+
 /// The project layers (docs/gui-design.md §1.3, §4.9, §6.6): the files
 /// the user added, in the order they were added, and what the user says of
 /// each. One row per layer for the Data panel's "Projects"; for the
@@ -134,21 +156,35 @@ class ProjectLayerListModel : public QAbstractListModel {
   /// A new layer's id, never handed out before: the build of its data
   /// (build_station_content) needs it before the layer is added.
   [[nodiscard]] view::LayerId reserve_id() noexcept;
+  /// `Count` of them, for layers whose number is known only once they are read.
+  template <std::size_t Count>
+  [[nodiscard]] std::array<view::LayerId, Count> reserve_ids() {
+    return [this]<std::size_t... I>(std::index_sequence<I...>) {
+      // Its arguments named: Clang cannot deduce them of so many.
+      return std::array<view::LayerId, Count>{((void)I, reserve_id())...};
+    }(std::make_index_sequence<Count>{});
+  }
 
-  /// Adds `layer` at the end, shown; reserve_id gave the id its data were
-  /// built for, and no layer has it. Emits layersChanged(); the map's source
-  /// follows on the next turn.
-  void add(QString name, StationLayer layer);
-  void add(QString name, HwmLayer layer);
+  /// Adds `layer` at the end, shown, from the file called `name`; reserve_id
+  /// gave the id its data were built for, and no layer has it. Emits
+  /// layersChanged(); the map's source follows on the next turn.
+  void add(const QString& name, StationLayer layer);
+  void add(const QString& name, HwmLayer layer);
   /// The same of the stations of a file, as observations, in the next_color(),
   /// their series as they were read.
-  void add(QString name, std::shared_ptr<const StationContent> data);
+  void add(const QString& name, std::shared_ptr<const StationContent> data);
   /// The palette slot that the fewest layers have, the first of them.
   [[nodiscard]] view::PaletteSlot next_color() const;
 
   /// Removes row `row` (nothing for a row that is not there). Emits
   /// removed(id), then layersChanged().
   Q_INVOKABLE void remove(int row);
+  /// Puts `next` in place of all layers, whose ids no layer has had: another
+  /// session. One reset of the model, then the sources' signals, replaced() and
+  /// layersChanged(), with the new sources in the same turn. No removed(): who
+  /// holds a layer's id listens to replaced() too. Returns the layers that were
+  /// here, for the caller to free where it may take time.
+  [[nodiscard]] PreparedLayers replace(PreparedLayers next);
   /// Shows or hides row `row`. Emits layersChanged() when it changes.
   Q_INVOKABLE void setShown(int row, bool shown);
   /// Asks the map to show row `row`'s stations: zoomRequested with its
@@ -196,16 +232,16 @@ class ProjectLayerListModel : public QAbstractListModel {
   [[nodiscard]] core::UnitSystem units() const noexcept { return units_; }
 
   [[nodiscard]] int count() const noexcept {
-    return static_cast<int>(layers_.size());
+    return static_cast<int>(now_.layers_.size());
   }
-  [[nodiscard]] QString geoJson() const { return geojson_; }
+  [[nodiscard]] QString geoJson() const { return now_.geojson_; }
   [[nodiscard]] QVariantList mapLayers() const;
-  [[nodiscard]] QString hwmGeoJson() const { return hwm_geojson_; }
+  [[nodiscard]] QString hwmGeoJson() const { return now_.hwm_geojson_; }
   [[nodiscard]] QStringList shownMarks() const;
 
   /// The layers, in row order.
   [[nodiscard]] std::span<const ProjectLayer> layers() const noexcept {
-    return layers_;
+    return now_.layers_;
   }
   /// The layer `id`, or null when none has it (any more).
   [[nodiscard]] const ProjectLayer* find(view::LayerId id) const noexcept;
@@ -248,6 +284,9 @@ class ProjectLayerListModel : public QAbstractListModel {
   /// Layer `id` was removed: AppState has the selection and the compare set
   /// let go of its stations (docs/chart-design.md §6.3 has the steps).
   void removed(mov::view::LayerId id);
+  /// All layers are others: no id from before is of a layer any more
+  /// (replace).
+  void replaced();
   /// The map should show the box from `southWest` to `northEast`.
   void zoomRequested(mov::app::GeoPoint southWest,
                      mov::app::GeoPoint northEast);
@@ -274,14 +313,10 @@ class ProjectLayerListModel : public QAbstractListModel {
   /// Joins the source that `layer` is in again, on the next turn.
   void rejoin_source_of(const ProjectLayer& layer);
 
-  std::vector<ProjectLayer> layers_;
-  /// One for each layer.
-  std::vector<view::LayerRings> rings_;
+  PreparedLayers now_;
   core::UnitSystem units_ = core::UnitSystem::metric;
   std::uint32_t next_id_{1};
-  QString geojson_;
   OncePerTurn source_{*this, [this] { join_source(); }};
-  QString hwm_geojson_;
   OncePerTurn hwm_source_{*this, [this] { join_marks(); }};
 };
 

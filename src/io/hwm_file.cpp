@@ -9,17 +9,25 @@
 #include <cstddef>
 #include <expected>
 #include <filesystem>
+#include <format>
+#include <iterator>
 #include <optional>
+#include <ostream>
+#include <ranges>
 #include <span>
+#include <sstream>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "mov/core/ascii.hpp"
 #include "mov/core/geo.hpp"
 #include "mov/core/hwm.hpp"
 #include "mov/core/units.hpp"
+#include "mov/io/detail/csv_rows.hpp"
 #include "mov/io/detail/line_cursor.hpp"
 #include "mov/io/detail/model_number.hpp"
 #include "mov/io/detail/parse_at.hpp"
@@ -27,6 +35,7 @@
 #include "mov/io/detail/text.hpp"
 #include "mov/io/error.hpp"
 #include "mov/io/read.hpp"
+#include "mov/io/read_limits.hpp"
 #include "mov/io/text_file.hpp"
 #include "mov/io/warning.hpp"
 
@@ -51,6 +60,9 @@ constexpr std::size_t max_fields = 7;
 // ADCIRCModules prints the two elevations and their difference with six
 // decimals: three times half a unit of the last, and the parsing.
 constexpr double difference_rounding = 1.6e-6;
+
+// What ADCIRC writes where there is no water.
+constexpr std::string_view dry_text{"-99999"};
 
 // The text of the five columns of a row; the views are into its line.
 struct RowText {
@@ -291,6 +303,72 @@ std::expected<Read<std::vector<core::HighWaterMark>>, Error> read_hwm_csv(
       [unit, &ctx](const std::string& text) {
         return parse_hwm_csv(text, unit, ctx);
       });
+}
+
+// ---- Writing ----
+
+namespace {
+
+/// Some 50 KB of text.
+constexpr std::size_t rows_at_once = 1024;
+
+/// Nine decimals at most, so that 2.3 ft, which is no 2.3 once it was metres,
+/// is written as the file had it.
+void append_height(std::string& out, core::Length length,
+                   core::LengthUnit unit) {
+  const std::size_t from = out.size();
+  std::format_to(std::back_inserter(out), "{:.9f}", length.as(unit));
+  out.erase(out.find_last_not_of('0') + 1);  // no further than the point
+  if (out.ends_with('.')) {
+    out.pop_back();
+  }
+  if (std::string_view{out}.substr(from) == "-0") {
+    out.erase(from, 1);
+  }
+}
+
+void append_row(std::string& out, const Mark& mark, core::LengthUnit unit) {
+  std::format_to(std::back_inserter(out), "{},{},", mark.location.lon(),
+                 mark.location.lat());
+  append_height(out, mark.ground, unit);
+  out += ',';
+  append_height(out, mark.observed, unit);
+  out += ',';
+  if (const auto* const wet = std::get_if<core::Wet>(&mark.modeled)) {
+    append_height(out, wet->elevation, unit);
+  } else {
+    out += dry_text;
+  }
+  out += ',';
+  if (const auto error = core::modeled_error(mark)) {
+    append_height(out, *error, unit);
+  }
+  out += "\r\n";
+}
+
+}  // namespace
+
+std::expected<void, Error> write_hwm_csv(
+    std::ostream& out, std::span<const core::HighWaterMark> marks,
+    core::LengthUnit unit, const StopToken& stop) {
+  return detail::write_rows(
+      out,
+      std::format("longitude,latitude,ground ({0}),observed ({0}),"
+                  "modeled ({0}),modeled - observed ({0})\r\n",
+                  core::symbol(unit)),
+      marks, rows_at_once,
+      [unit](std::string& text, const Mark& mark) {
+        append_row(text, mark, unit);
+      },
+      stop);
+}
+
+std::string format_hwm_csv(std::span<const core::HighWaterMark> marks,
+                           core::LengthUnit unit) {
+  std::ostringstream out;
+  // Without a stop, and a string stream does not fail.
+  std::ignore = write_hwm_csv(out, marks, unit);
+  return std::move(out).str();
 }
 
 }  // namespace mov::io

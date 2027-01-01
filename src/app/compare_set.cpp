@@ -260,6 +260,13 @@ void CompareSet::forget_layer(view::LayerId layer) {
   }
 }
 
+void CompareSet::forget_layers() {
+  static_cast<void>(take_out([](const Member& member) {
+    return std::holds_alternative<view::ProjectStationRef>(
+        view::station_of(member.choice));
+  }));
+}
+
 template <class Leaves>
 std::size_t CompareSet::take_out(Leaves leaves) {
   require_not_notifying();

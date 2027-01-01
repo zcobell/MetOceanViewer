@@ -7,6 +7,7 @@
 #include <expected>
 #include <memory>
 #include <optional>
+#include <string>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -39,8 +40,9 @@ namespace mov::app {
 struct StationContent {
   /// The layer's, which its features and refs name.
   view::LayerId id;
-  /// What detection found.
-  io::FileType kind;
+  /// What detection found; nullopt for a session's layer whose file does not
+  /// say, or names a kind that this version does not know.
+  std::optional<io::FileType> kind;
   /// The stations and their series, as the reader gave them.
   std::shared_ptr<const core::StationTable> table;
   /// The map's features and the pointer's index (view::build_project_payload).
@@ -227,6 +229,9 @@ struct ProjectLayer {
   view::LayerId id;
   /// The file's name at first ("gauges.imeds"); the user may give another.
   QString name;
+  /// The name of the file it came from, without its folder: it stays when the
+  /// user gives the layer another name.
+  std::string source;
   bool shown;
   std::variant<StationLayer, HwmLayer> content;
 };
@@ -264,7 +269,7 @@ using StationContentBuild =
 /// so a layer that is added is drawn: joining the layers' features cannot fail
 /// (ProjectLayerListModel). `table` must not be null.
 [[nodiscard]] StationContentBuild build_station_content(
-    view::LayerId id, io::FileType kind,
+    view::LayerId id, std::optional<io::FileType> kind,
     std::shared_ptr<const core::StationTable> table) noexcept;
 
 }  // namespace mov::app

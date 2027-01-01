@@ -3,6 +3,13 @@
 
 #include "mov/app/compare.hpp"
 
+#include <optional>
+
+#include "mov/app/compare_set.hpp"
+#include "mov/core/time.hpp"
+#include "mov/core/windows.hpp"
+#include "mov/view/compare.hpp"
+
 namespace mov::app {
 
 Compare::Compare(CompareServices services)
@@ -41,6 +48,36 @@ Compare::Compare(CompareServices services)
                   .toasts = services.toasts}} {}
 
 Compare::~Compare() = default;
+
+void Compare::forget() {
+  announcer_.in_silence([this] {
+    static_cast<void>(set_.clear());
+    undo_.withdraw();
+    feed_.set_measure(view::SeriesMeasure::observed);
+  });
+}
+
+void Compare::restore(const RestoredCompare& session) {
+  announcer_.in_silence([&] {
+    set_.put_back(session.members);
+    // The members' fetches start on the next turn, over this range then.
+    const auto resolved = session.at.and_then(
+        [&](const core::TimeRange& at) -> std::optional<core::ResolvedRange> {
+          const auto made = core::ResolvedRange::make(session.range, at);
+          return made ? std::optional{*made} : std::nullopt;
+        });
+    if (resolved) {
+      data_.restore_range(*resolved);
+    } else {
+      data_.set_range(session.range);
+    }
+    feed_.set_measure(session.measure);
+    if (session.highlighted) {
+      set_.highlight(set_.members()[session.highlighted->index()].transform(
+          [](const Member& member) { return member.id; }));
+    }
+  });
+}
 
 ExportSource Compare::export_source() const {
   return compare_source({.set = set_, .data = data_, .feed = feed_}, stations_);

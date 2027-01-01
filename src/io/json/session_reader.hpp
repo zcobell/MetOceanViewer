@@ -16,6 +16,7 @@
 #include <iterator>
 #include <map>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -106,8 +107,10 @@ class LayerPlaces {
   std::vector<std::optional<LayerIndex>> kept_;
 };
 
-// Compare, and the slots that the file names: those that were left out too.
+// Compare as the file has it, what is left out included.
 struct CompareDraft {
+  // nullopt for one that is not known.
+  std::optional<core::QueryRange> range{};
   // nullopt when nothing is left of it.
   std::optional<SessionCompare> compare{};
   std::array<bool, SessionCompare::slots> named{};
@@ -372,13 +375,13 @@ class Reader : public json::Decoder {
   [[nodiscard]] Decoded<ManualPairs> pairs_of(const Value& v,
                                               const LayerPlaces& layers,
                                               std::vector<Warning>& warnings);
+  [[nodiscard]] Decoded<std::set<LayerIndex>> against_tide_of(
+      const Value& v, const LayerPlaces& layers) const;
   [[nodiscard]] Decoded<SessionPairing> pairing_of(
       const Value& v, const LayerPlaces& layers,
       std::vector<Warning>& warnings);
   [[nodiscard]] Decoded<std::optional<SessionMeasure>> measure_of(
       const Value& v, const LayerPlaces& layers);
-  [[nodiscard]] Decoded<std::optional<CompareRange>> compare_range_in(
-      const Value& compare);
   // The compared stations by slot, and the slots that the file names.
   struct Members {
     std::array<std::optional<ComparedStation>, SessionCompare::slots> stations;
@@ -394,9 +397,13 @@ class Reader : public json::Decoder {
   [[nodiscard]] Decoded<std::optional<std::variant<StationPick, LayerMark>>>
   selected_of(const Value& v, const LayerPlaces& layers,
               std::vector<Warning>& warnings);
+  // What is left of the look with `compare`; nullopt without a station.
+  [[nodiscard]] Decoded<std::optional<CompareLook>> compare_look_of(
+      const Value& v, const CompareDraft& compare);
+  // `compare` is null for a file without one.
   [[nodiscard]] Decoded<SessionView> view_of(const Value& v,
                                              const LayerPlaces& layers,
-                                             const CompareDraft& compare,
+                                             const CompareDraft* compare,
                                              std::vector<Warning>& warnings);
   [[nodiscard]] Decoded<SessionDisplay> display_of(const Value& v);
   struct WorkAndView {

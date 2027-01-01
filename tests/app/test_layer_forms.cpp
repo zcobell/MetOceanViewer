@@ -6,6 +6,7 @@
 
 #include <QLatin1String>
 #include <QLocale>
+#include <QObject>
 #include <QString>
 #include <QStringList>
 #include <catch2/catch_approx.hpp>
@@ -56,9 +57,9 @@ constexpr int in_days = 3;
 struct Rig {
   Rig() { static_cast<void>(add(QStringLiteral("Coarse mesh"))); }
 
-  mov::view::LayerId add(QString name) {
+  mov::view::LayerId add(const QString& name) {
     return mov::test::app::add_table(projects, mov::test::app::run_table(),
-                                     std::move(name));
+                                     name);
   }
   /// The layer in row `row`; none beyond the last.
   [[nodiscard]] mov::app::LayerKey key(std::size_t row = 0) const {
@@ -429,6 +430,23 @@ TEST_CASE("a layer that goes takes the forms with it", "[app][layer_forms]") {
   CHECK_FALSE(rig.units.active());
   CHECK_FALSE(rig.shift.apply());
   CHECK_FALSE(rig.units.apply());
+}
+
+TEST_CASE("layers in place of the ones there take the forms with them",
+          "[app][layer_forms]") {
+  Rig rig;
+  rig.shift.open(rig.key());
+  rig.units.open(rig.key());
+  // Their dialogs close on being told.
+  int told = 0;
+  QObject::connect(&rig.shift, &mov::app::ShiftForm::changed, &rig.shift,
+                   [&told] { ++told; });
+  QObject::connect(&rig.units, &mov::app::UnitsForm::changed, &rig.units,
+                   [&told] { ++told; });
+  static_cast<void>(rig.projects.replace(mov::app::PreparedLayers{}));
+  CHECK(told == 2);
+  CHECK_FALSE(rig.shift.active());
+  CHECK_FALSE(rig.units.active());
 }
 
 // ---- Units and datum ----

@@ -29,6 +29,7 @@
 #include "mov/core/quantity.hpp"
 #include "mov/core/sample.hpp"
 #include "mov/core/units.hpp"
+#include "mov/io/csv_cell.hpp"
 #include "mov/io/detail/civil_time.hpp"
 #include "mov/io/text_file.hpp"
 
@@ -45,48 +46,7 @@ constexpr std::string_view daily_header_row{
     "sublocation\r\n"};
 constexpr std::size_t chunk_bytes = std::size_t{1} << 16;
 
-// The characters a spreadsheet takes as the start of a formula (OWASP).
-constexpr bool starts_formula(char c) {
-  return c == '=' or c == '+' or c == '-' or c == '@' or c == '\t' or c == '\r';
-}
-
-// RFC 4180 quoting (a semicolon too: it separates fields in the locales that
-// write a decimal comma), with the formula guard in front of the text.
-void append_text_cell(std::string& out, std::string_view text) {
-  const bool guard = not text.empty() and starts_formula(text.front());
-  const bool quote = text.find_first_of(",;\"\r\n") != std::string_view::npos;
-  if (quote) {
-    out += '"';
-  }
-  if (guard) {
-    out += '\'';
-  }
-  for (const char c : text) {
-    if (c == '"' and quote) {
-      out += '"';
-    }
-    out += c;
-  }
-  if (quote) {
-    out += '"';
-  }
-}
-
-std::string text_cell(std::string_view text) {
-  std::string out;
-  append_text_cell(out, text);
-  return out;
-}
-
-void append_time(std::string& out, core::Time t) {
-  const detail::CivilTime c = detail::civil_fields(t);
-  std::format_to(std::back_inserter(out),
-                 "{}{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:03}Z",
-                 c.year < 0 ? "-" : "", c.year < 0 ? -c.year : c.year, c.month,
-                 c.day, c.hour, c.minute, c.second, c.millisecond);
-}
-
-// YYYY-MM-DD, years as append_time's.
+// YYYY-MM-DD, years as append_csv_time's.
 void append_date(std::string& out, std::chrono::local_days day) {
   const detail::CivilDate c =
       detail::civil_from_days(day.time_since_epoch().count());
@@ -116,20 +76,20 @@ struct RowFrame {
 RowFrame frame_of(const core::FileStation& station,
                   const core::SeriesMeta& meta, std::string_view extra = {}) {
   RowFrame frame;
-  append_text_cell(frame.before_time, station.id.view());
+  append_csv_text(frame.before_time, station.id.view());
   frame.before_time += ',';
-  append_text_cell(frame.before_time, station.name.view());
+  append_csv_text(frame.before_time, station.name.view());
   frame.before_time += ',';
-  frame.after_time = ',' + text_cell(core::token(meta.quantity())) + ',';
+  frame.after_time = ',' + csv_text(core::token(meta.quantity())) + ',';
   frame.after_value = ',';
   const std::optional<core::Unit>& unit = meta.unit();
   if (unit) {
-    append_text_cell(frame.after_value, core::symbol(*unit));
+    append_csv_text(frame.after_value, core::symbol(*unit));
   }
   frame.after_value += ',';
   const std::optional<core::VerticalDatum> datum = meta.datum();
   if (datum) {
-    append_text_cell(frame.after_value, core::to_string(*datum));
+    append_csv_text(frame.after_value, core::to_string(*datum));
   }
   frame.after_value += extra;
   frame.after_value += "\r\n";
@@ -178,7 +138,8 @@ bool emit_table(Sink<Flush>& sink, const core::StationTable& table) {
          std::views::iota(std::size_t{0}, table.schema().size())) {
       const RowFrame frame = frame_of(table.station(i), table.schema()[k]);
       if (not emit_rows(sink, frame, times,
-                        table.column(i, core::ColumnIndex{k}), append_time)) {
+                        table.column(i, core::ColumnIndex{k}),
+                        append_csv_time)) {
         return false;
       }
     }
@@ -232,7 +193,7 @@ void emit_daily_csv(std::span<const DailyAtStation> stations, std::size_t chunk,
     extra += statistic.view();
     extra += ',';
     if (s.sublocation) {
-      append_text_cell(extra, s.sublocation->view());
+      append_csv_text(extra, s.sublocation->view());
     }
     const RowFrame frame = frame_of(s.station, s.data.meta(), extra);
     if (not emit_rows(sink, frame, s.data.days(), s.data.samples(),

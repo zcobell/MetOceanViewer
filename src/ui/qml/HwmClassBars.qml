@@ -12,10 +12,8 @@ import MetOceanViewer.Design
 Column {
     id: list
 
-    // The legend's rows (hwmLegendRow) without the dry marks, which are not in
-    // the plot.
-    readonly property var classes: list.panel.legend.filter(row => !row.hwmClass.dry)
     required property HwmPlotPanel panel
+    readonly property list<hwmLegendRow> classes: list.panel.classes
 
     // So that the bars begin on one line.
     readonly property real rangeWidth: Math.max(0, ...list.classes.map(row => rangeFont.advanceWidth(row.range)))
@@ -69,8 +67,7 @@ Column {
                 x: swatch.width + list.rangeWidth + 2 * Tokens.space2
                 anchors.verticalCenter: parent.verticalCenter
                 visible: row.modelData.any
-                // One mark among many still has a bar.
-                width: Math.max(height, Math.round(list.barRoom * row.modelData.barShare))
+                width: Math.round(row.modelData.barLength(list.barRoom, height))
                 height: Tokens.space2
                 radius: height / 2
                 color: Tokens.hwmColor(row.modelData.hwmClass)

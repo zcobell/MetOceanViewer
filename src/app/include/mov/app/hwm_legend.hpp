@@ -7,6 +7,7 @@
 #include <QLocale>
 #include <QObject>
 #include <QString>
+#include <algorithm>
 
 #include "mov/core/hwm.hpp"
 #include "mov/core/units.hpp"
@@ -69,6 +70,12 @@ struct HwmLegendRow {
   bool any = false;
   double bar_share = 0.0;
   QString spoken;
+
+  /// How long its bar is where the longest has `room`, but `least` for one mark
+  /// among many; 0 for a class without any.
+  [[nodiscard]] Q_INVOKABLE double barLength(double room, double least) const {
+    return any ? std::max(least, room * bar_share) : 0.0;
+  }
 
   friend bool operator==(const HwmLegendRow&, const HwmLegendRow&) = default;
 };

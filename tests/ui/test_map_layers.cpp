@@ -144,6 +144,7 @@
 #include "mov/ui/mapbox_probe.hpp"
 #include "mov/view/add_data.hpp"
 #include "mov/view/basemap.hpp"
+#include "mov/view/camera_position.hpp"
 #include "mov/view/compare_mark.hpp"
 #include "mov/view/hwm_ref.hpp"
 #include "mov/view/layer_id.hpp"
@@ -2013,6 +2014,30 @@ TEST_CASE("A click on a station stops a flight", "[map-layers][uncover]") {
   rig.click_at(at);
   REQUIRE(rig.state().selection()->active());
   click.check_stays_at(at);
+}
+
+// A session's place, from the camera to the map and back: what a save has next
+// is where the map is.
+TEST_CASE("The map goes where a session was", "[map-layers][session]") {
+  mov::test::require_maplibre_provider();
+  MapRig rig;
+  static_cast<void>(rig.wait_for_settled_frames(5s));
+  const auto place =
+      mov::view::CameraPosition::make({.lat = 30.25, .lon = -87.5}, 9.0);
+  REQUIRE(place.has_value());
+  rig.state().mapCamera()->go_to(*place);
+  // The map says where it is with every step of its flight.
+  REQUIRE(mov::test::drive_until(
+      [&] {
+        const auto center =
+            rig.map().property("center").value<QGeoCoordinate>();
+        return std::abs(rig.map().property("zoomLevel").toDouble() - 9.0) <
+                   1e-6 and
+               std::abs(center.latitude() - 30.25) < 1e-6 and
+               std::abs(center.longitude() + 87.5) < 1e-6;
+      },
+      10s));
+  CHECK(rig.state().mapCamera()->position() == *place);
 }
 
 // A click on a CO-OPS gauge, with the data providers answered by a

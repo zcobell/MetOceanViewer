@@ -45,11 +45,6 @@ bool send_open(const QUrl& file) {
   return QCoreApplication::sendEvent(qGuiApp, &event);
 }
 
-/// A path to `relative` as a user types it in `folder`.
-[[nodiscard]] QString typed(const QDir& folder, std::string_view relative) {
-  return folder.relativeFilePath(fixture_url(relative).toLocalFile());
-}
-
 /// An application with a bare window in place of its own, in a directory of
 /// its own.
 struct Rig {
@@ -64,6 +59,18 @@ struct Rig {
     return *root->state().addData();
   }
   [[nodiscard]] QDir folder() const { return QDir{dir.path()}; }
+  /// A copy of a fixture in the folder, as the user there names it. The
+  /// fixture itself may be on another drive than the folder, and then no
+  /// relative path leads to it.
+  [[nodiscard]] QString typed(std::string_view relative) const {
+    const std::filesystem::path from = mov::test::fixture(relative);
+    std::filesystem::copy_file(from, dir.path() / from.filename());
+    return QString::fromStdU16String(from.filename().u16string());
+  }
+  /// The same file as the system names it.
+  [[nodiscard]] QUrl url_of(const QString& name) const {
+    return QUrl::fromLocalFile(folder().absoluteFilePath(name));
+  }
   /// The command line of the application started with `words`.
   [[nodiscard]] static QStringList started_with(const QStringList& words) {
     return QStringList{QStringLiteral("metoceanviewer")} + words;
@@ -134,10 +141,9 @@ TEST_CASE("The command line's options are told from its files",
 TEST_CASE("A file to open waits until Add data can take it",
           "[ui][files_to_open]") {
   const Rig rig;
-  FilesToOpen files{
-      *qGuiApp,
-      Rig::started_with({typed(rig.folder(), "io/imeds/msl_small.imeds")}),
-      rig.folder()};
+  FilesToOpen files{*qGuiApp,
+                    Rig::started_with({rig.typed("io/imeds/msl_small.imeds")}),
+                    rig.folder()};
   CHECK(send_open(fixture_url("io/imeds/mllw_small.imeds")));
   CHECK(rig.names().isEmpty());
 
@@ -174,14 +180,11 @@ TEST_CASE("A file opened while the application closes goes nowhere",
 TEST_CASE("A file named at the start and again by the system is taken once",
           "[ui][files_to_open]") {
   const Rig rig;
-  const QUrl file = fixture_url("io/imeds/tabs.imeds");
-  const QString name = QStringLiteral("tabs.imeds");
+  const QString name = rig.typed("io/imeds/tabs.imeds");
+  const QUrl file = rig.url_of(name);
 
   SECTION("a relative path: one event is the system's, the next the user's") {
-    FilesToOpen files{
-        *qGuiApp,
-        Rig::started_with({typed(rig.folder(), "io/imeds/tabs.imeds")}),
-        rig.folder()};
+    FilesToOpen files{*qGuiApp, Rig::started_with({name}), rig.folder()};
     SECTION("before the window is loaded") {
       CHECK(send_open(file));
       rig.deliver(files);
@@ -195,9 +198,8 @@ TEST_CASE("A file named at the start and again by the system is taken once",
     CHECK(rig.names() == QStringList{name, name});
   }
   SECTION("named twice: two events") {
-    const QString word = typed(rig.folder(), "io/imeds/tabs.imeds");
     FilesToOpen files{*qGuiApp,
-                      Rig::started_with({word, QStringLiteral("./") + word}),
+                      Rig::started_with({name, QStringLiteral("./") + name}),
                       rig.folder()};
     rig.deliver(files);
     CHECK(send_open(file));
@@ -215,11 +217,21 @@ TEST_CASE("A file named at the start and again by the system is taken once",
     CHECK(send_open(file));
     CHECK(rig.names() == QStringList{name, name});
   }
+#ifndef Q_OS_WIN  // a link needs a privilege there, and no event comes
+  SECTION("the folder has two names, and the system uses the other") {
+    // As /tmp is /private/tmp on macOS.
+    const std::filesystem::path link = rig.dir / "link";
+    std::filesystem::create_directory_symlink(rig.dir.path(), link);
+    FilesToOpen files{*qGuiApp, Rig::started_with({name}), QDir{link}};
+    rig.deliver(files);
+    CHECK(send_open(file));
+    CHECK(rig.names() == QStringList{name});
+    CHECK(send_open(file));
+    CHECK(rig.names() == QStringList{name, name});
+  }
+#endif
   SECTION("another file is not affected") {
-    FilesToOpen files{
-        *qGuiApp,
-        Rig::started_with({typed(rig.folder(), "io/imeds/tabs.imeds")}),
-        rig.folder()};
+    FilesToOpen files{*qGuiApp, Rig::started_with({name}), rig.folder()};
     rig.deliver(files);
     CHECK(send_open(fixture_url("io/imeds/msl_small.imeds")));
     CHECK(rig.names() == QStringList{name, QStringLiteral("msl_small.imeds")});

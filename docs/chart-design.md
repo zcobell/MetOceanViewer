@@ -109,7 +109,7 @@ overlays, dialogs and the painter.
 | K13 | Images | PNG and PDF are painted by `ui::ChartPainter` from one `ChartPicture`, a pure function computed on the pool. There is no `grabToImage`, no pixel-ratio change and no wait for a render (§6.4). Decided (Q22). |
 | K14 | Column grid | Column edges sit at absolute multiples of `q = ceil(span / n)` ms, so a pan at a fixed zoom keeps every column's summary (no shimmer). `ColumnGrid::make` is total (§5.3). |
 | K15 | Export types | `view::ExportRequest` is a variant of `DataExport` and `ImageExport`. It is asked of an `ExportSnapshot`, a variant of the Details chart and the compare chart. `view::plan_export` checks the request in a pinned order, without reading a sample, and returns an `ExportPlan`, which holds the chosen series. Nothing else can make an `ExportPlan`. `app::Export` plans at the press and writes only a plan (§6.4). |
-| K16 | Export threads and cancel | A snapshot of values is taken at press. Shaping and writing run as one task on the pool; a station netCDF is shaped there and written by a second task, on the queue. Export owns its stop flag; a running task finishes with a value (a cancel is the `Cancelled` error value), and a write still queued is dropped (`TaskStop::drop_if_queued`). The lock is released in one place, `Export::finish`. Export's destructor raises the stop (§4, §6.4). |
+| K16 | Export threads and cancel | A snapshot of values is taken at press. Shaping and writing run as one task on the pool; a station netCDF is shaped there and written by a second task, on the queue. `FileSaver` owns the stop flag; a running task finishes with a value (a cancel is the `Cancelled` error value), and a write still queued is dropped (`TaskStop::drop_if_queued`). The lock is released in one place, `FileSaver::finish`. The destructor raises the stop (§4, §6.4). |
 | K17 | Compare export | Members are grouped by export column key (quantity, unit, datum token); each group is one `StationTable`, and every member keeps its own datum. CSV writes several tables into one file. IMEDS and station netCDF write one table: an IMEDS file has one datum and unit line, so IMEDS refuses mixed datums (Q29), and station netCDF refuses mixed datums for one quantity (Q23). Members that are not ready, sit out or have no samples are skipped and listed in the done toast (Q24) (§6.4). |
 | K18 | Compare fetch | One `StationFetch` per member behind a seam with an adopt sink. Results are keyed by a never-reused `MemberId` and a display key. The set's range is resolved once. The selected station's member is seeded from Details. A fetch is never destroyed inside its own signals (§6.3). |
 | K19 | One owner each | `Chart` owns the visibility of its series, and Details' chips read and write it there. In compare the member owns it, since a member can have no line; the feed passes it to its `Chart` (§6.3). `Chart::set_content(content, ContentPolicy)` decides whether the window and the visibility are reset or restored; Details and the compare feed choose the policy (§6.1). |
@@ -975,7 +975,8 @@ cursor is always inside the window: once a pan, a zoom or new content leaves it 
 - **`app::zone_offsets(QTimeZone, TimeRange)`** runs on the pool with the derivation. It takes
   the offset at the start from `offsetData` and the `transitions(from, to)` over the span ± 1
   day. When `hasTransitions()` is false, it builds one entry. Each period's abbreviation comes from
-  Qt; when Qt gives none, or a numeric one, it is `UTC−05:00`, since Windows may not give "CDT". The
+  Qt if it is one, three to six Latin letters (`app::clock_name`); else it is `UTC−05:00`. Windows
+  and macOS give "GMT-3" or a zone's long name also where the tz database has an abbreviation. The
   table is built for the content's span (§6.1), and `covers()` is that span ± 1 day. The function is
   total: an invalid zone is UTC, and a span longer than 5,000 years, whose changes no table holds,
   has the setting at its start throughout. The content takes the table alone: the chart asks nothing
@@ -1041,7 +1042,7 @@ cursor is always inside the window: once a pan, a zoom or new content leaves it 
     step, the ticks and their x.
 - **Wording.** `app` words each label with `QLocale` by kind (`HH:mm`, `MMM d`, `MMM yyyy`,
   `yyyy`), from `ZoneOffsets::local`. The zone's abbreviation for the window ("CDT";
-  "CST/CDT" when the window crosses a transition) comes from `clock_at` and `changes_inside`,
+  "CST/CDT" when the window crosses a transition, "UTC−03/−04" in a zone without names) comes from `clock_at` and `changes_inside`,
   so no `QTimeZone` call runs per frame.
 
 ### 5.6 Axis keys, panes, autoscale, value ticks
@@ -1888,7 +1889,7 @@ expected<ExportPlan, ExportProblem>` runs on the GUI thread. It reads metadata a
 time axes, never a sample, so there is no separate summary type. The export dialog asks
 `Export::refusal()` for each format, and disables those that are refused; `refusal()` makes the plan
 and words why not. Export plans again at the press. `ExportPlan` has a private constructor and
-`Export::start()` takes one, so no unchecked request is written. It holds:
+`FileSaver` takes one, so no unchecked request is written. It holds:
 - `task()`, a `variant<DataPlan, ImagePlan>`. A `DataPlan` has the format, its tables with the
   chosen series in them, and the range to keep. It shares the series, so nothing goes back to the
   snapshot by index;
@@ -2031,15 +2032,17 @@ The tables:
   older than a day.
 
 **Images (K13).** A *picture* is the layout, an *image* the file made of it.
-`mov/app/image_page.hpp` is `app`'s side; `mov/ui/chart/chart_image.hpp` and `chart_painter.hpp` are
-`ui`'s. `app` never sees `QImage` or `QPdfWriter`, only bytes.
-1. At the press Export asks `ui` for an `ImagePage` (`ExportServices::image_page`, with the format
+`mov/app/chart_page.hpp` is `app`'s side; `mov/ui/chart/chart_image.hpp`, `chart_painter.hpp` and
+`picture_file.hpp` are `ui`'s. `app` never sees `QImage` or `QPdfWriter`, only bytes. `FileSaver`
+takes any picture as an `ImageJob` (`app::chart_job` makes the chart's); the scatter plot of high-water marks
+is the other one (`docs/phase6-design.md` §8).
+1. At the press Export asks `ui` for a `ChartPage` (`ExportServices::chart_page`, with the format
    and the number of panes): the page's size and resolution, the lines' widths, how wide a
    text is, and a function that paints a picture into a file's bytes. All are plain values.
    `ui::picture_style` reads the colors from `Tokens.palette` and the sizes from `Tokens` through
    the engine; none is copied into C++. `app::picture_inputs` adds the chart as it is and the words
    on the page.
-2. Export's image pool (`ExportServices::image_pool`, not the global one: GD §3.4) runs
+2. The image pool (`FileSaverServices::image_pool`, not the global one: GD §3.4) runs
    `chart_picture`. A picture without panes ends the export (`no_room`). A chart without a window,
    such as that of a file's station without a row, never gets here: an `ImagePlan` holds the window,
    so `plan_export` refuses with `no_window`.
@@ -2133,18 +2136,23 @@ lines over a year are 86 kB.
 `Exported`, `expected<io::FileWritten, ExportError>` with
 `ExportError = variant<WriteError, ImageExportError>`.
 
-**Lifecycle.** Export goes through these steps:
+**Two types.** `app::Export` answers the dialog: what a format refuses or leaves out, and at the
+press the plan. `app::FileSaver` (`mov/app/file_saver.hpp`, `AppState::fileSaver`) saves one file at a
+time, whatever it is of: the proposal, the tasks, the toasts, Cancel. What else there is to save goes
+to it too (`docs/phase6-design.md` §8).
+
+**Lifecycle.** A save goes through these steps:
 - **One at a time.** While an export runs, the dialog's Export button is disabled. The Export
   command and the button in Details stay enabled: they open the dialog, which has the running
   export's Cancel (§7.4).
 - **At the press,** `propose()` takes the snapshot and the plan and gives the URL for the save
   dialog, in the folder of this session's last export (first the documents folder). `saveTo()`
-  writes that plan, `dropProposal()` lets go of it. There is one proposal, so one save dialog at a
-  time. `saveTo()` without a proposal is a fault of the caller: it writes nothing, logs a warning
+  writes that plan, `dropProposal()` lets go of it. Until one of the two, the proposal is
+  `pending`, and every other is refused: so what an open save dialog names is what is written. `saveTo()` without a proposal is a fault of the caller: it writes nothing, logs a warning
   and shows an error toast.
 - **Progress.** After 1 s a toast shows "Exporting…" with Cancel (D110's pattern,
   `TimerSource`). It has no bar, since the writers do not say how far they are.
-- **Cancel** (`Export::cancel()`, also the toast's action) raises the flag. The toast says
+- **Cancel** (`FileSaver::cancel()`, also the toast's action) raises the flag. The toast says
   "Cancelling…", without an action, until the export has ended, and the lock (`busy`) stays until
   then. `saving` ends at once, and the dialog follows it, whoever cancelled. A cancel that comes
   after the last poll, right before the rename, is too late, and the toast says the file is written.
@@ -2170,7 +2178,7 @@ lines over a year are 86 kB.
   - *The export ends while the question is open* (provisional): saved with nothing to add, the
     application quits. If it was not saved, or was saved with a remark (a warning of the writer's, a
     `notes()` entry, a disk that did not confirm), the question closes and the application stays, so
-    that the user can read the toast (`Export::End`). An IMEDS file always has one: the format holds
+    that the user can read the toast (`FileSaver::End`). An IMEDS file always has one: the format holds
     no station ids.
   - *The end of the session* must not wait for an answer. `mov/ui/session_end.hpp` cancels the
     export on Qt's `commitDataRequest`, before the windows are closed, so nothing is asked:
@@ -2274,8 +2282,8 @@ The units and the zone are in the chart's content.
   - No cycle: value ticks and the zone's name depend on the pane heights and the window, not on the
     width. A frame whose labels need another gutter is followed by one more, and the plots show
     once the first gutter is known.
-  - The names on both sides of a clock change are cut off past `Tokens.chartZoneMaxWidth`, 64 px
-    ("AEDT/AEST" fits, "UTC−05:00/UTC−04:00" does not). One name is never cut off: "UTC+05:3"
+  - The names of a window with clock changes are cut off past `Tokens.chartZoneMaxWidth`, 104 px,
+    which the widest two, "UTC+10:30/+11:00", do not reach. One name is never cut off: "UTC+05:3"
     would be another zone.
 - **Overlays:**
   - `GridLines` in opaque `Tokens.gridLine`, since gridlines cross;
@@ -2753,7 +2761,7 @@ dialog. The Shell holds the first. It opens from the button in Details, from the
 button (§7.2) and from the Export command (brand menu, macOS menu bar). `Shell.exportOffered`
 enables all three: Details or the comparison has a chart, or an export is under way. The save dialog
 is in `Main.qml`, as Add data's file chooser is: `Shell.saveFileRequested(file, nameFilter)` asks
-for it. While it is open (`Shell.choosingExportFile`) the command is disabled and the button opens
+for it. While it is open (`FileSaver::pending`) the command is disabled and the button opens
 nothing.
 
 The dialog offers:
@@ -2792,7 +2800,7 @@ an image format that is itself refused locks nothing.
 The Export button calls `Export::propose()`, closes the dialog, and asks for the save dialog on the
 proposed file, with the format's name filter. When the save dialog is accepted it calls `saveTo()`,
 when it is dismissed `dropProposal()`. Then the toast takes over (§6.4). Opened while a file is
-written, the dialog shows a bar and Cancel export (`Export::cancel()`), and Export is disabled.
+written, the dialog shows a bar and Cancel export (`FileSaver::cancel()`), and Export is disabled.
 Closing it cancels nothing.
 
 **Its height.** At 960 × 600 the dialog may be 552 px high (a `ModalHost` keeps 24 px at each edge).
@@ -2975,7 +2983,7 @@ folders of `src/view`, `src/app` and `src/ui`.
 | Details feeds it (§6.2) | `mov/app/details.hpp`, `details_chart.hpp`, `displayed.hpp`, `series_list_model.hpp` | `tests/app/test_details.cpp`, `test_details_chart.cpp`, `test_content_policy.cpp` |
 | Compare (§6.3) | `mov/view/compare.hpp`; `mov/app/compare*.hpp`, `station_fetch.hpp`, `stall_clock.hpp`, `range_field.hpp` | `tests/view/test_compare.cpp`; `tests/app/test_compare*.cpp`, `test_station_fetch.cpp`, `test_stall_clock.cpp` |
 | Export (§6.4) | `mov/view/export.hpp`; `mov/app/export*.hpp`, `netcdf_queue.hpp`, `quit_guard.hpp`, `write_error.hpp`; `mov/ui/session_end.hpp` | `tests/view/test_export*.cpp`, `fuzz_file_stem.cpp`; `tests/app/test_export*.cpp`, `test_compare_export.cpp`, `test_netcdf_queue.cpp`; `tests/ui/test_export_dialog.cpp`, `test_main_window.cpp` (`[quit]`) |
-| Images (§6.4) | `mov/app/image_page.hpp`, `chart_picture.hpp`; `mov/ui/chart/chart_painter.hpp`, `chart_image.hpp` | `tests/app/test_image_page.cpp`, `test_chart_picture.cpp`; GUI `tests/ui/test_chart_image.cpp` |
+| Images (§6.4) | `mov/app/chart_page.hpp`, `chart_picture.hpp`; `mov/ui/chart/chart_painter.hpp`, `chart_image.hpp` | `tests/app/test_chart_page.cpp`, `test_chart_picture.cpp`; GUI `tests/ui/test_chart_image.cpp` |
 | Lines on screen (§3.2) | `src/ui/qml/chart/LineLayer.qml`; `mov/ui/chart/line_feeder.hpp`, `line_geometry.hpp` | `tests/ui/test_line_geometry.cpp`, `test_line_layer.cpp`; GUI `test_line_layer_pixels.cpp` |
 | The chart in the card (§7.1, §7.5) | `src/ui/qml/chart/ChartView.qml` and what it holds; `src/ui/qml/design/ChartPalette.qml` | `tests/ui/test_chart_view.cpp`, `test_chart_interaction.cpp`, `test_tokens.cpp`; GUI `test_chart_view_pixels.cpp`, `test_chart_interaction_pixels.cpp` |
 | The map beside the card (§7.1) | `src/ui/qml/MapLayout.qml`; `mov/view/camera_view.hpp`; `mov/app/map_camera.hpp` | `tests/view/test_camera_view.cpp`; `tests/ui/test_map_layout.cpp` |

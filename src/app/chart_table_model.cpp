@@ -34,6 +34,7 @@
 #include "mov/app/chart_readout.hpp"
 #include "mov/app/chart_words.hpp"
 #include "mov/app/list_row.hpp"
+#include "mov/app/plain_line.hpp"
 #include "mov/app/to_list.hpp"
 #include "mov/core/sample.hpp"
 #include "mov/core/series_ops.hpp"
@@ -252,11 +253,11 @@ ChartTableModel::Table ChartTableModel::table_of(const Chart& chart) {
     if (chart.visibility()[i]) {
       const ChartSeries& s = content.series()[i];
       out.columns.push_back({.series = i, .notation = s.series->notation()});
-      out.heads.push_back({.label = full_label(s),
-                           .unit = QString::fromStdString(
-                               view::unit_line(s.series->series().meta())),
-                           .color = s.color,
-                           .pattern = static_cast<int>(pattern_of(s))});
+      out.heads.push_back(
+          {.label = full_label(s),
+           .unit = plain_line(view::unit_line(s.series->series().meta())),
+           .color = s.color,
+           .pattern = static_cast<int>(pattern_of(s))});
     }
   }
   return out;

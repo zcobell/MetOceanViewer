@@ -1072,21 +1072,6 @@ std::optional<std::string> day_text(core::Time t) {
                      unsigned{day.day()});
 }
 
-std::string_view extension(DataFormat format) {
-  switch (format) {
-    case DataFormat::csv:
-      return "csv";
-    case DataFormat::imeds:
-      return "imeds";
-    case DataFormat::station_netcdf:
-      break;
-  }
-  return "nc";
-}
-std::string_view extension(ImageFormat format) {
-  return format == ImageFormat::png ? "png" : "pdf";
-}
-
 /// What a file's name says of a series of `role`; "" for what anyone would
 /// expect in it.
 std::string_view role_in_name(SeriesRole role) {
@@ -1354,6 +1339,37 @@ std::string file_stem(const ExportStation& station) {
                          return project_stem(ref, station.named());
                        }},
       station.ref());
+}
+
+std::string_view extension(DataFormat format) {
+  switch (format) {
+    case DataFormat::csv:
+      return "csv";
+    case DataFormat::imeds:
+      return "imeds";
+    case DataFormat::station_netcdf:
+      break;
+  }
+  return "nc";
+}
+std::string_view extension(ImageFormat format) {
+  return format == ImageFormat::png ? "png" : "pdf";
+}
+
+std::string layer_file_name(std::string_view what, const NamedLayer& layer,
+                            std::string_view extension) {
+  // Not a path's: a file may be named with bytes that make none.
+  const std::size_t dot = layer.file.rfind('.');
+  const std::string_view suffix = dot == std::string_view::npos or dot == 0
+                                      ? std::string_view{}
+                                      : layer.file.substr(dot);
+  const std::string_view name =
+      layer.name.ends_with(suffix)
+          ? layer.name.substr(0, layer.name.size() - suffix.size())
+          : layer.name;
+  const std::string part = name_part(name).text;
+  return std::format("{}{}{}.{}", what, part.empty() ? "" : "-", part,
+                     extension);
 }
 
 }  // namespace mov::view

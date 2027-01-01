@@ -23,6 +23,9 @@ DialogFrame {
 
     // The dialog that edits the classes is wanted.
     signal classesRequested
+    // As HwmExportButton's.
+    signal savePlotRequested(int format)
+    signal saveMarksRequested
 
     width: (dialog.parent?.width ?? 0) - 2 * dialog.margins
     height: (dialog.parent?.height ?? 0) - 2 * dialog.margins
@@ -32,6 +35,12 @@ DialogFrame {
     glyph: Icons.scatter_plot
     // Where the Expand button is.
     growsFrom: PopupMotion.TopRight
+    headerControls: HwmExportButton {
+        objectName: "exportPlotButton"
+        panel: dialog.panel
+        onPlotRequested: format => dialog.savePlotRequested(format)
+        onMarksRequested: dialog.saveMarksRequested()
+    }
 
     QtObject {
         id: own
@@ -137,7 +146,7 @@ DialogFrame {
 
                 TextLabel {
                     Layout.fillWidth: true
-                    text: qsTr("Modeled − observed")
+                    text: dialog.panel.differenceName
                     font.pixelSize: Tokens.labelSize
                     font.weight: Tokens.weightSemiBold
                     Accessible.role: Accessible.Heading

@@ -640,7 +640,8 @@ Details::Kind Details::kind() const {
                        [](const Ready&) { return Kind::Ready; },
                        [](const Failed&) { return Kind::Failed; },
                        [](const Stalled&) { return Kind::Stalled; },
-                       [](const Cancelled&) { return Kind::Cancelled; }},
+                       [](const Cancelled&) { return Kind::Cancelled; },
+                       [](const HeldBack&) { return Kind::HeldBack; }},
       state_);
 }
 

@@ -498,6 +498,7 @@
       "inherits": "test-base",
       "configurePreset": "asan-qt",
       "environment": {
+        "ASAN_OPTIONS": "handle_abort=1",
         "UBSAN_OPTIONS": "print_stacktrace=1",
         "LSAN_OPTIONS": "suppressions=${sourceDir}/tests/lsan-suppressions.txt:print_suppressions=0"
       },

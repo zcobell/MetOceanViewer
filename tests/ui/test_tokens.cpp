@@ -14,6 +14,7 @@
 #include <QObject>
 #include <QSet>
 #include <QString>
+#include <QStringList>
 #include <QVariant>
 #include <algorithm>
 #include <array>
@@ -172,6 +173,10 @@ class Tokens {
 
   [[nodiscard]] QList<QColor> colors(const char* name) const {
     return value(name).value<QList<QColor>>();
+  }
+
+  [[nodiscard]] QStringList strings(const char* name) const {
+    return value(name).value<QStringList>();
   }
 
   /// Tokens.sourceStyle(source, layer): its color and glyph.
@@ -554,6 +559,16 @@ TEST_CASE("The project palette has a color for each palette slot",
     CHECK(std::ranges::all_of(palette,
                               [](const QColor& c) { return c.isValid(); }));
   }
+}
+
+TEST_CASE("A palette slot keeps its color's name and place", "[ui][tokens]") {
+  // A session's file holds a layer's color as the number of its slot
+  // (docs/session-format.md). A color can go at the end; one that changes its
+  // place changes the layers of every session that was saved.
+  const Tokens tokens;
+  CHECK(tokens.strings("projectColorNames") ==
+        QStringList{"Pink", "Ochre", "Violet", "Teal", "Orange", "Green",
+                    "Gray", "Blue"});
 }
 
 TEST_CASE("The compare slots are the project palette's first colors",

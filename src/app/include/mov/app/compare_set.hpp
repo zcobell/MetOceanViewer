@@ -170,6 +170,9 @@ class CompareSet : public QObject {
   /// Project layer `layer` was removed: its stations leave
   /// (ProjectLayerListModel::removed).
   void forget_layer(view::LayerId layer);
+  /// All of them are others (ProjectLayerListModel::replaced): every project
+  /// station leaves. No layerForgotten(), which is told of one layer.
+  void forget_layers();
   /// Shows or hides member `id`; nothing once it has left.
   void set_shown(MemberId id, bool shown);
 

@@ -187,15 +187,23 @@ function(mov_add_gui_run test)
             set_property(GLOBAL PROPERTY MOV_NEXT_XVFB_SERVER ${next})
             # --auto-servernum starts at the number given before it.
             set(launcher
+                sh
+                "${PROJECT_SOURCE_DIR}/tests/xvfb_run.sh"
                 "${MOV_XVFB_RUN}"
                 --server-num=${server}
                 --auto-servernum
                 "--server-args=-screen 0 1600x1000x24"
+                --
             )
         endif()
     endif()
     add_test(NAME ${test} COMMAND ${launcher} ${arg_COMMAND})
     set_tests_properties(${test} PROPERTIES LABELS gui TIMEOUT 120)
+    if(NOT WIN32)
+        # Before it is killed, one that hangs says in which case: Catch2 does on
+        # either signal, and ASan where, on the SIGABRT of xvfb_run.sh.
+        set_tests_properties(${test} PROPERTIES TIMEOUT_SIGNAL_NAME SIGTERM TIMEOUT_SIGNAL_GRACE_PERIOD 30)
+    endif()
     if(launcher)
         set_tests_properties(${test} PROPERTIES PROCESSORS 2)
     else()
@@ -227,6 +235,8 @@ function(_mov_add_qt_run label test executable)
         PROPERTIES LABELS ${label} TIMEOUT 120 ENVIRONMENT QT_QPA_PLATFORM=offscreen
     )
     if(WIN32)
+        # Qt's warnings go to the debugger otherwise, where a log has none.
+        set_property(TEST ${test} APPEND PROPERTY ENVIRONMENT QT_FORCE_STDERR_LOGGING=1)
         set_property(
             TEST ${test}
             APPEND

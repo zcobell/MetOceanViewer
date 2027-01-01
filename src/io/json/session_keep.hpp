@@ -160,9 +160,12 @@ inline constexpr std::array pair_fields{
 inline constexpr Keep pair_keep = object(pair_fields);
 inline constexpr Keep pairs_keep{.element = &pair_keep,
                                  .max_elements = limits::manual_pairs};
+inline constexpr Keep runs_keep{.element = &leaf,
+                                .max_elements = limits::layers};
 inline constexpr std::array pairing_fields{
     Field{.name = "tolerance_m", .keep = &leaf},
-    Field{.name = "manual", .keep = &pairs_keep}};
+    Field{.name = "manual", .keep = &pairs_keep},
+    Field{.name = "against_tide", .keep = &runs_keep}};
 inline constexpr Keep pairing_keep = object(pairing_fields);
 inline constexpr std::array measure_fields{
     Field{.name = "of", .keep = &leaf}, Field{.name = "layer", .keep = &leaf}};
@@ -175,7 +178,6 @@ inline constexpr Keep members_keep{.element = &member_keep,
                                    .max_elements = SessionCompare::slots};
 inline constexpr std::array compare_fields{
     Field{.name = "range", .keep = &range_keep},
-    Field{.name = "at", .keep = &bounds_keep},
     Field{.name = "measure", .keep = &measure_keep},
     Field{.name = "members", .keep = &members_keep}};
 inline constexpr Keep compare_keep = object(compare_fields);
@@ -190,14 +192,18 @@ inline constexpr std::array camera_fields{Field{.name = "lat", .keep = &leaf},
                                           Field{.name = "lon", .keep = &leaf},
                                           Field{.name = "zoom", .keep = &leaf}};
 inline constexpr Keep camera_keep = object(camera_fields);
+inline constexpr std::array look_fields{
+    Field{.name = "at", .keep = &bounds_keep},
+    Field{.name = "highlighted", .keep = &leaf},
+    Field{.name = "comparing", .keep = &leaf}};
+inline constexpr Keep look_keep = object(look_fields);
 inline constexpr std::array view_fields{
     Field{.name = "camera", .keep = &camera_keep},
     Field{.name = "range", .keep = &range_keep},
     Field{.name = "selected", .keep = &pick_keep},
     Field{.name = "window", .keep = &bounds_keep},
-    Field{.name = "highlighted", .keep = &leaf},
-    Field{.name = "picked_datum", .keep = &leaf},
-    Field{.name = "comparing", .keep = &leaf}};
+    Field{.name = "compare", .keep = &look_keep},
+    Field{.name = "picked_datum", .keep = &leaf}};
 inline constexpr Keep view_keep = object(view_fields);
 
 inline constexpr std::array header_fields{
