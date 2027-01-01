@@ -237,12 +237,13 @@ void Sessions::abandon() {
   }
 }
 
-bool Sessions::is_running(std::uint64_t generation) const noexcept {
-  return running_ and running_->generation == generation;
+const Sessions::Running* Sessions::run_of(
+    std::uint64_t generation) const noexcept {
+  return running_ and running_->generation == generation ? &*running_ : nullptr;
 }
 
 void Sessions::finish(std::uint64_t generation) {
-  if (is_running(generation)) {
+  if (run_of(generation) != nullptr) {
     running_.reset();
   }
 }
@@ -283,7 +284,7 @@ void Sessions::open(std::filesystem::path path) {
 void Sessions::read(std::filesystem::path path, std::optional<Losses> agreed) {
   const Running run = start(Kind::opening, std::move(path));
   tell_busy();
-  if (not is_running(run.generation)) {
+  if (run_of(run.generation) == nullptr) {
     return;  // a slot has started another, or none
   }
   if (reading_) {
@@ -298,6 +299,8 @@ void Sessions::read(std::filesystem::path path, std::optional<Losses> agreed) {
 void Sessions::post_read(const Running& run, std::optional<Losses> agreed) {
   reading_ = true;
   // Nothing may follow: the pool can be done already, and all of it runs here.
+  // The analyzer does not see that the future keeps what follows it.
+  // NOLINTNEXTLINE(clang-analyzer-cplusplus.NewDeleteLeaks)
   providers::run_guarded(
       *QThreadPool::globalInstance(),
       [path = run.path, stop = token_of(run.stop),
@@ -344,7 +347,8 @@ void Sessions::on_read(std::uint64_t generation,
                        const std::optional<Losses>& agreed,
                        QueuedRead<Opened> read) {
   reading_ = false;
-  if (not is_running(generation)) {
+  const Running* const run = run_of(generation);
+  if (run == nullptr) {
     drop_on_pool(std::move(read));
     if (const auto next = std::exchange(next_read_, nullptr)) {
       next();
@@ -353,7 +357,7 @@ void Sessions::on_read(std::uint64_t generation,
   }
   progress_timer_->stop();
   // It runs until all is in place: no slot can save half of it.
-  end_open(running_->path, agreed, std::move(read));
+  end_open(run->path, agreed, std::move(read));
   finish(generation);
   tell_busy();
 }
@@ -384,6 +388,8 @@ void Sessions::end_open(std::filesystem::path path,
   }
 }
 
+// As install_session().
+// NOLINTNEXTLINE(bugprone-exception-escape)
 void Sessions::install(PreparedSession session, SessionFileState file,
                        std::optional<FileStamp> stamp) noexcept {
   const std::optional<core::TimeRange> window = session.look.window;
@@ -513,11 +519,12 @@ void Sessions::write(std::filesystem::path path,
 
 void Sessions::on_written(std::uint64_t generation, WorkNow written,
                           const SaveResult& result) {
-  if (not is_running(generation)) {
+  const Running* const run = run_of(generation);
+  if (run == nullptr) {
     return;
   }
   progress_timer_->stop();
-  const End end = end_save(running_->path, std::move(written), result);
+  const End end = end_save(run->path, std::move(written), result);
   finish(generation);
   tell_busy();
   Q_EMIT saveEnded(end);

@@ -87,12 +87,13 @@ using Content = std::variant<StationLayer, HwmLayer>;
 
 [[nodiscard]] ProjectLayer layer_of(const view::LayerState& layer) {
   const auto& [id, name, source, shown, content] = layer;
-  return {.id = id,
-          .name = name_of(layer),
-          .source = source,
-          .shown = shown,
-          .content = std::visit(
-              [id](const auto& of) { return content_of(id, of); }, content)};
+  return {
+      .id = id,
+      .name = name_of(layer),
+      .source = source,
+      .shown = shown,
+      .content = std::visit(
+          [its = id](const auto& of) { return content_of(its, of); }, content)};
 }
 
 [[nodiscard]] RestoredCompare restored(const view::CompareWork& work,
@@ -189,6 +190,8 @@ std::expected<PreparedSession, io::Cancelled> prepare_session(
           answers | std::views::transform(&view::KeptAnswer::pointer))};
 }
 
+// Without memory for the little that is left it ends the program, and is to.
+// NOLINTNEXTLINE(bugprone-exception-escape)
 void install_session(const SessionParts& parts, PreparedSession next) noexcept {
   parts.files.cancel_all(
       QStringLiteral("Not added: the session was closed first."));

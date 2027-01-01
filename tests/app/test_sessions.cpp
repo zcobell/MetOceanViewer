@@ -93,11 +93,9 @@ namespace app = mov::app;
 namespace core = mov::core;
 namespace io = mov::io;
 namespace view = mov::view;
-using app::NotificationListModel;
 using app::Sessions;
 using mov::test::must;
 using namespace mov::test::app;
-using mov::test::providers::FakeTransport;
 using namespace std::chrono_literals;
 using Lines = std::vector<std::string>;
 

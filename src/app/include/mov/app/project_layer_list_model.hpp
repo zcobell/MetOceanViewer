@@ -160,7 +160,8 @@ class ProjectLayerListModel : public QAbstractListModel {
   template <std::size_t Count>
   [[nodiscard]] std::array<view::LayerId, Count> reserve_ids() {
     return [this]<std::size_t... I>(std::index_sequence<I...>) {
-      return std::array{((void)I, reserve_id())...};
+      // Its arguments named: Clang cannot deduce them of so many.
+      return std::array<view::LayerId, Count>{((void)I, reserve_id())...};
     }(std::make_index_sequence<Count>{});
   }
 

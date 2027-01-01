@@ -53,8 +53,8 @@ using mov::test::app::add_project;
 
 /// Adds `fixture` (an IMEDS file) to `projects` as a layer; its id.
 view::LayerId add(ProjectLayerListModel& projects, std::string_view fixture,
-                  QString name) {
-  return add_project(projects, fixture, std::move(name));
+                  const QString& name) {
+  return add_project(projects, fixture, name);
 }
 
 /// Counts `signal`'s emissions.

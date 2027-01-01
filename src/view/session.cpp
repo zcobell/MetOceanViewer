@@ -376,14 +376,16 @@ class Places {
   const auto& [intercept, band] = plot;
   // The file's name is the layer's source.
   const auto& [file, marks, unit] = *layer.data;
+  const auto vector =
+      core::Shared<Marks>::of({layer.data.pointer(), std::addressof(marks)});
   return {.unit = unit,
           .classes = classes,
           .intercept = intercept,
           .band = band,
           // The vector, kept by its content.
-          .marks = core::Shared<Marks>::of(
-                       {layer.data.pointer(), std::addressof(marks)})
-                       .value()};
+          // It is there, as the data are.
+          // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
+          .marks = vector.value()};
 }
 [[nodiscard]] io::SessionLayer to_file(const LayerState& layer) {
   using Out = std::variant<io::SessionStations, io::SessionMarks>;
@@ -518,8 +520,8 @@ class Places {
         return member.and_then([&places](const ComparedWork& m) {
           const auto& [choice, shown] = m;
           return to_file(choice, places)
-              .transform([&shown](const io::StationPick& pick) {
-                return io::ComparedStation{.station = pick, .shown = shown};
+              .transform([was_shown = shown](const io::StationPick& pick) {
+                return io::ComparedStation{.station = pick, .shown = was_shown};
               });
         });
       });
@@ -583,8 +585,8 @@ class Places {
       },
       [&places](const HwmRef& ref) {
         const auto& [layer, mark] = ref;
-        return places.layer(layer).transform([&mark](io::LayerIndex at) {
-          return Pick{io::LayerMark{.layer = at, .mark = mark}};
+        return places.layer(layer).transform([id = mark](io::LayerIndex at) {
+          return Pick{io::LayerMark{.layer = at, .mark = id}};
         });
       }};
   const auto& [camera, range, selected, window, compare, picked_datum] = look;

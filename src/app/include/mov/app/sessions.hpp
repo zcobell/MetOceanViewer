@@ -275,7 +275,8 @@ class Sessions : public ToastSource {
   /// Ends what an open does or a question asks: its result is dropped, and no
   /// toast of it can act any more.
   void abandon();
-  [[nodiscard]] bool is_running(std::uint64_t generation) const noexcept;
+  /// What runs, when it is the run of `generation`; else null.
+  [[nodiscard]] const Running* run_of(std::uint64_t generation) const noexcept;
   /// The run of `generation` has ended, unless another took its place.
   void finish(std::uint64_t generation);
   /// Emits busyChanged() if it is due: the last thing that a call does.

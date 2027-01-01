@@ -23,6 +23,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -203,7 +204,7 @@ struct SessionRig : AppStateRig {
 };
 
 /// Holds what a Sessions does on the pool until it is let go, or this ends.
-/// Neither side spins: a machine can have one processor.
+/// It yields, as GlobalPool does: no test may wait on another thread.
 class Gate {
  public:
   Gate() = default;
@@ -213,17 +214,16 @@ class Gate {
   Gate& operator=(Gate&&) = delete;
   ~Gate() { let_go(); }
 
-  void let_go() {
-    state_->open.store(true);
-    state_->open.notify_all();
-  }
+  void let_go() { state_->open.store(true); }
   /// Waits at the step called `at`, or at each when that is empty.
   [[nodiscard]] std::function<void(const char*)> on_step(
       std::string at = {}) const {
     return [state = state_, at = std::move(at)](const char* step) {
       if (at.empty() or at == step) {
         ++state->reached;
-        state->open.wait(false);
+        while (not state->open.load()) {
+          std::this_thread::yield();
+        }
       }
     };
   }

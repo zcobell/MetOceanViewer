@@ -57,9 +57,9 @@ constexpr int in_days = 3;
 struct Rig {
   Rig() { static_cast<void>(add(QStringLiteral("Coarse mesh"))); }
 
-  mov::view::LayerId add(QString name) {
+  mov::view::LayerId add(const QString& name) {
     return mov::test::app::add_table(projects, mov::test::app::run_table(),
-                                     std::move(name));
+                                     name);
   }
   /// The layer in row `row`; none beyond the last.
   [[nodiscard]] mov::app::LayerKey key(std::size_t row = 0) const {

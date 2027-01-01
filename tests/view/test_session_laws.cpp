@@ -36,9 +36,10 @@ using mov::test::made::Maker;
 
 constexpr std::uint64_t sessions = 2000;
 
-constexpr std::array ids = []<std::size_t... I>(
-                               std::index_sequence<I...> /*all*/) {
-  return std::array{view::LayerId{static_cast<std::uint32_t>((3 * I) + 7)}...};
+// The array's arguments are named: Clang cannot deduce them of a thousand.
+constexpr auto ids = []<std::size_t... I>(std::index_sequence<I...> /*all*/) {
+  return std::array<view::LayerId, sizeof...(I)>{
+      view::LayerId{static_cast<std::uint32_t>((3 * I) + 7)}...};
 }(std::make_index_sequence<io::session_limits::layers>{});
 [[nodiscard]] io::Read<view::SessionState> taken(const io::SessionFile& file) {
   return view::from_file(file, ids);

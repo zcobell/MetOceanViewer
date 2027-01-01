@@ -63,10 +63,13 @@ using mov::test::must;
 using view::LayerId;
 
 /// The ids that the layers of a file get: neither from 0 nor in a row.
-constexpr std::array fresh =
+// The array's arguments are named: Clang cannot deduce them of
+// a thousand.
+constexpr auto fresh =
     []<std::size_t... I>(std::index_sequence<I...> /*rest*/) {
-      return std::array{LayerId{7}, LayerId{9}, LayerId{12}, LayerId{13},
-                        LayerId{20 + static_cast<std::uint32_t>(I)}...};
+      return std::array<LayerId, io::session_limits::layers>{
+          LayerId{7}, LayerId{9}, LayerId{12}, LayerId{13},
+          LayerId{20 + static_cast<std::uint32_t>(I)}...};
     }(std::make_index_sequence<io::session_limits::layers - 4>{});
 
 [[nodiscard]] io::SessionFile session_from(std::string_view fixture) {
@@ -445,7 +448,7 @@ TEST_CASE("a session is worth keeping with a layer or a compared station",
 
 TEST_CASE("a range is as long as the file has it", "[view][session]") {
   const core::QueryRange years =
-      core::Latest{core::WindowSpan::make(std::chrono::days{3650}).value()};
+      core::Latest{must(core::WindowSpan::make(std::chrono::days{3650}))};
   io::SessionFile file = full();
   file.view.range = years;
   in(file.work.compare).range = years;

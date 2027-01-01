@@ -63,9 +63,8 @@ using R = ProjectLayerListModel::Role;
 namespace core = mov::core;
 namespace view = mov::view;
 
-view::LayerId add_run(ProjectLayerListModel& projects, QString name) {
-  return mov::test::app::add_table(projects, mov::test::app::run_table(),
-                                   std::move(name));
+view::LayerId add_run(ProjectLayerListModel& projects, const QString& name) {
+  return mov::test::app::add_table(projects, mov::test::app::run_table(), name);
 }
 
 [[nodiscard]] QVariant role(const ProjectLayerListModel& model, int row, R of) {

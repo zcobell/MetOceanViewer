@@ -95,8 +95,8 @@ struct CompareRig {
   void install_coops() {
     layers.install<Coops>(layer_of<Coops>(coops_stations()));
   }
-  view::LayerId add_layer(QString name) {
-    return add_project(projects, "io/imeds/msl_small.imeds", std::move(name));
+  view::LayerId add_layer(const QString& name) {
+    return add_project(projects, "io/imeds/msl_small.imeds", name);
   }
 
   mov::test::ManualTime time{mid_november()};

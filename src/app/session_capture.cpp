@@ -52,7 +52,9 @@ namespace {
 using Slots = view::CompareSlot;
 
 [[nodiscard]] bool has_member(const CompareSet& set) {
-  return std::ranges::any_of(set.members(), &std::optional<Member>::has_value);
+  return std::ranges::any_of(
+      set.members(),
+      [](const std::optional<Member>& member) { return member.has_value(); });
 }
 
 /// Compare's range as it was asked for; before the first station has started,

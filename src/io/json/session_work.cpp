@@ -509,11 +509,11 @@ Decoded<std::optional<CompareLook>> Reader::compare_look_of(
       })
       .transform([&compare](const auto& parts) {
         const auto& [was, slot, comparing] = parts;
-        return compare.compare.transform([&](const SessionCompare& /*left*/) {
-          return CompareLook{.at = was,
-                             .highlighted = slot.value_or(std::nullopt),
-                             .comparing = comparing};
-        });
+        return compare.compare ? std::optional{CompareLook{
+                                     .at = was,
+                                     .highlighted = slot.value_or(std::nullopt),
+                                     .comparing = comparing}}
+                               : std::nullopt;
       });
 }
 
@@ -617,7 +617,7 @@ Decoded<Reader::WorkAndView> Reader::work_and_view_of(
                                    .pairing = std::move(pairing),
                                    .compare = std::move(compared).and_then(
                                        [](CompareDraft&& draft) {
-                                         return std::move(draft.compare);
+                                         return std::move(draft).compare;
                                        }),
                                    .view = std::move(looking)};
               });
