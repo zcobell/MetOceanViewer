@@ -67,7 +67,7 @@ class Export : public QObject {
   enum class Range : quint8 { Whole, Window };
   Q_ENUM(Range)
 
-  explicit Export(const ExportServices& services, QObject* parent = nullptr);
+  explicit Export(ExportServices services, QObject* parent = nullptr);
 
   /// Why the scope as it is now cannot be exported so, in a sentence or two;
   /// empty when it can. It reads no sample. Ask again when sourceChanged says

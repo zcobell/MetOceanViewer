@@ -587,7 +587,7 @@ TEST_CASE("marks are written in pieces, and a stop ends it between two",
   const auto stopped =
       write_hwm_csv(out, marks, LengthUnit::meter,
                     StopToken{[&polls] { return ++polls == 3; }});
-  REQUIRE_FALSE(stopped.has_value());
+  REQUIRE(not stopped.has_value());
   CHECK(std::holds_alternative<Cancelled>(stopped.error()));
   CHECK(polls == 3);
   CHECK(whole.starts_with(out.view()));

@@ -31,6 +31,7 @@
 #include <catch2/generators/catch_generators.hpp>
 #include <chrono>
 #include <cmath>
+#include <cstddef>
 #include <cstdlib>
 #include <filesystem>
 #include <format>
@@ -100,7 +101,8 @@ struct PlotImageRig {
                                         .size = page.size,
                                         .dpi = page.dpi,
                                         .footer = QStringLiteral("made here"),
-                                        .text_size = page.text_size}));
+                                        .text_size = page.text_size,
+                                        .most_discs = page.most_discs}));
   }
   [[nodiscard]] QByteArray file(ImageFormat format) {
     const mov::app::PlotPage its_page = page(format);
@@ -138,6 +140,23 @@ struct PlotImageRig {
              alike(image.pixelColor(pixel), wanted);
     });
   });
+}
+
+/// As many marks over the whole plot, so that few discs share a place.
+[[nodiscard]] std::vector<mov::core::HighWaterMark> scattered(int count) {
+  std::mt19937 any{1};  // NOLINT(cert-msc51-cpp): the same every time
+  std::uniform_real_distribution<double> height{0.0, 5.0};
+  std::vector<mov::core::HighWaterMark> marks;
+  std::ranges::generate_n(std::back_inserter(marks), count, [&] {
+    const double observed = height(any);
+    return app::observed_mark(observed, height(any));
+  });
+  return marks;
+}
+
+[[nodiscard]] std::size_t discs_of(const PlotPicture& picture) {
+  return mov::core::total_size(
+      picture.discs | std::views::transform(&mov::app::PlotDiscs::centers));
 }
 
 }  // namespace
@@ -259,6 +278,14 @@ TEST_CASE("a PDF of the plot has its words as text, for paper",
   CHECK_FALSE(pdf.file().contains(QStringLiteral("/Subtype /Image")));
 }
 
+TEST_CASE("a PDF has no more discs than the window has the time for",
+          "[ui][plot_image]") {
+  constexpr std::size_t most = mov::ui::pdf_most_discs;
+  PlotImageRig rig{scattered(2 * static_cast<int>(most))};
+  CHECK(discs_of(rig.picture(rig.page(ImageFormat::pdf))) <= most);
+  CHECK(discs_of(rig.picture(rig.page(ImageFormat::png))) > most);
+}
+
 TEST_CASE("qpdf finds no fault in a PDF of the plot", "[ui][plot_image]") {
   const QString qpdf = QStandardPaths::findExecutable(QStringLiteral("qpdf"));
   if (qpdf.isEmpty()) {
@@ -328,15 +355,7 @@ TEST_CASE("Pictures of the plot's images", "[.][screenshot][plot_image]") {
 //   mov_ui_tests "[benchmark][plot_image]"
 TEST_CASE("Many marks as an image", "[.][benchmark][plot_image]") {
   const int count = GENERATE(10'000, 100'000, 1'000'000);
-  // Scattered over the whole plot, so that few discs share a place.
-  std::mt19937 any{1};
-  std::uniform_real_distribution<double> height{0.0, 5.0};
-  std::vector<mov::core::HighWaterMark> marks;
-  std::ranges::generate_n(std::back_inserter(marks), count, [&] {
-    const double observed = height(any);
-    return app::observed_mark(observed, height(any));
-  });
-  PlotImageRig rig{std::move(marks)};
+  PlotImageRig rig{scattered(count)};
   for (const ImageFormat format : {ImageFormat::png, ImageFormat::pdf}) {
     const mov::app::PlotPage page = rig.page(format);
     using Clock = std::chrono::steady_clock;
@@ -349,10 +368,7 @@ TEST_CASE("Many marks as an image", "[.][benchmark][plot_image]") {
     WARN(std::format(
         "{} marks as {}: {} discs, laid out in {:.0f} ms, painted in {:.0f} "
         "ms, {} KB",
-        count, format == ImageFormat::png ? "PNG" : "PDF",
-        mov::core::total_size(
-            picture.discs |
-            std::views::transform(&mov::app::PlotDiscs::centers)),
+        count, format == ImageFormat::png ? "PNG" : "PDF", discs_of(picture),
         Milliseconds{laid_out - before}.count(),
         Milliseconds{painted - laid_out}.count(), bytes.size() / 1000));
   }

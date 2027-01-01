@@ -18,6 +18,7 @@
 #include <cassert>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <utility>
 
 #include "mov/app/chart_page.hpp"
@@ -201,20 +202,23 @@ app::PlotPage plot_page(QQmlEngine& engine, view::ImageFormat format,
                         const QLocale& locale) {
   if (format == view::ImageFormat::png) {
     const PlotStyle style = plot_style(engine, PictureTheme::shown);
-    return page_for<app::PlotPicture>(
-        png_sheet(plot_png_height), style.picture,
-        [style](const app::PlotPicture& picture, const core::StopToken& stop) {
-          return paint_plot_png(picture, style, stop);
-        });
+    return {page_for<app::PlotPicture>(
+                png_sheet(plot_png_height), style.picture,
+                [style](const app::PlotPicture& picture,
+                        const core::StopToken& stop) {
+                  return paint_plot_png(picture, style, stop);
+                }),
+            std::numeric_limits<std::size_t>::max()};
   }
   const PlotStyle style = plot_style(engine, PictureTheme::light);
   const QPageLayout page = pdf_page(locale);
-  return page_for<app::PlotPicture>(
-      pdf_sheet(page), style.picture,
-      [style, page](const app::PlotPicture& picture,
-                    const core::StopToken& stop) {
-        return paint_plot_pdf(picture, style, page, stop);
-      });
+  return {page_for<app::PlotPicture>(
+              pdf_sheet(page), style.picture,
+              [style, page](const app::PlotPicture& picture,
+                            const core::StopToken& stop) {
+                return paint_plot_pdf(picture, style, page, stop);
+              }),
+          pdf_most_discs};
 }
 
 }  // namespace mov::ui

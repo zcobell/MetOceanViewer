@@ -9,6 +9,7 @@
 #include <QRectF>
 #include <QSizeF>
 #include <QString>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <optional>
@@ -69,7 +70,10 @@ struct PlotPicture {
 };
 
 /// A plot's page.
-using PlotPage = PageFor<PlotPicture>;
+struct PlotPage : PageFor<PlotPicture> {
+  /// See PlotPictureInputs::most_discs.
+  std::size_t most_discs;
+};
 /// mov::ui::plot_page: the page for an image in a format, in the window's
 /// theme as it is now (a PDF's always light). Called on the GUI thread.
 using PlotPageSource = std::function<PlotPage(view::ImageFormat format)>;
@@ -85,12 +89,19 @@ struct PlotPictureInputs {
   QString footer;
   /// See PictureInputs::text_size.
   std::function<QSizeF(const QString&, PictureFont)> text_size;
+  /// The plot has no more discs, whatever the number of marks: what takes long
+  /// to paint is the discs. At least 1.
+  std::size_t most_discs;
 };
 
 /// Lays the plot out: the layer's name and how many marks it has, the plot with
 /// the names of its axes, and beside it the statistics, the meaning of the
 /// lines and the classes with how many marks each has; at the foot what made
 /// it. nullopt for a page without room for a plot. Total.
+///
+/// Of marks of one class that lie within half a logical pixel there is one
+/// disc; within more, as far as it takes, where there would be more than
+/// `most_discs`. The marks are counted all the same.
 [[nodiscard]] std::optional<PlotPicture> plot_picture(
     const PlotPictureInputs& in);
 

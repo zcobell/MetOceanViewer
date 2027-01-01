@@ -1362,7 +1362,10 @@ not every platform's dialog keeps the window from being used.
   `hwm_plot_words`' and `hwm_plot_keys`', for the window and the image alike. The rings of the selected mark and of the
   one pointed at are the window's alone. A PNG is 960 by 720 logical pixels at 2 to one, in the theme
   shown; a PDF is the chart's page, in light colors. Of discs of one class within half a logical pixel
-  one is drawn.
+  one is drawn. A PDF has at most 5,000 discs (`ui::pdf_most_discs`): beyond that the pixel grows as far
+  as it takes, and the counts beside the plot stay those of all marks. Only the GUI thread can paint a
+  PDF, at 7 to 8 µs a disc: 84 ms for 10,000 scattered marks with a disc each, 0.7 s for 100,000 and
+  4.7 s for a million. A PNG is painted on the pool (0.4, 2.4 and 16 s) and has them all.
 
 A layer's name in a file's name is data from outside: `view::layer_file_name` makes it a legal part of
 one on every system, as `view` does a station's. A cell of text in a CSV that a spreadsheet would take

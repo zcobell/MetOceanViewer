@@ -14,6 +14,7 @@
 #include <QtCore/QtTypes>
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <iterator>
 #include <optional>
 #include <ranges>
@@ -30,6 +31,7 @@
 #include "mov/app/image_job.hpp"
 #include "mov/app/to_list.hpp"
 #include "mov/core/time.hpp"
+#include "mov/core/total_size.hpp"
 #include "mov/fetch/describe.hpp"
 
 namespace mov::app {
@@ -211,16 +213,44 @@ class Layout {
     meaningful_line(lines.regression, PlotLine::Kind::regression);
   }
 
-  /// Of marks of one class whose centers are nearer than half a logical pixel
-  /// there is one disc: the others would not be seen, on paper either.
+  /// The marks with a place in a square of `side` pixels, one a pixel.
+  struct Grid {
+    double side;
+    QList<HwmPlotDiscs> discs;
+  };
+
+  /// Half a logical pixel is the finest: what lies nearer would not be seen, on
+  /// paper either.
+  [[nodiscard]] Grid finest_grid() const {
+    const auto grid_of = [this](double side) {
+      return Grid{.side = side, .discs = discs_of(in_.plot.content, side)};
+    };
+    // How many times as many discs as there may be.
+    const auto excess = [most = static_cast<double>(std::max(
+                             in_.most_discs, std::size_t{1}))](const Grid& of) {
+      return static_cast<double>(core::total_size(
+                 of.discs | std::views::transform(&HwmPlotDiscs::centers))) /
+             most;
+    };
+    Grid grid = grid_of(2.0 * plot_.width() / scale_);
+    // One pixel is the coarsest.
+    while (excess(grid) > 1.0 and grid.side > 1.0) {
+      // The discs become fewer by the square of the side at most, so a step
+      // passes no grid that would do by much; the least one ends it.
+      constexpr double least_step = 0.85;
+      grid = grid_of(grid.side *
+                     std::min(least_step, 1.0 / std::sqrt(excess(grid))));
+    }
+    return grid;
+  }
+
   void marks() {
-    const double side = 2.0 * plot_.width() / scale_;
-    const auto place = [this, step = plot_.width() / side](QPointF at) {
+    const Grid grid = finest_grid();
+    const auto place = [this, step = plot_.width() / grid.side](QPointF at) {
       return plot_.topLeft() + (at * step);
     };
     std::ranges::transform(
-        discs_of(in_.plot.content, side), std::back_inserter(discs_),
-        [&](const HwmPlotDiscs& of) {
+        grid.discs, std::back_inserter(discs_), [&](const HwmPlotDiscs& of) {
           return PlotDiscs{
               .hwm_class = of.hwm_class,
               .centers = to_list(of.centers | std::views::transform(place))};
@@ -373,7 +403,8 @@ ImageJob plot_job(HwmPlotted plot, const PlotPage& page, core::Time made) {
                               .size = page.size,
                               .dpi = page.dpi,
                               .footer = made_line(QLocale{}, made),
-                              .text_size = page.text_size}] {
+                              .text_size = page.text_size,
+                              .most_discs = page.most_discs}] {
         return plot_picture(in);
       },
       page);

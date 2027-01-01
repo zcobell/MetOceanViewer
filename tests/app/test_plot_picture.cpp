@@ -14,6 +14,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <cstddef>
+#include <limits>
 #include <optional>
 #include <ranges>
 #include <utility>
@@ -65,7 +66,8 @@ struct Rig : PointerRig {
             .size = logical * scale,
             .dpi = scale * app::logical_dpi,
             .footer = QStringLiteral("made here"),
-            .text_size = text_size(scale)};
+            .text_size = text_size(scale),
+            .most_discs = std::numeric_limits<std::size_t>::max()};
   }
   app::HwmPlotPanel plot{projects, selection, hover, time};
   mov::view::LayerId id;
@@ -245,4 +247,26 @@ TEST_CASE("marks that lie on each other are one disc of the image",
   CHECK(discs_in_plot(picture) == 2);
   // Every one is counted.
   CHECK(texts_of(picture).join(u' ').contains(QStringLiteral("10,001")));
+}
+
+TEST_CASE("a page takes no more discs than it may", "[app][hwm_plot][image]") {
+  // 10,000 marks, scattered evenly.
+  const Rig rig{core::to_vector(
+      std::views::iota(0, 10000) | std::views::transform([](int i) {
+        const int row = i / 100;
+        return observed_mark(0.05 * row, 0.05 * (i % 100));
+      }))};
+  app::PlotPictureInputs in = rig.inputs(usual);
+  CHECK(discs_in_plot(must(app::plot_picture(in))) == 10000);
+
+  in.most_discs = 1000;
+  const PlotPicture fewer = must(app::plot_picture(in));
+  const qsizetype discs = discs_in_plot(fewer);
+  CHECK(discs <= 1000);
+  // Not many fewer than there may be.
+  CHECK(discs >= 500);
+  CHECK(texts_of(fewer).join(u' ').contains(QStringLiteral("10,000")));
+
+  in.most_discs = 0;
+  CHECK(app::plot_picture(in));
 }

@@ -86,21 +86,22 @@ struct Rig : PointerRig {
       [this](view::ImageFormat format) {
         asked.push_back(format);
         return app::PlotPage{
-            .size = {960.0, 720.0},
-            .dpi = app::logical_dpi,
-            .text_size =
-                [](const QString& text, app::PictureFont) {
-                  return QSizeF{7.0 * static_cast<double>(text.size()), 14.0};
-                },
-            // All its texts, a line each.
-            .paint = [](const app::PlotPicture& picture,
-                        const core::StopToken&) -> app::ImageBytes {
-              return app::to_list(picture.texts | std::views::transform(
-                                                      &app::PictureText::text))
-                  .join(u'\n')
-                  .toUtf8();
-            },
-            .paint_on = app::PaintThread::pool};
+            {.size = {960.0, 720.0},
+             .dpi = app::logical_dpi,
+             .text_size =
+                 [](const QString& text, app::PictureFont) {
+                   return QSizeF{7.0 * static_cast<double>(text.size()), 14.0};
+                 },
+             // All its texts, a line each.
+             .paint = [](const app::PlotPicture& picture,
+                         const core::StopToken&) -> app::ImageBytes {
+               return app::to_list(picture.texts | std::views::transform(
+                                                       &app::PictureText::text))
+                   .join(u'\n')
+                   .toUtf8();
+             },
+             .paint_on = app::PaintThread::pool},
+            1000};
       }};
 };
 

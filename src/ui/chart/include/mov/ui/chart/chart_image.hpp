@@ -60,6 +60,10 @@ enum class PictureTheme : std::uint8_t { shown, light };
                                         view::ImageFormat format,
                                         std::size_t panes,
                                         const QLocale& locale);
+/// So many discs a PDF of a plot has at most. It is painted on the GUI thread,
+/// 7 to 8 us a disc (optimized, at 2.2 GHz): that is under 50 ms, and 0.7 s for
+/// 100,000 scattered marks with a disc each.
+inline constexpr std::size_t pdf_most_discs = 5000;
 /// app::PlotPageSource's: as wide, and 4 to 3.
 [[nodiscard]] app::PlotPage plot_page(QQmlEngine& engine,
                                       view::ImageFormat format,

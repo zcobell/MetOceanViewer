@@ -102,8 +102,8 @@ namespace {
 
 }  // namespace
 
-Export::Export(const ExportServices& services, QObject* parent)
-    : QObject{parent}, services_{services} {
+Export::Export(ExportServices services, QObject* parent)
+    : QObject{parent}, services_{std::move(services)} {
   for (const Scope scope : {Scope::Station, Scope::Compare}) {
     source(scope).on_change(this,
                             [this, scope] { Q_EMIT sourceChanged(scope); });

@@ -60,17 +60,19 @@ namespace {
 /// What is saved, and where it is made.
 enum class Kind { text, pool_image, gui_image };
 
-[[nodiscard]] FileToSave text_file(std::string text) {
-  return {.file_name = "marks-Ivan.csv",
-          .content = app::TextWriter{
-              [text](std::ostream& out, const core::StopToken& stop)
-                  -> std::expected<void, io::Error> {
-                if (stop.stop_requested()) {
-                  return std::unexpected{io::Error{io::Cancelled{}}};
-                }
-                out << text;
-                return {};
-              }}};
+[[nodiscard]] FileToSave text_file(std::string_view text) {
+  return {
+      .file_name = "marks-Ivan.csv",
+      .content = app::TextWriter{
+          [text = std::string{text}](
+              std::ostream& out,
+              const core::StopToken& stop) -> std::expected<void, io::Error> {
+            if (stop.stop_requested()) {
+              return std::unexpected{io::Error{io::Cancelled{}}};
+            }
+            out << text;
+            return {};
+          }}};
 }
 
 /// An image of nothing in particular, painted on `thread`.
@@ -120,7 +122,8 @@ struct Rig {
 
   /// Proposes a file and accepts the save dialog with `target`.
   void save(FileToSave file, const std::filesystem::path& target) {
-    REQUIRE_FALSE(saver.propose(std::move(file)).isEmpty());
+    const QUrl proposed = saver.propose(std::move(file));
+    REQUIRE_FALSE(proposed.isEmpty());
     saver.saveTo(url_of(target));
   }
   void finish() {
