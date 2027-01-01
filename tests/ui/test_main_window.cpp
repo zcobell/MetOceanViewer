@@ -2360,6 +2360,20 @@ TEST_CASE("The main window does not close over unsaved work",
   CHECK(quits == 1);
 }
 
+// On Windows nothing closes the window then, so it has to come by itself.
+TEST_CASE("A minimized main window comes back to ask at a log out",
+          "[session][quit]") {
+  ExportWindow rig;
+  mov::test::app::add_table(*rig.state().projectLayers(),
+                            mov::test::app::run_table(),
+                            QStringLiteral("run.nc"));
+  rig.window().showMinimized();
+  REQUIRE(rig.window().visibility() == QWindow::Minimized);
+  CHECK_FALSE(rig.state().quitGuard()->request_log_out());
+  CHECK(rig.window().visibility() != QWindow::Minimized);
+  require_opened(rig, "unsavedDialog", true);
+}
+
 // One question for both: the session's, which says what becomes of the export.
 TEST_CASE("A quit over unsaved work and an export asks once",
           "[session][export][quit]") {

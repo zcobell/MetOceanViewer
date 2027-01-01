@@ -57,20 +57,18 @@ Basic.ApplicationWindow {
     // brand menu, Ctrl+Q), and on macOS the application menu's and the Dock's
     // Quit, whose quit event Qt turns into a close. So here is where unsaved work
     // and an export being saved are asked about.
-    onClosing: close => {
-        close.accepted = window.appState.quitGuard.requestQuit();
-        if (close.accepted)
-            return;
-        // As the login ends there is no question, and it closes once the session is
-        // saved.
-        if (window.appState.quitGuard.loginEnding())
-            return;
-        // The question, or the toast of the save it waits for, is in this window,
-        // which may be out of sight.
-        if (window.visibility === Window.Minimized)
-            window.showNormal();
-        window.raise();
-        window.requestActivate();
+    onClosing: close => close.accepted = window.appState.quitGuard.requestQuit()
+
+    // At a log out too, when nothing closes the window.
+    Connections {
+        target: window.appState.quitGuard
+
+        function onQuitHeld() {
+            if (window.visibility === Window.Minimized)
+                window.showNormal();
+            window.raise();
+            window.requestActivate();
+        }
     }
 
     // The tokens' inputs, bound once here (docs/gui-design.md §6.1).

@@ -21,40 +21,32 @@ namespace mov::ui {
 /// (ends_session); elsewhere it is only made for a session.
 [[nodiscard]] bool quit_ends_session();
 
-/// What the platform does once an application has answered that the login
-/// session may end.
-enum class AfterCommit : std::uint8_t {
-  /// It closes the windows, or asks the application to quit.
-  closes_windows,
-  /// It ends the process without a word more (Windows). So while a session is
-  /// being saved the answer is no, and the application quits once it is saved.
-  /// Windows then says which application it waits for, and goes on with the log
-  /// out when that one is gone.
-  ends_process
-};
-[[nodiscard]] AfterCommit after_commit();
-
-/// Tells `guard` when the login session ends (log out, shutdown), so that the
-/// main window then closes without a question, which would hold that up
-/// (app::QuitGuard::login_ending). Until `guard` is destroyed.
+/// Asks `guard` when the user logs out or the computer shuts down
+/// (app::QuitGuard::request_log_out), and answers the system: no while there is
+/// a question, or a session is being saved. Until `guard` is destroyed.
 ///
-/// It may not end after all: another application can refuse, and on X11 a
-/// session manager may only want what there is to be saved (a checkpoint),
-/// which Qt does not tell apart. So with the next key, pointer or touch event,
-/// or when a window of the application is activated, the guard asks again
-/// (login_goes_on). What is left: a window that is closed from the taskbar
-/// after such a refusal, and that had no event since, closes without the
-/// question.
+/// Then the system calls the log out off, or waits:
+/// - macOS calls it off and names the application. The user logs out again.
+/// - Windows says which application it waits for, and goes on once that one is
+///   gone. After Cancel the user calls the log out off there.
+/// - An X11 session manager calls it off, if it grants the interaction that Qt
+///   asks for; else it closes the windows later, and the question is asked
+///   then. It may also only want what there is to be saved (a checkpoint),
+///   which Qt does not tell apart: the question comes then too, and an export
+///   alone is cancelled.
 ///
-/// Qt says so (QGuiApplication::commitDataRequest) on Windows and on X11 with a
+/// The system need not wait for the answer: Windows lets the user log out
+/// anyway, and each may end the process after a time of its own. What is not
+/// saved is then lost.
+///
+/// Qt says so (QGuiApplication::commitDataRequest) on Windows, on X11 with a
 /// session manager, and on macOS (quit_ends_session). It says nothing on
 /// Wayland, nor on X11 without a session manager: there an ending session
 /// either ends the process, or closes the window as its close button does, and
-/// then the question is asked.
+/// then that one's question is asked.
 QMetaObject::Connection tell_login_end(
     const QGuiApplication& application, app::QuitGuard& guard,
-    std::function<bool()> session_ends = quit_ends_session,
-    AfterCommit after = after_commit());
+    std::function<bool()> session_ends = quit_ends_session);
 
 /// Whether a macOS quit event with this reason (its kAEQuitReason, a code of
 /// four characters; nullopt for an event without one, or for no event) is for

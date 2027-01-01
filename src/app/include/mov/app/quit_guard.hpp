@@ -29,8 +29,9 @@ class SessionCommands;
 ///   saved with nothing to add, the application goes on to quit, as the user
 ///   asked. If it was not saved, or was saved with a remark (FileSaver::End),
 ///   the application stays open, for the export's toast to be read.
-/// - The end of the login session is not held up by a question: login_ending().
-///   Only a session that is being saved is waited for.
+/// - A log out or a shutdown asks the session's question as a quit does, but
+///   not the export's: request_log_out(). The system has the last word: if it
+///   ends the process before the answer, what is not saved is lost.
 ///
 /// GUI thread. Registered for QML by ui as the uncreatable type `QuitGuard`.
 /// Not final: QML's registration derives from it.
@@ -57,27 +58,23 @@ class QuitGuard : public QObject {
   /// The application is about to quit: whether it may. If not, a question is
   /// open, or the session is being saved: quitAgreed() says when it may.
   [[nodiscard]] Q_INVOKABLE bool requestQuit();
+  /// The user logs out or the computer shuts down: whether this application
+  /// lets it. As requestQuit(), but an export does not hold it up: it is
+  /// cancelled, once the user has chosen to go if they are asked about the
+  /// session. After Cancel the application goes on, and the export too.
+  [[nodiscard]] bool request_log_out();
   /// The answers about the export. Without a question they do nothing, so a
   /// dialog may give keepSaving() however it closes.
   Q_INVOKABLE void keepSaving();
   /// Cancels the export: the file it was to replace stays as it was.
   Q_INVOKABLE void quitAnyway();
 
-  /// The user logs out or the computer shuts down: cancels the export, and from
-  /// now on a quit is not asked about. What is not saved is lost.
-  void login_ending();
-  /// It did not end: another application refused, or it was only asked what
-  /// there is to save. The user is here, and a quit asks again.
-  void login_goes_on();
-  /// Between the two. The window then does not bring itself up when it may not
-  /// close.
-  [[nodiscard]] Q_INVOKABLE bool loginEnding() const noexcept {
-    return login_ending_;
-  }
-
  Q_SIGNALS:
   void askingChanged();
   void exportingChanged();
+  /// The answer was no. The window comes up, from wherever it is: the question
+  /// is in it, or the toast of the save that is waited for.
+  void quitHeld();
   /// Quit now: requestQuit() is true.
   void quitAgreed();
 
@@ -89,10 +86,9 @@ class QuitGuard : public QObject {
   FileSaver& saver_;
   SessionCommands& session_;
   bool asking_ = false;
-  /// The user has read that the export under way will be cancelled, and has
-  /// said to quit.
+  /// The quit that waits for the session cancels the export under way: the user
+  /// has read so and has said to quit, or it is a log out.
   bool export_may_go_ = false;
-  bool login_ending_ = false;
 };
 
 }  // namespace mov::app
