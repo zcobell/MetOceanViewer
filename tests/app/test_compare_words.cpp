@@ -350,7 +350,7 @@ namespace {
        .refreshing = std::nullopt,
        .not_refreshed = std::nullopt,
        .gone = std::nullopt,
-       .compared_with = with},
+       .compared_with = &with},
       QLocale::c(), QTimeZone::utc(), chart::t0);
 }
 

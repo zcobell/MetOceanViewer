@@ -121,7 +121,7 @@ std::shared_ptr<const MemberRuns::Recipe> MemberRuns::recipe_of(
 std::optional<MemberRuns::Held> MemberRuns::held_of(
     Entry before, const view::ProjectStationRef& station) {
   auto held = std::visit(
-      core::Overloaded{[](Settled&&) { return std::optional<Held>{}; },
+      core::Overloaded{[](const Settled&) { return std::optional<Held>{}; },
                        [](Made&& made) {
                          const core::UnitSystem units =
                              made.recipe->run.inputs.units;
@@ -206,7 +206,7 @@ bool MemberRuns::follow(std::optional<view::LayerId> run) {
                   changed or settled == nullptr or settled->run != as_it_is;
               return {.id = id, .state = Settled{std::move(as_it_is)}};
             },
-            [&](std::shared_ptr<const Recipe>&& recipe) -> Entry {
+            [&](const std::shared_ptr<const Recipe>& recipe) -> Entry {
               const std::shared_ptr<const Recipe> made =
                   was != nullptr ? recipe_of(*was) : nullptr;
               if (made != nullptr and *made == *recipe) {

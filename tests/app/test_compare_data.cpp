@@ -1663,9 +1663,9 @@ TEST_CASE("a changed shift reaches its layer's members, and no other",
           "[app][compare_data]") {
   GlobalPool pool{1};
   Rig rig{answer};
-  const auto add_run = [&](QString name) {
+  const auto add_run = [&](const QString& name) {
     return mov::test::app::add_table(rig.projects, mov::test::app::run_table(),
-                                     std::move(name));
+                                     name);
   };
   const view::LayerId layer = add_run(QStringLiteral("run"));
   const MemberId moved =

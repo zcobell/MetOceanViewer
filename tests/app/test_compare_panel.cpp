@@ -151,9 +151,9 @@ struct Rig : mov::test::app::CompareDataRig {
   void install_coops() {
     layers.install<Coops>(layer_of<Coops>(mov::test::app::coops_stations()));
   }
-  mov::view::LayerId add_layer(QString name) {
+  mov::view::LayerId add_layer(const QString& name) {
     return mov::test::app::add_project(projects, "io/imeds/msl_small.imeds",
-                                       std::move(name));
+                                       name);
   }
 
   /// `role` of every row, or of the one at `row`.

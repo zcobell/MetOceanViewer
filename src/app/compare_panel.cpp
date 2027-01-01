@@ -273,12 +273,13 @@ compare_words::RowText ComparePanel::text_of(const Row& row,
   const core::Time now = clock_->now();
   const OnItsWay* const newer = data_->refreshing(row.id);
   const Unanswered* const in_vain = data_->not_refreshed(row.id);
-  const MemberStanding standing = standing_of(row);
+  MemberStanding standing = standing_of(row);
+  auto against = against_highlighted(row, standing);
   const MemberRun* const run = feed_->run_at(row.id);
   const auto* const at =
       run != nullptr ? std::get_if<RunAtMember>(run) : nullptr;
   return compare_words::row_text(
-      {.standing = standing,
+      {.standing = std::move(standing),
        .range = covered,
        .measure = compare_words::named(feed_->measure(), stations_),
        .station = facts.name,
@@ -291,9 +292,8 @@ compare_words::RowText ComparePanel::text_of(const Row& row,
        .not_refreshed =
            in_vain != nullptr ? std::optional{*in_vain} : std::nullopt,
        .gone = member.gone,
-       .compared_with =
-           at != nullptr ? std::optional{at->against} : std::nullopt,
-       .against = against_highlighted(row, standing)},
+       .compared_with = at != nullptr ? &at->against : nullptr,
+       .against = std::move(against)},
       QLocale{}, zone, now);
 }
 

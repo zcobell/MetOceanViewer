@@ -72,7 +72,7 @@ struct Case {
 };
 
 std::vector<Case> cases() {
-  const auto out = [](SitsOut why) { return std::unexpected{why}; };
+  const auto out = [](const SitsOut& why) { return std::unexpected{why}; };
   const SitsOut unobserved = view::NoObservations{};
   const SitsOut unpredicted = view::NoPredictions{};
   const auto undefined = [&](core::ResidualErrc why) {
@@ -366,7 +366,7 @@ TEST_CASE("a run that cannot be subtracted from has its line, and says why",
     CHECK(answer->model != nullptr);
     return view::run_series(view::ModelMinusObserved{storm}, *answer);
   };
-  const auto out = [](SitsOut why) { return std::unexpected{why}; };
+  const auto out = [](const SitsOut& why) { return std::unexpected{why}; };
   CHECK(minus(display_of({level(1.0)}),
               modeled({1.0, 2.0}, VerticalDatum::msl)) ==
         out(view::NotSubtracted{.why = core::ComparisonErrc::datums_differ,

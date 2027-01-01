@@ -15,6 +15,7 @@
 #include <optional>
 #include <string>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 #include "mov/app/chart_page.hpp"
@@ -68,8 +69,9 @@ const std::filesystem::path file{"/home/u/out/a.csv"};
   return mov::test::must(view::CompareSlot::make(index));
 }
 [[nodiscard]] view::SkippedMember member(view::SkipReason why) {
-  return {
-      .slot = slot(3), .station = named("8735180", "Shell Beach"), .why = why};
+  return {.slot = slot(3),
+          .station = named("8735180", "Shell Beach"),
+          .why = std::move(why)};
 }
 
 [[nodiscard]] view::ExportRequest as(DataFormat format) {

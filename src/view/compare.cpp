@@ -79,7 +79,8 @@ SitsOut no_residual(const DisplayedSeries& display) {
 std::expected<std::shared_ptr<const ShownSeries>, SitsOut> member_series(
     SeriesMeasure measure,
     const std::shared_ptr<const DisplayedSeries>& display) {
-  const auto series_or = [&display](const ShownSeries* found, SitsOut why)
+  const auto series_or = [&display](const ShownSeries* found,
+                                    const SitsOut& why)
       -> std::expected<std::shared_ptr<const ShownSeries>, SitsOut> {
     if (found == nullptr) {
       return std::unexpected{why};
@@ -178,7 +179,7 @@ misfit_line(const ShownSeries& gauge, const ShownSeries& modeled,
           ? std::nullopt
           : std::optional{core::TimeRange::make(
                 times.front(), times.back() + core::Time::duration{1})};
-  if (not all or not*all) {
+  if (not all or not *all) {
     return out(NoSeries{.of = NoSeries::Of::gauge});
   }
   auto line = core::misfit(*pair, **all);

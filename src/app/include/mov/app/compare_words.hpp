@@ -88,8 +88,9 @@ struct RowSubject {
   std::optional<Unanswered> not_refreshed;
   /// What its station no longer offers (Member::gone).
   std::optional<view::NoLongerOffered> gone;
-  /// What of the station a run is compared with; nullopt without one here.
-  std::optional<view::ComparedWith> compared_with{};
+  /// What of the station a run is compared with, which outlives the subject;
+  /// null without one here.
+  const view::ComparedWith* compared_with = nullptr;
   /// nullopt where no station is highlighted, this one is, or the two have no
   /// peaks to compare.
   std::optional<AgainstHighlighted> against{};

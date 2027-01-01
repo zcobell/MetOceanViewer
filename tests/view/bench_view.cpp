@@ -408,7 +408,7 @@ TEST_CASE("peak_against over a year of 6-minute values",
     core::TimeAxis times;
     std::vector<core::Sample> samples;
     for (std::size_t i = 0; i < 87'600; ++i) {
-      times.push_back(core::Time{std::chrono::minutes{6 * i}});
+      times.emplace_back(std::chrono::minutes{6 * i});
       samples.push_back(
           core::finite_or_missing(top * std::sin(static_cast<double>(i) / 20)));
     }

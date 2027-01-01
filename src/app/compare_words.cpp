@@ -121,8 +121,8 @@ namespace {
       view::is_stand_in(subject.measure.measure, *drawn->series)) {
     return QStringLiteral("Predicted only");
   }
-  if (drawn != nullptr and
-      subject.compared_with == view::ComparedWith{view::PredictedTide{}} and
+  if (drawn != nullptr and subject.compared_with != nullptr and
+      std::holds_alternative<view::PredictedTide>(*subject.compared_with) and
       std::holds_alternative<view::ModelMinusObserved>(
           subject.measure.measure)) {
     return QStringLiteral("Less the predicted tide");
