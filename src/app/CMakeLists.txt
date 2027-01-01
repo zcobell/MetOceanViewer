@@ -112,6 +112,7 @@ mov_add_module(
         mapbox_token.cpp
         mapbox_token_check.cpp
         menu_list_model.cpp
+        member_runs.cpp
         model_comparison.cpp
         model_inspection.cpp
         netcdf_queue.cpp
@@ -132,6 +133,7 @@ mov_add_module(
         query.cpp
         range_field.cpp
         quit_guard.cpp
+        recent_sessions.cpp
         refresh_toasts.cpp
         release_check.cpp
         run_options.cpp
@@ -148,7 +150,9 @@ mov_add_module(
         selection_fetch.cpp
         series_list_model.cpp
         session_capture.cpp
+        session_commands.cpp
         session_install.cpp
+        session_room.cpp
         session_words.cpp
         sessions.cpp
         settings_file.cpp
@@ -236,6 +240,7 @@ mov_add_module(
         include/mov/app/network_tree_list_model.hpp
         include/mov/app/notification_list_model.hpp
         include/mov/app/layer_key.hpp
+        include/mov/app/member_runs.hpp
         include/mov/app/model_comparison.hpp
         include/mov/app/pair_fetch.hpp
         include/mov/app/pair_picker.hpp
@@ -244,6 +249,10 @@ mov_add_module(
         include/mov/app/query.hpp
         include/mov/app/range_field.hpp
         include/mov/app/quit_guard.hpp
+        include/mov/app/recent_sessions.hpp
+        include/mov/app/session_commands.hpp
+        include/mov/app/session_question.hpp
+        include/mov/app/session_room.hpp
         include/mov/app/release_check.hpp
         include/mov/app/run_options.hpp
         include/mov/app/run_pairs.hpp

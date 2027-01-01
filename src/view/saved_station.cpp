@@ -3,8 +3,6 @@
 
 #include "mov/view/saved_station.hpp"
 
-#include <cstddef>
-#include <iterator>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -17,6 +15,7 @@
 #include "mov/core/station.hpp"
 #include "mov/core/type_list.hpp"
 #include "mov/io/station_catalog.hpp"
+#include "mov/view/put_first.hpp"
 #include "mov/view/station_ref.hpp"
 
 namespace mov::view {
@@ -82,13 +81,7 @@ FavoriteToggle toggle_favorite(std::vector<SavedStation>& favorites,
 
 void record_recent(std::vector<SavedStation>& recents,
                    const SavedStation& station) {
-  std::erase(recents, station);
-  recents.insert(recents.begin(), station);
-  if (recents.size() > recents_cap) {
-    recents.erase(
-        std::next(recents.begin(), static_cast<std::ptrdiff_t>(recents_cap)),
-        recents.end());
-  }
+  put_first(recents, station, recents_cap);
 }
 
 StationRef to_station_ref(const SavedStation& station) {

@@ -17,6 +17,7 @@
 #include "mov/app/export_source.hpp"
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/query.hpp"
+#include "mov/app/run_pairs.hpp"
 #include "mov/app/saved_answers.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/station_facts.hpp"
@@ -38,6 +39,8 @@ struct CompareServices {
   /// Whose data a member of the same station takes.
   const Details& details;
   StationSources stations;
+  /// Which station of a run is at a member.
+  const RunPairs& pairs;
   /// The open session's answers.
   SavedAnswers& saved;
   NotificationListModel& toasts;

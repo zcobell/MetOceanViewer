@@ -110,7 +110,7 @@ endif()
 mov_add_test(
     mov_ui_quick_tests
     QT
-    PARTS export compare_card shell expanded_chart chart_motion details chart_view controls
+    PARTS export compare_card session shell expanded_chart chart_motion details chart_view controls
     SOURCES
         quick_main.cpp
         test_quick_harness.cpp
@@ -158,6 +158,7 @@ mov_add_test(
         test_query_bar.cpp
         test_rail.cpp
         test_segmented_control.cpp
+        test_session_menu.cpp
         test_swatch_menu.cpp
         test_text_field.cpp
         test_toast.cpp

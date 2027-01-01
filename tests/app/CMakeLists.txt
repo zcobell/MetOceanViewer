@@ -48,6 +48,7 @@ mov_add_test(
         test_compare_panel.cpp
         test_compare_range_field.cpp
         test_compare_set.cpp
+        test_compare_runs.cpp
         test_compare_undo.cpp
         test_compare_words.cpp
         test_comparison_card.cpp
@@ -97,6 +98,7 @@ mov_add_test(
         test_selection.cpp
         test_selection_fetch.cpp
         test_session_answer.cpp
+        test_session_commands.cpp
         test_session_interleavings.cpp
         test_sessions.cpp
         test_settings.cpp

@@ -349,27 +349,71 @@ Selection select(const DetailsSnapshot& chart, const Wanted& wanted) {
   return selection;
 }
 
-/// The member's series that go into the file, or why it gives none. `computed`
-/// as without_computed has it.
+/// What a member has under a measure.
+struct Offered {
+  /// Whose the series are.
+  ExportStation station;
+  std::vector<SharedSeries> all;
+  std::expected<SharedSeries, SitsOut> drawn;
+};
+
+std::vector<SharedSeries> all_of(
+    const std::shared_ptr<const DisplayedSeries>& display) {
+  return core::to_vector(
+      display->series | std::views::transform([&display](const ShownSeries& s) {
+        return SharedSeries{display, &s};
+      }));
+}
+
+/// What `member` has under `measure`, of its own or of the run's; the reason
+/// when it has nothing of the run.
+std::expected<Offered, SitsOut> offered_by(const ReadyMember& member,
+                                           const Measure& measure) {
+  using Out = std::expected<Offered, SitsOut>;
+  return std::visit(
+      core::Overloaded{
+          [&](OwnSeries) -> Out {
+            const auto* const own = std::get_if<SeriesMeasure>(&measure);
+            assert(own != nullptr);
+            return Offered{.station = member.station,
+                           .all = all_of(member.display),
+                           .drawn = member_series(
+                               own != nullptr ? *own : SeriesMeasure::observed,
+                               member.display)};
+          },
+          [&](const RunOfMember& run) -> Out {
+            if (not is_difference(measure)) {
+              return Offered{.station = run.station,
+                             .all = all_of(run.lines.run),
+                             .drawn = run.lines.model};
+            }
+            std::vector<SharedSeries> all = all_of(member.display);
+            if (run.lines.minus_observed) {
+              all.push_back(*run.lines.minus_observed);
+            }
+            return Offered{.station = member.station,
+                           .all = std::move(all),
+                           .drawn = run.lines.minus_observed};
+          },
+          [](const SitsOut& why) -> Out { return std::unexpected{why}; }},
+      member.gives);
+}
+
+/// The series of `offered` that go into the file, or why it gives none.
+/// `computed` as without_computed has it.
 std::expected<std::vector<SharedSeries>, SkipReason> series_of(
-    const ReadyMember& member, Measure measure, const Wanted& wanted,
+    const Offered& offered, const Wanted& wanted,
     std::vector<std::string>& computed) {
-  const std::vector<SharedSeries> all =
-      core::to_vector(member.display->series |
-                      std::views::transform([&member](const ShownSeries& s) {
-                        return SharedSeries{member.display, &s};
-                      }));
   std::vector<SharedSeries> series;
   if (wanted.series == SeriesChoice::all) {
-    series = all;
+    series = offered.all;
   } else {
-    auto drawn = member_series(measure, member.display);
-    if (not drawn) {
-      return std::unexpected{SkipReason{drawn.error()}};
+    if (not offered.drawn) {
+      return std::unexpected{SkipReason{offered.drawn.error()}};
     }
-    series.push_back(*std::move(drawn));
+    series.push_back(*offered.drawn);
   }
-  series = with_components(std::move(series), all, wanted);
+  series = with_components(std::move(series), offered.all, wanted);
   if (not wanted.computed and all_computed(series)) {
     return std::unexpected{SkipReason{OnlyComputed{}}};
   }
@@ -382,10 +426,30 @@ std::expected<std::vector<SharedSeries>, SkipReason> series_of(
 }
 
 /// Whether all of `series` are predictions in place of observations.
-bool stands_in(Measure measure, std::span<const SharedSeries> series) {
-  return std::ranges::all_of(series, [measure](const SharedSeries& s) {
+bool stands_in(const Measure& measure, std::span<const SharedSeries> series) {
+  return std::ranges::all_of(series, [&measure](const SharedSeries& s) {
     return is_stand_in(measure, *s);
   });
+}
+
+/// Puts `next`, a station of a run, with `all`, but for what they have already:
+/// two members can have one, and it goes into the file once.
+void put_once(std::vector<Contributor>& all, Contributor next) {
+  const auto same =
+      std::ranges::find(all, next.station.ref(),
+                        [](const Contributor& c) { return c.station.ref(); });
+  if (same == all.end()) {
+    all.push_back(std::move(next));
+    return;
+  }
+  const auto key = [&id = next.station.named().id](const SharedSeries& s) {
+    return io::csv_row_key(id, s->series().meta());
+  };
+  std::ranges::copy_if(next.series, std::back_inserter(same->series),
+                       [&](const SharedSeries& s) {
+                         return not std::ranges::contains(same->series, key(s),
+                                                          key);
+                       });
 }
 
 Selection select(const CompareSnapshot& chart, const Wanted& wanted) {
@@ -412,8 +476,13 @@ Selection select(const CompareSnapshot& chart, const Wanted& wanted) {
                      std::visit([&](auto why) { skip(m.station, why); }, m.why);
                    },
                    [&](const ReadyMember& m) {
-                     auto series = series_of(m, chart.measure, wanted,
-                                             selection.computed);
+                     const auto offered = offered_by(m, chart.measure);
+                     if (not offered) {
+                       skip(m.station.named(), offered.error());
+                       return;
+                     }
+                     auto series =
+                         series_of(*offered, wanted, selection.computed);
                      if (not series) {
                        skip(m.station.named(), series.error());
                        return;
@@ -426,10 +495,14 @@ Selection select(const CompareSnapshot& chart, const Wanted& wanted) {
                        selection.stand_ins.push_back(NamedMember{
                            .slot = at, .station = m.station.named()});
                      }
-                     selection.contributors.push_back(
-                         Contributor{.slot = at,
-                                     .station = m.station,
-                                     .series = *std::move(series)});
+                     Contributor made{.slot = at,
+                                      .station = offered->station,
+                                      .series = *std::move(series)};
+                     if (std::holds_alternative<ModelMeasure>(chart.measure)) {
+                       put_once(selection.contributors, std::move(made));
+                     } else {
+                       selection.contributors.push_back(std::move(made));
+                     }
                    }},
                member->state);
   }
@@ -1016,6 +1089,8 @@ std::string_view role_in_name(SeriesRole role) {
       return "-predicted";
     case SeriesRole::residual:
       return "-residual";
+    case SeriesRole::model_minus_observed:
+      return "-model-minus-observed";
     case SeriesRole::observed:
     case SeriesRole::model:
     case SeriesRole::other:

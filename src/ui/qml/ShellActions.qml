@@ -8,9 +8,7 @@ import MetOceanViewer.Design
 // brand menu, the macOS menu bar (decision 75) and the keyboard trigger.
 // Each is a Command: its text, icon, keys and whether it is enabled. What
 // a command does is the Shell's (Shell.qml), which listens to its
-// `triggered`. A command whose feature is not built yet is disabled here,
-// with the work package or phase that enables it; its keys exist and do
-// nothing until then.
+// `triggered`.
 //
 // Ctrl is Command on macOS. Escape is no command: each popup and dialog
 // closes itself on it, the topmost first.
@@ -26,45 +24,51 @@ QtObject {
     property bool canCompare: false
     // What the card shows can be fetched again (Shell.qml).
     property bool canRefresh: false
+    // The rows of the menu that openRecent opens (RecentMenu.qml, MacMenuBar.qml).
+    property RecentSessions recentSessions: null
+    signal recentChosen(session: recentSession)
 
     // Every command, in the brand menu's order: what the keyboard
     // shortcuts list shows (tests/ui/test_shell.cpp checks it is whole).
-    readonly property list<Command> all: [actions.newSession, actions.openSession, actions.openRecent, actions.saveSession, actions.saveSessionAs, actions.addData, actions.compareStations, actions.refresh, actions.exportData, actions.search, actions.settings, actions.showFirstRunCard, actions.keyboardShortcuts, actions.documentation, actions.checkForUpdates, actions.about, actions.quit]
+    readonly property list<Command> all: [actions.newSession, actions.openSession, actions.openRecent, actions.clearRecent, actions.saveSession, actions.saveSessionAs, actions.addData, actions.compareStations, actions.refresh, actions.exportData, actions.search, actions.settings, actions.showFirstRunCard, actions.keyboardShortcuts, actions.documentation, actions.checkForUpdates, actions.about, actions.quit]
 
-    // Sessions (decisions 57, 78): not built, so off.
     readonly property Command newSession: Command {
         text: qsTr("New session")
         glyph: Icons.note_add
         keysInMenuBar: actions.keysInMenuBar
         keys: "Ctrl+N"
-        enabled: false
     }
     readonly property Command openSession: Command {
         text: qsTr("Open session…")
         glyph: Icons.folder_open
         keysInMenuBar: actions.keysInMenuBar
         keys: "Ctrl+O"
-        enabled: false
     }
+    // No row triggers it: it is the menu of the recent sessions, which has their
+    // rows and clearRecent's.
     readonly property Command openRecent: Command {
         text: qsTr("Open recent")
         glyph: Icons.history
         keysInMenuBar: actions.keysInMenuBar
-        enabled: false
+        // Not by a model's count, which does not tell when it becomes 0.
+        enabled: (actions.recentSessions?.rows.length ?? 0) > 0
+    }
+    readonly property Command clearRecent: Command {
+        text: qsTr("Clear this list")
+        keysInMenuBar: actions.keysInMenuBar
+        enabled: actions.openRecent.enabled
     }
     readonly property Command saveSession: Command {
         text: qsTr("Save session")
         glyph: Icons.save
         keysInMenuBar: actions.keysInMenuBar
         keys: "Ctrl+S"
-        enabled: false
     }
     readonly property Command saveSessionAs: Command {
         text: qsTr("Save session as…")
         glyph: Icons.save_as
         keysInMenuBar: actions.keysInMenuBar
         keys: "Ctrl+Shift+S"
-        enabled: false
     }
 
     readonly property Command addData: Command {

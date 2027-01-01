@@ -83,7 +83,7 @@ struct CompareDataRig : DetailsRig {
   template <class R>
   [[nodiscard]] bool shows(
       mov::app::MemberId id,
-      view::Measure measure = view::Measure::observed) const {
+      view::SeriesMeasure measure = view::SeriesMeasure::observed) const {
     return std::holds_alternative<R>(must(compare->standing_of(id, measure)));
   }
   /// Whether `id` is on its way to data.

@@ -48,6 +48,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <format>
+#include <fstream>
 #include <initializer_list>
 #include <iterator>
 #include <memory>
@@ -92,11 +93,14 @@
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/query.hpp"
 #include "mov/app/quit_guard.hpp"
+#include "mov/app/recent_sessions.hpp"
 #include "mov/app/refresh_outcome.hpp"
 #include "mov/app/refresh_toasts.hpp"
 #include "mov/app/saved_stations.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/series_list_model.hpp"
+#include "mov/app/session_commands.hpp"
+#include "mov/app/sessions.hpp"
 #include "mov/app/settings_page.hpp"
 #include "mov/app/side_panel_state.hpp"
 #include "mov/app/station_layers.hpp"
@@ -1736,6 +1740,95 @@ TEST_CASE("Screenshots of all stations compared", "[screenshot][run_window]") {
   rig.shoot("all-stations-shift.png");
 }
 
+// Saves, as above, Compare with a gauge and two runs of it:
+// - compare-run-observed, compare-run-model, compare-run-minus: each measure,
+//   the peaks against the highlighted run's, which the gauge missed; each also
+//   at 960 × 600 with "-small";
+// - compare-run-menu-{light,dark}.png: the measures to choose from;
+// - comparison-same-times-{light,dark}.png: Details, both runs over the times
+//   that they share.
+TEST_CASE("Screenshots of the runs in Compare",
+          "[screenshot][run_window][compare_runs]") {
+  PictureRig rig{gauge_that(std::make_shared<GaugeDoes>(GaugeDoes::stops)),
+                 mov::test::ui::gauge_time};
+  mov::app::AppState& state = rig.state();
+  rig.window().resize(1280, 1000);
+  const mov::view::LayerId fine =
+      add_model_run(state, mov::test::app::run_of_five_days(), "Fine mesh");
+  const mov::view::LayerId coarse = add_model_run(
+      state, mov::test::app::run_of_five_days(2.0, -0.3), "Coarse mesh");
+  rig.select(coops("8729840"));
+  fetch_days_of_run(rig);
+  REQUIRE(wait_for_lines(state, 5));
+  state.comparisonCard()->setSameTimes(true);
+  REQUIRE(wait_for_lines(state, 5));
+  shoot_both(rig, "comparison-same-times");
+
+  const auto both_sizes = [&rig](const std::string& name) {
+    rig.window().resize(1280, 800);
+    shoot_both(rig, name);
+    rig.window().resize(960, 600);
+    shoot_both(rig, name + "-small");
+    rig.window().resize(1280, 800);
+  };
+  mov::app::CompareSet& set = state.compare().set();
+  mov::app::ComparePanel& panel = *state.comparePanel();
+  set.add(coops("8729840"));
+  set.add(mov::view::ProjectStationRef{.layer = fine, .station = 0});
+  set.add(mov::view::ProjectStationRef{.layer = coarse, .station = 0});
+  panel.setComparing(true);
+  const auto lines = [&](std::size_t count, int measure) {
+    return mov::test::drive_until(
+        [&] {
+          return panel.measureIndex() == measure and
+                 panel.chart()->content().series().size() == count;
+        },
+        30s);
+  };
+  REQUIRE(lines(3, 0));
+  panel.toggleHighlight(1);
+  both_sizes("compare-run-observed");
+  panel.setMeasureIndex(3);
+  REQUIRE(lines(2, 3));
+  both_sizes("compare-run-model");
+  panel.setMeasureIndex(4);
+  REQUIRE(lines(1, 4));
+  both_sizes("compare-run-minus");
+
+  auto* const menu =
+      named(rig.window(), "measureMenu")->findChild<QObject*>("menuFieldPopup");
+  REQUIRE(menu != nullptr);
+  REQUIRE(QMetaObject::invokeMethod(menu, "open"));
+  REQUIRE(mov::test::wait_until_opened(*menu));
+  shoot_both(rig, "compare-run-menu");
+}
+
+// Saves compare-pressure{,-small}-{light,dark}.png: a storm's air pressure in
+// two runs, each row with its lowest value.
+TEST_CASE("Screenshots of a pressure in Compare",
+          "[screenshot][run_window][compare_runs]") {
+  PictureRig rig{gauge_that(std::make_shared<GaugeDoes>(GaugeDoes::stops)),
+                 mov::test::ui::gauge_time};
+  mov::app::AppState& state = rig.state();
+  rig.window().resize(1280, 800);
+  const auto add = [&state](double later, double deeper, const char* name) {
+    state.compare().set().add(mov::view::ProjectStationRef{
+        .layer = add_model_run(
+            state, mov::test::app::run_of_pressure(later, deeper), name),
+        .station = 0});
+  };
+  add(0.0, 0.0, "Fine mesh");
+  add(2.0, 5.0, "Coarse mesh");
+  mov::app::ComparePanel& panel = *state.comparePanel();
+  panel.setComparing(true);
+  REQUIRE(mov::test::drive_until(
+      [&] { return panel.chart()->content().series().size() == 2; }, 30s));
+  panel.toggleHighlight(0);
+  shoot_both(rig, "compare-pressure");
+  rig.window().resize(960, 600);
+  shoot_both(rig, "compare-pressure-small");
+}
+
 // Saves, as above, the expanded chart over the recorded gauge, with its
 // residual (docs/chart-design.md §7.2):
 // - expanded-{light,dark}.png: the whole range, the pointer on it;
@@ -2028,6 +2121,15 @@ class ExportWindow {
         QUrl::fromLocalFile(QFileInfo{file()}.absoluteFilePath()));
     REQUIRE(state().fileSaver()->saving());
   }
+  /// Saves the session to a file, whose path it gives.
+  std::filesystem::path save_session() {
+    const std::filesystem::path path = dir_.path() / "ivan.movs";
+    REQUIRE(state().sessions().save_as(path) ==
+            mov::app::Sessions::SaveStart::started);
+    REQUIRE(mov::test::drive_until(
+        [this] { return not state().sessions().saving(); }, 30s));
+    return path;
+  }
   void let_go() {
     pool_.release();
     REQUIRE(mov::test::drive_until(
@@ -2197,6 +2299,237 @@ TEST_CASE("Add data covers the question that Quit asks and gives way to it",
   CHECK(mov::test::drive_until([&] { return has_focus("quitDialog"); }, 5s));
   rig.press("keepSavingButton");
   CHECK_FALSE(rig.state().quitGuard()->asking());
+}
+
+// The window's title, and what closes it, with a session.
+TEST_CASE("The main window's title names the session", "[session]") {
+  ExportWindow rig;
+  const QString app = QGuiApplication::applicationDisplayName();
+  const auto title_is = [&](const QString& title) {
+    INFO(rig.window().title().toStdString());
+    return mov::test::drive_until([&] { return rig.window().title() == title; },
+                                  5s);
+  };
+  CHECK(title_is(app));
+  mov::test::app::add_table(*rig.state().projectLayers(),
+                            mov::test::app::run_table(),
+                            QStringLiteral("run.nc"));
+  CHECK(title_is(QStringLiteral("Untitled* – ") + app));
+  rig.save_session();
+  CHECK(title_is(QStringLiteral("ivan.movs – ") + app));
+  rig.state().projectLayers()->setLineStyle(0, 2);
+  CHECK(title_is(QStringLiteral("ivan.movs* – ") + app));
+}
+
+TEST_CASE("The main window does not close over unsaved work",
+          "[session][quit]") {
+  ExportWindow rig;
+  int quits = 0;
+  QObject::connect(&rig.engine(), &QQmlEngine::quit, &rig.window(),
+                   [&quits] { ++quits; });
+  mov::test::app::add_table(*rig.state().projectLayers(),
+                            mov::test::app::run_table(),
+                            QStringLiteral("run.nc"));
+  rig.save_session();
+  rig.state().projectLayers()->setLineStyle(0, 2);
+
+  // The window's button, and the quit event: Qt.quit()'s, and on macOS that of
+  // the application menu and the Dock.
+  CHECK_FALSE(rig.window().close());
+  CHECK(rig.window().isVisible());
+  require_opened(rig, "unsavedDialog", true);
+  rig.press("cancelUnsavedButton");
+  require_opened(rig, "unsavedDialog", false);
+  QEvent quit{QEvent::Quit};
+  QCoreApplication::sendEvent(QCoreApplication::instance(), &quit);
+  CHECK_FALSE(quit.isAccepted());
+  CHECK(rig.window().isVisible());
+  require_opened(rig, "unsavedDialog", true);
+
+  SECTION("Save, then it quits") {
+    rig.press("saveFirstButton");
+    CHECK(mov::test::drive_until([&] { return quits == 1; }, 30s));
+    CHECK_FALSE(rig.state().sessions().changed());
+  }
+  SECTION("Don't save") {
+    rig.press("discardButton");
+    CHECK(quits == 1);
+  }
+  CHECK(rig.window().close());
+  CHECK_FALSE(rig.window().isVisible());
+  CHECK(quits == 1);
+}
+
+// One question for both: the session's, which says what becomes of the export.
+TEST_CASE("A quit over unsaved work and an export asks once",
+          "[session][export][quit]") {
+  ExportWindow rig;
+  mov::test::app::add_table(*rig.state().projectLayers(),
+                            mov::test::app::run_table(),
+                            QStringLiteral("run.nc"));
+  rig.start_export();
+  CHECK_FALSE(rig.window().close());
+  require_opened(rig, "unsavedDialog", true);
+  CHECK(rig.object("exportLost").property("visible").toBool());
+  CHECK_FALSE(rig.state().quitGuard()->asking());
+  rig.press("discardButton");
+  CHECK(rig.window().close());
+  rig.let_go();
+  CHECK_FALSE(std::filesystem::exists(rig.file()));
+}
+
+TEST_CASE("The main window's session choosers", "[session]") {
+  ExportWindow rig;
+  const auto visible = [&rig](const char* name) {
+    return mov::test::drive_until(
+        [&] { return rig.object(name).property("visible").toBool(); }, 5s);
+  };
+  const auto run = [&rig](const char* command) {
+    auto* const actions =
+        rig.object("shell").property("actions").value<QObject*>();
+    REQUIRE(actions != nullptr);
+    REQUIRE(QMetaObject::invokeMethod(
+        actions->property(command).value<QObject*>(), "trigger"));
+  };
+  run("openSession");
+  CHECK(visible("sessionChooser"));
+  REQUIRE(QMetaObject::invokeMethod(&rig.object("sessionChooser"), "reject"));
+  mov::test::app::add_table(*rig.state().projectLayers(),
+                            mov::test::app::run_table(),
+                            QStringLiteral("run.nc"));
+  run("newSession");
+  require_opened(rig, "unsavedDialog", true);
+  rig.press("saveFirstButton");
+  CHECK(visible("sessionFileDialog"));
+  // Dismissed, New is given up.
+  REQUIRE(
+      QMetaObject::invokeMethod(&rig.object("sessionFileDialog"), "reject"));
+  REQUIRE(mov::test::drive_until(
+      [&] {
+        return not rig.object("sessionFileDialog").property("visible").toBool();
+      },
+      5s));
+  rig.save_session();
+  CHECK(rig.state().projectLayers()->count() == 1);
+}
+
+TEST_CASE("A session opened from the system asks over unsaved work",
+          "[session][files_to_open]") {
+  ExportWindow rig;
+  mov::ui::FilesToOpen files{*qGuiApp, {}, QDir{}};
+  files.deliver_to(*rig.state().addData(), rig.window());
+  mov::test::app::add_table(*rig.state().projectLayers(),
+                            mov::test::app::run_table(),
+                            QStringLiteral("run.nc"));
+  const auto path = rig.save_session();
+  rig.state().projectLayers()->setLineStyle(0, 2);
+  send_open(path);
+  require_opened(rig, "unsavedDialog", true);
+  CHECK(mov::test::drive_until(
+      [&] {
+        return rig.object("unsavedDialog").property("activeFocus").toBool();
+      },
+      5s));
+  rig.press("discardButton");
+  CHECK(mov::test::drive_until(
+      [&] { return not rig.state().sessions().changed(); }, 30s));
+}
+
+// Saves the session's menu, its recent files and its questions for review, each
+// light and dark, at 1280 x 800 and in the smallest window (-small):
+// session-{menu,recent,unsaved,files,quit,replace}-*.png. On the default
+// basemap (network), so hidden; run it by name:
+//   build/<preset>/tests/ui/mov_ui_tests "[session-screenshot]"
+TEST_CASE("Screenshots of the session's menu and questions",
+          "[.][screenshot][session-screenshot]") {
+  PictureRig rig{mov::test::providers::answer};
+  mov::app::AppState& state = rig.state();
+  QQuickWindow& window = rig.window();
+  const mov::test::ScratchDir dir;
+  const auto add = [&state] {
+    mov::test::app::add_table(*state.projectLayers(),
+                              mov::test::app::run_table(),
+                              QStringLiteral("run.nc"));
+  };
+  const auto settle = [&state] {
+    REQUIRE(mov::test::drive_until(
+        [&state] {
+          return not state.sessions().saving() and
+                 not state.sessions().opening();
+        },
+        30s));
+  };
+  const auto save = [&](const char* name) {
+    REQUIRE(state.sessions().save_as(dir / name) ==
+            mov::app::Sessions::SaveStart::started);
+    settle();
+  };
+  const auto object = [&window](const char* name) {
+    auto* const found = window.findChild<QObject*>(QString::fromLatin1(name));
+    INFO(name);
+    REQUIRE(found != nullptr);
+    return found;
+  };
+  using Theme = mov::app::Appearance::Theme;
+  // `name` is shown by `open` and taken away by `close`.
+  const auto shoot_all = [&](const std::string& name, const auto& open,
+                             const auto& close) {
+    for (const auto& [theme, word] :
+         {std::pair{Theme::Light, "light"}, std::pair{Theme::Dark, "dark"}}) {
+      rig.set_theme(theme);
+      for (const auto& [size, suffix] :
+           {std::pair{QSize{1280, 800}, "-"}, {QSize{960, 600}, "-small-"}}) {
+        window.resize(size);
+        open();
+        rig.shoot((name + suffix + word + ".png").c_str(), cards_quiet);
+        close();
+      }
+    }
+    window.resize(1280, 800);
+  };
+  add();
+  save("Hurricane Ivan, run 3.movs");
+  add();
+  save("a folder's first look at the tides of Pensacola and Mobile.movs");
+  save("ivan.movs");
+  QObject* const menu = object("brandMenu");
+  const auto toggle = [&](bool open) {
+    REQUIRE(QMetaObject::invokeMethod(menu, open ? "open" : "close"));
+  };
+  shoot_all("session-menu", [&] { toggle(true); }, [&] { toggle(false); });
+  shoot_all(
+      "session-recent",
+      [&] {
+        toggle(true);
+        REQUIRE(QMetaObject::invokeMethod(object("recentMenu"), "open"));
+      },
+      [&] { toggle(false); });
+  state.projectLayers()->setLineStyle(0, 2);
+  mov::app::SessionCommands& commands = *state.sessionCommands();
+  const auto open_recent = [&] {
+    commands.openRecent(state.recentSessions()->rows()[1]);
+  };
+  const auto give_up = [&commands] {
+    commands.giveUp(commands.question().kind);
+  };
+  shoot_all("session-unsaved", [&] { open_recent(); }, give_up);
+  shoot_all("session-quit", [&] { CHECK_FALSE(window.close()); }, give_up);
+  save("ivan.movs");
+  state.addData()->addFiles({QUrl::fromLocalFile(QString::fromStdString(
+      mov::test::fixture("io/hwm/hwm_header.csv").generic_string()))});
+  REQUIRE(mov::test::drive_until(
+      [&] { return state.sessions().at_stake().has_value(); }, 30s));
+  shoot_all("session-files", [&] { open_recent(); }, give_up);
+  state.addData()->cancel_all(QStringLiteral("Not added."));
+  std::ofstream{dir / "ivan.movs"} << "not ours";
+  state.projectLayers()->setLineStyle(0, 1);
+  shoot_all(
+      "session-replace",
+      [&] {
+        commands.save();
+        settle();
+      },
+      give_up);
 }
 
 // Saves, as above, what moves in a chart (docs/chart-design.md §7.1), each 0,

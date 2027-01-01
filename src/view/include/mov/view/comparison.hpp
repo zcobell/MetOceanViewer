@@ -64,6 +64,10 @@ struct Compared {
 };
 using Comparison = std::expected<Compared, NotCompared>;
 
+/// The two in the unit of `observed`, or why they are not compared.
+[[nodiscard]] std::expected<core::ObsVsModel, NotCompared> paired(
+    const core::TimeSeries& observed, const core::TimeSeries& modeled);
+
 /// The two within `asked`, in the unit of the observations. O(n log m), and a
 /// copy of each where the two can be compared.
 [[nodiscard]] Comparison compare(const core::TimeSeries& observed,

@@ -3,6 +3,8 @@
 
 #include "mov/app/compare.hpp"
 
+#include <QtCore/QtAssert>
+#include <algorithm>
 #include <optional>
 
 #include "mov/app/compare_set.hpp"
@@ -28,7 +30,8 @@ Compare::Compare(CompareServices services)
       feed_{{.set = set_,
              .data = data_,
              .display = services.display,
-             .stations = stations_},
+             .stations = stations_,
+             .pairs = services.pairs},
             services.clock,
             services.chart_timers},
       panel_{{.set = set_,
@@ -52,11 +55,14 @@ void Compare::forget() {
   announcer_.in_silence([this] {
     static_cast<void>(set_.clear());
     undo_.withdraw();
-    feed_.set_measure(view::Measure::observed);
+    feed_.set_measure(view::SeriesMeasure::observed);
   });
 }
 
 void Compare::restore(const RestoredCompare& session) {
+  // Else put_back() would do nothing.
+  Q_ASSERT(std::ranges::none_of(
+      set_.members(), [](const auto& member) { return member.has_value(); }));
   announcer_.in_silence([&] {
     set_.put_back(session.members);
     // The members' fetches start on the next turn, over this range then.

@@ -18,17 +18,28 @@
 #include <vector>
 
 #include "all_stations_rig.hpp"
+#include "catalog_test_support.hpp"
 #include "mov/app/all_stations.hpp"
+#include "mov/app/all_stations_job.hpp"
 #include "mov/app/all_stations_table.hpp"
+#include "mov/app/app_state.hpp"
 #include "mov/app/chart.hpp"
 #include "mov/app/comparison_card.hpp"
 #include "mov/app/comparison_models.hpp"
 #include "mov/app/layer_key.hpp"
+#include "mov/app/project_layer_list_model.hpp"
+#include "mov/app/session_commands.hpp"
+#include "mov/app/sessions.hpp"
+#include "mov/app/station_layers.hpp"
+#include "mov/app/usgs_key.hpp"
 #include "mov/core/to_vector.hpp"
 #include "mov/core/unit_system.hpp"
 #include "mov/core/units.hpp"
+#include "mov/providers/network.hpp"
 #include "mov/test/must.hpp"
 #include "mov/test/providers/fake_transport.hpp"
+#include "mov/test/qt_drive.hpp"
+#include "mov/test/scratch_dir.hpp"
 #include "mov/view/layer_id.hpp"
 #include "mov/view/pairing.hpp"
 #include "mov/view/station_ref.hpp"
@@ -108,12 +119,19 @@ TEST_CASE("opening the dialog asks nothing and says what it takes",
 
 TEST_CASE("a row has the numbers of its station's own card",
           "[app][all_stations]") {
-  AllStationsRig rig{{at_gauge(0), at_gauge(1, 3.0), at_gauge(2, -2.0)}, 3};
+  // Gauge 3 was down at the peak, which is at the 54th hour.
+  AllStationsRig rig{
+      {at_gauge(0), at_gauge(1, 3.0), at_gauge(2, -2.0), at_gauge(3)},
+      4,
+      [](const HttpRequest& r) {
+        return asks_gauge(r, 3) ? mov::test::app::storm_with_gap(r, 48, 62)
+                                : storm_asked_for(r);
+      }};
   rig.open();
   const auto check_rows = [&rig] {
     const auto lines = rig.saved_file();
-    REQUIRE(lines.size() == 4);
-    for (std::uint32_t i = 0; i < 3; ++i) {
+    REQUIRE(lines.size() == 5);
+    for (std::uint32_t i = 0; i < 4; ++i) {
       const int row = rig.row_of(gauge(i));
       CAPTURE(row);
       rig.select(view::ProjectStationRef{.layer = rig.coast, .station = i});
@@ -135,6 +153,7 @@ TEST_CASE("a row has the numbers of its station's own card",
       CHECK(rig.text(gauge(i), AllStationsTable::PeakRole) == card.peak);
       CHECK(rig.text(gauge(i), AllStationsTable::PeakTimingRole) ==
             card.peak_timing);
+      CHECK(card.peak_known == (i != 3));
     }
   };
   SECTION("over the whole time") {
@@ -503,6 +522,78 @@ TEST_CASE("a gauge that another station waits for is asked once",
   rig.compare();
   CHECK(rig.gauges_shown() == QStringList{gauge(1), gauge(1)});
   CHECK(levels_asked(rig) == 2);
+}
+
+// Through the commands of the menu, with the run's own file as the other
+// session: its layer can have the same key.
+TEST_CASE("New and Open end a comparison", "[app][all_stations]") {
+  mov::test::app::AppStateRig rig{
+      [](const HttpRequest& r) {
+        FakeResponse response = storm_asked_for(r);
+        if (asks_gauge(r, 1)) {
+          response.when = Hang{};
+        }
+        return response;
+      },
+      app::no_usgs_key, mov::test::app::test_now()};
+  rig.state->stationLayers()->install<mov::test::app::Coops>(
+      mov::test::app::layer_of<mov::test::app::Coops>(
+          mov::test::app::many_gauges(2)));
+  const view::LayerId run = mov::test::app::add_run(
+      *rig.state->projectLayers(),
+      mov::test::app::run_at({at_gauge(0), at_gauge(1)}),
+      QStringLiteral("Coast"));
+  const auto until = [&rig](const std::function<bool()>& is) {
+    return mov::test::drive_until(
+        [&] {
+          rig.time.advance(0ms);
+          return is();
+        },
+        30s);
+  };
+  const mov::test::ScratchDir files;
+  const auto path = files / "coast.movs";
+  app::Sessions& sessions = rig.state->sessions();
+  REQUIRE(sessions.save_as(path) == app::Sessions::SaveStart::started);
+  REQUIRE(until([&sessions] { return not sessions.saving(); }));
+  app::AllStations& all = *rig.state->allStations();
+  all.open(app::LayerKey{run});
+  REQUIRE(until([&all] { return all.canStart(); }));
+  all.start();
+  // The table has not been told yet of the one that is done.
+  REQUIRE(until([&all] {
+    return all.statusText() == QStringLiteral("Comparing: 1 of 2 done");
+  }));
+  const auto is_over = [&] {
+    return not all.active() and not all.running() and not all.compared() and
+           all.table()->count() == 0;
+  };
+  app::SessionCommands& commands = *rig.state->sessionCommands();
+
+  SECTION("New") {
+    commands.startNew();
+    REQUIRE_FALSE(commands.asking());
+    CHECK(is_over());
+  }
+  SECTION("Open") {
+    commands.open(path);
+    REQUIRE_FALSE(commands.asking());
+    REQUIRE(until([&sessions] { return not sessions.opening(); }));
+    CHECK(is_over());
+    // Nothing of the session before is kept.
+    const app::ProjectLayerListModel& layers = *rig.state->projectLayers();
+    REQUIRE(layers.layers().size() == 1);
+    all.open(app::LayerKey{layers.layers()[0].id});
+    REQUIRE(until([&all] { return all.canStart(); }));
+    CHECK(all.downloadsText() == QStringLiteral("2 downloads"));
+    CHECK(all.table()->count() == 2);
+    all.close();
+  }
+  // What was on its way comes to nothing.
+  CHECK(until([] { return mov::providers::Network::live_jobs() == 0; }));
+  rig.time.advance(app::AllStationsJob::news_interval);
+  CHECK(not all.running());
+  CHECK(not all.compared());
 }
 
 TEST_CASE("the time to compare", "[app][all_stations]") {

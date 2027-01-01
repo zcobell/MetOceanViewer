@@ -127,7 +127,7 @@ using mov::test::providers::hang;
 using mov::test::providers::HttpRequest;
 using mov::test::providers::is_coops;
 using mov::test::providers::json;
-using mov::view::Measure;
+using mov::view::SeriesMeasure;
 namespace core = mov::core;
 namespace fetch = mov::fetch;
 namespace view = mov::view;
@@ -414,16 +414,17 @@ TEST_CASE("a member has values of the measure, sits out, or is empty",
   const MemberId gauge = rig.landed(pensacola());
   const MemberId waves = rig.landed(buoy(1));
   const MemberId nothing = rig.landed(buoy(2));
-  CHECK(rig.shows<Drawn>(gauge, Measure::observed));
-  CHECK(rig.shows<Drawn>(gauge, Measure::predicted));
-  CHECK(rig.shows<Drawn>(gauge, Measure::residual));
-  CHECK(rig.shows<Drawn>(waves, Measure::observed));
-  CHECK(rig.shows<view::SitsOut>(waves, Measure::predicted));
-  CHECK(rig.shows<view::SitsOut>(waves, Measure::residual));
+  CHECK(rig.shows<Drawn>(gauge, SeriesMeasure::observed));
+  CHECK(rig.shows<Drawn>(gauge, SeriesMeasure::predicted));
+  CHECK(rig.shows<Drawn>(gauge, SeriesMeasure::residual));
+  CHECK(rig.shows<Drawn>(waves, SeriesMeasure::observed));
+  CHECK(rig.shows<view::SitsOut>(waves, SeriesMeasure::predicted));
+  CHECK(rig.shows<view::SitsOut>(waves, SeriesMeasure::residual));
   // The station answered that it has nothing: no failure to read about, but
   // it can be asked again, as in Details.
-  for (const Measure m :
-       {Measure::observed, Measure::predicted, Measure::residual}) {
+  for (const SeriesMeasure m :
+       {SeriesMeasure::observed, SeriesMeasure::predicted,
+        SeriesMeasure::residual}) {
     CHECK(rig.shows<NoValues>(nothing, m));
   }
   CHECK(can_retry(rig.state(nothing)));
@@ -469,11 +470,11 @@ TEST_CASE("a member with no value in the set's range is elsewhere",
   Rig rig{answer};
   const auto id = rig.landed(pensacola());
   const MemberState state = rig.state(id);
-  const auto drawn =
-      std::get<Drawn>(must(rig.compare->standing_of(id, Measure::observed)));
+  const auto drawn = std::get<Drawn>(
+      must(rig.compare->standing_of(id, SeriesMeasure::observed)));
   const auto values = must(view::values_span(drawn.series->plot()));
   const auto in = [&](core::Time begin, core::Time end) {
-    return standing(state, Measure::observed, between(begin, end).range);
+    return standing(state, SeriesMeasure::observed, between(begin, end).range);
   };
   const MemberStanding before = in(values.begin() - 48h, values.begin());
   REQUIRE(std::holds_alternative<Elsewhere>(before));
@@ -485,10 +486,10 @@ TEST_CASE("a member with no value in the set's range is elsewhere",
       in(values.begin() - 48h, values.begin() + 1ms)));
   // A range that fits no Time leaves nothing outside.
   CHECK(std::holds_alternative<Drawn>(
-      standing(state, Measure::observed, std::nullopt)));
+      standing(state, SeriesMeasure::observed, std::nullopt)));
   // Not to be asked of a station that has left.
   rig.set.remove(id);
-  CHECK_FALSE(rig.compare->standing_of(id, Measure::observed));
+  CHECK_FALSE(rig.compare->standing_of(id, SeriesMeasure::observed));
 }
 
 TEST_CASE("a row says each state it does not draw as it is",
@@ -496,8 +497,8 @@ TEST_CASE("a row says each state it does not draw as it is",
   const mov::app::FetchProgress progress{
       .step = {}, .units = fetch::Units{.done = 1, .total = 3}};
   const auto as_is = []<class S>(const S& state) {
-    const mov::app::MemberStanding shown =
-        standing(MemberState{state}, Measure::observed, settled_range().range);
+    const mov::app::MemberStanding shown = standing(
+        MemberState{state}, SeriesMeasure::observed, settled_range().range);
     const auto* const same = std::get_if<S>(&shown);
     return same != nullptr and *same == state;
   };
@@ -1662,9 +1663,9 @@ TEST_CASE("a changed shift reaches its layer's members, and no other",
           "[app][compare_data]") {
   GlobalPool pool{1};
   Rig rig{answer};
-  const auto add_run = [&](QString name) {
+  const auto add_run = [&](const QString& name) {
     return mov::test::app::add_table(rig.projects, mov::test::app::run_table(),
-                                     std::move(name));
+                                     name);
   };
   const view::LayerId layer = add_run(QStringLiteral("run"));
   const MemberId moved =

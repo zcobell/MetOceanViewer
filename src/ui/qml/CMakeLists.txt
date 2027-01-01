@@ -52,6 +52,7 @@ qt_add_qml_module(
         DetailsPanel.qml
         DrawerMotion.qml
         ExpandedPlot.qml
+        ExportCancelled.qml
         ExportDialog.qml
         ExportFileDialog.qml
         FirstRunCard.qml
@@ -96,7 +97,9 @@ qt_add_qml_module(
         QuitDialog.qml
         RangeButton.qml
         RangePopover.qml
+        RecentMenu.qml
         ReleaseNotesDialog.qml
+        ReplaceFileDialog.qml
         OutcomeLine.qml
         RenameDialog.qml
         RowMotion.qml
@@ -105,6 +108,7 @@ qt_add_qml_module(
         ScatterPlot.qml
         SearchPanel.qml
         SectionHeading.qml
+        SessionFileDialog.qml
         SettingsDialog.qml
         Shell.qml
         SeverityIcon.qml
@@ -127,6 +131,7 @@ qt_add_qml_module(
         TopRow.qml
         UnitsButton.qml
         UnitsDialog.qml
+        UnsavedDialog.qml
         UnitsField.qml
         chart/CardChart.qml
         chart/ChartGestures.qml

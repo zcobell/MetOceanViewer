@@ -13,9 +13,11 @@
 #include <QStringList>
 #include <QVariant>
 #include <QtCore/QtTypes>
+#include <array>
 #include <chrono>
 #include <cstddef>
 #include <initializer_list>
+#include <memory>
 #include <optional>
 #include <vector>
 
@@ -28,11 +30,15 @@
 #include "mov/app/compare_undo.hpp"
 #include "mov/app/compare_words.hpp"
 #include "mov/app/display_setting.hpp"
+#include "mov/app/menu_list_model.hpp"
 #include "mov/app/query.hpp"
 #include "mov/app/range_field.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/station_facts.hpp"
+#include "mov/core/time.hpp"
 #include "mov/view/compare_slot.hpp"
+#include "mov/view/peak_against.hpp"
+#include "mov/view/series_display.hpp"
 #include "mov/view/station_ref.hpp"
 
 namespace mov::app {
@@ -114,9 +120,16 @@ class ComparePanel : public QAbstractListModel {
   Q_PROPERTY(QString clearedText READ clearedText NOTIFY undoChanged FINAL)
   Q_PROPERTY(QString undoName READ undoName NOTIFY undoChanged FINAL)
 
-  /// What the chart draws of every member: "Observed", "Predicted",
-  /// "Residual" (view::measures).
+  /// What the chart draws of every member, while the project has no run:
+  /// "Observed", "Predicted", "Residual".
   Q_PROPERTY(QStringList measureNames READ measureNames CONSTANT FINAL)
+  /// The same and two more for each run, in a group with its name. A row's
+  /// place is measureIndex's.
+  Q_PROPERTY(
+      mov::app::MenuListModel* measureMenu READ measureMenu CONSTANT FINAL)
+  Q_PROPERTY(bool hasRuns READ hasRuns NOTIFY measuresChanged FINAL)
+  /// "Model · Fine mesh".
+  Q_PROPERTY(QString measureText READ measureText NOTIFY measuresChanged FINAL)
   Q_PROPERTY(int measureIndex READ measureIndex WRITE setMeasureIndex NOTIFY
                  measureChanged FINAL)
   /// The set's one range.
@@ -168,6 +181,8 @@ class ComparePanel : public QAbstractListModel {
     DetailRole,
     PeakRole,
     PeakTimeRole,
+    /// The peak against the highlighted member's; mostly empty.
+    AgainstRole,
     StateTextRole,
     NoteRole,
     /// Its RowAction. One role: the button that shows it goes from Cancel to
@@ -263,8 +278,11 @@ class ComparePanel : public QAbstractListModel {
 
   [[nodiscard]] static QStringList measureNames();
   [[nodiscard]] int measureIndex() const;
-  /// An index outside measureNames is ignored.
+  /// An index outside the menu is ignored.
   void setMeasureIndex(int index);
+  [[nodiscard]] MenuListModel* measureMenu() noexcept { return &measure_menu_; }
+  [[nodiscard]] bool hasRuns() const;
+  [[nodiscard]] QString measureText() const;
   [[nodiscard]] RangeField* range() noexcept { return &range_; }
   [[nodiscard]] Chart* chart() const noexcept { return feed_->chart(); }
   [[nodiscard]] QString title() const;
@@ -293,6 +311,9 @@ class ComparePanel : public QAbstractListModel {
   void candidateChanged();
   void undoChanged();
   void measureChanged();
+  /// Other measures are offered, another one is chosen, or a run has another
+  /// name.
+  void measuresChanged();
   void wordsChanged();
   /// `text` is to be announced, politely.
   void announced(const QString& text);
@@ -305,6 +326,15 @@ class ComparePanel : public QAbstractListModel {
     MemberId id;
     view::CompareSlot slot;
     view::StationRef station;
+  };
+  /// A comparison of two lines' peaks, and what it was made of. Each text of a
+  /// row asks for it, and it reads all values of both: 0.6 ms for two gauges
+  /// with a year of them, 22 ms for all texts of six rows.
+  struct ToldPeak {
+    std::weak_ptr<const view::ShownSeries> series;
+    std::weak_ptr<const view::ShownSeries> other;
+    std::optional<core::TimeRange> within;
+    std::optional<view::PeakComparison> peak;
   };
 
   /// Connects the rows and the words to what they are made of.
@@ -334,6 +364,22 @@ class ComparePanel : public QAbstractListModel {
   [[nodiscard]] MemberStanding standing_of(const Row& row) const;
   [[nodiscard]] compare_words::RowText text_of(const Row& row,
                                                const Member& member) const;
+  /// The peak of `row`'s line against that of the highlighted member; nullopt
+  /// for that one, and where the two have none to compare.
+  [[nodiscard]] std::optional<compare_words::AgainstHighlighted>
+  against_highlighted(const Row& row, const MemberStanding& standing) const;
+  /// view::peak_against in the set's range, from told_peaks_ where the lines
+  /// and the range are still those.
+  [[nodiscard]] std::optional<view::PeakComparison> peak_against(
+      const Row& row, const std::shared_ptr<const view::ShownSeries>& series,
+      const std::shared_ptr<const view::ShownSeries>& other) const;
+  /// The station of the run whose line `id` has under a run's own measure;
+  /// nullptr of any other line.
+  [[nodiscard]] const view::ProjectStationRef* model_station(MemberId id) const;
+  /// The measure that the chart shows.
+  [[nodiscard]] compare_words::NamedMeasure charted() const;
+  /// Brings the menu to the measures as they are now, and tells.
+  void tell_measures();
 
   CompareSet* set_;
   CompareData* data_;
@@ -346,6 +392,10 @@ class ComparePanel : public QAbstractListModel {
   StationSources stations_;
   CompareRangeField range_;
   std::vector<Row> rows_;
+  /// By a row's slot.
+  mutable std::array<std::optional<ToldPeak>, view::CompareSlot::count>
+      told_peaks_;
+  MenuListModel measure_menu_;
   bool comparing_ = false;
   /// The highlighted member before the last toggleHighlight.
   std::optional<MemberId> highlight_before_;

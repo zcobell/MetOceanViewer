@@ -553,7 +553,7 @@ TEST_CASE("the measure decides what a compare export holds", "[view][export]") {
       {member(gauge("8761724", "Grand Isle"), tide_gauge()),
        member(project_station("wave", "Buoy"), {hourly(wave_height, {1.0})}),
        member(gauge("8729840", "Pensacola"), tide_gauge(), false)},
-      view::Measure::residual);
+      view::SeriesMeasure::residual);
   const auto shown = view::plan_export(shown_as(DataFormat::csv), chart);
   REQUIRE(planned_tables(shown).size() == 1);
   const auto only = planned_tables(shown).front().front();
@@ -589,6 +589,107 @@ view::NamedMember member_in(std::size_t i, const char* id, const char* name) {
 
 }  // namespace
 
+TEST_CASE("a run's lines are exported under who made them",
+          "[view][export][runs]") {
+  const auto kind = [](VerticalDatum datum) {
+    mov::test::exports::Kind level = observed_at(datum);
+    level.label = "Water level of the run";
+    return level;
+  };
+  const auto beside = [&](view::CompareMember of, VerticalDatum datum,
+                          const view::ExportStation& at) {
+    auto& ready = std::get<view::ReadyMember>(of.state);
+    const view::RunAnswer lines = view::run_lines(
+        ready.display,
+        display_of(
+            {hourly(kind(datum), {2.0, 3.0}), hourly(wave_height, {1.0, 1.0})},
+            view::InputRole::model),
+        core::QuantityId{core::Quantity::water_level},
+        core::QuantityId{core::Quantity::water_level});
+    REQUIRE(lines.has_value());
+    ready.gives = view::RunOfMember{.station = at, .lines = *lines};
+    return of;
+  };
+  const auto node7 = run_station(4, "Storm", "node7", "Node 7");
+  const auto node8 = run_station(4, "Storm", "node8", "Node 8", 1);
+  const auto without = [](view::CompareMember of) {
+    std::get<view::ReadyMember>(of.state).gives =
+        view::SitsOut{view::NoStationOfRun{}};
+    return of;
+  };
+  const std::vector<view::CompareMember> members{
+      beside(member(gauge("8761724", "Grand Isle"),
+                    {hourly(observed_at(VerticalDatum::mllw), {1.5, 2.0})}),
+             VerticalDatum::mllw, node7),
+      beside(member(gauge("8729840", "Pensacola"),
+                    {hourly(observed_at(VerticalDatum::mllw), {1.0, 1.0})}),
+             VerticalDatum::msl, node8),
+      without(member(gauge("8729108", "Panama City"),
+                     {hourly(observed_at(VerticalDatum::mllw), {1.0, 1.0})}))};
+  const view::LayerId storm{4};
+  const auto ids = [](const auto& plan) {
+    std::vector<std::string> all;
+    for (const auto& table : planned_tables(plan)) {
+      for (const auto& of : table) {
+        all.emplace_back(of.station.id.view());
+      }
+    }
+    return all;
+  };
+  using Ids = std::vector<std::string>;
+
+  SECTION("the model's under the run's station") {
+    const auto chart = compare_chart(members, view::ModelMeasure{storm});
+    const auto plan = view::plan_export(shown_as(DataFormat::csv), chart);
+    REQUIRE(plan.has_value());
+    CHECK(ids(plan) == Ids{"node7", "node8"});
+    REQUIRE(plan->notes().skipped.size() == 1);
+    CHECK(plan->notes().skipped.front() ==
+          view::SkippedMember{.slot = slot(2),
+                              .station = named("8729108", "Panama City"),
+                              .why = view::SitsOut{view::NoStationOfRun{}}});
+    // All that the run has there: its waves, too.
+    const auto all = view::plan_export(
+        asking(DataFormat::csv, SeriesChoice::all, RangeChoice::whole), chart);
+    REQUIRE(all.has_value());
+    CHECK(ids(all) == Ids{"node7", "node7", "node8", "node8"});
+  }
+  SECTION("the model's once, where two gauges have one station of it") {
+    const auto chart = compare_chart(
+        {beside(member(gauge("8761724", "Grand Isle"),
+                       {hourly(observed_at(VerticalDatum::mllw), {1.5, 2.0})}),
+                VerticalDatum::mllw, node7),
+         beside(member(gauge("8761725", "Grand Isle, too"),
+                       {hourly(observed_at(VerticalDatum::mllw), {1.4, 2.1})}),
+                VerticalDatum::mllw, node7)},
+        view::ModelMeasure{storm});
+    for (const DataFormat format :
+         {DataFormat::csv, DataFormat::station_netcdf, DataFormat::imeds}) {
+      CAPTURE(format);
+      const auto plan = view::plan_export(shown_as(format), chart);
+      REQUIRE(plan.has_value());
+      CHECK(ids(plan) == Ids{"node7"});
+      CHECK(plan->notes().skipped.empty());
+    }
+  }
+  SECTION("the difference under the gauge's") {
+    const auto chart = compare_chart(members, view::ModelMinusObserved{storm});
+    const auto plan = view::plan_export(shown_as(DataFormat::csv), chart);
+    REQUIRE(plan.has_value());
+    CHECK(ids(plan) == Ids{"8761724"});
+    CHECK(planned_tables(plan).front().front().series.front()->role() ==
+          view::SeriesRole::model_minus_observed);
+    CHECK(plan->file_name().contains("-model-minus-observed"));
+    REQUIRE(plan->notes().skipped.size() == 2);
+    CHECK(plan->notes().skipped.front().why ==
+          view::SkipReason{view::SitsOut{view::NotSubtracted{
+              .why = core::ComparisonErrc::datums_differ,
+              .against = core::QuantityId{core::Quantity::water_level},
+              .gauge_datum = VerticalDatum::mllw,
+              .run_datum = VerticalDatum::msl}}});
+  }
+}
+
 TEST_CASE("a plan names the members with predictions for observations",
           "[view][export][compare]") {
   auto chart = compare_chart(
@@ -615,7 +716,7 @@ TEST_CASE("a plan names the members with predictions for observations",
         std::vector{member_in(1, "8729840", "Pensacola"),
                     member_in(2, "8735180", "Dauphin Island")});
   // Asked for themselves they stand in for nothing.
-  chart.measure = view::Measure::predicted;
+  chart.measure = view::SeriesMeasure::predicted;
   const auto predicted = view::plan_export(shown_as(DataFormat::csv), chart);
   REQUIRE(predicted.has_value());
   CHECK(predicted->notes().empty());
@@ -636,7 +737,7 @@ TEST_CASE("an IMEDS file takes no predictions for observations",
                           left_out(2, "8735180", "Dauphin Island")};
   for (const SeriesChoice series : {SeriesChoice::shown, SeriesChoice::all}) {
     const auto request = asking(DataFormat::imeds, series, RangeChoice::whole);
-    chart.measure = view::Measure::observed;
+    chart.measure = view::SeriesMeasure::observed;
     auto observed = chart;
     const auto planned = view::plan_export(request, observed);
     REQUIRE(planned.has_value());
@@ -652,7 +753,7 @@ TEST_CASE("an IMEDS file takes no predictions for observations",
           view::NothingToExport{.why = view::NothingReason::only_predictions,
                                 .skipped = tides});
     // Predictions asked for are the user's own choice.
-    observed.measure = view::Measure::predicted;
+    observed.measure = view::SeriesMeasure::predicted;
     CHECK(view::plan_export(request, observed).has_value());
   }
 }
@@ -670,14 +771,14 @@ TEST_CASE("a file's name says that all it has are predictions or residuals",
       compare_chart({member(gauge("8761724", "Grand Isle"), tide_gauge()),
                      member(gauge("8729840", "Pensacola"), tide_gauge())});
   CHECK(name(csv, chart) == "compare-2-stations-20261001-20261001.csv");
-  chart.measure = view::Measure::predicted;
+  chart.measure = view::SeriesMeasure::predicted;
   CHECK(name(csv, chart) ==
         "compare-2-stations-predicted-20261001-20261001.csv");
   CHECK(name(view::ImageExport{ImageFormat::png}, chart) ==
         "compare-2-stations-predicted-20261001-20261003.png");
   CHECK(name(asking(DataFormat::csv, SeriesChoice::all, RangeChoice::whole),
              chart) == "compare-2-stations-20261001-20261001.csv");
-  chart.measure = view::Measure::residual;
+  chart.measure = view::SeriesMeasure::residual;
   CHECK(name(shown_as(DataFormat::imeds), chart) ==
         "compare-2-stations-residual-20261001-20261001.imeds");
   // Nothing but stand-ins.
@@ -832,7 +933,7 @@ TEST_CASE("a hidden member that sits out was not asked for", "[view][export]") {
       compare_chart({member(gauge("8761724", "Grand Isle"), tide_gauge()),
                      member(project_station("wave", "Buoy"),
                             {hourly(wave_height, {1.0})}, false)},
-                    view::Measure::predicted);
+                    view::SeriesMeasure::predicted);
   const auto planned = view::plan_export(shown_as(DataFormat::csv), chart);
   REQUIRE(planned.has_value());
   CHECK(planned->notes().skipped.empty());

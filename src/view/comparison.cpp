@@ -87,23 +87,28 @@ const ShownSeries* modeled_series(const DisplayedSeries& run,
   });
 }
 
-Comparison compare(const core::TimeSeries& observed,
-                   const core::TimeSeries& modeled,
-                   const core::TimeRange& asked) {
+std::expected<core::ObsVsModel, NotCompared> paired(
+    const core::TimeSeries& observed, const core::TimeSeries& modeled) {
   const auto refused = [](core::ComparisonErrc why) {
     return NotCompared{why};
   };
-  if (const auto can = core::comparable(observed.meta(), modeled.meta());
-      not can) {
-    return std::unexpected{refused(can.error())};
-  }
-  // Which has a unit: else the two were refused.
-  // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
-  const core::Unit unit = *observed.meta().unit();
-  auto pair =
-      core::ObsVsModel::make({.observed = observed, .modeled = modeled}, unit);
+  return core::comparable(observed.meta(), modeled.meta())
+      .and_then([&] {
+        // Which has a unit: else the two were refused.
+        // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
+        const core::Unit unit = *observed.meta().unit();
+        return core::ObsVsModel::make(
+            {.observed = observed, .modeled = modeled}, unit);
+      })
+      .transform_error(refused);
+}
+
+Comparison compare(const core::TimeSeries& observed,
+                   const core::TimeSeries& modeled,
+                   const core::TimeRange& asked) {
+  const auto pair = paired(observed, modeled);
   if (not pair) {
-    return std::unexpected{refused(pair.error())};
+    return std::unexpected{pair.error()};
   }
   if (not core::time_compared(*pair, asked)) {
     return std::unexpected{nothing_in(modeled)};

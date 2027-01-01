@@ -75,12 +75,14 @@
 #include "mov/app/query.hpp"
 #include "mov/app/quit_guard.hpp"
 #include "mov/app/range_field.hpp"
+#include "mov/app/recent_sessions.hpp"
 #include "mov/app/release_check.hpp"
 #include "mov/app/run_options.hpp"
 #include "mov/app/saved_stations.hpp"
 #include "mov/app/selected_file.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/series_list_model.hpp"
+#include "mov/app/session_commands.hpp"
 #include "mov/app/settings_page.hpp"
 #include "mov/app/shift_form.hpp"
 #include "mov/app/side_panel_state.hpp"
@@ -404,12 +406,48 @@ struct FileSaverForeign {
   QML_UNCREATABLE("Created by the composition")
 };
 
-/// The question before a quit while an export is saved (AppState::quitGuard).
+/// Whether the application may quit (AppState::quitGuard).
 struct QuitGuardForeign {
   Q_GADGET
   QML_FOREIGN(mov::app::QuitGuard)
   QML_NAMED_ELEMENT(QuitGuard)
   QML_UNCREATABLE("Created by the composition")
+};
+
+/// New, Open, Save, and the question before work is lost
+/// (AppState::sessionCommands).
+struct SessionCommandsForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::SessionCommands)
+  QML_NAMED_ELEMENT(SessionCommands)
+  QML_UNCREATABLE("Created by the composition")
+};
+
+/// Its question (SessionCommands::question), and the names of its enumerators:
+/// `SessionQuestion.SaveFirst`, `SessionQuestion.Quit`.
+struct SessionQuestionForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::SessionQuestion)
+  QML_VALUE_TYPE(sessionQuestion)
+};
+namespace session_question_foreign {
+Q_NAMESPACE
+QML_FOREIGN_NAMESPACE(mov::app::SessionQuestion)
+QML_NAMED_ELEMENT(SessionQuestion)
+}  // namespace session_question_foreign
+
+/// The sessions opened or saved last (AppState::recentSessions).
+struct RecentSessionsForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::RecentSessions)
+  QML_NAMED_ELEMENT(RecentSessions)
+  QML_UNCREATABLE("Created by the composition")
+};
+/// A row of RecentSessions::rows.
+struct RecentSessionForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::RecentSession)
+  QML_VALUE_TYPE(recentSession)
 };
 
 /// A menu of the Details bar, a list model (Query::productMenu,

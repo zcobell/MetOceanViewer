@@ -733,6 +733,46 @@ the measure is Observed again.
 - **For P19.** The same, and `statistics_of` is a plain function that a job can call. The tolerance and
   the user's pairs are in `RunPairs::inputs`.
 
+**As built (P18).** Compare against the runs, and the peaks against each other:
+- `view::Measure` is `SeriesMeasure` (observed, predicted, residual) or, per run, `ModelMeasure` or
+  `ModelMinusObserved`. `view::measures` has the list, the same for the menu, the feed and
+  `measureIndex`. Every layer that is a run is in it, hidden or not: a layer's eye is about the map.
+- `view::run_beside` is the pair of one gauge in one run, hidden or not; `shown_runs_beside` has those
+  of the runs that are shown. `run_lines` makes the two lines of it from the
+  shown series, and the difference is `core::misfit`: the model less each observation, at the times of
+  the gauge, without a value where the run has none near. A run's own station gives its own series
+  under Model.
+- `MemberRuns`, in `app`, has those lines for each member, made on the pool, and `CompareChartFeed`
+  draws them. The chart keeps the measure before until a run's first lines are there. With another
+  shift, newer data or other units the lines stay until the new ones come. `standing_of` of the feed,
+  not of `CompareData`, is what a row shows.
+- A Model line is the run's: its style, and in an export the run's station and source. A difference
+  belongs to the gauge. All differences of a length share a pane, as they have one quantity.
+- With a run in the project the bar has a menu in place of the three buttons, grouped by run. When the
+  run goes, the measure is Observed again.
+- Who has nothing to draw sits out: "no station of Fine mesh here", or "the observations can't be
+  subtracted" with the reason under it, in the words of "Model comparison". Against the predicted tide
+  a row says so.
+- **A peak** has one definition, in `core`, for the rows of Compare, for `view::peak_against` and for
+  the model comparison: the highest value, or an air pressure's lowest (`core::peak_is_lowest`), so
+  Compare's row for a pressure says "lowest Sep 16, ...". Where the value is held, a delay is counted
+  from the middle of the plateau.
+- `view::peak_against` compares two drawn lines: heights only where unit and datum allow it, times
+  always. The times are rounded to the coarser step of the two, so a gauge's six minutes and a run's
+  hour give "within 1 h". Where one has no values at the other's peak, as when a gauge stops in the
+  storm, the row says that in place of numbers, as Details says "not observed"; so it does where both
+  miss the other's, and where a gap touches a peak (`core::peaks_apart`). A difference has no peak to
+  compare, and two members on one station of a run have one line: a row says nothing of either.
+- A gauge that joins the set starts as a selected one does (`Query::first_choice_of`): on the datum of
+  the first shown run beside it, or, under a measure of a run, of that run, hidden or not. One that
+  joined before the run was there keeps its own.
+- **For P17.** `view::ReadyMember::gives` is the member's own series, its lines of a run, or why it
+  has none, and `series_of` takes them; a file names the run's station for a Model line.
+- **For the sessions.** `io::SessionMeasure` has the same three forms with a layer's index in place of
+  its id. The layers go in first: `CompareChartFeed::set_measure` takes a measure of a run that is not
+  there as Observed. So does a file whose layer is no run, with the warning
+  `session_measure_replaced`.
+
 ### 3.6 All stations of a run (D136)
 
 A layer's menu has "Compare all stations…": a table with a row per pair and its measures, sortable,
@@ -1204,8 +1244,8 @@ with its own answer; Refresh, its failure, and the way back; a product that is g
 | the display units and zone, for information (D140) | cache and update settings, the harmonics file |
 
 While a session file is open, the camera and the types shown are the session's: `MapCamera::remember`
-and the types' writer in `AppState` (`remember_shown_types`, `src/app/app_state.cpp:66`) ask
-`Sessions` first and write nothing. New brings the user's own back (D122).
+and the types' writer in `AppState` (`remember_shown_types`, `src/app/app_state.cpp`) ask
+`SettingsStore::remembers_look` first, which `Sessions` sets, and write nothing. New brings the user's own back (D122).
 
 ### 6.3 The format
 
@@ -1320,8 +1360,8 @@ told "the lines are in the wrong order", not "damaged".
 |---|---|
 | `io` | `session.hpp`: `SessionFile`; `read_session(path, ctx) -> expected<Read<SessionFile>, Error>`, `write_session(path, SessionFile, stop)`. `gzip.hpp`: a sink and a reader by lines; zlib stays in `gzip.cpp` |
 | `view` | `session.hpp`: `SessionState`, all of a session in `view`'s types, a layer being one value with its data; `work_of(SessionState) -> SessionWork`, the same without data; `to_file`, `from_file`. "Changed" is `work != saved`, with the compiler's own `==`, so no field can be forgotten |
-| `app` | `Sessions`: `variant<Untitled, SavedIn, OpenedInPart>`, snapshot, restore. P15: recent files, and the question that `QuitGuard` (`quit_guard.hpp:31`) asks beside the export |
-| `ui` | the commands, `UnsavedDialog.qml` |
+| `app` | `Sessions`: `variant<Untitled, SavedIn, OpenedInPart>`, snapshot, restore. `SessionCommands`: New, Open, Save, Save as and the question before unsaved work is lost. `RecentSessions`. `QuitGuard` asks `SessionCommands` beside the export |
+| `ui` | the commands, `UnsavedDialog.qml`, `ReplaceFileDialog.qml`, `RecentMenu.qml`, `SessionFileDialog.qml` |
 
 - **Snapshot:** a turn of the GUI thread copies values and shares the tables; the pool converts and
   writes. What was changed during the save stays "changed".
@@ -1362,13 +1402,13 @@ told "the lines are in the wrong order", not "damaged".
   full disk at Quit; a file changed by another program.
 - A committed `1.0` file of each layer kind stays readable for good.
 
-### 6.8 As built (P14)
+### 6.8 As built (P14, P15)
 
-`Sessions` (`mov/app/sessions.hpp`, `AppState::sessions`) saves, opens and starts a session. It has no
-interface but toasts and Add data's way in; P15 brings the rest.
+`Sessions` (`mov/app/sessions.hpp`, `AppState::sessions`) saves, opens and starts a session, and asks
+nothing. `SessionCommands` (`mov/app/session_commands.hpp`) is what the user meets: the commands, the
+window's title and the question before something is lost.
 
-- **What belongs to whom.** `Sessions` has the file, the question whether something would be lost, and
-  what runs. `session_capture` takes a session from the view-models, `session_install` puts one into
+- **What belongs to whom.** `Sessions` has the file, what would be lost (`at_stake`), and what runs. `session_capture` takes a session from the view-models, `session_install` puts one into
   them, and both see them only as `SessionParts`. `view::to_file` and `from_file` are the way between
   `view::SessionState` and `io::SessionFile`: pure, and the only place that knows both.
 - **Which answers are saved** goes by station: the selected one, the compared ones, and the gauge beside
@@ -1405,7 +1445,9 @@ interface but toasts and Add data's way in; P15 brings the rest.
   It is `noexcept`: without memory for the little that is left the program ends, since half a session
   under another one's name would be saved over that.
 - **Files that are still being added** were for the session before. Opening another, or starting a new one,
-  cancels them, and their rows say so. The question before an open counts them as something to lose.
+  cancels them, and their rows say so. The question before New, Open and Quit counts them as
+  something to lose. Without other changes there is nothing to save then, and it only asks whether to
+  go on (`SessionQuestion::Kind::DropFiles`).
 - **One run, one generation.** `busyChanged` comes once a call is done, so a slot of it can start the
   next. An open that takes another's place reads its file only when that one's read has ended: two large
   sessions are never in memory beside the open one. The price is that a read that hangs, on a network
@@ -1416,15 +1458,40 @@ interface but toasts and Add data's way in; P15 brings the rest.
 - **What comes from the file** is written on one line with nothing hidden before it is shown
   (`plain_line`): the names of layers, files and stations, labels and units. A layer's name is cut at 255
   characters wherever it is given (`layer_name`), so that it comes back as the user left it.
-- **Questions are toasts** until P15: "Open … without saving?" and "Another program has changed …". An
-  answer within half a second of the question is not taken, as it can be the second click of a double
-  click. One that comes after more changes is asked again.
-- **In Add data** a session opens when it is the only file added. With others it is refused in its row:
+- **The question and what is agreed.** New, Open and Quit are a *wish* that `SessionCommands` holds until
+  nothing stands in its way. The user agrees to lose what the question named: a value
+  (`SessionLosses`: the work and the files being added) that goes with the wish and into
+  `Sessions::open`. There the same value is compared with what is there when the file has been read. If
+  there is more, nothing is opened (`openHeld`) and the question comes again. So no agreement outlives
+  what it was given for.
+- **A save under way** is waited for by New, Open and Quit, and by a session that is dropped or comes from
+  the system. If the question asked for the save and it fails, is cancelled, or its file dialog is
+  dismissed, the wish ends with it. One that only waited goes on, and asks if it must. The same holds
+  when the user does not let the save replace another program's file.
+- **A save told to stop is over at once** for all of them: on a disk of the network that does not answer
+  it may never end. Its task asks the flag right before the rename, so it does not replace what a
+  later save wrote. Only a rename that hangs itself still can. At the end of the process the pool waits
+  for that task, so a process without a window may remain until the system gives the disk up.
+- **One question at a quit.** With unsaved work it is the session's, and it says too that an export under way
+  will be cancelled. With an export alone it is the export's (`QuitDialog.qml`). At the end of the login
+  session neither is asked, but a session that is being saved is waited for, and then the application
+  quits however that ended. On Windows, where nothing closes the window first, the log out is refused
+  for that long. Another application can refuse the log out too, and on X11 a checkpoint looks the same.
+  So the next key, pointer movement or activation of the window brings the questions back
+  (`mov/ui/session_end.hpp`).
+- **Another program's file.** Save looks at the size and time of the file before it writes. If they are
+  others it writes nothing and asks (`ReplaceFileDialog.qml`, Cancel is the default).
+- **A name that is no text** (on Windows a path can hold half of a surrogate pair) is refused when a
+  session is opened or saved: neither the window nor the settings could name the file.
+- **Recent sessions** are the last ten that were opened or saved (`state/recentSessions`). One whose file has
+  gone stays in the list, and says so when it is opened: looking for ten files at each opening of the menu
+  would stop the window on a network drive that hangs.
+- **Save as proposes** the session's own name and folder, else `Untitled.movs` beside the last session, else
+  the documents folder. For a session that was opened in part it is "<name> copy.movs".
+- **In Add data** a session opens, by the same question as Open's, when it is the only file added. With others it is refused in its row:
   it would take the place of the session that they go into.
-- **For P15:** `file`, `changed` and their signals make the title; `save` says when it needs a path;
-  `saveEnded` tells whoever waited for the save; `start_new` and a second `open` ask nothing about what
-  is under way. `start_new` does not ask about changes: the caller has. The camera and the types it
-  brings back are the settings'.
+- **New** asks nothing of `start_new` itself: the caller has asked. The camera and the types it brings back
+  are the settings'.
 - **`against_tide` stands with the pairs** and not in its layer: it is a choice of what a run is compared
   with, made, applied and forgotten with the pairs by hand. As a member of a layer it would need a rule
   of its own against a layer of observations, which `role` gives.

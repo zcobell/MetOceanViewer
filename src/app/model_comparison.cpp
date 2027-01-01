@@ -46,7 +46,7 @@ namespace mov::app {
 
 namespace {
 
-constexpr core::QuantityId water_level{core::Quantity::water_level};
+const core::QuantityId water_level{core::Quantity::water_level};
 
 [[nodiscard]] const core::QuantityId& quantity_of(
     const view::ShownSeries& series) {
@@ -276,7 +276,7 @@ std::vector<Beside> ModelComparison::runs_beside(
   // The shown run is on the chart already.
   const view::ProjectStationRef* const own = paired_run();
   return core::filter_map(
-      view::runs_beside(pairs_->inputs(), observed, quantity),
+      view::shown_runs_beside(pairs_->inputs(), observed, quantity),
       [this, own](const view::RunBeside& run) -> std::optional<Beside> {
         if (own != nullptr and run.layer == own->layer) {
           return std::nullopt;

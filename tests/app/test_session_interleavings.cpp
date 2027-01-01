@@ -18,6 +18,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <thread>
 #include <type_traits>
 #include <vector>
 
@@ -39,6 +40,7 @@
 #include "mov/test/file_text.hpp"
 #include "mov/test/fixture.hpp"
 #include "mov/test/global_pool.hpp"
+#include "mov/test/must.hpp"
 #include "mov/test/providers/fake_transport.hpp"
 #include "mov/test/providers/station_answers.hpp"
 #include "mov/test/qt_drive.hpp"
@@ -63,11 +65,6 @@ static_assert(std::is_same_v<decltype(&app::install_session),
                              void (*)(const app::SessionParts&,
                                       app::PreparedSession) noexcept>);
 
-[[nodiscard]] bool pool_is_idle() {
-  return mov::test::drive_until(
-      [] { return QThreadPool::globalInstance()->activeThreadCount() == 0; },
-      30s);
-}
 [[nodiscard]] QUrl fixture_url(const char* relative) {
   return QUrl::fromLocalFile(
       QString::fromStdU16String(mov::test::fixture(relative).u16string()));
@@ -113,17 +110,19 @@ TEST_CASE("a file still being added is for the session before",
                  status() == view::AddStatus::needs_options;
         },
         30s));
-    rig.sessions->open(rig.path);
-    CHECK_FALSE(rig.sessions->opening());
-    REQUIRE(rig.told("Open ivan.movs now? [Open]"));
-    rig.time.advance(1s);
-    rig.press("Open ivan.movs now?");
-    REQUIRE(rig.settle());
+    const auto stake = rig.sessions->at_stake();
+    REQUIRE(stake.has_value());
+    CHECK_FALSE(mov::test::must(stake).changed);
+    CHECK(mov::test::must(stake).files.size() == 1);
+    rig.open_anyway(rig.path);
     CHECK(rig.told("Opened ivan.movs"));
   }
   SECTION("one that is read while a file is opened") {
     rig.sessions = &held.emplace(rig.services(gate.on_step("tell")));
-    held->open(rig.path);
+    int kept_back = 0;
+    QObject::connect(&*held, &Sessions::openHeld, &*held,
+                     [&kept_back] { ++kept_back; });
+    REQUIRE(held->open(rig.path));
     REQUIRE(mov::test::drive_until([&] { return gate.reached() == 1; }, 30s));
     // Taken now, so that the file is read when the session comes.
     add.addFiles({fixture_url("io/hwm/hwm_header.csv")});
@@ -132,11 +131,11 @@ TEST_CASE("a file still being added is for the session before",
     gate.let_go();
     REQUIRE(rig.settle());
     // The user has not agreed to lose it.
-    REQUIRE(rig.told("Open ivan.movs now? [Open]"));
-    CHECK(status() == view::AddStatus::needs_options);
-    rig.time.advance(1s);
-    rig.press("Open ivan.movs now?");
-    REQUIRE(rig.settle());
+    CHECK(kept_back == 1);
+    CHECK_FALSE(held->has_file());
+    REQUIRE(status() == view::AddStatus::needs_options);
+    rig.open_anyway(rig.path);
+    CHECK(kept_back == 1);
   }
   SECTION("one that is there when a new session is started") {
     add.addFiles({fixture_url("io/hwm/hwm_header.csv")});
@@ -175,10 +174,10 @@ TEST_CASE("whoever hears that nothing runs can start the next",
     int told = 0;
     QObject::connect(&held, &Sessions::busyChanged, &held, [&] {
       if (++told == 1) {
-        held.open(other);
+        static_cast<void>(held.open(other));
       }
     });
-    held.open(rig.path);
+    REQUIRE(held.open(rig.path));
     gate.let_go();
     REQUIRE(rig.settle());
     REQUIRE(pool_is_idle());
@@ -190,9 +189,7 @@ TEST_CASE("whoever hears that nothing runs can start the next",
     const auto third = rig.files / "third.movs";
     // Not in the new one.
     add_run(rig, "b.nc");
-    held.open(rig.path);
-    rig.time.advance(1s);
-    rig.press("Open ivan.movs without saving?");
+    REQUIRE(held.open(rig.path, held.at_stake()));
     REQUIRE(held.opening());
     QObject::connect(&held, &Sessions::busyChanged, &held, [&] {
       if (not held.opening() and not held.saving() and
@@ -223,9 +220,9 @@ TEST_CASE("the last file asked for is the one that is opened",
   Gate gate;
   Sessions held{rig.services(gate.on_step("build"))};
   rig.sessions = &held;
-  held.open(rig.path);
+  REQUIRE(held.open(rig.path));
   REQUIRE(mov::test::drive_until([&] { return gate.reached() == 1; }, 30s));
-  held.open(other);
+  REQUIRE(held.open(other));
   CHECK(held.opening());
   REQUIRE(rig.turn());
   // Its read waits for the one before, which can hold a large session.
@@ -243,9 +240,9 @@ TEST_CASE("an open that is cancelled takes the one that waits with it",
   Gate gate;
   Sessions held{rig.services(gate.on_step("build"))};
   rig.sessions = &held;
-  held.open(rig.path);
+  REQUIRE(held.open(rig.path));
   REQUIRE(mov::test::drive_until([&] { return gate.reached() == 1; }, 30s));
-  held.open(rig.path);
+  REQUIRE(held.open(rig.path));
   held.cancel();
   CHECK_FALSE(held.opening());
   gate.let_go();
@@ -289,14 +286,42 @@ TEST_CASE("a save that is cancelled leaves the file and the changes",
   REQUIRE(held.save_as(rig.path) == Sessions::SaveStart::started);
   REQUIRE(mov::test::drive_until([&] { return gate.reached() == 1; }, 30s));
   held.cancel();
-  // It ends when the task does.
-  CHECK(held.saving());
+  // At once, whatever keeps the task.
+  CHECK_FALSE(held.saving());
+  CHECK(ends == std::vector{Sessions::End::failed});
+  CHECK(rig.toasts() == std::vector<std::string>{"Cancelling…"});
+  held.cancel();
   gate.let_go();
-  REQUIRE(rig.settle());
+  REQUIRE(mov::test::drive_until(
+      [&] { return rig.told("ivan.movs was not saved"); }, 30s));
   CHECK(ends == std::vector{Sessions::End::failed});
   CHECK(mov::test::read_bytes(rig.path) == before);
   CHECK(held.changed());
   CHECK_FALSE(held.has_file());
+}
+
+TEST_CASE("a save that is cancelled too late has saved", "[app][sessions]") {
+  SavedRig rig;
+  add_run(rig, "a.nc");
+  const auto path = rig.files / "one.movs";
+  Sessions& sessions = *rig.sessions;
+  std::vector<Sessions::End> ends;
+  QObject::connect(&sessions, &Sessions::saveEnded, &sessions,
+                   [&](Sessions::End end) { ends.push_back(end); });
+  REQUIRE(sessions.save_as(path) == Sessions::SaveStart::started);
+  // The loop does not run: the file is there, and nobody here knows.
+  const auto give_up = std::chrono::steady_clock::now() + 30s;
+  while (not std::filesystem::exists(path) and
+         std::chrono::steady_clock::now() < give_up) {
+    std::this_thread::yield();
+  }
+  sessions.cancel();
+  CHECK(ends == std::vector{Sessions::End::failed});
+  REQUIRE(
+      mov::test::drive_until([&] { return rig.told("Saved one.movs"); }, 30s));
+  CHECK(sessions.file() == app::SessionFileState{app::SavedIn{.path = path}});
+  CHECK_FALSE(sessions.changed());
+  CHECK(ends == std::vector{Sessions::End::failed});
 }
 
 TEST_CASE("a session that goes while the pool works for it",
@@ -308,7 +333,7 @@ TEST_CASE("a session that goes while the pool works for it",
   Gate gate;
   auto held = std::make_unique<Sessions>(rig.services(gate.on_step()));
   if (opens) {
-    held->open(rig.path);
+    REQUIRE(held->open(rig.path));
   } else {
     REQUIRE(held->save_as(rig.path) == Sessions::SaveStart::started);
   }
@@ -385,6 +410,9 @@ TEST_CASE("a save keeps the answers of the stations that wait for others",
 
 TEST_CASE("the stations that a file compares share the few requests",
           "[app][sessions]") {
+  // Observed, or what Compare shows of a run, for which no more is asked.
+  const int measure = GENERATE(0, 3, 4);
+  CAPTURE(measure);
   const mov::test::ScratchDir dir;
   const auto path = dir / "long.movs";
   // Two that measure each six minutes.
@@ -402,13 +430,16 @@ TEST_CASE("the stations that a file compares share the few requests",
     rig.state->query()->setCustomRange(1'546'300'800'000, 1'577'836'800'000);
     rig.state->compare().set().add(pensacola());
     rig.state->compare().set().add(ref<Coops>("8735180"));
+    add_run(rig, "run.nc");
+    rig.state->projectLayers()->setModel(0, true);
+    rig.state->comparePanel()->setMeasureIndex(measure);
     REQUIRE(rig.sessions->save_as(path) == Sessions::SaveStart::started);
     REQUIRE(mov::test::drive_until([&] { return not rig.sessions->saving(); },
                                    30s));
   }
   SessionRig rig{mov::test::providers::hang};
   install(rig);
-  rig.sessions->open(path);
+  REQUIRE(rig.sessions->open(path));
   app::ComparePanel& panel = *rig.state->comparePanel();
   const auto action = [&panel](int row) {
     return panel.data(panel.index(row), app::ComparePanel::ActionRole)
@@ -426,6 +457,11 @@ TEST_CASE("the stations that a file compares share the few requests",
         return panel.count() == 2 and action(0) == Cancel and action(1) == Load;
       },
       30s));
+  CHECK(panel.measureIndex() == measure);
+  REQUIRE(rig.turn());
+  CHECK(std::ranges::none_of(rig.fake.log->urls(), [](const QString& url) {
+    return url.contains(QStringLiteral("8735180"));
+  }));
   panel.retry(1);
   CHECK(mov::test::drive_until(
       [&] {

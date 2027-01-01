@@ -212,11 +212,24 @@ struct WaitingMember {
   NamedStation station;
   std::variant<NotReady, NoSamples> why;
 };
-/// A member with its series.
+/// The measure is of the member's own series.
+struct OwnSeries {
+  friend constexpr bool operator==(OwnSeries, OwnSeries) = default;
+};
+/// A run's station at a member, and what it gives to draw. The run's series go
+/// under the run's station, which computed them, and the difference under the
+/// member's, which observed one side of it.
+struct RunOfMember {
+  ExportStation station;
+  RunLines lines;
+};
+/// A member with its series, and what it gives under the measure:
+/// OwnSeries just under a SeriesMeasure.
 struct ReadyMember {
   ExportStation station;
   /// Precondition of plan_export: not null.
   std::shared_ptr<const DisplayedSeries> display;
+  std::variant<OwnSeries, RunOfMember, SitsOut> gives{};
 };
 
 struct CompareMember {

@@ -17,7 +17,6 @@
 #include <functional>
 #include <memory>
 #include <optional>
-#include <ranges>
 #include <string>
 #include <system_error>
 #include <utility>
@@ -36,13 +35,13 @@
 #include "mov/app/map_camera.hpp"
 #include "mov/app/message.hpp"
 #include "mov/app/notification_list_model.hpp"
-#include "mov/app/project_layer.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/read_error.hpp"
 #include "mov/app/run_pairs.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/session_capture.hpp"
 #include "mov/app/session_install.hpp"
+#include "mov/app/session_room.hpp"
 #include "mov/app/session_words.hpp"
 #include "mov/app/settings_store.hpp"
 #include "mov/app/station_layers.hpp"
@@ -52,7 +51,6 @@
 #include "mov/core/overloaded.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/stop_token.hpp"
-#include "mov/core/to_vector.hpp"
 #include "mov/core/version.hpp"
 #include "mov/fetch/thrown.hpp"
 #include "mov/io/error.hpp"
@@ -102,12 +100,28 @@ namespace {
 
 }  // namespace
 
+std::optional<std::filesystem::path> path_of(const SessionFileState& file) {
+  using Path = std::optional<std::filesystem::path>;
+  return std::visit(
+      core::Overloaded{[](const Untitled&) { return Path{}; },
+                       [](const auto& of) { return Path{of.path}; }},
+      file);
+}
+
+bool SessionLosses::covers(const SessionLosses& now) const {
+  return (is_same_work(work, now.work) or not now.changed) and
+         std::ranges::all_of(now.files, [this](std::uint64_t file) {
+           return std::ranges::contains(files, file);
+         });
+}
+
 Sessions::Sessions(const SessionsServices& services, QObject* parent)
     : ToastSource{parent},
       services_{services},
       types_{services.settings.current().remembered.network_types},
       saved_{work()},
-      progress_timer_{services.timers.make_timer([this] { show_progress(); })} {
+      progress_timer_{services.timers.make_timer([this] { show_progress(); })},
+      room_{services.parts.layers, services.toasts, services.largest} {
   if (not services_.on_step) {
     services_.on_step = [](const char*) {};
   }
@@ -132,8 +146,6 @@ void Sessions::follow_parts() {
                    ask_check);
   QObject::connect(layers, &ProjectLayerListModel::settingsChanged, this,
                    ask_check);
-  QObject::connect(layers, &ProjectLayerListModel::countChanged, this,
-                   &Sessions::weigh);
   QObject::connect(&parts.networks, &StationLayers::shownChanged, this,
                    ask_check);
   QObject::connect(&parts.pairs, &RunPairs::changed, this, ask_check);
@@ -166,22 +178,16 @@ bool Sessions::opening() const noexcept {
 }
 
 bool Sessions::saving() const noexcept {
-  return running_ and running_->kind == Kind::saving;
+  return running_ and running_->kind == Kind::saving and
+         not running_->stop->load();
 }
 
-std::optional<Sessions::Losses> Sessions::at_stake() const {
-  Losses now{.work = work(),
-             .changed = changed(),
-             .files = services_.parts.files.unfinished()};
+std::optional<SessionLosses> Sessions::at_stake() const {
+  SessionLosses now{.work = work(),
+                    .changed = changed(),
+                    .files = services_.parts.files.unfinished()};
   return now.changed or not now.files.empty() ? std::optional{std::move(now)}
                                               : std::nullopt;
-}
-
-bool Sessions::covers(const Losses& agreed, const Losses& now) {
-  return (is_same_work(agreed.work, now.work) or not now.changed) and
-         std::ranges::all_of(now.files, [&agreed](std::uint64_t file) {
-           return std::ranges::contains(agreed.files, file);
-         });
 }
 
 void Sessions::check() {
@@ -196,7 +202,7 @@ bool Sessions::set_file(SessionFileState file, std::optional<FileStamp> stamp,
   stamp_ = stamp;
   types_ = std::move(types);
   const SessionFileState old = std::exchange(file_, std::move(file));
-  services_.parts.camera.set_remembering(not has_file());
+  services_.settings.set_remembers_look(not has_file());
   return file_ != old;
 }
 
@@ -228,7 +234,6 @@ const Sessions::Running& Sessions::start(Kind kind,
 void Sessions::abandon() {
   withdraw(RequestGeneration{generation_});
   ++generation_;
-  question_.reset();
   next_read_ = nullptr;
   progress_timer_->stop();
   if (running_) {
@@ -258,34 +263,28 @@ void Sessions::tell_busy() {
 void Sessions::cancel() {
   if (opening()) {
     abandon();
-  } else if (running_) {
-    // It may be past its last look at the flag: its end tells.
+    tell_busy();
+  } else if (running_ and not running_->stop->load()) {
+    // It still runs, and may be past its last look at the flag: on_written.
     running_->stop->store(true);
+    progress_timer_->stop();
+    show(Toast::Kind::info, session_words::cancelling(), {}, true);
+    tell_busy();
+    Q_EMIT saveEnded(End::failed);
   }
-  tell_busy();
 }
 
 // ---- Open ----
 
-void Sessions::open(std::filesystem::path path) {
+bool Sessions::open(std::filesystem::path path,
+                    std::optional<SessionLosses> agreed) {
   if (saving()) {
-    services_.toasts.post(
-        untied(Toast::Kind::info, session_words::wait_for_save()));
-    return;
+    return false;
   }
-  if (auto loses = at_stake()) {
-    ask(std::move(path), std::move(loses));
-    tell_busy();
-  } else {
-    read(std::move(path), std::nullopt);
-  }
-}
-
-void Sessions::read(std::filesystem::path path, std::optional<Losses> agreed) {
   const Running run = start(Kind::opening, std::move(path));
   tell_busy();
   if (run_of(run.generation) == nullptr) {
-    return;  // a slot has started another, or none
+    return true;  // a slot has started another, or none
   }
   if (reading_) {
     next_read_ = [this, run, agreed = std::move(agreed)] {
@@ -294,9 +293,11 @@ void Sessions::read(std::filesystem::path path, std::optional<Losses> agreed) {
   } else {
     post_read(run, std::move(agreed));
   }
+  return true;
 }
 
-void Sessions::post_read(const Running& run, std::optional<Losses> agreed) {
+void Sessions::post_read(const Running& run,
+                         std::optional<SessionLosses> agreed) {
   reading_ = true;
   // Nothing may follow: the pool can be done already, and all of it runs here.
   // The analyzer does not see that the future keeps what follows it.
@@ -337,14 +338,14 @@ QueuedRead<Sessions::Opened> Sessions::read_file(
     return std::unexpected{ReadError{io::Error{session.error()}}};
   }
   on_step("tell");
-  QString lost = session_words::lost(state.warnings);
   auto prepared = std::make_unique<PreparedSession>(*std::move(session));
-  return Opened{
-      .session = std::move(prepared), .stamp = stamp, .lost = std::move(lost)};
+  return Opened{.session = std::move(prepared),
+                .stamp = stamp,
+                .lost = std::move(state.warnings)};
 }
 
 void Sessions::on_read(std::uint64_t generation,
-                       const std::optional<Losses>& agreed,
+                       const std::optional<SessionLosses>& agreed,
                        QueuedRead<Opened> read) {
   reading_ = false;
   const Running* const run = run_of(generation);
@@ -357,35 +358,39 @@ void Sessions::on_read(std::uint64_t generation,
   }
   progress_timer_->stop();
   // It runs until all is in place: no slot can save half of it.
-  end_open(run->path, agreed, std::move(read));
+  const auto held = end_open(run->path, agreed, std::move(read));
   finish(generation);
   tell_busy();
+  if (held) {
+    Q_EMIT openHeld(*held);
+  }
 }
 
-void Sessions::end_open(std::filesystem::path path,
-                        const std::optional<Losses>& agreed,
-                        QueuedRead<Opened> read) {
+std::optional<std::filesystem::path> Sessions::end_open(
+    std::filesystem::path path, const std::optional<SessionLosses>& agreed,
+    QueuedRead<Opened> read) {
   if (not read) {
     show(Toast::Kind::error, session_words::not_opened(path, read.error()));
-    return;
+    return std::nullopt;
   }
-  auto now = at_stake();
-  if (now and not(agreed and covers(*agreed, *now))) {
+  const auto now = at_stake();
+  if (now and not(agreed and agreed->covers(*now))) {
     drop_on_pool(std::move(read));
-    ask(std::move(path), std::move(now));
-    return;
+    withdraw(RequestGeneration{generation_});
+    return path;
   }
-  const QString lost = read->lost;
+  const bool whole = read->lost.empty();
   install(std::move(*read->session),
-          lost.isEmpty()
-              ? SessionFileState{SavedIn{.path = path}}
-              : SessionFileState{OpenedInPart{.path = path, .lost = lost}},
+          whole ? SessionFileState{SavedIn{.path = path}}
+                : SessionFileState{OpenedInPart{.path = path}},
           read->stamp);
-  if (lost.isEmpty()) {
+  if (whole) {
     show(Toast::Kind::info, session_words::opened(path));
   } else {
-    show(Toast::Kind::warning, session_words::opened_in_part(path, lost));
+    show(Toast::Kind::warning,
+         session_words::opened_in_part(path, session_words::lost(read->lost)));
   }
+  return std::nullopt;
 }
 
 // As install_session().
@@ -393,14 +398,13 @@ void Sessions::end_open(std::filesystem::path path,
 void Sessions::install(PreparedSession session, SessionFileState file,
                        std::optional<FileStamp> stamp) noexcept {
   const std::optional<core::TimeRange> window = session.look.window;
-  // First, for whoever asks has_file() while the rest is put in.
+  // First: what is put in moves the map and shows other types, and the user's
+  // settings take that only while the session has no file.
   const bool other = set_file(std::move(file), stamp, session.types);
-  // They were weighed when they were built.
-  shares_.clear();
-  for (const LayerShare& of : session.shares) {
-    shares_.emplace(of.id, of.share ? std::optional{*of.share} : std::nullopt);
-  }
+  // Before the layers come, which it would weigh.
+  room_.expect(session.shares);
   install_session(services_.parts, std::move(session));
+  // After the selection is another, which ends the wait for a window.
   window_ = window;
   show_window();
   // Not the file's: what the application makes of it at once is no change.
@@ -409,6 +413,9 @@ void Sessions::install(PreparedSession session, SessionFileState file,
     Q_EMIT fileChanged();
   }
   check_.run();
+  if (const auto path = path_of(file_)) {
+    Q_EMIT fileUsed(*path);
+  }
 }
 
 void Sessions::show_window() {
@@ -422,8 +429,6 @@ void Sessions::show_window() {
 
 bool Sessions::start_new() {
   if (saving()) {
-    services_.toasts.post(
-        untied(Toast::Kind::info, session_words::wait_for_save()));
     return false;
   }
   abandon();
@@ -443,15 +448,22 @@ bool Sessions::start_new() {
 
 // ---- Save ----
 
+bool Sessions::may_save() {
+  const bool may = not opening() and not saving();
+  if (not may) {
+    services_.toasts.post(
+        untied(Toast::Kind::info, saving() ? session_words::wait_for_save()
+                                           : session_words::wait_for_open()));
+  }
+  return may;
+}
+
 Sessions::SaveStart Sessions::save() {
   const auto* const saved = std::get_if<SavedIn>(&file_);
   if (saved == nullptr) {
     return SaveStart::needs_path;
   }
-  if (running_) {
-    services_.toasts.post(
-        untied(Toast::Kind::info, saving() ? session_words::wait_for_save()
-                                           : session_words::wait_for_open()));
+  if (not may_save()) {
     return SaveStart::refused;
   }
   write(saved->path, stamp_);
@@ -459,10 +471,7 @@ Sessions::SaveStart Sessions::save() {
 }
 
 Sessions::SaveStart Sessions::save_as(std::filesystem::path path) {
-  if (running_) {
-    services_.toasts.post(
-        untied(Toast::Kind::info, saving() ? session_words::wait_for_save()
-                                           : session_words::wait_for_open()));
+  if (not may_save()) {
     return SaveStart::refused;
   }
   write(std::move(path), std::nullopt);
@@ -472,10 +481,8 @@ Sessions::SaveStart Sessions::save_as(std::filesystem::path path) {
 void Sessions::write(std::filesystem::path path,
                      std::optional<FileStamp> expected) {
   WorkNow now = work();
-  CapturedSession captured = capture_session(services_.parts, types_);
-  if (window_) {
-    captured.state.look.window = window_;  // the chart does not have it yet
-  }
+  CapturedSession captured =
+      capture_session(services_.parts, {.types = types_, .window = window_});
   const view::SessionImprint imprint =
       imprint_of(services_.display, services_.clock.now());
   const Running run = start(Kind::saving, std::move(path));
@@ -523,15 +530,19 @@ void Sessions::on_written(std::uint64_t generation, WorkNow written,
   if (run == nullptr) {
     return;
   }
+  // Then its end was told when it was stopped.
+  const bool stopped = run->stop->load();
   progress_timer_->stop();
   const End end = end_save(run->path, std::move(written), result);
   finish(generation);
   tell_busy();
-  Q_EMIT saveEnded(end);
+  if (not stopped) {
+    Q_EMIT saveEnded(end);
+  }
 }
 
-Sessions::End Sessions::end_save(std::filesystem::path path, WorkNow written,
-                                 const SaveResult& result) {
+Sessions::End Sessions::end_save(const std::filesystem::path& path,
+                                 WorkNow written, const SaveResult& result) {
   if (not result) {
     show(is_stopped(result.error()) ? Toast::Kind::info : Toast::Kind::error,
          session_words::not_saved(path, result.error()));
@@ -539,8 +550,8 @@ Sessions::End Sessions::end_save(std::filesystem::path path, WorkNow written,
   }
   const auto* const saved = std::get_if<Saved>(&*result);
   if (saved == nullptr) {
-    ask(std::move(path), std::nullopt);
-    return End::failed;
+    withdraw(RequestGeneration{generation_});
+    return End::changed_on_disk;
   }
   saved_ = std::move(written);
   const bool other =
@@ -557,6 +568,7 @@ Sessions::End Sessions::end_save(std::filesystem::path path, WorkNow written,
     Q_EMIT fileChanged();
   }
   check_.run();
+  Q_EMIT fileUsed(path);
   return End::done;
 }
 
@@ -586,128 +598,9 @@ void Sessions::show_progress() {
   }
 }
 
-void Sessions::ask(std::filesystem::path path, std::optional<Losses> loses) {
-  abandon();
-  show_question(question_.emplace(Question{.path = std::move(path),
-                                           .asked = services_.clock.now(),
-                                           .loses = std::move(loses)}));
-}
-
-void Sessions::show_question(const Question& question) {
-  const auto& [path, asked, loses] = question;
-  show(Toast::Kind::warning,
-       loses
-           ? session_words::ask_open(path, loses->changed, loses->files.size())
-           : session_words::ask_replace(path),
-       {loses ? ToastAction{.label = QStringLiteral("Open"), .id = open_action}
-              : ToastAction{.label = QStringLiteral("Replace"),
-                            .id = replace_action}},
-       true);
-}
-
 void Sessions::act(ActionId id, RequestGeneration generation) {
-  if (generation.value != generation_) {
-    return;
-  }
-  if (id == cancel_action) {
+  if (generation.value == generation_ and id == cancel_action) {
     cancel();
-    return;
-  }
-  if (not question_) {
-    return;
-  }
-  Question& question = *question_;
-  if (id != (question.loses ? open_action : replace_action)) {
-    return;
-  }
-  const core::Time now = services_.clock.now();
-  if (now - std::exchange(question.asked, now) < least_reading_time) {
-    show_question(question);
-    return;
-  }
-  const Question answered = std::move(question);
-  question_.reset();
-  if (not answered.loses) {
-    write(answered.path, std::nullopt);
-    return;
-  }
-  auto stake = at_stake();
-  if (not stake or covers(*answered.loses, *stake)) {
-    read(answered.path, std::move(stake));
-  } else {
-    ask(answered.path, std::move(stake));
-  }
-}
-
-// ---- The size ----
-
-void Sessions::weigh() {
-  const ProjectLayerListModel& layers = services_.parts.layers;
-  std::erase_if(shares_, [&layers](const auto& share) {
-    return layers.find(share.first) == nullptr;
-  });
-  std::vector<view::LayerState> fresh = core::to_vector(
-      layers.layers() | std::views::filter([this](const ProjectLayer& layer) {
-        return not shares_.contains(layer.id);
-      }) |
-      std::views::transform(&state_of));
-  if (not fresh.empty()) {
-    std::ranges::for_each(fresh, [this](const view::LayerState& layer) {
-      shares_.emplace(layer.id, std::nullopt);
-    });
-    providers::run_guarded(
-        *QThreadPool::globalInstance(),
-        [fresh = std::move(fresh)] {
-          return core::to_vector(
-              fresh | std::views::transform([](const view::LayerState& layer) {
-                return LayerShare{.id = layer.id,
-                                  .share = view::share_of(layer)};
-              }));
-        },
-        // A save says it if there is still no memory then.
-        [](fetch::Thrown) noexcept { return std::vector<LayerShare>{}; })
-        .then(this, [this](QFuture<std::vector<LayerShare>> shares) {
-          on_weighed(providers::take_finished(shares));
-        });
-  }
-  check_size();
-}
-
-void Sessions::on_weighed(const std::vector<LayerShare>& shares) {
-  // A loop: each has a toast of its own, or a place in the sum.
-  for (const LayerShare& of : shares) {
-    const ProjectLayer* const layer = services_.parts.layers.find(of.id);
-    const auto known = shares_.find(of.id);
-    if (layer == nullptr or known == shares_.end()) {
-      continue;  // removed since
-    }
-    if (of.share) {
-      known->second = *of.share;
-    } else {
-      services_.toasts.post(untied(
-          Toast::Kind::warning,
-          session_words::no_session_holds(layer->name, of.share.error())));
-    }
-  }
-  check_size();
-}
-
-void Sessions::check_size() {
-  const auto sum = [this](std::uint64_t io::SessionShare::* of) {
-    return std::ranges::fold_left(
-        shares_ | std::views::values |
-            std::views::transform(
-                [of](const std::optional<io::SessionShare>& share) {
-                  return share ? (*share).*of : 0;
-                }),
-        std::uint64_t{0}, std::plus{});
-  };
-  const bool too_large =
-      sum(&io::SessionShare::memory) > services_.largest or
-      sum(&io::SessionShare::header) > io::session_limits::header_line_bytes;
-  if (not std::exchange(told_too_large_, too_large) and too_large) {
-    services_.toasts.post(
-        untied(Toast::Kind::warning, session_words::too_large()));
   }
 }
 

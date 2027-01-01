@@ -4,22 +4,47 @@
 #include "mov/app/quit_guard.hpp"
 
 #include <QObject>
+#include <utility>
 
 #include "mov/app/file_saver.hpp"
+#include "mov/app/session_commands.hpp"
 
 namespace mov::app {
 
-QuitGuard::QuitGuard(FileSaver& saver, QObject* parent)
-    : QObject{parent}, saver_{saver} {
+QuitGuard::QuitGuard(FileSaver& saver, SessionCommands& session,
+                     QObject* parent)
+    : QObject{parent}, saver_{saver}, session_{session} {
   connect(&saver, &FileSaver::ended, this, &QuitGuard::on_save_ended);
+  connect(&saver, &FileSaver::savingChanged, this,
+          &QuitGuard::exportingChanged);
+  connect(&session, &SessionCommands::quitAnswered, this,
+          [this] { export_may_go_ = saver_.saving(); });
+  connect(&session, &SessionCommands::quitReady, this,
+          &QuitGuard::on_session_settled);
 }
 
+QuitGuard::~QuitGuard() = default;
+
 bool QuitGuard::requestQuit() {
-  if (not saver_.saving()) {
-    return true;
+  export_may_go_ = false;  // of a quit before, which came to nothing
+  if (login_ending_) {
+    return session_.request_quit_unasked();
   }
-  set_asking(true);
-  return false;
+  if (not session_.request_quit()) {
+    set_asking(false);
+    return false;
+  }
+  set_asking(saver_.saving());
+  return not asking_;
+}
+
+void QuitGuard::on_session_settled() {
+  if (std::exchange(export_may_go_, false)) {
+    saver_.cancel();
+  }
+  if (requestQuit()) {  // else it asks about an export
+    Q_EMIT quitAgreed();
+  }
 }
 
 void QuitGuard::keepSaving() { set_asking(false); }
@@ -33,7 +58,15 @@ void QuitGuard::quitAnyway() {
   Q_EMIT quitAgreed();
 }
 
+void QuitGuard::login_ending() {
+  login_ending_ = true;
+  saver_.cancel();
+}
+
+void QuitGuard::login_goes_on() { login_ending_ = false; }
+
 void QuitGuard::on_save_ended(FileSaver::End end) {
+  export_may_go_ = false;
   if (not asking_) {
     return;
   }

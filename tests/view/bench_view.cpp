@@ -15,6 +15,7 @@
 #include <catch2/benchmark/catch_benchmark.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
@@ -44,6 +45,7 @@
 #include "mov/core/to_vector.hpp"
 #include "mov/core/unit_system.hpp"
 #include "mov/core/units.hpp"
+#include "mov/test/must.hpp"
 #include "mov/view/hwm_payload.hpp"
 #include "mov/view/hwm_plot.hpp"
 #include "mov/view/layer_id.hpp"
@@ -51,6 +53,7 @@
 #include "mov/view/nested_rings.hpp"
 #include "mov/view/network_table.hpp"
 #include "mov/view/pairing.hpp"
+#include "mov/view/peak_against.hpp"
 #include "mov/view/pick.hpp"
 #include "mov/view/plot_series.hpp"
 #include "mov/view/project_payload.hpp"
@@ -398,6 +401,31 @@ Repacked repacked(const view::PlotSeries& drawn,
 // Whether a unit change should reuse the runs and the step (docs/
 // chart-design.md section 5.1): what the whole derivation takes for a
 // gauge's pair, and what the reuse would save of it for each series.
+TEST_CASE("peak_against over a year of 6-minute values",
+          "[.][benchmark][view]") {
+  // Two gauges as Compare has them in a row against the highlighted one.
+  const auto gauge = [](double top) {
+    core::TimeAxis times;
+    std::vector<core::Sample> samples;
+    for (std::size_t i = 0; i < 87'600; ++i) {
+      times.emplace_back(std::chrono::minutes{6 * i});
+      samples.push_back(
+          core::finite_or_missing(top * std::sin(static_cast<double>(i) / 20)));
+    }
+    return view::ShownSeries::make(
+        mov::test::must(core::TimeSeries::make(
+            std::move(times), std::move(samples),
+            core::SeriesMeta::make({.quantity = core::Quantity::water_level,
+                                    .unit = core::LengthUnit::meter}))),
+        view::SeriesRole::observed, 0);
+  };
+  const view::ShownSeries one = gauge(1.0);
+  const view::ShownSeries other = gauge(2.0);
+  BENCHMARK("peak_against") {
+    return view::peak_against(one, other, std::nullopt);
+  };
+}
+
 TEST_CASE("display_series over a one-minute year", "[.][benchmark][view]") {
   for (const bool jittered : {false, true}) {
     const std::string kind = jittered ? "jittered with outages" : "regular";
@@ -492,7 +520,7 @@ TEST_CASE("a run of 3000 stations beside every gauge", "[.][benchmark][view]") {
     return beyond(far);
   };
   BENCHMARK("runs_beside, one gauge of the file") {
-    return view::runs_beside(inputs, t::station(2), t::water_level);
+    return view::shown_runs_beside(inputs, t::station(2), t::water_level);
   };
   const view::PairingInputs again = inputs;
   BENCHMARK("the inputs are the same") { return inputs == again; };

@@ -39,6 +39,7 @@ using core::AtEdge;
 using core::Dry;
 using core::Extreme;
 using core::Gap;
+using core::LengthUnit;
 using core::longest_filled_step;
 using core::Missing;
 using core::NoPeakNearby;
@@ -55,6 +56,7 @@ using core::SeriesMeta;
 using core::Time;
 using core::TimeRange;
 using mov::test::at_minute;
+using mov::test::at_ms;
 using mov::test::minutes_between;
 using mov::test::navd_meters;
 using mov::test::near;
@@ -527,4 +529,170 @@ TEST_CASE("peaks: the first six hours of a run", "[core][skill][peaks]") {
   const auto d = difference(
       peaks_of(gauge(), run(1.0, 0.1), minutes_between(28 * hour, storm_end)));
   CHECK(d.delay() == minutes{60});
+}
+
+namespace {
+
+// The peaks of two series of `meta`, wherever each has its own.
+std::optional<core::PeaksApart> apart(
+    const std::vector<Point>& one, const std::vector<Point>& other,
+    const TimeRange& within = whole, const SeriesMeta& meta = navd_meters(),
+    milliseconds longest = core::longest_filled_step) {
+  return core::peaks_apart(
+      {.series = series_of_rows(one, meta), .longest_step = longest},
+      {.series = series_of_rows(other, meta), .longest_step = longest}, within);
+}
+core::PeakPair both(const std::optional<core::PeaksApart>& result) {
+  const core::PeaksApart found = mov::test::must(result);
+  const auto* const pair = std::get_if<core::PeakPair>(&found);
+  REQUIRE(pair != nullptr);
+  return *pair;
+}
+
+}  // namespace
+
+TEST_CASE("peaks apart: two gauges, however far their peaks are",
+          "[core][peaks][apart]") {
+  const auto late = sampled(30, [](double h) { return storm(h - 20.0) + 0.5; });
+  const core::PeakPair pair = both(apart(gauge(), late));
+  CHECK(pair.one == sample_peak(3.0, 30 * hour));
+  CHECK(pair.other == sample_peak(3.5, 50 * hour));
+  CHECK(pair.step == minutes{30});
+  // The other way round it is the same.
+  const core::PeakPair back = both(apart(late, gauge()));
+  CHECK(back.one == pair.other);
+  CHECK(back.other == pair.one);
+  CHECK(back.step == pair.step);
+}
+
+TEST_CASE("peaks apart: they are those of a run beside its gauge",
+          "[core][peaks][apart]") {
+  const SeriesMeta pressure =
+      SeriesMeta::make({.quantity = core::Quantity::air_pressure,
+                        .unit = core::PressureUnit::hectopascal});
+  const auto upside_down = [](std::vector<Point> rows) {
+    std::ranges::for_each(rows, [](Point& p) {
+      p.sample = val(1000.0 - p.sample.value().value_or(0.0));
+    });
+    return rows;
+  };
+  // A gauge that rounds holds its peak, and a pressure peaks at its lowest.
+  const auto rounded =
+      sampled(6, [](double h) { return std::round(storm(h) * 10.0) / 10.0; });
+  const bool lowest = GENERATE(false, true);
+  CAPTURE(lowest);
+  const auto one = lowest ? upside_down(rounded) : rounded;
+  const auto two = lowest ? upside_down(run(1.0, 0.1)) : run(1.0, 0.1);
+  const SeriesMeta meta = lowest ? pressure : navd_meters();
+  const PeakDifference d = difference(peaks_of(one, two, whole, meta));
+  CHECK(d.observed.length() > milliseconds{0});
+  const core::PeakPair pair = both(apart(one, two, whole, meta));
+  CHECK(pair.one == d.observed);
+  CHECK(pair.other == d.modeled);
+  CHECK(pair.step == d.step);
+  CHECK(core::delay_between(pair.one, pair.other) == d.delay());
+}
+
+TEST_CASE("peaks apart: who has no values at the other's peak missed it",
+          "[core][peaks][apart]") {
+  using enum core::PeakMissed;
+  const auto missed = [](const std::vector<Point>& one,
+                         const std::vector<Point>& other) {
+    const core::PeaksApart found = mov::test::must(apart(one, other));
+    const auto* const why = std::get_if<core::PeakMissed>(&found);
+    REQUIRE(why != nullptr);
+    return *why;
+  };
+  const auto at = [](double top) {
+    return sampled(6, [top](double h) { return storm(h - top + 30.0); });
+  };
+  const auto fails = without(at(30), 48 * hour, 52 * hour);
+  CHECK(missed(fails, at(50)) == by_one);
+  CHECK(missed(at(50), fails) == by_other);
+  // Each has its own peak, and not the other's.
+  CHECK(missed(fails, without(at(50), 28 * hour, 32 * hour)) == by_both);
+  // One dry sample hides as much, and so does a gap that begins at the peak.
+  CHECK(missed(with(at(30), 50 * hour, 50 * hour + 1, Sample{core::Dry{}}),
+               at(50)) == by_one);
+  CHECK(missed(without(at(30), 50 * hour + 1, 54 * hour), at(50)) == by_one);
+  // Its own highest value is the last before a gap, and nobody knows more.
+  CHECK(missed(without(at(30), 30 * hour, 34 * hour), at(50)) == beside_gap);
+  CHECK(missed(at(50), without(at(30), 30 * hour, 34 * hour)) == beside_gap);
+  // Two that stop together.
+  const auto stops = without(at(30), 30 * hour, 34 * hour);
+  CHECK(missed(stops, stops) == beside_gap);
+}
+
+TEST_CASE("peaks apart: of equal peaks the first, and a gap at any counts",
+          "[core][peaks][apart]") {
+  const auto twice = sampled(6, [](double h) {
+    return std::max(tide_at(h, 24.0, 1.0), tide_at(h, 48.0, 1.0));
+  });
+  const auto once = sampled(6, [](double h) { return tide_at(h, 24.0, 2.0); });
+  CHECK(both(apart(twice, once)).one == sample_peak(1.0, 24 * hour));
+  CHECK(
+      mov::test::must(apart(twice, without(once, 47 * hour, 49 * hour + 30))) ==
+      core::PeaksApart{core::PeakMissed::by_other});
+}
+
+TEST_CASE("peaks apart: a series of longer steps has longer gaps",
+          "[core][peaks][apart]") {
+  const auto daily =
+      sampled(24 * hour, [](double h) { return tide_at(h / 24.0, 2.0, 1.0); });
+  CHECK(mov::test::must(apart(daily, daily)) ==
+        core::PeaksApart{core::PeakMissed::beside_gap});
+  CHECK(both(apart(daily, daily, whole, navd_meters(), std::chrono::hours{24}))
+            .step == std::chrono::hours{24});
+}
+
+TEST_CASE("peaks apart: none without a value of both", "[core][peaks][apart]") {
+  CHECK_FALSE(apart(gauge(), {}).has_value());
+  CHECK_FALSE(apart({}, gauge()).has_value());
+  CHECK_FALSE(apart(gauge(), gauge(), minutes_between(-60, 0)).has_value());
+}
+
+namespace {
+
+// The model is `delay` later and 0.25 higher.
+PeakDifference late_by(milliseconds delay, milliseconds step) {
+  return PeakDifference{
+      .unit = LengthUnit::meter,
+      .observed = {.value = 1.5, .first = at_ms(0), .last = at_ms(0)},
+      .modeled = {.value = 1.75,
+                  .first = at_ms(delay.count()),
+                  .last = at_ms(delay.count())},
+      .step = step,
+      .beyond_reach = std::nullopt};
+}
+
+}  // namespace
+
+TEST_CASE("PeakDifference: height and delay are modeled minus observed",
+          "[core][skill][peaks]") {
+  CHECK(late_by(minutes{84}, minutes{30}).height() == 0.25);
+  CHECK(late_by(minutes{84}, minutes{30}).delay() == minutes{84});
+  CHECK(late_by(minutes{-6}, minutes{6}).delay() == minutes{-6});
+  CHECK(late_by(minutes{74}, minutes{30}).rounded_delay() == minutes{60});
+}
+
+TEST_CASE("PeakDifference: the delay is between the middles",
+          "[core][skill][peaks]") {
+  const auto delay = [](Peak observed, Peak modeled) {
+    return PeakDifference{.unit = LengthUnit::meter,
+                          .observed = observed,
+                          .modeled = modeled,
+                          .step = minutes{6},
+                          .beyond_reach = std::nullopt}
+        .delay();
+  };
+  constexpr Peak held{.value = 1.0, .first = at_ms(0), .last = at_ms(4000)};
+  constexpr Peak sharp{.value = 1.0, .first = at_ms(2000), .last = at_ms(2000)};
+  constexpr Peak late{.value = 1.0, .first = at_ms(9000), .last = at_ms(9000)};
+  CHECK(held.length() == milliseconds{4000});
+  CHECK(sharp.length() == milliseconds{0});
+  CHECK(delay(held, held) == milliseconds{0});
+  CHECK(delay(held, sharp) == milliseconds{0});
+  CHECK(delay(sharp, held) == milliseconds{0});
+  CHECK(delay(held, late) == milliseconds{7000});
+  CHECK(delay(late, held) == milliseconds{-7000});
 }

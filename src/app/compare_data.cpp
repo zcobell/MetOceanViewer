@@ -54,7 +54,7 @@ namespace {
 using namespace std::chrono_literals;
 
 [[nodiscard]] MemberStanding drawn_or_why(
-    const Displayed& shown, view::Measure measure,
+    const Displayed& shown, view::SeriesMeasure measure,
     const std::optional<core::TimeRange>& range) {
   if (shown.series().series.empty()) {
     return NoValues{};
@@ -63,15 +63,7 @@ using namespace std::chrono_literals;
   if (not drawn) {
     return std::move(drawn).error();
   }
-  const view::PlotSeries& plot = (*drawn)->plot();
-  const std::optional<core::TimeRange> values = view::values_span(plot);
-  if (not values) {
-    return NoValues{};
-  }
-  if (range and not view::visible_range(plot, *range)) {
-    return Elsewhere{.values = *values};
-  }
-  return Drawn{.series = *std::move(drawn)};
+  return drawn_in(*std::move(drawn), range);
 }
 
 /// The series of `ready` and what they were derived from.
@@ -143,7 +135,20 @@ bool can_cancel(const MemberState& state) {
          std::holds_alternative<Displaying>(state);
 }
 
-MemberStanding standing(const MemberState& state, view::Measure measure,
+MemberStanding drawn_in(std::shared_ptr<const view::ShownSeries> series,
+                        const std::optional<core::TimeRange>& range) {
+  const view::PlotSeries& plot = series->plot();
+  const std::optional<core::TimeRange> values = view::values_span(plot);
+  if (not values) {
+    return NoValues{};
+  }
+  if (range and not view::visible_range(plot, *range)) {
+    return Elsewhere{.values = *values};
+  }
+  return Drawn{.series = std::move(series)};
+}
+
+MemberStanding standing(const MemberState& state, view::SeriesMeasure measure,
                         const std::optional<core::TimeRange>& range) {
   return std::visit(
       core::Overloaded{
@@ -232,7 +237,7 @@ std::optional<core::TimeRange> CompareData::covered() const {
 }
 
 std::optional<MemberStanding> CompareData::standing_of(
-    MemberId id, view::Measure measure) const {
+    MemberId id, view::SeriesMeasure measure) const {
   const MemberState* const s = state(id);
   if (s == nullptr) {
     return std::nullopt;

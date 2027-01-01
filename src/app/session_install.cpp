@@ -121,6 +121,8 @@ void select(const SessionParts& parts,
                                     view::from_saved(choice);
                                 const view::StationRef station =
                                     view::station_of(made);
+                                // First: to select asks for the choice that
+                                // the query has.
                                 parts.query.start_with(std::move(made));
                                 parts.selection.restore(station);
                               },
@@ -193,18 +195,26 @@ std::expected<PreparedSession, io::Cancelled> prepare_session(
 // Without memory for the little that is left it ends the program, and is to.
 // NOLINTNEXTLINE(bugprone-exception-escape)
 void install_session(const SessionParts& parts, PreparedSession next) noexcept {
+  // Each step stands where it does for a reason.
+  // A file that is added from here on would go into the next session.
   parts.files.cancel_all(
       QStringLiteral("Not added: the session was closed first."));
+  // While the old layers are still there to be let go of: what shows one of
+  // their stations would look for it in the new ones.
   parts.selection.clear();
   parts.compare.panel().setComparing(false);
   parts.compare.forget();
 
+  // Before whatever names a layer or its station.
   drop_on_pool(parts.layers.replace(std::move(next.layers)));
   parts.networks.set_shown(
       view::saved_types(next.types, view::default_shown_types));
   parts.pairs.replace_choices(std::move(next.pairs));
+  // Before anything is selected or compared, which would ask a network for it.
   parts.answers.replace(std::move(next.answers));
 
+  // Before the compared stations: both their choices and their range start from
+  // the query's.
   parts.query.restore(next.look.range, next.look.picked_datum);
   if (next.look.selected) {
     select(parts, *next.look.selected);
@@ -213,6 +223,7 @@ void install_session(const SessionParts& parts, PreparedSession next) noexcept {
     const view::CompareLook look =
         next.look.compare.value_or(view::CompareLook{});
     parts.compare.restore(restored(*next.compare, look));
+    // Last, so that the tray opens with its stations in it.
     parts.compare.panel().setComparing(look.comparing);
   }
   // Before the first of them is sent, which is on the next turn.

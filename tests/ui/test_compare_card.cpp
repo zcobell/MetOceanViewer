@@ -931,6 +931,57 @@ TEST_CASE("the measure is chosen in the bar", "[ui][compare_card]") {
   CHECK(rig.text("compareChartTitle") == "Predicted");
 }
 
+TEST_CASE("with a run in the project the measure is chosen in a menu",
+          "[ui][compare_card]") {
+  Rig rig;
+  rig.compare({1, 2});
+  CHECK_FALSE(rig.shows("measureMenu"));
+  mov::app::ProjectLayerListModel& projects = *rig.state().projectLayers();
+  static_cast<void>(
+      mov::test::app::add_table(projects, mov::test::app::run_of_five_days(),
+                                QStringLiteral("Fine mesh")));
+  projects.setModel(0, true);
+  CHECK(rig.shows("measureMenu"));
+  CHECK_FALSE(rig.shows("measureControl"));
+  CHECK(rig.item("measureMenu").property("text").toString() ==
+        QStringLiteral("Observed"));
+
+  rig.item("measureMenu").forceActiveFocus(Qt::TabFocusReason);
+  rig.press(Qt::Key_Space);
+  auto* const popup = item_named(rig.harness(), "measureMenu")
+                          ->findChild<QObject*>("menuFieldPopup");
+  REQUIRE(popup != nullptr);
+  REQUIRE(mov::test::wait_until_opened(*popup));
+  for (int i = 0; i < 3; ++i) {
+    rig.press(Qt::Key_Down);
+  }
+  rig.press(Qt::Key_Return);
+  REQUIRE(mov::test::wait_until_closed(*popup));
+  CHECK(rig.panel().measureIndex() == 3);
+  CHECK(rig.item("measureMenu").property("text").toString() ==
+        QStringLiteral("Model · Fine mesh"));
+
+  projects.remove(0);
+  CHECK(rig.shows("measureControl"));
+  CHECK_FALSE(rig.shows("measureMenu"));
+  CHECK(rig.panel().measureIndex() == 0);
+}
+
+TEST_CASE("a row shows its peak against the highlighted station's",
+          "[ui][compare_card]") {
+  Rig rig;
+  rig.compare({1, 2});
+  const auto against = [&rig](int row) {
+    return item_in(rig.row(row), "compareAgainst");
+  };
+  CHECK_FALSE(against(0)->isVisible());
+  rig.panel().toggleHighlight(0);
+  CHECK_FALSE(against(0)->isVisible());
+  CHECK(against(1)->isVisible());
+  // Both answers stop at their highest value, long before the range does.
+  CHECK(text_of(*against(1)) == "a gap may hide the peak, here or at A");
+}
+
 TEST_CASE("the bar says that a range goes past the stations' data",
           "[ui][compare_card]") {
   Rig rig;

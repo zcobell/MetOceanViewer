@@ -15,6 +15,8 @@
 #include "mov/app/compare_data.hpp"
 #include "mov/app/compare_set.hpp"
 #include "mov/app/display_setting.hpp"
+#include "mov/app/member_runs.hpp"
+#include "mov/app/run_pairs.hpp"
 #include "mov/app/station_facts.hpp"
 #include "mov/app/timer.hpp"
 #include "mov/core/provider/query.hpp"
@@ -67,6 +69,8 @@ struct CompareChartSources {
   const CompareData& data;
   const DisplaySetting& display;
   StationSources stations;
+  /// Which station of a run is at a member.
+  const RunPairs& pairs;
 };
 
 /// The compared stations' chart (docs/chart-design.md §6.3). It owns a Chart
@@ -76,6 +80,13 @@ struct CompareChartSources {
 /// that stands in for the observations a station does not have
 /// (view::is_stand_in) says so in its name: "Shell Beach (predicted)". A
 /// project layer's lines are in its style (ProjectLayerListModel::line_style).
+///
+/// **The runs' measures.** Under one of a run each member's line is of the
+/// run's station that has it as its gauge (MemberRuns): the run's own series,
+/// in the run's style, or that less the observations. They are made on the
+/// pool, so the chart keeps the lines of the measure before until the first
+/// ones are there. When the run goes, or is no run any more, the measure is
+/// Observed again.
 ///
 /// **The chart spans** the set's range, not all that its lines have: a file's
 /// data can lie years from it (Elsewhere), and would press all the others into
@@ -102,8 +113,7 @@ struct CompareChartSources {
 /// ones: in two units the lines of one quantity would stand in two panes. A
 /// member that lands meanwhile waits for that too. A change of the measure does
 /// not wait: the lines of the old measure go at once, and the chart is empty
-/// until the last member has the units. It never shows another measure than
-/// measure().
+/// until the last member has the units.
 ///
 /// The chart follows inside the signals of the set, the fetches, the catalogs
 /// and the display setting. So its signals can come inside the set's, where no
@@ -127,18 +137,38 @@ class CompareChartFeed : public QObject {
   [[nodiscard]] Chart* chart() noexcept { return &chart_; }
   [[nodiscard]] const Chart& chart() const noexcept { return chart_; }
 
-  [[nodiscard]] view::Measure measure() const noexcept { return measure_; }
-  /// Draws another measure of every member. Fetches nothing.
+  [[nodiscard]] const view::Measure& measure() const noexcept {
+    return measure_;
+  }
+  /// Draws another measure of every member. Fetches nothing. One of a run that
+  /// is not there is Observed.
   void set_measure(view::Measure measure);
+  /// Those that can be set now (view::measures).
+  [[nodiscard]] std::vector<view::Measure> measures() const;
+  /// The measure that the chart's lines are of: measure(), but for the moment
+  /// that a run's first lines take.
+  [[nodiscard]] const view::Measure& charted_measure() const noexcept;
+
+  /// The row of member `id` under measure(); nullopt when it is not in the set.
+  [[nodiscard]] std::optional<MemberStanding> standing_of(MemberId id) const;
+  /// What member `id` has of the run that measure() is of (MemberRuns::of).
+  [[nodiscard]] const MemberRun* run_at(MemberId id) const {
+    return runs_.of(id);
+  }
 
   /// Whether some members' displays are still in the units before: the chart
   /// has the old lines, or none (above), and the members two units.
   [[nodiscard]] bool units_are_changing() const;
 
  Q_SIGNALS:
-  /// The chart no longer shows the measure before: it has the lines of the new
-  /// one, or none while the units change (above).
+  /// measure() is another one. The chart has its lines, but for a run's first
+  /// ones, which come with standingsChanged.
   void measureChanged();
+  /// measures() are others.
+  void measuresChanged();
+  /// standing_of() may be another one for some members, though their data are
+  /// the same: a run's lines have come, or its pairs are others.
+  void standingsChanged();
   /// units_are_changing() did, and the chart has followed.
   void unitsAreChangingChanged();
 
@@ -146,6 +176,8 @@ class CompareChartFeed : public QObject {
   /// Brings the chart to the members as they are now, and forgets it when the
   /// set is empty: the next one is another chart.
   void follow();
+  /// The runs are others, or pair otherwise.
+  void follow_runs();
   /// Replaces the chart's lines by the members' unless they are the same.
   void update_lines();
   /// The set hid or showed a member: the chart takes all of its flags.
@@ -155,8 +187,11 @@ class CompareChartFeed : public QObject {
   /// The set highlights another member, or none: so does the chart.
   void highlight_in_chart();
 
-  /// The lines to show now, in slot order: held_lines while the units change,
-  /// or none if they are of another measure; else drawn_lines.
+  /// Whether the chart keeps the lines that it has, as lines() tells.
+  [[nodiscard]] bool keeps_lines() const;
+  /// The lines to show now, in slot order: held_lines while a run's first lines
+  /// are made, and while the units change, or none then if they are of another
+  /// measure; else drawn_lines.
   [[nodiscard]] std::vector<ChartSeries> lines() const;
   /// The members' lines under the measure, as they are now.
   [[nodiscard]] std::vector<ChartSeries> drawn_lines() const;
@@ -177,13 +212,15 @@ class CompareChartFeed : public QObject {
   [[nodiscard]] const Member* member_of(const ChartSeries& line) const;
 
   CompareChartSources sources_;
-  view::Measure measure_ = view::Measure::observed;
+  view::Measure measure_ = view::SeriesMeasure::observed;
+  std::vector<view::Measure> told_measures_;
+  MemberRuns runs_;
   Chart chart_;
   /// What the chart's lines are of, their zone and their measure; without a
   /// line, those of the last ones.
   ComparedTime of_;
   QTimeZone zone_;
-  view::Measure drawn_ = view::Measure::observed;
+  view::Measure drawn_ = view::SeriesMeasure::observed;
   /// What each Ready member's data answer, and their debut: a new one for its
   /// first data and for another range, whatever the measure that draws them. A
   /// refresh and other units keep it, and so does a member that is asked again

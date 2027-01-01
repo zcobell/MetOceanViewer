@@ -63,10 +63,19 @@ struct CapturedSession {
   std::vector<view::KeptAnswer> kept;
 };
 
-/// The session in `parts`; `types` as for work_now(). It shares all data, so it
-/// takes no time in their size.
+/// What belongs to a session and is in none of its parts: Sessions has it.
+struct SessionExtras {
+  /// As for work_now().
+  view::TypeStates types;
+  /// The window of the session that was opened, while the chart that it is for
+  /// still waits for its data; then it is not the chart's yet.
+  std::optional<core::TimeRange> window;
+};
+
+/// The session in `parts`. It shares all data, so it takes no time in their
+/// size.
 [[nodiscard]] CapturedSession capture_session(const SessionParts& parts,
-                                              const view::TypeStates& types);
+                                              const SessionExtras& extras);
 
 /// `captured` with its answers, which copies series: for the pool. An answer is
 /// there once, and a kept one gives way to a shown one of the same question.

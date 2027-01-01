@@ -22,6 +22,8 @@
 #include "mov/app/compare_set.hpp"
 #include "mov/app/display_setting.hpp"
 #include "mov/app/display_task.hpp"
+#include "mov/app/member_runs.hpp"
+#include "mov/app/run_pairs.hpp"
 #include "mov/app/station_facts.hpp"
 #include "mov/app/station_fetch.hpp"
 #include "mov/app/station_layers.hpp"
@@ -34,8 +36,10 @@
 #include "mov/view/chart_span.hpp"
 #include "mov/view/compare.hpp"
 #include "mov/view/compare_slot.hpp"
+#include "mov/view/pairing.hpp"
 #include "mov/view/query_state.hpp"
 #include "mov/view/series_display.hpp"
+#include "mov/view/station_settings.hpp"
 
 namespace mov::app {
 namespace {
@@ -43,7 +47,7 @@ namespace {
 /// The name of `station`'s line under `measure`.
 [[nodiscard]] QString label_of(const QString& station,
                                const view::ShownSeries& series,
-                               view::Measure measure) {
+                               const view::Measure& measure) {
   return view::is_stand_in(measure, series)
              ? QStringLiteral("%1 (predicted)").arg(station)
              : station;
@@ -84,7 +88,14 @@ ContentPolicy compare_policy(const std::optional<LastCompareChart>& last,
 CompareChartFeed::CompareChartFeed(CompareChartSources sources,
                                    const Clock& clock, TimerSource& timers,
                                    QObject* parent)
-    : QObject{parent}, sources_{sources}, chart_{clock, timers} {
+    : QObject{parent},
+      sources_{sources},
+      told_measures_{measures()},
+      runs_{{.set = sources.set,
+             .data = sources.data,
+             .pairs = sources.pairs,
+             .projects = sources.stations.projects}},
+      chart_{clock, timers} {
   // A member that joins has no line yet, but the first that is fetched makes
   // the span the set's range.
   QObject::connect(&sources_.set, &CompareSet::added, this,
@@ -106,6 +117,12 @@ CompareChartFeed::CompareChartFeed(CompareChartSources sources,
   QObject::connect(&sources_.stations.projects,
                    &ProjectLayerListModel::lineStyleChanged, this,
                    &CompareChartFeed::follow);
+  QObject::connect(&sources_.pairs, &RunPairs::changed, this,
+                   &CompareChartFeed::follow_runs);
+  QObject::connect(&runs_, &MemberRuns::landed, this, [this] {
+    follow();
+    Q_EMIT standingsChanged();
+  });
   QObject::connect(&chart_, &Chart::visibilityChanged, this,
                    &CompareChartFeed::show_in_set);
   follow();
@@ -114,12 +131,49 @@ CompareChartFeed::CompareChartFeed(CompareChartSources sources,
 
 CompareChartFeed::~CompareChartFeed() = default;
 
+std::vector<view::Measure> CompareChartFeed::measures() const {
+  return view::measures(core::filter_map(
+      sources_.pairs.inputs().layers, [](const view::PairingLayer& layer) {
+        return layer.role == view::LayerRole::model ? std::optional{layer.id}
+                                                    : std::nullopt;
+      }));
+}
+
+const view::Measure& CompareChartFeed::charted_measure() const noexcept {
+  return chart_.content().series().empty() ? measure_ : drawn_;
+}
+
 void CompareChartFeed::set_measure(view::Measure measure) {
-  if (std::exchange(measure_, measure) == measure) {
+  const view::Measure next = std::ranges::contains(measures(), measure)
+                                 ? measure
+                                 : view::Measure{view::SeriesMeasure::observed};
+  if (std::exchange(measure_, next) == next) {
     return;
   }
+  sources_.set.lead_by(view::run_of(next));
   follow();
   Q_EMIT measureChanged();
+}
+
+void CompareChartFeed::follow_runs() {
+  const std::vector<view::Measure> now = measures();
+  if (std::exchange(told_measures_, now) != now) {
+    // The run of the measure can be among those that went.
+    set_measure(measure_);
+    Q_EMIT measuresChanged();
+  }
+  follow();
+}
+
+std::optional<MemberStanding> CompareChartFeed::standing_of(MemberId id) const {
+  const auto* const own = std::get_if<view::SeriesMeasure>(&measure_);
+  const MemberRun* const run = own == nullptr ? runs_.of(id) : nullptr;
+  if (run == nullptr) {
+    // Of a member without data it is why, whatever the measure.
+    return sources_.data.standing_of(
+        id, own != nullptr ? *own : view::SeriesMeasure::observed);
+  }
+  return standing(*run, measure_, sources_.data.covered());
 }
 
 // ---- The content ----
@@ -162,6 +216,7 @@ void CompareChartFeed::note_landings() {
 }
 
 void CompareChartFeed::follow() {
+  const bool other_runs = runs_.follow(view::run_of(measure_));
   note_landings();
   update_lines();
   if (sources_.data.range() == nullptr) {
@@ -171,14 +226,19 @@ void CompareChartFeed::follow() {
       std::exchange(told_changing_, changing) != changing) {
     Q_EMIT unitsAreChangingChanged();
   }
+  if (other_runs) {
+    Q_EMIT standingsChanged();
+  }
 }
 
 void CompareChartFeed::update_lines() {
+  const bool keeps = keeps_lines();
   std::vector<ChartSeries> next = lines();
   const ComparedTime of = time_now();
   const QTimeZone zone = sources_.display.time_zone();
   if (std::ranges::equal(next, chart_.content().series(), same_line) and
       (next.empty() or (of == of_ and zone == zone_))) {
+    drawn_ = keeps ? drawn_ : measure_;
     return;
   }
   if (auto left = chart_.state()) {
@@ -194,17 +254,24 @@ void CompareChartFeed::update_lines() {
     const auto span = of.instants ? of.instants : hull_of(next);
     of_ = of;
     zone_ = zone;
-    drawn_ = measure_;
+    drawn_ = keeps ? drawn_ : measure_;
     chart_.set_content(content_in_zone(std::move(next), zone, span), policy);
   }
   drop_on_pool(std::move(before));
 }
 
 std::vector<ChartSeries> CompareChartFeed::lines() const {
-  if (not units_are_changing()) {
+  if (not keeps_lines()) {
     return drawn_lines();
   }
-  return drawn_ == measure_ ? held_lines() : std::vector<ChartSeries>{};
+  return drawn_ == measure_ or not units_are_changing()
+             ? held_lines()
+             : std::vector<ChartSeries>{};
+}
+
+bool CompareChartFeed::keeps_lines() const {
+  return units_are_changing() or
+         (drawn_ != measure_ and runs_.first_on_their_way());
 }
 
 std::vector<ChartSeries> CompareChartFeed::drawn_lines() const {
@@ -235,36 +302,44 @@ std::vector<ChartSeries> CompareChartFeed::held_lines() const {
 
 std::optional<ChartSeries> CompareChartFeed::line_of(
     view::CompareSlot slot, const Member& member) const {
-  const std::optional<MemberStanding> shown =
-      sources_.data.standing_of(member.id, measure_);
+  const std::optional<MemberStanding> shown = standing_of(member.id);
   const auto* const drawn = shown ? std::get_if<Drawn>(&*shown) : nullptr;
   if (drawn == nullptr) {
     return std::nullopt;
   }
   const view::StationRef station = view::station_of(member.choice);
+  // A run's series are the run's, wherever they are named.
+  const MemberRun* const run =
+      std::holds_alternative<view::ModelMeasure>(measure_) ? runs_.of(member.id)
+                                                           : nullptr;
+  const auto* const at =
+      run != nullptr ? std::get_if<RunAtMember>(run) : nullptr;
+  const view::StationRef owner = at != nullptr ? at->station : station;
   const auto landed = std::ranges::find(landed_, member.id, &Landed::id);
   return ChartSeries{
       .series = drawn->series,
-      .owner = station,
+      .owner = owner,
       .color = slot,
       .label = label_of(facts_of(sources_.stations, station).name,
                         *drawn->series, measure_),
       .starts_visible = member.shown,
       .debut =
           landed != landed_.end() ? std::optional{landed->debut} : std::nullopt,
-      .line = sources_.stations.projects.line_style(station)};
+      .line = sources_.stations.projects.line_style(owner)};
 }
 
 bool CompareChartFeed::units_are_changing() const {
-  return std::ranges::any_of(
-      sources_.set.members(), [this](const std::optional<Member>& member) {
-        const MemberState* const state =
-            member ? sources_.data.state(member->id) : nullptr;
-        const auto* const ready =
-            state != nullptr ? std::get_if<Ready>(state) : nullptr;
-        return ready != nullptr and
-               ready->inputs.choice.units != sources_.display.units();
-      });
+  return runs_.units_are_changing() or
+         std::ranges::any_of(
+             sources_.set.members(),
+             [this](const std::optional<Member>& member) {
+               const MemberState* const state =
+                   member ? sources_.data.state(member->id) : nullptr;
+               const auto* const ready =
+                   state != nullptr ? std::get_if<Ready>(state) : nullptr;
+               return ready != nullptr and
+                      ready->inputs.choice.units != sources_.display.units();
+             });
 }
 
 // ---- Who is shown ----

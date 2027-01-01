@@ -152,6 +152,11 @@ class CompareSet : public QObject {
   [[nodiscard]] std::expected<view::CompareSlot, AddRefused> place_for(
       const view::StationRef& station) const;
 
+  /// A station that joins is asked for as it stands beside `run`, which the
+  /// set is compared with, shown on the map or hidden; nullopt: beside the
+  /// shown runs.
+  void lead_by(std::optional<view::LayerId> run) noexcept { run_ = run; }
+
   /// Adds `station`, shown, in the slot place_for() names, and emits `added`;
   /// or changes nothing and emits `addRefused`.
   void add(const view::StationRef& station);
@@ -252,6 +257,7 @@ class CompareSet : public QObject {
   StationSources sources_;
   Members members_;
   std::optional<MemberId> highlighted_;
+  std::optional<view::LayerId> run_;
   std::uint64_t next_id_ = 1;
   /// The set's signals running (nested ones count each).
   std::uint32_t notifying_ = 0;

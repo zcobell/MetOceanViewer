@@ -40,6 +40,9 @@ enum class SeriesRole : std::uint8_t {
   residual,
   /// A series of a model run, whatever it is of: it was not measured.
   model,
+  /// A run's series less what was observed, for the comparison of stations.
+  /// Never one of a DisplayedSeries.
+  model_minus_observed,
   /// Any other series (a met product, a USGS series, an NDBC column).
   other,
 };
@@ -50,6 +53,7 @@ enum class SeriesRole : std::uint8_t {
   switch (role) {
     case SeriesRole::observed:
     case SeriesRole::residual:
+    case SeriesRole::model_minus_observed:
     case SeriesRole::other:
       return true;
     case SeriesRole::predicted:
@@ -57,6 +61,13 @@ enum class SeriesRole : std::uint8_t {
       return false;
   }
   std::unreachable();  // the switch is total
+}
+
+/// Whether a series of `role` is a difference of two: its largest value is no
+/// peak, and can be below 0.
+[[nodiscard]] constexpr bool is_difference(SeriesRole role) noexcept {
+  return role == SeriesRole::residual or
+         role == SeriesRole::model_minus_observed;
 }
 
 /// The pattern of a series of `role` whose layer is drawn in `style`: a
@@ -90,6 +101,7 @@ inline constexpr std::uint8_t series_color_count = 7;
     case SeriesRole::predicted:
       return {1};
     case SeriesRole::residual:
+    case SeriesRole::model_minus_observed:
       return {2};
     case SeriesRole::model:
     case SeriesRole::other:
@@ -132,6 +144,16 @@ struct SeriesNote {
   }
   friend bool operator==(const SeriesNote&, const SeriesNote&) = default;
 };
+
+/// A series' note and what the series is called in that of a difference.
+struct NamedNote {
+  std::string_view name;
+  const SeriesNote& note;
+};
+/// What was done to the two series of a difference: "observed raised 0.12 m,
+/// predicted 1 h later".
+[[nodiscard]] SeriesNote note_of_difference(const NamedNote& of,
+                                            const NamedNote& less);
 
 /// A fetched series and its part, as the provider's result gives it.
 struct SeriesInput {
@@ -244,13 +266,18 @@ class ShownSeries {
   bool hidden_at_first_ = false;
 };
 
-/// The value a series is told by, and when: its highest, or of a residual the
-/// one of largest magnitude, with its sign; the first where several are equal.
+/// The value a series is told by, and when: its highest, of an air pressure its
+/// lowest (core::peak_is_lowest), or of a difference the one of largest
+/// magnitude, with its sign; the first where several are equal.
 /// `within` a range, or of all of them for nullopt. nullopt without a value
 /// there, and for a direction (core::is_direction). O(log n): from plot()'s
 /// index.
 [[nodiscard]] std::optional<core::Extreme> peak_of(
     const ShownSeries& shown, const std::optional<core::TimeRange>& within);
+
+/// What the difference of a run and a gauge is called, wherever it is named.
+inline constexpr std::string_view model_minus_observed_label =
+    "Model \xE2\x88\x92 observed";
 
 /// What a stat tile shows.
 enum class TileKind : std::uint8_t {

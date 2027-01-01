@@ -15,6 +15,7 @@
 #include <optional>
 #include <string>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 #include "mov/app/chart_page.hpp"
@@ -68,8 +69,9 @@ const std::filesystem::path file{"/home/u/out/a.csv"};
   return mov::test::must(view::CompareSlot::make(index));
 }
 [[nodiscard]] view::SkippedMember member(view::SkipReason why) {
-  return {
-      .slot = slot(3), .station = named("8735180", "Shell Beach"), .why = why};
+  return {.slot = slot(3),
+          .station = named("8735180", "Shell Beach"),
+          .why = std::move(why)};
 }
 
 [[nodiscard]] view::ExportRequest as(DataFormat format) {
@@ -266,7 +268,10 @@ TEST_CASE("each reason a member is left out has a line",
       {.why = view::SitsOut{view::NoPredictions{}}, .phrase = "no predictions"},
       {.why = view::SitsOut{view::ResidualUndefined{
            .why = core::ResidualErrc::datum_unknown}},
-       .phrase = "no residual"},
+       .phrase = "observations and predictions can't be subtracted"},
+      {.why = view::SitsOut{view::OnlyDirection{}}, .phrase = "a direction"},
+      {.why = view::SitsOut{view::NoStationOfRun{}},
+       .phrase = "no station of the run here"},
       {.why = view::NoSamples{}, .phrase = "no data in the range"},
       {.why = view::OnlyPredictions{}, .phrase = "only predictions"},
       {.why = view::OnlyComputed{}, .phrase = "only a computed series"},

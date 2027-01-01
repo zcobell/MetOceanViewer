@@ -25,6 +25,7 @@
 #include <memory>
 #include <new>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -64,6 +65,7 @@
 #include "mov/core/series_settings.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/time.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/io/session.hpp"
 #include "mov/providers/network.hpp"
 #include "mov/test/file_text.hpp"
@@ -203,6 +205,83 @@ TEST_CASE("a session that is opened is the one that was saved",
   CHECK(file_at(second) == saved);
 }
 
+TEST_CASE("what Compare shows of a run comes back with its session",
+          "[app][sessions][compare_runs]") {
+  Rig rig;
+  const auto path = rig.files / "runs.movs";
+  const auto second = rig.files / "again.movs";
+  rig.fill();
+  app::ComparePanel& panel = *rig.state->comparePanel();
+  const auto states = [&panel] {
+    return core::to_vector(
+        std::views::iota(0, panel.count()) |
+        std::views::transform([&panel](int row) {
+          return panel.data(panel.index(row), app::ComparePanel::StateTextRole)
+              .toString()
+              .toStdString();
+        }));
+  };
+  // Residual, and both of the run.
+  const int index = GENERATE(2, 3, 4);
+  CAPTURE(index);
+  panel.setMeasureIndex(index);
+  REQUIRE(rig.turn());
+  REQUIRE(pool_is_idle());
+  REQUIRE(rig.settle());
+  const Lines shown = states();
+  REQUIRE(rig.save(path));
+  const io::SessionFile saved = file_at(path);
+
+  const bool after_a_new_one = GENERATE(true, false);
+  CAPTURE(after_a_new_one);
+  if (after_a_new_one) {
+    REQUIRE(rig.sessions->start_new());
+    CHECK(rig.state->compare().measure() ==
+          view::Measure{view::SeriesMeasure::observed});
+    REQUIRE(rig.settle());
+  }
+  const std::size_t sent = rig.sent();
+  rig.open(path);
+  // Of the run by the name that it has now.
+  const view::LayerId run = rig.state->projectLayers()->layers()[0].id;
+  CHECK(panel.measureIndex() == index);
+  const view::Measure& now = rig.state->compare().measure();
+  CHECK(view::run_of(now) ==
+        (index > 2 ? std::optional{run} : std::optional<view::LayerId>{}));
+  CHECK_FALSE(rig.sessions->changed());
+  CHECK(mov::test::drive_until(
+      [&] {
+        rig.time.advance(0ms);
+        return states() == shown;
+      },
+      30s));
+  CHECK(rig.sent() == sent);
+  REQUIRE(rig.save(second));
+  CHECK(file_at(second) == saved);
+}
+
+TEST_CASE("a file that compares no run shows the observations",
+          "[app][sessions][compare_runs]") {
+  Rig rig;
+  const auto path = rig.files / "runs.movs";
+  const auto other = rig.files / "other.movs";
+  rig.fill();
+  rig.state->comparePanel()->setMeasureIndex(3);
+  REQUIRE(rig.save(path));
+  io::SessionFile file = file_at(path);
+  // The run is observations in it, and its choices as a run go.
+  std::get<io::SessionStations>(file.work.layers.at(0).data).role =
+      io::SessionRole::observations;
+  file.work.pairing.manual.clear();
+  file.work.pairing.against_tide.clear();
+  REQUIRE(io::write_session(other, file).has_value());
+
+  rig.open(other);
+  CHECK(rig.state->comparePanel()->measureIndex() == 0);
+  CHECK(rig.told("Opened other.movs, but not all of it"));
+  CHECK_FALSE(rig.sessions->changed());
+}
+
 TEST_CASE("a session of another run is shown without its catalogs",
           "[app][sessions]") {
   const mov::test::ScratchDir dir;
@@ -336,20 +415,15 @@ TEST_CASE("what cannot be read leaves the session as it was",
       }
     })};
     rig.sessions = &failing;
-    // It has not saved: the other has. So it asks.
-    failing.open(path);
-    rig.time.advance(1s);
-    rig.press("Open ivan.movs without saving?");
-    REQUIRE(rig.settle());
+    // It has not saved: the other has.
+    rig.open_anyway(path);
     CHECK(rig.told("ivan.movs could not be opened"));
     rig.sessions = &rig.state->sessions();
   }
   SECTION("a cancel") {
     Gate gate;
     Sessions held{rig.services(gate.on_step("tell"))};
-    held.open(path);
-    rig.time.advance(1s);
-    rig.press("Open ivan.movs without saving?");
+    REQUIRE(held.open(path, held.at_stake()));
     REQUIRE(mov::test::drive_until([&] { return gate.reached() == 1; }, 30s));
     held.cancel();
     CHECK_FALSE(held.opening());
@@ -451,7 +525,7 @@ TEST_CASE("every kind of work is a change, and no kind of look is",
       CHECK(mov::test::drive_until([&] { return told > 0; }, 30s));
       turn();
       CHECK(told == 1);
-      // Asked, so that the next one opens.
+      // Nothing to lose, so that the next one opens.
       REQUIRE(rig.sessions->start_new());
     }
   }
@@ -506,49 +580,50 @@ TEST_CASE("without a file a session is changed once it is worth keeping",
   CHECK(rig.sessions->changed());
 }
 
-TEST_CASE("changes are not lost without a question", "[app][sessions]") {
+TEST_CASE("an open loses no more than the user agreed to", "[app][sessions]") {
   Rig rig;
   const auto path = rig.files / "ivan.movs";
+  CHECK_FALSE(rig.sessions->at_stake().has_value());
   rig.fill();
   REQUIRE(rig.save(path));
+  CHECK_FALSE(rig.sessions->at_stake().has_value());
   app::ProjectLayerListModel& layers = *rig.state->projectLayers();
   layers.setShown(1, true);
-  rig.sessions->open(path);
-  CHECK(rig.told("Open ivan.movs without saving? [Open]"));
-  CHECK_FALSE(rig.sessions->opening());
+  std::vector<std::filesystem::path> held;
+  QObject::connect(
+      rig.sessions, &Sessions::openHeld, rig.sessions,
+      [&](const std::filesystem::path& file) { held.push_back(file); });
+  const auto agreed = rig.sessions->at_stake();
+  REQUIRE(agreed.has_value());
 
-  SECTION("which is read, not clicked away") {
-    // The second click of a double click.
-    rig.press("Open ivan.movs without saving?");
-    CHECK_FALSE(rig.sessions->opening());
-    CHECK(rig.told("Open ivan.movs without saving? [Open]"));
-    rig.time.advance(Sessions::least_reading_time);
-    rig.press("Open ivan.movs without saving?");
-    // Not opening(): the pool can be done before the call returns.
-    REQUIRE(rig.settle());
-    CHECK_FALSE(layers.layers()[1].shown);
-  }
-  SECTION("and it is of the changes that there were") {
-    rig.time.advance(1s);
-    layers.setModel(0, false);
-    rig.press("Open ivan.movs without saving?");
-    CHECK_FALSE(rig.sessions->opening());
-    CHECK(rig.told("Open ivan.movs without saving? [Open]"));
-    rig.time.advance(1s);
-    rig.press("Open ivan.movs without saving?");
-    REQUIRE(rig.settle());
-    CHECK_FALSE(layers.layers()[1].shown);
-  }
-  SECTION("and a save answers nothing") {
-    rig.time.advance(1s);
-    REQUIRE(rig.sessions->save() == Sessions::SaveStart::started);
-    REQUIRE(rig.settle());
-    CHECK_FALSE(rig.told("Open ivan.movs without saving? [Open]"));
+  SECTION("nothing") {
+    rig.open(path);
+    CHECK(held == std::vector{path});
     CHECK(layers.layers()[1].shown);
+  }
+  SECTION("these changes") {
+    REQUIRE(rig.sessions->open(path, agreed));
+    REQUIRE(rig.settle());
+    CHECK(held.empty());
+    CHECK_FALSE(layers.layers()[1].shown);
+  }
+  SECTION("but not later ones") {
+    layers.setModel(0, false);
+    REQUIRE(rig.sessions->open(path, agreed));
+    REQUIRE(rig.settle());
+    CHECK(held == std::vector{path});
+    CHECK(layers.layers()[1].shown);
+  }
+  SECTION("or what is saved since") {
+    layers.setModel(0, false);
+    REQUIRE(rig.save(path));
+    REQUIRE(rig.sessions->open(path, agreed));
+    REQUIRE(rig.settle());
+    CHECK(held.empty());
   }
 }
 
-TEST_CASE("a change made while a file is read is asked about",
+TEST_CASE("a change made while a file is read holds it back",
           "[app][sessions]") {
   Rig rig;
   const auto path = rig.files / "ivan.movs";
@@ -557,7 +632,9 @@ TEST_CASE("a change made while a file is read is asked about",
   REQUIRE(rig.sessions->start_new());
   Gate gate;
   Sessions slow{rig.services(gate.on_step())};
-  slow.open(path);
+  int held = 0;
+  QObject::connect(&slow, &Sessions::openHeld, &slow, [&held] { ++held; });
+  REQUIRE(slow.open(path));
   CHECK(slow.opening());
   rig.time.advance(Sessions::progress_delay);
   CHECK(rig.told("Opening ivan.movs… [Cancel]"));
@@ -566,10 +643,12 @@ TEST_CASE("a change made while a file is read is asked about",
   rig.sessions = &slow;
   REQUIRE(rig.settle());
   CHECK(rig.state->projectLayers()->count() == 1);
-  CHECK(rig.told("Open ivan.movs without saving? [Open]"));
+  CHECK(held == 1);
+  // Nothing was opened, and nothing is under way.
+  CHECK(rig.toasts().empty());
 }
 
-TEST_CASE("a file that another program wrote is not replaced unasked",
+TEST_CASE("a file that another program wrote is not replaced by a save",
           "[app][sessions]") {
   Rig rig;
   const auto path = rig.files / "ivan.movs";
@@ -593,13 +672,11 @@ TEST_CASE("a file that another program wrote is not replaced unasked",
   REQUIRE(rig.settle());
   CHECK(text() == "not ours");
   CHECK(rig.sessions->changed());
-  CHECK(rig.told("Another program has changed ivan.movs [Replace]"));
-  rig.time.advance(1s);
-  rig.press("Another program has changed ivan.movs");
-  REQUIRE(rig.settle());
+  REQUIRE(rig.save(path));
   CHECK(file_at(path).work.layers.at(1).shown);
   CHECK_FALSE(rig.sessions->changed());
-  CHECK(ends == std::vector{Sessions::End::failed, Sessions::End::done});
+  CHECK(ends ==
+        std::vector{Sessions::End::changed_on_disk, Sessions::End::done});
 }
 
 TEST_CASE("one is saved or opened at a time", "[app][sessions]") {
@@ -614,7 +691,7 @@ TEST_CASE("one is saved or opened at a time", "[app][sessions]") {
     const auto other = rig.files / "other.movs";
     REQUIRE(held.save_as(other) == Sessions::SaveStart::started);
     REQUIRE(held.saving());
-    held.open(path);
+    CHECK_FALSE(held.open(path));
     CHECK_FALSE(held.opening());
     CHECK_FALSE(held.start_new());
     CHECK(held.save_as(path) == Sessions::SaveStart::refused);
@@ -625,7 +702,7 @@ TEST_CASE("one is saved or opened at a time", "[app][sessions]") {
   }
   SECTION("none is saved while one is opened") {
     REQUIRE(held.start_new());
-    held.open(path);
+    REQUIRE(held.open(path));
     REQUIRE(held.opening());
     CHECK(held.save_as(path) == Sessions::SaveStart::refused);
     CHECK(rig.told("A session is being opened"));
@@ -708,7 +785,6 @@ TEST_CASE("a file that has more than is shown is not written over",
       std::get_if<app::OpenedInPart>(&rig.sessions->file());
   REQUIRE(part != nullptr);
   CHECK(part->path == path);
-  CHECK_FALSE(part->lost.isEmpty());
   CHECK(rig.told("Opened newer.movs, but not all of it"));
   CHECK(rig.sessions->save() == Sessions::SaveStart::needs_path);
   REQUIRE(rig.save(rig.files / "mine.movs"));

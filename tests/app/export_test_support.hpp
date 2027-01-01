@@ -42,6 +42,9 @@ namespace mov::test::app {
 [[nodiscard]] inline QUrl url_of(const std::filesystem::path& path) {
   return QUrl::fromLocalFile(QString::fromStdU16String(path.u16string()));
 }
+[[nodiscard]] inline std::filesystem::path path_of(const QUrl& url) {
+  return std::filesystem::path{url.toLocalFile().toStdU16String()};
+}
 
 /// The cells of the CSV `file`, by line: those of its header first.
 [[nodiscard]] inline std::vector<QStringList> csv_cells(

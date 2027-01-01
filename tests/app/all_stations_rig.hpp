@@ -158,8 +158,10 @@ struct RunStationAt {
 }
 
 /// The storm as the gauges observed it, hourly in the time that is asked for.
-/// Their predictions are answer_every_hour's.
-[[nodiscard]] inline FakeResponse storm_asked_for(const HttpRequest& r) {
+/// Their predictions are answer_every_hour's. Of the hours from `lost` up to
+/// `found` there is nothing.
+[[nodiscard]] inline FakeResponse storm_with_gap(const HttpRequest& r,
+                                                 qint64 lost, qint64 found) {
   if (not asks_for(r, "water_level")) {
     return answer_every_hour(r);
   }
@@ -179,7 +181,8 @@ struct RunStationAt {
   std::ranges::for_each(
       std::views::iota(qint64{0}, qint64{121}), [&](qint64 i) {
         const qint64 at = start + (i * hour);
-        if (at >= begin and at <= end) {
+        const bool is_lost = i >= lost and i < found;
+        if (at >= begin and at <= end and not is_lost) {
           rows << QStringLiteral(
                       R"({"t":"%1","v":"%2","s":"0","f":"0,0,0,0","q":"v"})")
                       .arg(QDateTime::fromMSecsSinceEpoch(at, QTimeZone::utc())
@@ -194,6 +197,11 @@ struct RunStationAt {
                        .arg(query.queryItemValue(QStringLiteral("station")),
                             rows.join(QLatin1Char(',')))
                        .toUtf8());
+}
+
+/// All of the storm.
+[[nodiscard]] inline FakeResponse storm_asked_for(const HttpRequest& r) {
+  return storm_with_gap(r, 0, 0);
 }
 
 /// Whether `r` asks gauge `i`.
