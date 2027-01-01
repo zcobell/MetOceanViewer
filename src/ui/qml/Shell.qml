@@ -529,8 +529,12 @@ Item {
             lag: details.growth.plotsLag
             display: shell.appState.displaySetting
             chartExpanded: expandedChart.visible
+            comparison: shell.appState.comparisonCard
+            // Where the card is as high as it can be.
+            roomBelow: shell.mapLayout.heightOf(shell.height) - details.contentTop - Tokens.space2
             onSettingsRequested: section => shell.openSettings(section)
             onExpandRequested: expandedChart.open()
+            onMeasuresRequested: measuresDialog.open()
         }
 
         HwmPanel {
@@ -672,6 +676,8 @@ Item {
         focusFallback: shell.focusFallback
         exportOffered: shell.exportOffered
         onExportRequested: shell.openExport()
+        comparison: shell.comparePanel.comparing ? null : shell.appState.comparisonCard
+        onMeasuresRequested: measuresDialog.open()
         // After this signal's other slots: what opened it is hidden or disabled
         // by then, and closing sees that it cannot have the focus back.
         onReadyChanged: {
@@ -725,6 +731,25 @@ Item {
 
         form: shell.appState.hwmClassesForm
         focusFallback: shell.focusFallback
+    }
+
+    MeasuresDialog {
+        id: measuresDialog
+
+        card: shell.appState.comparisonCard
+        focusFallback: shell.focusFallback
+    }
+    // What a button beside a run that has no numbers asks for. The event that
+    // pressed it is handled first: the dialog gives the focus back to it.
+    Connections {
+        target: shell.appState.comparisonCard
+
+        function onUnitsRequested(layer: layerKey) {
+            Qt.callLater(shell.actOnLayer, ProjectMenu.Units, layer);
+        }
+        function onShiftRequested(layer: layerKey) {
+            Qt.callLater(shell.actOnLayer, ProjectMenu.Shift, layer);
+        }
     }
 
     ExportDialog {

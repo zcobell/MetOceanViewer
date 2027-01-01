@@ -410,14 +410,14 @@ When there is nothing to compare, the run's row says why, with the way out:
 | Case | Text and action |
 |---|---|
 | no station within the tolerance | "No gauge within 100 m. The nearest is 1.2 km away." Pair with it |
-| the pair chosen by hand is gone | "Its gauge's file was removed." Choose another… |
+| the pair chosen by hand is gone | "Its gauge's file was removed." The pair's button, "Choose a gauge" |
 | the run's datum is not stated | "Run A's datum is not stated." State it… |
 | the gauge does not offer that datum | "This gauge has no NAVD88." Shift Run A… |
 | the gauge is shown on another datum | "The gauge is on MLLW, Run A on NAVD88." Show the gauge on NAVD88 |
 | the gauge knows only its own zero | "This gauge gives heights above its own zero, not above a common datum." (D135) |
 | the gauge is shown for another quantity | "This is the wind speed." Show the water level |
 | the run is at another time | "Run A covers 8 to 18 Sep 2004." Show that time |
-| under 2 matched times | "No common times", or "Run A has no value for 3 h there; an hour is the most we fill in" |
+| under 2 matched times | "Fewer than two common times", or "Run A has no value for 3 h there; 1 h is the most we fill in" |
 
 ### 3.2 Measures (D130)
 
@@ -568,11 +568,11 @@ using Pairing = std::variant<Paired{StationRef, Length, PairedBy}, NoneNear, Und
 - `ComparisonErrc` and `MatchError` are their own types: `ResidualErrc` would refuse a temperature
   bias and two units that convert. They have the cases of §3.1's table that the series decide:
   quantity, direction, units, datums (STND at two stations is refused); step too long, too few.
-  `NotCompared` adds the others. `comparable` needs the metadata alone, so P11 asks it before a
+  `NotCompared` adds the others. `comparable` needs the metadata alone, so it is asked before a
   series is copied. `make` takes the display unit: nothing is converted after it.
-- **For P11.** `StepTooLong::step` is the shortest stretch without a model value at an observation, not
-  the run's step: hence "no value for 3 h there", never "a value every 3 h". "Same times for all" has
-  no operation in core: P11 builds it from the times in `Matched::values()`.
+- `StepTooLong::step` is the shortest stretch without a model value at an observation, not
+  the run's step: hence "no value for 3 h there", never "a value every 3 h". "Same times for all" is
+  `core::common_times` and `at_times`.
 - **The sums are the HWM ones.** P2 takes a plain `PairMoments` of `(x, y)` out of `core::Moments`
   (`hwm_stats.hpp:55`), which becomes `{seen, PairMoments}`; the HWM golden values must not change by
   a bit. It gives bias, RMSE, R² and Nash–Sutcliffe. Willmott's index is a second pass, as it needs
@@ -642,13 +642,13 @@ the measure is Observed again.
   `PredictedLevel` with no `if_none`; it is asked for on the same datum as the measured level, that
   of the first run beside the gauge that it serves. The key of `without` names the series, so a
   gauge without measurements keeps its tide.
-- **For P11, the tide.** The choice puts the run's layer into `against_tide`; the session's format
+- **The tide.** The choice puts the run's layer into `against_tide`; the session's format
   (§6.3) has no place for it yet. The row says "against the predicted tide" where `against` holds a
   `PredictedTide`; with `NoneNear`, ask `compared_with`. Beside one gauge some runs can be against the level and others
   against the tide: `ObservedVsPredicted`, which a gauge that has both is asked for, has both series.
   `core::comparable` takes the prediction as the observed side of a modeled water level, and never
   the other way round. The measures and the peak rule are the same.
-- **For P11.** `NoneNear` does not name a neighbor: `nearest_beyond` does, for the shown station
+- `NoneNear` does not name a neighbor: `nearest_beyond` does, for the shown station
   alone. The table of all stations (§3.6) says "no gauge near". The neighbor can be a gauge near by
   that is `NotThen`: the row gives its days in place of its distance.
 - Measured (release, one core of a 2.2 GHz Xeon E5-2696 v4; `[benchmark]` in
@@ -660,8 +660,8 @@ the measure is Observed again.
 
 **As built (P10).** In `app`; the chart of a run's station and its gauge, and of a gauge and its runs:
 - `RunPairs` makes the `PairingInputs` of the layers and the networks' gauges, and says `changed` only
-  when they differ. It holds what the user or a gauge's answer adds: `compare_with` (for P11) and
-  `note_without`. The pairs that the user makes (`PairingInputs::manual`) come to it with P11.
+  when they differ. It holds what the user or a gauge's answer adds: `compare_with`, `pair_with`,
+  `set_tolerance` and `note_without`.
 - `StationLayers::set_unavailable` is called where a network's catalog could not be read, so a pair
   does not wait for it.
 - `PairFetch` has the one fetch of the gauge. It asks the session's answers at once, and the network
@@ -682,7 +682,7 @@ the measure is Observed again.
 - The title, the tiles, the count in the footer and what Compare takes over are the selected
   station's. For a run's station the footer names the gauge and the age of its data ("From Fine mesh ·
   Pensacola (NOAA CO-OPS) updated 3 min ago"), and Refresh and Cancel are the gauge's. Refresh asks
-  also a gauge that had no data. `Details.comparisonNote`, under the chart, words `GaugeStatus`.
+  also a gauge that had no data. `reason_without_gauge` words `GaugeStatus`.
 - A station of the user's own files is a partner by the rule only with a value of the quantity at the
   run's time (D169). Its times are looked at first, then its values, which are in memory. One that has
   data of other times alone is `NotThen` in `within_reach`, after all that can be partners.
@@ -692,20 +692,47 @@ the measure is Observed again.
 - A run of wind or current components is compared, and named in its layer's color, by its speed, also
   where no network observes one (a current). Its components stay hidden and the gauge gives its speed
   alone. In a data export each station's speed brings that station's own components.
-- **For P11.** The quantity compared is the run's first (`compared_quantities`), a water level where it
-  has one; for a gauge it is the one shown. `ModelComparison::pairing` has the pair for the row, and
-  `comparisonNote` gives way to that row. The rows of the table are `beside()`, with the distance and
-  what each run is compared with; the selected station's own row needs the series that Details shows
-  passed in. The name in the heading is the pair's.
-  A gauge beside a run that has wind and no water level still opens on its water level. It should
-  open on the quantity that the run has, where it measures that and the user picked none
-  (`quantities_beside` and `observed_choice` give it; `Query::beside_run` is the place). The choice is
-  a product and not only a datum, and a USGS site's series come after the selection.
-  Refresh asks for hourly values again where those had come for want of six-minute ones, though the
+- The quantity compared is the run's first (`compared_quantities`), a water level where it has one; for
+  a gauge it is the one shown.
+- **Open.** Refresh asks for hourly values again where those had come for want of six-minute ones, though the
   gauge may have the others by now: decide whether it should start over.
 - **For P14.** `RunPairs::choices` and `replace_choices` are the user's choices as one value, for a
   session to keep and to put back; the format has no place for them yet (`against_tide`, `manual`, the
   tolerance). Which gauges had no data (`without`) is not kept: opening a session clears it.
+
+**As built (P11).** "Model comparison" and what it opens:
+- `view::compare` (`comparison.hpp`) makes the measures and the peak of one run at one gauge, or says why
+  not (`NotCompared`). `compare_shown` takes the two stations' shown series, so the numbers are in the
+  units and on the datum of the lines. `core::common_times` and `at_times` give "Same times": the peaks
+  stay each run's own, as a peak needs no common times. The switch is of one comparison: with another
+  gauge it is off again. While it is on, the table in Details says so.
+- `ComparisonCard`, in `app`, follows `Details` and `ModelComparison` and has all that the block, the
+  dialog and the expanded chart say. The statistics are made on the pool (`statistics_on_pool`), once for
+  each `StatisticsSubject`. While newer ones are on their way the old numbers stay if they are of the
+  same stations; else the rows are there and wait. The words are `comparison_words` and
+  `comparison_reason`, whose `WayOut` is what a button does.
+- A run without numbers has its reason and button in its row. Where no run can have any, the block has
+  the reason alone, and the station keeps its tiles.
+- `PairPicker` is the list under the button: the gauges in reach, the nearest beyond where there is none,
+  the user's own choice, and "None". Beside a gauge with several runs it first asks for which run. The
+  choice of what the rule would take is no choice of the user's: the pair follows the rule again.
+- A session has the settings' tolerance until the user has another one in the list (1 to 10,000 m).
+  `PairChoices::tolerance` is that own one, and nullopt while the session follows the settings: a saved
+  session without one goes on following them.
+- A gauge opens on what the runs beside it have, where they do not have its default: a run of winds has
+  it open on its wind speed. A choice of the user's for that station goes first.
+- "Statistics for" stands under the legend of the expanded chart, and has the numbers there too, since
+  the chart covers the table. The window is taken 300 ms after its last move. `ComparisonCard` keeps this
+  time for a station without runs too: `tiles` are the ones to show, and `timeText` says what the numbers
+  on the screen are of, which can be those of the window before. It is not kept for the next start.
+- The short form of the block has its ⓘ in the heading, not beside a value: one for all runs. Where the
+  table and the chart still do not fit, the first plot is as high as what is left, 64 px or more
+  (`chartLowHeight`). Where not even that fits, it keeps its height and the card scrolls.
+- **For P17.** `ComparisonCard::measures` has the rows of "All measures" as texts; an export with full
+  numbers takes `StatisticsResult`. The dialog's footer has room for "Export CSV…" (`leadingButtons`).
+- **For P18.** `view::compare` and `observed_series` need no `Details`.
+- **For P19.** The same, and `statistics_of` is a plain function that a job can call. The tolerance and
+  the user's pairs are in `RunPairs::inputs`.
 
 ### 3.6 All stations of a run (D136)
 
@@ -1482,13 +1509,13 @@ files. Of HWM files only v4's own test files are there, with those of
 To change as the packages are built. Done: `packaging.md` with `packaging/` for
 `.movs`, and `cli.md` on session files (P1); `session-format.md` with its schema, and the session in
 `core-design.md` §5.11 and `adding-a-network.md` §3 (P3); `ObservedOf` in
-`adding-a-network.md` §5 (P9); the keys `defaults/hwmBreaksMeters` and `…Feet` in
-`gui-design.md` §4.10 (P12).
+`adding-a-network.md` §5 (P9); the keys `defaults/hwmBreaksMeters` and `…Feet` (P12) and
+`defaults/pairingToleranceMeters` (P11) in `gui-design.md` §4.10.
 
 | Page | What |
 |---|---|
 | `docs/packaging.md` and `packaging/` | `.movs` as the session type (§6.6) |
-| `docs/gui-design.md` §1.2, §4.9, §4.10 | the options pane; the keys `defaults/pairingToleranceMeters` and `state/recentSessions`; what a session holds |
+| `docs/gui-design.md` §1.2, §4.9, §4.10 | the options pane; the key `state/recentSessions`; what a session holds |
 | `docs/chart-design.md` §1.3, §6.2, §6.3 | a layer's color, the composed chart, the `Measure` variant, questions in place of requests |
 | `docs/core-design.md` §3, §5, §9.3 | `skill.hpp`, `PairMoments`, `rebase` |
 | `docs/v5-extras.md` item C | it says no interpolation in v5.0, and that `residual` serves model minus observed: §3.2 replaces both |

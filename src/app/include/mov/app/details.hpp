@@ -205,12 +205,6 @@ class Details : public QObject {
   /// Why predictions are shown without the observations asked for: hourly
   /// ones are published only once verified. Empty otherwise.
   Q_PROPERTY(QString observedNote READ observedNote NOTIFY stateChanged FINAL)
-  /// Of a run's station, why no gauge's line is beside it, or not yet
-  /// (ModelComparison::gauge): "No gauge within 100 m to compare with.",
-  /// "Fetching Pensacola from NOAA CO-OPS.". Empty once the line is there, and
-  /// for any other station.
-  Q_PROPERTY(
-      QString comparisonNote READ comparisonNote NOTIFY stateChanged FINAL)
   /// "Updated 2 min ago", refreshed every age_refresh; of a session's answer
   /// when it was fetched, "Saved Dec 20, 14:05". Of a project station its
   /// layer, "From Fine mesh", and of a run's beside a network's gauge that one
@@ -289,7 +283,6 @@ class Details : public QObject {
   [[nodiscard]] QString unitLine() const;
   [[nodiscard]] QString summary() const;
   [[nodiscard]] QString observedNote() const;
-  [[nodiscard]] QString comparisonNote() const;
   [[nodiscard]] QString fetchAge() const;
   /// How many displays derived their series rather than share them: for
   /// tests.
@@ -301,7 +294,14 @@ class Details : public QObject {
   /// the station's own alone.
   [[nodiscard]] Chart* chart() noexcept { return &chart_; }
   [[nodiscard]] SeriesListModel* series() noexcept { return &series_; }
+  /// Of the chart's whole time; ComparisonCard::tiles are those to show.
   [[nodiscard]] StatListModel* stats() noexcept { return &stats_; }
+  /// Which of the shown station's tiles, of any time, are drawn in the color of
+  /// its layer; nullopt for none.
+  [[nodiscard]] std::optional<Recolored> stats_recolored() const {
+    const Ready* const shown = ready();
+    return shown != nullptr ? recolored(*shown) : std::nullopt;
+  }
 
  Q_SIGNALS:
   /// state() changed, and with it the models and the chart, which have

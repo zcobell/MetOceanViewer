@@ -13,6 +13,7 @@
 #include <QVariant>
 #include <QtCore/QtLogging>
 #include <QtCore/QtTypes>
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -21,6 +22,7 @@
 #include <string_view>
 #include <utility>
 #include <variant>
+#include <vector>
 
 #include "mov/app/choice_catalog.hpp"
 #include "mov/app/clock.hpp"
@@ -37,6 +39,7 @@
 #include "mov/core/provider/coops.hpp"
 #include "mov/core/provider/query.hpp"
 #include "mov/core/provider/usgs.hpp"
+#include "mov/core/quantity.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/time.hpp"
 #include "mov/io/station_catalog.hpp"
@@ -47,6 +50,7 @@
 #include "mov/view/history_limit.hpp"
 #include "mov/view/menu_rows.hpp"
 #include "mov/view/network_table.hpp"
+#include "mov/view/observed_choice.hpp"
 #include "mov/view/pairing.hpp"
 #include "mov/view/query_state.hpp"
 #include "mov/view/range_preset.hpp"
@@ -67,6 +71,20 @@ namespace {
     return std::nullopt;
   }
   return static_cast<std::size_t>(index);
+}
+
+/// The quantity that a product shows; no quantity's for one that is compared
+/// with no run.
+[[nodiscard]] std::optional<core::QuantityId> shown_by(
+    const view::CoopsChoice& choice) {
+  const auto row =
+      std::ranges::find(view::coops_observed_table, choice.product().choice,
+                        &view::CoopsObservedRow::product);
+  const auto* const quantity = row != view::coops_observed_table.end()
+                                   ? std::get_if<core::Quantity>(&row->series)
+                                   : nullptr;
+  return quantity != nullptr ? std::optional{core::QuantityId{*quantity}}
+                             : std::nullopt;
 }
 
 void warn_no_such_row(const char* what) {
@@ -145,9 +163,65 @@ view::Relisted<view::StationChoice> Query::start_of(
   if (saved) {
     return {.choice = view::station_choice(saved->choice), .gone = saved->gone};
   }
-  return {.choice = beside_run(view::start_choice(
-              selected, choice_catalog(*layers_), picked_datum_)),
+  return {.choice = beside_run(with_run_quantity(view::start_choice(
+              selected, choice_catalog(*layers_), picked_datum_))),
           .gone = std::nullopt};
+}
+
+std::optional<view::MemberChoice> Query::choice_for(
+    const view::StationRef& station, const view::ComparedWith& what) const {
+  const auto range = core::range_at(request_.range, clock().now());
+  const auto choice = range ? view::observed_choice(pairs_->inputs(), station,
+                                                    what, *range, picked_datum_)
+                            : std::nullopt;
+  return choice ? std::optional{choice->first} : std::nullopt;
+}
+
+view::StationChoice Query::with_run_quantity(view::StationChoice start) const {
+  const std::optional<view::MemberChoice> of_station = view::as_member(start);
+  if (not of_station or is_of_file(start)) {
+    return start;
+  }
+  const view::StationRef station = view::station_of(*of_station);
+  const std::vector<core::QuantityId> quantities =
+      view::quantities_beside(pairs_->inputs(), station);
+  const auto* const coops = std::get_if<view::CoopsChoice>(&start);
+  const bool has_it =
+      coops != nullptr and std::ranges::contains(quantities, shown_by(*coops));
+  if (quantities.empty() or has_it) {
+    return start;
+  }
+  const auto with_it = choice_for(station, quantities.front());
+  return with_it ? view::station_choice(*with_it) : start;
+}
+
+void Query::show_compared(const view::ComparedWith& what) {
+  const std::optional<view::StationRef> station = selection_->station();
+  if (const auto choice = station.and_then(
+          [&](const view::StationRef& ref) { return choice_for(ref, what); })) {
+    start_with(*choice);
+  }
+}
+
+void Query::show_on(core::coops::Datum datum) {
+  pick_datum(datum);
+  const auto* const coops = std::get_if<view::CoopsChoice>(&request_.station);
+  if (coops == nullptr) {
+    return;
+  }
+  if (const auto on_it =
+          view::CoopsChoice::wished(coops->station(), coops->caps(),
+                                    {.product = coops->product().choice,
+                                     .datum = datum,
+                                     .datum_by = view::DatumBy::user})) {
+    start_with(*on_it);
+  }
+}
+
+void Query::pick_datum(std::optional<core::coops::Datum> datum) {
+  picked_datum_ = datum;
+  picked_since_opening_ = true;
+  Q_EMIT datumPicked();
 }
 
 view::StationChoice Query::beside_run(view::StationChoice start) {
@@ -238,7 +312,7 @@ void Query::on_catalog_installed(core::DataSource source) {
       std::get_if<view::CoopsUnlisted>(&request_.station);
   if (waited != nullptr and not waited->wish) {
     // It starts only now.
-    relisted.choice = beside_run(std::move(relisted.choice));
+    relisted.choice = beside_run(with_run_quantity(std::move(relisted.choice)));
   }
   if (relisted.choice == request_.station) {
     return;
@@ -318,8 +392,7 @@ void Query::chooseDatum(int row) {
   // Also the datum there already: the user may want it in place of one that
   // this station does not serve.
   if (effect != view::EditEffect::no_such_row) {
-    picked_datum_ = view::chosen_datum(request_.station);
-    picked_since_opening_ = true;
+    pick_datum(view::chosen_datum(request_.station));
   }
   forget_gone(effect);
   announce(effect, &Query::choiceChanged, "datum");

@@ -18,6 +18,7 @@
 
 #include "mov/app/to_list.hpp"
 #include "mov/app/to_qstring.hpp"
+#include "mov/app/typed_number.hpp"
 #include "mov/view/basemap.hpp"
 
 namespace mov::app {
@@ -78,6 +79,18 @@ int SettingsPage::tileCacheIndex() const {
   const auto menu = view::tile_cache_menu(preferences().tile_cache);
   const auto at = std::ranges::find(menu, preferences().tile_cache);
   return static_cast<int>(std::distance(menu.begin(), at));
+}
+
+int SettingsPage::pairingTolerance() const {
+  return preferences().pairing_tolerance.meters();
+}
+
+void SettingsPage::typePairingTolerance(const QString& meters) {
+  if (const auto tolerance = typed_tolerance(meters)) {
+    settings_->update([to = *tolerance](view::UserSettings& s) {
+      s.preferences.pairing_tolerance = to;
+    });
+  }
 }
 
 void SettingsPage::chooseBasemap(int row) {

@@ -157,13 +157,14 @@ StatTile tile(TileKind kind, const ShownSeries& of, std::size_t place,
 
 /// Peak observed, peak predicted and largest residual of a pair's `series`,
 /// each when its series is there and has a value.
-std::vector<StatTile> pair_tiles(std::span<const ShownSeries> series) {
+std::vector<StatTile> pair_tiles(std::span<const ShownSeries> series,
+                                 const std::optional<core::TimeRange>& within) {
   constexpr std::array kinds{
       std::pair{SeriesRole::observed, TileKind::peak_observed},
       std::pair{SeriesRole::predicted, TileKind::peak_predicted},
       std::pair{SeriesRole::residual, TileKind::largest_residual}};
   return core::filter_map(
-      kinds, [series](const auto& of) -> std::optional<StatTile> {
+      kinds, [series, &within](const auto& of) -> std::optional<StatTile> {
         const auto found =
             std::ranges::find(series, of.first, &ShownSeries::role);
         if (found == series.end()) {
@@ -171,7 +172,7 @@ std::vector<StatTile> pair_tiles(std::span<const ShownSeries> series) {
         }
         const auto place = static_cast<std::size_t>(
             std::ranges::distance(series.begin(), found));
-        return peak_of(*found, std::nullopt)
+        return peak_of(*found, within)
             .transform([&](const core::Extreme& peak) {
               return tile(of.second, *found, place, peak);
             });
@@ -180,11 +181,15 @@ std::vector<StatTile> pair_tiles(std::span<const ShownSeries> series) {
 
 /// The highest, lowest and mean of `series`, the first one, when it has a value
 /// and is no direction (core::is_direction).
-std::vector<StatTile> single_tiles(const ShownSeries& series) {
+std::vector<StatTile> single_tiles(
+    const ShownSeries& series, const std::optional<core::TimeRange>& within) {
   if (core::is_direction(series.series().meta().quantity())) {
     return {};
   }
-  const auto stats = core::quick_stats(series.series()).stats;
+  const auto stats =
+      (within ? core::quick_stats(core::slice(series.series(), *within))
+              : core::quick_stats(series.series()))
+          .stats;
   if (not stats) {
     return {};
   }
@@ -252,6 +257,18 @@ std::optional<core::Extreme> peak_of(
       });
 }
 
+std::vector<StatTile> tiles_of(std::span<const ShownSeries> series,
+                               const std::optional<core::TimeRange>& within) {
+  const auto has = [series](SeriesRole role) {
+    return std::ranges::contains(series, role, &ShownSeries::role);
+  };
+  if (has(SeriesRole::observed) and has(SeriesRole::predicted)) {
+    return pair_tiles(series, within);
+  }
+  return series.empty() ? std::vector<StatTile>{}
+                        : single_tiles(series.front(), within);
+}
+
 DisplayedSeries display_series(std::vector<SeriesInput> inputs,
                                core::UnitSystem units) {
   DisplayedSeries out;
@@ -282,7 +299,7 @@ DisplayedSeries display_series(std::vector<SeriesInput> inputs,
   const ShownSeries* const predicted =
       find_role(out.series, SeriesRole::predicted);
   if (observed == nullptr or predicted == nullptr) {
-    out.tiles = single_tiles(first);
+    out.tiles = tiles_of(out.series, std::nullopt);
     return out;
   }
   auto residual = core::residual(core::ObsVsPred{
@@ -295,7 +312,7 @@ DisplayedSeries display_series(std::vector<SeriesInput> inputs,
   } else {
     out.residual_error = residual.error();
   }
-  out.tiles = pair_tiles(out.series);
+  out.tiles = tiles_of(out.series, std::nullopt);
   return out;
 }
 

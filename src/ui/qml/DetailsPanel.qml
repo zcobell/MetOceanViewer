@@ -12,11 +12,12 @@ import MetOceanViewer.Design
 // Details.kind:
 // - Loading: what is fetched, its progress and Cancel, over the tiles'
 //   places;
-// - Ready: the stat tiles, the chart's title and the series (each a chip
-//   that shows or hides it), the chart and the footer (count,
-//   interval, fetch age). While newer data are fetched all this stays, and
-//   the footer has the progress and Cancel in its place; when none come, a line
-//   on top says why;
+// - Ready: the comparison of runs with a gauge (ComparisonBlock), whose table
+//   is in the place of the stat tiles, else those; the chart's title and the
+//   series (each a chip that shows or hides it), the chart and the footer
+//   (count, interval, fetch age). While newer data are fetched all this stays,
+//   and the footer has the progress and Cancel in its place; when none come, a
+//   line on top says why;
 // - any other kind: its message, with Retry after a failure, a stall or a
 //   cancel.
 // The parts are shown and hidden in one column, not stacked, so the panel
@@ -35,6 +36,12 @@ ColumnLayout {
     required property DisplaySetting display
     // The chart's name for screen readers.
     required property string chartName
+
+    // The runs and gauges that are compared; null compares none.
+    property ComparisonCard comparison: null
+    // From the panel's top to where the card can end at the lowest: the table
+    // is short where the chart would else not stand whole above that.
+    property real roomBelow: Number.POSITIVE_INFINITY
 
     // The expanded chart is open: this one waits.
     property bool chartExpanded: false
@@ -57,6 +64,22 @@ ColumnLayout {
         id: own
 
         readonly property ChartView chart: panel.ready ? chartSlot.item as ChartView : null
+        readonly property ComparisonBlock block: blockSlot.item as ComparisonBlock
+
+        // The runs' table and the whole chart are to be seen without a scroll.
+        // Where the card is too low the table has its short form, and then the
+        // chart is as high as what is left, unless that is too low to read.
+        readonly property bool low: own.block !== null && own.plotRoom(own.block.wholeHeight, Tokens.space4) < Tokens.chartHeight
+        readonly property real firstPlotHeight: {
+            const room = own.low ? own.plotRoom(own.block.lowHeight, Tokens.space3) : Tokens.chartHeight;
+            return room < Tokens.chartLowHeight ? Tokens.chartHeight : Math.min(room, Tokens.chartHeight);
+        }
+
+        // What the first plot can have under a block of `blockHeight`.
+        function plotRoom(blockHeight: real, spacing: real): real {
+            const above = notRefreshed.visible ? notRefreshed.implicitHeight + spacing : 0;
+            return Math.floor(panel.roomBelow - above - blockHeight - chartHeading.implicitHeight - 2 * spacing - (own.chart?.restHeight ?? Tokens.chartAxisHeight));
+        }
     }
 
     readonly property bool loading: panel.details.kind === Details.Loading
@@ -69,8 +92,14 @@ ColumnLayout {
     signal settingsRequested(string section)
     // The expanded chart is wanted.
     signal expandRequested
+    // "All measures" is wanted.
+    signal measuresRequested
 
-    spacing: Tokens.space4
+    spacing: own.low ? Tokens.space3 : Tokens.space4
+
+    component SeriesChip: Chip {
+        property bool inTable: false
+    }
 
     // ---- Loading -----------------------------------------------------------
 
@@ -228,6 +257,8 @@ ColumnLayout {
 
     // On top, where a small window shows it without a scroll.
     RowLayout {
+        id: notRefreshed
+
         visible: panel.ready && panel.details.notRefreshed !== ""
         Layout.fillWidth: true
         spacing: Tokens.space2
@@ -252,17 +283,46 @@ ColumnLayout {
         }
     }
 
+    Loader {
+        id: blockSlot
+
+        objectName: "comparisonSlot"
+        active: panel.ready && (panel.comparison?.shown ?? false)
+        visible: active
+        Layout.fillWidth: true
+        sourceComponent: ComparisonBlock {
+            objectName: "comparisonBlock"
+            card: panel.comparison
+            low: own.low
+            onMeasuresRequested: panel.measuresRequested()
+            onLineToggled: (index, shown) => panel.showSeries(index, shown)
+        }
+    }
+
+    // The comparison's table says it itself.
+    TextLabel {
+        objectName: "detailsStatsTime"
+        visible: stats.visible && text !== ""
+        Layout.fillWidth: true
+        text: panel.comparison?.timeText ?? ""
+        color: Tokens.textSecondary
+        font.pixelSize: Tokens.captionSize
+    }
+
     RowLayout {
+        id: stats
+
         objectName: "detailsStats"
-        // A row that empties keeps its height.
-        visible: panel.ready && tiles.count > 0
+        // A row that empties keeps its height. The comparison's table has the
+        // gauge's highest values itself.
+        visible: panel.ready && tiles.count > 0 && !(panel.comparison?.hasRuns ?? false)
         Layout.fillWidth: true
         spacing: Tokens.space2
 
         Repeater {
             id: tiles
 
-            model: panel.details.stats
+            model: panel.comparison?.tiles ?? panel.details.stats
 
             delegate: StatTile {
                 id: tile
@@ -324,7 +384,7 @@ ColumnLayout {
             readonly property real inOneRow: {
                 let width = -chips.spacing;
                 for (let i = 0; i < chips.children.length; ++i) {
-                    if (chips.children[i] !== chipsOfSeries)
+                    if (chips.children[i] !== chipsOfSeries && !(chips.children[i] as SeriesChip)?.inTable)
                         width += chips.children[i].implicitWidth + chips.spacing;
                 }
                 return Math.ceil(width);
@@ -340,7 +400,7 @@ ColumnLayout {
 
                 model: panel.details.series
 
-                delegate: Chip {
+                delegate: SeriesChip {
                     id: chip
 
                     required property int index
@@ -349,6 +409,9 @@ ColumnLayout {
                     required property int linePattern
                     required property bool shown
 
+                    // A run's is its row's.
+                    inTable: (panel.comparison?.lines ?? []).includes(chip.index)
+                    visible: !chip.inTable
                     objectName: `seriesChip${chip.index}`
                     width: Math.min(chip.implicitWidth, chips.width)
                     text: chip.label
@@ -385,6 +448,7 @@ ColumnLayout {
             surface: panel.details.chart.panel
             paused: panel.chartExpanded
             lag: panel.lag
+            firstPlotHeight: own.firstPlotHeight
             onExpandRequested: panel.expandRequested()
             Accessible.name: panel.chartName
         }
@@ -398,19 +462,6 @@ ColumnLayout {
             lag: panel.lag
         }
         text: panel.details.observedNote
-        color: Tokens.textSecondary
-        font.pixelSize: Tokens.captionSize
-        wrapMode: Text.WordWrap
-    }
-
-    TextLabel {
-        objectName: "detailsComparisonNote"
-        Layout.fillWidth: true
-        visible: text !== ""
-        transform: LagsBehind {
-            lag: panel.lag
-        }
-        text: panel.details.comparisonNote
         color: Tokens.textSecondary
         font.pixelSize: Tokens.captionSize
         wrapMode: Text.WordWrap

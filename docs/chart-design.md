@@ -2249,6 +2249,7 @@ The units and the zone are in the chart's content.
   | Part | Height | Token |
   |---|---|---|
   | first pane's plot | 140 | `chartHeight` |
+  | the same under a table of runs in a low card | what is left, 64 to 140 | `chartLowHeight` |
   | each further pane: its title row, then its plot | 34 + 96 | `chartPaneTitleHeight`, `chartPaneHeight` |
   | time axis | 22 | `chartAxisHeight` |
 
@@ -2910,7 +2911,7 @@ since 0 does the same. A press on the plots focuses the chart without the ring, 
 | `letterColumnWidth`, `letterLeaderWidth` | 24, 1 | 24, 2 |
 | `chartHighlightLineWidth` | 3.5 | 5 |
 | `memberDiscSize`, `compactButtonWidth` | 22, 26 | |
-| `chartHeight`, `chartPaneHeight`, `overviewHeight` | 140, 96, 64 | |
+| `chartHeight`, `chartLowHeight`, `chartPaneHeight`, `overviewHeight` | 140, 64, 96, 64 | |
 | `chartPaneTitleHeight`, `chartAxisHeight` | 34, 22 | |
 | `chartValueSpacing`, `chartLabelGap`, `chartZoneMaxWidth` | 24, 8, 64 | |
 | `chartRuleWidth`, `chartTickLength` | 1, 4 | |

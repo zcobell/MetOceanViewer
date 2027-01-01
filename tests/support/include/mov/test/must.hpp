@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <expected>
 #include <optional>
 #include <stdexcept>
 #include <utility>
@@ -18,6 +19,12 @@ template <class T>
     return *std::move(value);
   }
   throw std::logic_error{"mov::test::must: no value"};
+}
+
+/// The same of an expected that a test expects to hold its value.
+template <class T, class E>
+[[nodiscard]] constexpr T must(std::expected<T, E> value) {
+  return must(value ? std::optional<T>{*std::move(value)} : std::nullopt);
 }
 
 }  // namespace mov::test

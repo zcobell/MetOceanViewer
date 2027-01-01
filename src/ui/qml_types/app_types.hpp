@@ -35,6 +35,8 @@
 #include "mov/app/appearance.hpp"
 #include "mov/app/catalog_refresher.hpp"
 #include "mov/app/compare_panel.hpp"
+#include "mov/app/comparison_card.hpp"
+#include "mov/app/comparison_models.hpp"
 #include "mov/app/data_state.hpp"
 #include "mov/app/details.hpp"
 #include "mov/app/display_setting.hpp"
@@ -65,6 +67,7 @@
 #include "mov/app/menu_list_model.hpp"
 #include "mov/app/network_tree_list_model.hpp"
 #include "mov/app/notification_list_model.hpp"
+#include "mov/app/pair_picker.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/query.hpp"
 #include "mov/app/quit_guard.hpp"
@@ -420,6 +423,38 @@ struct SeriesListModelForeign {
   Q_GADGET
   QML_FOREIGN(mov::app::SeriesListModel)
   QML_NAMED_ELEMENT(SeriesListModel)
+  QML_UNCREATABLE("Created by the composition")
+};
+
+/// The runs and gauges that Details compares (AppState::comparisonCard).
+struct ComparisonCardForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::ComparisonCard)
+  QML_NAMED_ELEMENT(ComparisonCard)
+  QML_UNCREATABLE("Created by the composition")
+};
+
+/// Its table and "All measures", list models (ComparisonCard::runs,
+/// ComparisonCard::measures).
+struct RunRowListModelForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::RunRowListModel)
+  QML_NAMED_ELEMENT(RunRowListModel)
+  QML_UNCREATABLE("Created by the composition")
+};
+struct MeasureListModelForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::MeasureListModel)
+  QML_NAMED_ELEMENT(MeasureListModel)
+  QML_UNCREATABLE("Created by the composition")
+};
+
+/// The gauges that a run's station can be paired with, a list model
+/// (ComparisonCard::pairs).
+struct PairPickerForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::PairPicker)
+  QML_NAMED_ELEMENT(PairPicker)
   QML_UNCREATABLE("Created by the composition")
 };
 
