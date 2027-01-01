@@ -158,7 +158,7 @@ class AllStationsTable : public QAbstractListModel {
 
  private:
   /// Works the order out again and tells of every row.
-  void sort();
+  void put_in_order();
 
   std::vector<PairRow> rows_;
   std::vector<std::size_t> order_;

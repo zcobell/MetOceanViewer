@@ -144,7 +144,7 @@ TEST_CASE("there is no plan without a run", "[app][all_stations]") {
 
 TEST_CASE("a list that is to come can change the pairs",
           "[app][all_stations]") {
-  AllStationsRig rig{{at_gauge(0)}, 1};
+  const AllStationsRig rig{{at_gauge(0)}, 1};
   auto early = asked(rig);
   std::get<view::NetworkGauges<mov::test::app::Usgs>>(early.inputs.gauges) =
       view::Pending{};

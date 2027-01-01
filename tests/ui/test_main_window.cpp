@@ -1720,7 +1720,8 @@ TEST_CASE("Screenshots of all stations compared", "[screenshot][run_window]") {
   *holds = false;
   all.start();
   REQUIRE(mov::test::drive_until([&all] { return not all.running(); }, 30s));
-  all.select(3);
+  // Pensacola's row, which has more to say.
+  REQUIRE(named(window, "stationsList")->setProperty("currentIndex", 3));
   shoot_both(rig, "all-stations");
 
   window.resize(960, 600);
@@ -1730,7 +1731,7 @@ TEST_CASE("Screenshots of all stations compared", "[screenshot][run_window]") {
   rig.set_theme(Theme::Light);
   window.resize(1280, 800);
   Q_EMIT all.shiftRequested(mov::app::LayerKey{run});
-  QObject& shift = *named(window, "shiftDialog");
+  const QObject& shift = *named(window, "shiftDialog");
   REQUIRE(mov::test::wait_until_opened(shift));
   rig.shoot("all-stations-shift.png");
 }

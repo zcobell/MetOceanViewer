@@ -357,7 +357,7 @@ void AllStations::show_all() {
   static_cast<void>(job_.take_news());
   name_ = run_name();
   table_.reset(core::to_vector(
-      job_.results() | std::views::transform([this](const StationResult& r) {
+      job_.outcomes() | std::views::transform([this](const StationResult& r) {
         return table_row(r, context());
       })));
 }
@@ -369,7 +369,7 @@ void AllStations::on_news() {
     table_.update(core::to_vector(
         news | std::views::transform([&](std::size_t place) {
           return AllStationsTable::Change{
-              .place = place, .row = table_row(job_.results()[place], in)};
+              .place = place, .row = table_row(job_.outcomes()[place], in)};
         })));
   }
   tell();
@@ -394,7 +394,7 @@ void AllStations::tell() {
   requests_ = job_.running() ? 0 : job_.requests();
   has_work_ = job_.has_work();
   compared_ = static_cast<std::size_t>(std::ranges::count_if(
-      job_.results(), has_numbers, &StationResult::outcome));
+      job_.outcomes(), has_numbers, &StationResult::outcome));
   Q_EMIT changed();
 }
 
@@ -403,7 +403,7 @@ void AllStations::select(int row) {
   if (place >= 0) {
     services_.selection.select(
         view::StationRef{
-            job_.results()[static_cast<std::size_t>(place)].pair.run},
+            job_.outcomes()[static_cast<std::size_t>(place)].pair.run},
         Selection::Reveal::fly_to);
   }
 }
@@ -413,8 +413,7 @@ void AllStations::takeWayOut(int row) {
   if (at == nullptr) {
     return;
   }
-  // By value: what it does makes other rows.
-  const WayOut way = at->way_out;
+  // Each takes its own by value: what it does makes other rows.
   std::visit(
       core::Overloaded{
           [this](StateUnits state) { Q_EMIT unitsRequested(state.layer); },
@@ -422,7 +421,7 @@ void AllStations::takeWayOut(int row) {
           [this](ShowOnDatum on) { services_.query.show_on(on.datum); },
           // The others are of the station that Details shows.
           [](const auto&) {}},
-      way);
+      at->way_out);
 }
 
 // ---- What is said -----------------------------------------------------------
@@ -524,7 +523,7 @@ QString AllStations::statusText() const {
     return waiting_for_lists_words();
   }
   const bool is_new = std::ranges::all_of(
-      job_.results(),
+      job_.outcomes(),
       [](const StationOutcome& outcome) {
         return std::holds_alternative<ToCompare>(outcome);
       },
@@ -533,7 +532,7 @@ QString AllStations::statusText() const {
     return {};
   }
   const bool other_time =
-      std::ranges::any_of(job_.results(), [this](const StationResult& result) {
+      std::ranges::any_of(job_.outcomes(), [this](const StationResult& result) {
         return has_numbers(result.outcome) and
                result.within != time_compared(time(), result.pair.covers);
       });
@@ -546,7 +545,7 @@ QString AllStations::statusText() const {
 bool AllStations::finished() const {
   return not running() and compared_ > 0 and
          std::ranges::none_of(
-             job_.results(),
+             job_.outcomes(),
              [](const StationOutcome& outcome) {
                return std::holds_alternative<ToCompare>(outcome);
              },
@@ -576,7 +575,7 @@ QUrl AllStations::proposeStatistics() {
        .content = TextWriter{
            [rows = core::to_vector(
                 table_.order() | std::views::transform([&](std::size_t place) {
-                  return file_row(job_.results()[place], in);
+                  return file_row(job_.outcomes()[place], in);
                 }))](std::ostream& out, const core::StopToken& stop) {
              return io::write_skill_csv(out, rows, stop);
            }}});

@@ -43,12 +43,16 @@ std::string changes_of(const view::ShownSeries* series) {
 io::SkillMeasures skill_measures(const view::Compared& compared,
                                  std::string peak_remark) {
   const view::TimeSpan time = view::time_compared(compared);
-  return {.matched_times = compared.matched.values().size(),
-          .first = time.first,
-          .last = time.last,
-          .skill = compared.skill,
-          .peak = compared.peak,
-          .peak_remark = std::move(peak_remark)};
+  io::SkillMeasures made{.matched_times = compared.matched.values().size(),
+                         .first = time.first,
+                         .last = time.last,
+                         .skill = compared.skill,
+                         .peak = {},
+                         .peak_remark = std::move(peak_remark)};
+  // Not above: there GCC 14 takes it, optimized, for one that is destroyed
+  // before it is made.
+  made.peak = compared.peak;
+  return made;
 }
 
 std::string skill_reference(const view::ComparedWith& against) {

@@ -148,7 +148,7 @@ TEST_CASE("The dialog compares all stations", "[ui][all_stations]") {
   Screen screen{rig};
   CHECK(screen.dialog().property("title").toString() == rig.all.title());
   CHECK(screen.dialog().property("subtitle").toString() == rig.all.subtitle());
-  QQuickItem& button = screen.in("compareButton");
+  const QQuickItem& button = screen.in("compareButton");
   CHECK(button.hasActiveFocus());
   CHECK(button.property("text").toString() == QStringLiteral("Compare"));
   CHECK(screen.text("downloadsText") == QStringLiteral("3 downloads"));
@@ -183,7 +183,7 @@ TEST_CASE("The dialog compares all stations", "[ui][all_stations]") {
     CHECK(screen.current() == rig.row_of(gauge(1)));
   }
   SECTION("the button beside a reason asks for the shift") {
-    QQuickItem& row = screen.row_of(gauge(2));
+    const QQuickItem& row = screen.row_of(gauge(2));
     CHECK(
         mov::test::item_in(row, "stationReason")->property("text").toString() ==
         QStringLiteral("Gauge 2 has no NAVD88."));
@@ -274,7 +274,7 @@ TEST_CASE("The dialog while it compares", "[ui][all_stations]") {
                        return response;
                      }};
   Screen screen{rig};
-  QQuickItem& button = screen.in("compareButton");
+  const QQuickItem& button = screen.in("compareButton");
   screen.harness.press_key(Qt::Key_Return);
   REQUIRE(rig.until_told([&rig] { return rig.all.progress() == 0.5; }));
   screen.frame();
@@ -381,13 +381,14 @@ TEST_CASE("A run's menu opens the dialog, and the shift over it",
   CHECK(entry->property("text").toString() ==
         QString::fromUtf8("Compare all stations…"));
   rig.harness.click(*entry);
-  QObject& dialog = *mov::test::popup_named(rig.harness, "allStationsDialog");
+  const QObject& dialog =
+      *mov::test::popup_named(rig.harness, "allStationsDialog");
   REQUIRE(mov::test::wait_until_opened(dialog));
   CHECK(dialog.property("title").toString() ==
         QString::fromUtf8("Coarse mesh · All stations"));
 
   Q_EMIT state.allStations()->shiftRequested(mov::app::LayerKey{layer});
-  QObject& shift = *mov::test::popup_named(rig.harness, "shiftDialog");
+  const QObject& shift = *mov::test::popup_named(rig.harness, "shiftDialog");
   REQUIRE(mov::test::wait_until_opened(shift));
   CHECK(mov::test::is_open(dialog));
   rig.harness.press_key(Qt::Key_Escape);
@@ -395,7 +396,7 @@ TEST_CASE("A run's menu opens the dialog, and the shift over it",
   CHECK(mov::test::is_open(dialog));
 
   Q_EMIT state.allStations()->unitsRequested(mov::app::LayerKey{layer});
-  QObject& units = *mov::test::popup_named(rig.harness, "unitsDialog");
+  const QObject& units = *mov::test::popup_named(rig.harness, "unitsDialog");
   REQUIRE(mov::test::wait_until_opened(units));
   rig.harness.press_key(Qt::Key_Escape);
   REQUIRE(mov::test::wait_until_closed(units));

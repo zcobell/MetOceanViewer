@@ -98,13 +98,13 @@ AllStationsJob::~AllStationsJob() = default;
 // ---- What is to compare -----------------------------------------------------
 
 bool AllStationsJob::show(AllStationsAsked asked, AllStationsPlan plan) {
-  const bool same = plan_ and same_pairs(*plan_, plan);
-  if (running_ and same and asked.time == asked_->time) {
+  const bool same = shown_ and same_pairs(shown_->plan, plan);
+  if (running_ and same and asked.time == shown_->asked.time) {
     return false;
   }
   cancel();
-  asked_ = std::move(asked);
-  plan_ = std::move(plan);
+  shown_ = std::make_unique<Shown>(
+      Shown{.asked = std::move(asked), .plan = std::move(plan)});
   if (not same) {
     clear();
   }
@@ -115,33 +115,33 @@ void AllStationsJob::clear() {
   cancel();
   news_.clear();
   drop_on_pool(std::exchange(results_, {}));
-  if (not plan_) {
+  if (not shown_) {
     return;
   }
   results_ = core::to_vector(
-      plan_->pairs | std::views::transform([](const StationPair& pair) {
+      shown_->plan.pairs | std::views::transform([](const StationPair& pair) {
         return StationResult{
             .pair = pair, .within = pair.covers, .outcome = ToCompare{}};
       }));
 }
 
 void AllStationsJob::forget() {
-  plan_.reset();
-  asked_.reset();
+  shown_.reset();
   clear();
   drop_on_pool(std::exchange(answers_, {}));
 }
 
 bool AllStationsJob::is_due(std::size_t place) const {
   const StationResult& result = results_[place];
-  const auto within = time_compared(asked_->time, result.pair.covers);
+  const auto within = time_compared(shown_->asked.time, result.pair.covers);
   return not has_numbers(result.outcome) or within != result.within;
 }
 
 std::vector<GaugeTask> AllStationsJob::due_tasks() const {
   std::vector<GaugeTask> due;
   std::ranges::copy_if(
-      plan_->tasks, std::back_inserter(due), [this](const GaugeTask& task) {
+      shown_->plan.tasks, std::back_inserter(due),
+      [this](const GaugeTask& task) {
         return std::ranges::any_of(
             task.pairs, [this](std::size_t place) { return is_due(place); });
       });
@@ -163,7 +163,7 @@ const AllStationsJob::Answer* AllStationsJob::answer_to(
 }
 
 std::size_t AllStationsJob::requests() const {
-  if (not plan_) {
+  if (not shown_) {
     return 0;
   }
   const bool has_session = not services_.saved.good().empty();
@@ -180,9 +180,9 @@ std::size_t AllStationsJob::requests() const {
 }
 
 bool AllStationsJob::has_work() const {
-  return plan_ and std::ranges::any_of(
-                       std::views::iota(std::size_t{0}, results_.size()),
-                       [this](std::size_t place) { return is_due(place); });
+  return shown_ and std::ranges::any_of(
+                        std::views::iota(std::size_t{0}, results_.size()),
+                        [this](std::size_t place) { return is_due(place); });
 }
 
 // ---- The job ----------------------------------------------------------------
@@ -198,7 +198,7 @@ void AllStationsJob::start(const Display& display) {
   std::ranges::for_each(due, [this](const GaugeTask& task) {
     std::ranges::for_each(task.pairs, [&](std::size_t place) {
       StationResult& result = results_[place];
-      result.pair = plan_->pairs[place];
+      result.pair = shown_->plan.pairs[place];
       result.within = task.within;
       result.outcome = ToCompare{};
       news_.push_back(place);
@@ -245,7 +245,7 @@ void AllStationsJob::advance() {
     fill(lane);
   });
   const bool is_done = std::ranges::none_of(
-      lanes_, [](const Lane& lane) { return lane.task.has_value(); });
+      lanes_, [](const Lane& lane) { return lane.task != nullptr; });
   if (is_done) {
     stop();
     Q_EMIT runningChanged();
@@ -274,7 +274,7 @@ void AllStationsJob::take_answer(Lane& lane) {
     use(lane, answer);
   } else if (const auto why = unanswered(state)) {
     lane.fetch->ask(std::nullopt);
-    set_all(*std::exchange(lane.task, std::nullopt), *why);
+    set_all(*std::exchange(lane.task, nullptr), *why);
   }
 }
 
@@ -288,7 +288,7 @@ void AllStationsJob::fill(Lane& lane) {
 }
 
 void AllStationsJob::begin(Lane& lane, GaugeTask task) {
-  lane.task = std::move(task);
+  lane.task = std::make_unique<GaugeTask>(std::move(task));
   // By value: what is done with it can end the task.
   const GaugeData data = lane.task->data;
   std::visit(
@@ -300,7 +300,7 @@ void AllStationsJob::begin(Lane& lane, GaugeTask task) {
             if (gauge) {
               compare(lane, *gauge);
             } else {
-              set_all(*std::exchange(lane.task, std::nullopt), NoDataThen{});
+              set_all(*std::exchange(lane.task, nullptr), NoDataThen{});
             }
           },
           [&](const PairQuestion& question) {
@@ -311,19 +311,19 @@ void AllStationsJob::begin(Lane& lane, GaugeTask task) {
             }
           },
           [&](NotThatTime why) {
-            set_all(*std::exchange(lane.task, std::nullopt), why);
+            set_all(*std::exchange(lane.task, nullptr), why);
           },
           [&](NothingModeled) {
-            set_all(*std::exchange(lane.task, std::nullopt), NoDataThen{});
+            set_all(*std::exchange(lane.task, nullptr), NoDataThen{});
           }},
       data);
 }
 
 void AllStationsJob::use(Lane& lane, const Answer& answer) {
   if (answer.arrival) {
-    compare(lane, derivation_of(*answer.arrival, display_->units));
+    compare(lane, derivation_of(*answer.arrival, display_.units));
   } else {
-    pass_over(*std::exchange(lane.task, std::nullopt), answer.question);
+    pass_over(*std::exchange(lane.task, nullptr), answer.question);
   }
 }
 
@@ -334,11 +334,12 @@ void AllStationsJob::pass_over(const GaugeTask& task,
     set_all(task, NoDataThen{});
     return;
   }
-  asked_->inputs.without[none.series].push_back(none.range);
+  shown_->asked.inputs.without[none.series].push_back(none.range);
   std::vector<std::size_t> again;
   std::ranges::for_each(task.pairs, [&](std::size_t place) {
     StationPair& pair = results_[place].pair;
-    const auto next = station_pair(asked_->inputs, pair.run, plan_->quantity);
+    const auto next =
+        station_pair(shown_->asked.inputs, pair.run, shown_->plan.quantity);
     if (next and next->gauge.station != pair.gauge.station) {
       pair = *next;
       again.push_back(place);
@@ -349,7 +350,7 @@ void AllStationsJob::pass_over(const GaugeTask& task,
   });
   const auto pairs =
       core::to_vector(results_ | std::views::transform(&StationResult::pair));
-  std::ranges::move(gauge_tasks(*asked_, pairs, again),
+  std::ranges::move(gauge_tasks(shown_->asked, pairs, again),
                     std::front_inserter(queue_));
 }
 
@@ -359,24 +360,24 @@ std::optional<Derivation> AllStationsJob::of_layer(
       .transform([this](ProjectSeries series) {
         return Derivation{
             .source = std::move(series),
-            .inputs = {.units = display_->units, .column = std::nullopt}};
+            .inputs = {.units = display_.units, .column = std::nullopt}};
       });
 }
 
 void AllStationsJob::compare(Lane& lane, Derivation gauge) {
   const GaugeTask& task = *lane.task;
-  const ProjectLayer* const run = services_.layers.find(asked_->run);
+  const ProjectLayer* const run = services_.layers.find(shown_->asked.run);
   GaugeComparison work{
       .gauge = std::move(gauge),
       .against = results_[task.pairs.front()].pair.gauge.against,
-      .quantity = plan_->quantity,
+      .quantity = shown_->plan.quantity,
       .within = task.within,
       .stations = core::filter_map(task.pairs,
                                    [this](std::size_t place) {
                                      return of_layer(results_[place].pair.run);
                                    }),
       .run = run != nullptr ? run->name : QString{},
-      .times = display_->times};
+      .times = display_.times};
   const auto place = static_cast<std::size_t>(&lane - lanes_.data());
   compare_on_pool(std::move(work))
       .then(
@@ -390,7 +391,7 @@ void AllStationsJob::compare(Lane& lane, Derivation gauge) {
 
 void AllStationsJob::on_compared(std::size_t lane,
                                  const GaugeComparisonResult& result) {
-  const GaugeTask task = *std::exchange(lanes_[lane].task, std::nullopt);
+  const GaugeTask task = *std::exchange(lanes_[lane].task, nullptr);
   if (result and result->size() == task.pairs.size()) {
     std::ranges::for_each(
         std::views::iota(std::size_t{0}, task.pairs.size()),

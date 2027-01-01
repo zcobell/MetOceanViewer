@@ -118,17 +118,17 @@ class AllStationsJob : public QObject {
   [[nodiscard]] bool running() const noexcept { return running_; }
   /// What the plan was made of; null without one.
   [[nodiscard]] const AllStationsAsked* asked() const noexcept {
-    return asked_ ? &*asked_ : nullptr;
+    return shown_ ? &shown_->asked : nullptr;
   }
   [[nodiscard]] const AllStationsPlan* plan() const noexcept {
-    return plan_ ? &*plan_ : nullptr;
+    return shown_ ? &shown_->plan : nullptr;
   }
   /// One for each of the plan's pairs. The gauge can be another than the
   /// plan's.
-  [[nodiscard]] std::span<const StationResult> results() const noexcept {
+  [[nodiscard]] std::span<const StationResult> outcomes() const noexcept {
     return results_;
   }
-  /// The places in results() that are others since the last call.
+  /// The places in outcomes() that are others since the last call.
   [[nodiscard]] std::vector<std::size_t> take_news();
   /// The requests that start() would send at least.
   [[nodiscard]] std::size_t requests() const;
@@ -151,10 +151,15 @@ class AllStationsJob : public QObject {
     PairQuestion question;
     std::optional<FetchedArrival> arrival;
   };
-  /// A gauge that is asked or compared.
+  /// What is compared.
+  struct Shown {
+    AllStationsAsked asked;
+    AllStationsPlan plan;
+  };
+  /// A gauge that is asked or compared; a free lane has no task.
   struct Lane {
     std::unique_ptr<PairFetch> fetch;
-    std::optional<GaugeTask> task{};
+    std::unique_ptr<GaugeTask> task{};
   };
 
   [[nodiscard]] bool is_due(std::size_t place) const;
@@ -184,9 +189,10 @@ class AllStationsJob : public QObject {
       const view::ProjectStationRef& station) const;
 
   Services services_;
-  std::optional<AllStationsAsked> asked_;
-  std::optional<AllStationsPlan> plan_;
-  std::optional<Display> display_;
+  /// Null before the first show() and after forget().
+  std::unique_ptr<Shown> shown_;
+  /// Of the job that was started last.
+  Display display_{};
   std::vector<StationResult> results_;
   std::vector<std::size_t> news_;
   std::map<view::SeriesOfGauge, std::vector<Answer>> answers_;

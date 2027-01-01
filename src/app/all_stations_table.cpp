@@ -14,12 +14,13 @@
 #include <cstddef>
 #include <functional>
 #include <iterator>
-#include <numeric>
 #include <optional>
+#include <ranges>
 #include <utility>
 #include <vector>
 
 #include "mov/app/comparison_words.hpp"
+#include "mov/core/to_vector.hpp"
 
 namespace mov::app {
 
@@ -160,9 +161,8 @@ void AllStationsTable::reset(std::vector<PairRow> rows) {
   const bool other_count = rows.size() != rows_.size();
   beginResetModel();
   rows_ = std::move(rows);
-  order_.resize(rows_.size());
-  std::iota(order_.begin(), order_.end(), std::size_t{0});
-  sort();
+  order_ = core::to_vector(std::views::iota(std::size_t{0}, rows_.size()));
+  put_in_order();
   endResetModel();
   if (other_count) {
     Q_EMIT countChanged();
@@ -177,7 +177,7 @@ void AllStationsTable::update(std::vector<Change> changes) {
   std::ranges::for_each(changes, [this](Change& change) {
     rows_[change.place] = std::move(change.row);
   });
-  sort();
+  put_in_order();
   Q_EMIT dataChanged(index(0), index(count() - 1));
   Q_EMIT sorted();
 }
@@ -187,7 +187,7 @@ void AllStationsTable::sortBy(Column column) {
       column == column_ ? not descending_ : not starts_with_least(column);
   column_ = column;
   Q_EMIT aboutToSort();
-  sort();
+  put_in_order();
   if (count() > 0) {
     Q_EMIT dataChanged(index(0), index(count() - 1));
   }
@@ -195,7 +195,7 @@ void AllStationsTable::sortBy(Column column) {
   Q_EMIT orderChanged();
 }
 
-void AllStationsTable::sort() {
+void AllStationsTable::put_in_order() {
   // Equal ones in the order of the run, whatever they were sorted by before.
   std::ranges::sort(order_, [this](std::size_t a, std::size_t b) {
     if (stands_before(rows_[a], rows_[b], column_, descending_)) {
