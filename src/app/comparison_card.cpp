@@ -32,6 +32,7 @@
 #include "mov/app/displayed.hpp"
 #include "mov/app/model_comparison.hpp"
 #include "mov/app/pair_picker.hpp"
+#include "mov/app/plain_line.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/query.hpp"
 #include "mov/app/range_field.hpp"
@@ -39,7 +40,6 @@
 #include "mov/app/run_statistics.hpp"
 #include "mov/app/station_facts.hpp"
 #include "mov/app/to_list.hpp"
-#include "mov/app/to_qstring.hpp"
 #include "mov/core/filter_map.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/quantity.hpp"
@@ -698,7 +698,7 @@ QString ComparisonCard::subtitle_text() const {
                         : QStringLiteral("%1 %2").arg(gauge.name, gauge.id)};
   if (not comparisons().empty()) {
     if (const view::ShownSeries* const observed = observed_by(0)) {
-      parts << to_qstring(view::unit_line(observed->series().meta()));
+      parts << plain_line(view::unit_line(observed->series().meta()));
     }
     parts << (of_a_window() ? range_text(numbers().subject.within)
                             : days_text(numbers().subject.within,
@@ -815,7 +815,8 @@ void ComparisonCard::take(const WayOut& way) {
             query_->setCustomRange(at.time.begin().time_since_epoch().count(),
                                    at.time.end().time_since_epoch().count());
           },
-          [this](TryAgain) { details_->refresh(); }},
+          [this](TryAgain) { details_->refresh(); },
+          [this](LoadGauge) { details_->refresh(); }},
       way);
 }
 

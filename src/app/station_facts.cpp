@@ -86,9 +86,9 @@ template <io::CatalogProvider P>
   if (stations == nullptr or station == nullptr) {
     return facts;
   }
-  facts.id = to_qstring(station->id.view());
+  facts.id = plain_line(station->id.view());
   facts.name =
-      station->name.empty() ? facts.id : to_qstring(station->name.view());
+      station->name.empty() ? facts.id : plain_line(station->name.view());
   facts.label = layer->name;
   facts.type = stations->data()
                    ->kind

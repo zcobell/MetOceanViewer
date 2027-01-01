@@ -247,8 +247,8 @@ ColumnLayout {
 
             objectName: "detailsRetryButton"
             visible: panel.details.canRetry
-            glyph: Icons.refresh
-            text: qsTr("Retry")
+            glyph: panel.details.kind === Details.HeldBack ? Icons.download : Icons.refresh
+            text: panel.details.kind === Details.HeldBack ? qsTr("Load") : qsTr("Retry")
             onClicked: panel.details.retry()
         }
     }

@@ -179,7 +179,8 @@ QString button_text(const WayOut& way, StationSources stations) {
             return QStringLiteral("Show %1").arg(name_of(show.what));
           },
           [](const ShowTime&) { return QStringLiteral("Show that time"); },
-          [](TryAgain) { return QStringLiteral("Try again"); }},
+          [](TryAgain) { return QStringLiteral("Try again"); },
+          [](LoadGauge) { return QStringLiteral("Load"); }},
       way);
 }
 
@@ -223,7 +224,9 @@ Reason reason_without_gauge(const GaugeStatus& status,
                     facts.name, unanswered_words(gauge.why, facts.label,
                                                  view::Published::at_once)
                                     .title),
-                .way_out = TryAgain{}};
+                .way_out = std::holds_alternative<HeldBack>(gauge.why)
+                               ? WayOut{LoadGauge{}}
+                               : WayOut{TryAgain{}}};
           },
           [&](const GaugeOfAnotherTime& gauge) {
             return Reason{.text =

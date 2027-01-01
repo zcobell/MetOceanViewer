@@ -240,6 +240,18 @@ QString not_yet_verified_words() {
       "weeks later.");
 }
 
+Message held_back_words(const HeldBack& held) {
+  return {.title = QStringLiteral("Not loaded yet."),
+          .body = held.requests == 1
+                      ? QStringLiteral("The session has no data of this. "
+                                       "Loading them takes a request.")
+                      : QStringLiteral("The session has no data of this. "
+                                       "Loading them takes %1 requests.")
+                            .arg(QLocale{}.toString(
+                                static_cast<qulonglong>(held.requests))),
+          .details = {}};
+}
+
 Message unanswered_words(const Unanswered& ended, const QString& provider,
                          view::Published published) {
   return std::visit(
@@ -258,7 +270,8 @@ Message unanswered_words(const Unanswered& ended, const QString& provider,
             return Message{.title = QStringLiteral("Download stopped."),
                            .body = QStringLiteral("Retry to fetch the data."),
                            .details = {}};
-          }},
+          },
+          [](const HeldBack& held) { return held_back_words(held); }},
       ended);
 }
 

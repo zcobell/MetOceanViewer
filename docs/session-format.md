@@ -79,7 +79,7 @@ before it unpacks the next.
 | | `stations` or `marks` | exactly one of the two |
 | `stations` | `kind`? | what the file was, for information: `station_netcdf`, `foreign_cf_netcdf`, `legacy_station_netcdf`, `adcirc_netcdf`, `dflow_netcdf`, `imeds` or `adcirc_ascii` |
 | | `role` | `model` or `observations` |
-| | `color` | `{"slot":n}`, a place in the application's palette (0 to 255; one that the palette does not have is for the reader to replace), or `{"rgb":[r,g,b]}`, 0 to 255 each |
+| | `color` | `{"slot":n}`, a place in the application's palette (0 to 255; one that the palette does not have is for the reader to replace). The places so far, which never change: 0 pink, 1 ochre, 2 violet, 3 teal, 4 orange, 5 green, 6 gray, 7 blue. Or `{"rgb":[r,g,b]}`, 0 to 255 each |
 | | `line`? | how the layer's lines are drawn: `solid`, `long_dashes` or `dotted`; absent is `solid` |
 | | `time_shift_ms` | how much later the layer's times are shown; the axes are without it |
 | | `columns` | 1 to 64, below |
@@ -95,7 +95,6 @@ before it unpacks the next.
 | a pair | `layer`, `station` | a station of a run |
 | | `with` | its partner: `{"network","id"}` or `{"layer","station"}`, neither the station itself nor one of a layer whose `role` is `model`; `null` for "none" |
 | `compare` | `range` | the range asked for, §3.3 |
-| | `at`? | `{"from","to"}`: the instants it was (§3.3); absent while nothing was asked for |
 | | `measure` | `{"of":…}`: `observed`, `predicted` or `residual`; `model` or `model_minus_observed` with `layer`, a layer of stations |
 | | `members` | 1 to 6: `slot` (0 to 5, each once), `shown`, `station` (§3.4; none twice, whatever is asked of it) |
 
@@ -133,9 +132,8 @@ set.
 | `range`? | the range of the selected station, §3.3 |
 | `selected`? | a station (§3.4), or `{"layer","mark"}`: a mark of a layer of marks |
 | `window`? | `{"from","to"}`: the part of the time axis that the chart shows |
-| `highlighted`? | a `slot` of `compare` that is taken |
 | `picked_datum`? | the datum that the user last picked of a CO-OPS station, for the next one |
-| `comparing` | whether the compared stations are what is shown |
+| `compare`? | how the compared stations were looked at; there exactly when `work` has a `compare`. `at`?: `{"from","to"}`, the instants that its `range` was (§3.3), absent while nothing was asked for. `highlighted`?: a `slot` that is taken. `comparing`: whether the compared stations are what is shown |
 
 An open scatter plot is not saved, neither that it is open nor of which layer: a session opens with
 what stood behind it, the selected mark or station. How each layer is plotted is saved with the
@@ -145,8 +143,8 @@ layer (its `plot`).
 
 `{"latest_ms":n}`, the last `n` milliseconds before now, or `{"from":t,"to":t}`.
 
-Where an `at` stands beside a `range`, it says which instants that was when it was asked, and MUST
-agree with it: the same two for a range with `from` and `to`, and `latest_ms` apart for the other.
+An `at`, of an answer or of the `compare` of `view`, says which instants the `range` was when it was
+asked, and MUST agree with it: the same two for a range with `from` and `to`, and `latest_ms` apart for the other.
 
 ### 3.4 A station
 
@@ -259,7 +257,7 @@ the reading; nothing of a damaged file is given.
 | the gzip stream ends early, is damaged, or has something after it | `bad_gzip` |
 | a line is no JSON, not UTF-8, empty, or starts with a byte order mark | `not_json` |
 | `saved` is no time | `bad_date` |
-| a member is missing, repeated, of another kind, or not known (§7); a word is not known; an `at` that `range` was not; a dry sample that has a value; a `dry` without a run; a station that is paired twice, with itself or with a run, or compared twice; the columns of a station with different axes | `bad_member` |
+| a member is missing, repeated, of another kind, or not known (§7); a word is not known; an `at` that `range` was not; a `compare` in `view` and none in `work`, or the other way round; a dry sample that has a value; a `dry` without a run; a station that is paired twice, with itself or with a run, or compared twice; the columns of a station with different axes | `bad_member` |
 | a place that is not there; a number beyond a double; a number, time or position out of its range; times that do not increase | `out_of_range` |
 | fewer or more values than times, or `answer` lines than `answers`; the file ends before its last data line | `count_mismatch` |
 | a known line in another place than §2 gives it, or twice | `wrong_order` |
@@ -313,9 +311,9 @@ does not know. A **minor** version only adds. Line 1 stays as it is in all versi
     refers to one is `observed` (`session_measure_replaced`). Places are checked before anything is
     left out, and mean the places in the file.
 
-  Our reader also replaces a range of more than 366 days, of `view` or of `compare`, by the usual one
-  unless the file has an answer over it (`session_range_replaced`): the application would otherwise
-  ask a network for years of data that nobody asked for.
+  A range is taken as long as it is. Whoever opens a session MUST NOT ask a network for much data
+  that nobody has asked for since: MetOceanViewer holds back what takes many requests until the user
+  says so.
 
   Damage is damage in a newer version too: everything else of §6 holds. A reader SHOULD NOT save
   over a file from which it left something out.
@@ -355,7 +353,7 @@ A run with one station and its marks, compared with a CO-OPS station. The text, 
 <!-- worked-example:begin -->
 ```json
 {"format":"metoceanviewer-session","version":"1.0","requires":[]}
-{"application":"5.0.0","saved":"2026-10-01T00:00:00Z","display":{"units":"metric","zone":"utc"},"work":{"layers":[{"name":"Ike, run 3","source":"fort.61.nc","shown":true,"stations":{"kind":"adcirc_netcdf","role":"model","color":{"slot":2},"time_shift_ms":0,"columns":[{"quantity":"water_level","unit":"m","datum":"MSL","shift":{"rebase_m":0.11,"from":"MSL","onto":"NAVD88"}}],"station":[{"id":"8761724","name":"Grand Isle","lon":-90.25,"lat":29.5}]}},{"name":"Marks","source":"marks.csv","shown":true,"marks":{"unit":"m","breaks_m":[-1.5,-1,-0.5,0,0.5,1,1.5],"plot":{"intercept":"free","band":null}}}],"types":{"ndbc":false},"pairing":{"tolerance_m":1000,"manual":[{"layer":0,"station":0,"with":{"network":"noaa_coops","id":"8761724"}}]},"compare":{"range":{"from":1790812800000,"to":1790813520000},"at":{"from":1790812800000,"to":1790813520000},"measure":{"of":"model_minus_observed","layer":0},"members":[{"slot":0,"shown":true,"station":{"network":"noaa_coops","id":"8761724","product":"water_level","interval":"6m","datum":"NAVD88","datum_by":"run"}}]}},"view":{"camera":{"lat":29.5,"lon":-90,"zoom":7.5},"range":{"latest_ms":259200000},"comparing":true},"answers":1}
+{"application":"5.0.0","saved":"2026-10-01T00:00:00Z","display":{"units":"metric","zone":"utc"},"work":{"layers":[{"name":"Ike, run 3","source":"fort.61.nc","shown":true,"stations":{"kind":"adcirc_netcdf","role":"model","color":{"slot":2},"time_shift_ms":0,"columns":[{"quantity":"water_level","unit":"m","datum":"MSL","shift":{"rebase_m":0.11,"from":"MSL","onto":"NAVD88"}}],"station":[{"id":"8761724","name":"Grand Isle","lon":-90.25,"lat":29.5}]}},{"name":"Marks","source":"marks.csv","shown":true,"marks":{"unit":"m","breaks_m":[-1.5,-1,-0.5,0,0.5,1,1.5],"plot":{"intercept":"free","band":null}}}],"types":{"ndbc":false},"pairing":{"tolerance_m":1000,"manual":[{"layer":0,"station":0,"with":{"network":"noaa_coops","id":"8761724"}}]},"compare":{"range":{"from":1790812800000,"to":1790813520000},"measure":{"of":"model_minus_observed","layer":0},"members":[{"slot":0,"shown":true,"station":{"network":"noaa_coops","id":"8761724","product":"water_level","interval":"6m","datum":"NAVD88","datum_by":"run"}}]}},"view":{"camera":{"lat":29.5,"lon":-90,"zoom":7.5},"range":{"latest_ms":259200000},"compare":{"at":{"from":1790812800000,"to":1790813520000},"comparing":true}},"answers":1}
 {"answer":{"range":{"from":1790812800000,"to":1790813520000},"station":{"network":"noaa_coops","id":"8761724","product":"water_level","interval":"6m","datum":"NAVD88","datum_by":"run"},"at":{"from":1790812800000,"to":1790813520000},"fetched":1790814000000,"name":"Grand Isle","lon":-89.9567,"lat":29.2633,"columns":[{"role":"observed","quantity":"water_level","unit":"m","datum":"NAVD88"}]}}
 {"axis":[[1790812800000,360000,3]]}
 {"series":{"layer":0,"station":0,"column":0,"axis":0,"value":[null,0.25,0.5],"dry":[[0,1]]}}

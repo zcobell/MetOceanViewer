@@ -263,7 +263,8 @@ class AppState : public QObject {
   }
   /// What a session is taken from and put into.
   [[nodiscard]] SessionParts session_parts() noexcept {
-    return {.layers = project_layers_,
+    return {.files = add_data_,
+            .layers = project_layers_,
             .networks = station_layers_,
             .answers = saved_answers_,
             .camera = map_camera_,
@@ -322,6 +323,8 @@ class AppState : public QObject {
             .stations = stations()};
   }
 
+  [[nodiscard]] AddDataServices add_data_services(
+      const AppStateServices& services) noexcept;
   [[nodiscard]] SessionsServices sessions_services(
       const AppStateServices& services) noexcept;
   /// The connections between the parts, once all stand.

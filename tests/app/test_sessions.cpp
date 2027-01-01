@@ -42,18 +42,23 @@
 #include "mov/app/compare_set.hpp"
 #include "mov/app/data_state.hpp"
 #include "mov/app/details.hpp"
+#include "mov/app/hwm_breaks.hpp"
+#include "mov/app/hwm_classes_form.hpp"
 #include "mov/app/hwm_plot_panel.hpp"
 #include "mov/app/map_camera.hpp"
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/project_layer.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/query.hpp"
+#include "mov/app/run_pairs.hpp"
 #include "mov/app/selection.hpp"
+#include "mov/app/session_parts.hpp"
 #include "mov/app/sessions.hpp"
 #include "mov/app/settings_store.hpp"
 #include "mov/app/shift_form.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/app/usgs_key.hpp"
+#include "mov/core/hwm.hpp"
 #include "mov/core/hwm_stats.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/series_settings.hpp"
@@ -75,10 +80,12 @@
 #include "mov/view/hwm_plot.hpp"
 #include "mov/view/hwm_ref.hpp"
 #include "mov/view/layer_id.hpp"
+#include "mov/view/pairing_tolerance.hpp"
 #include "mov/view/saved_answer.hpp"
 #include "mov/view/session.hpp"
 #include "mov/view/station_ref.hpp"
 #include "project_layer_fixtures.hpp"
+#include "session_rig.hpp"
 
 namespace {
 
@@ -94,156 +101,31 @@ using mov::test::providers::FakeTransport;
 using namespace std::chrono_literals;
 using Lines = std::vector<std::string>;
 
-inline const auto pensacola = [] { return ref<Coops>("8729840"); };
-inline const auto buoy = [] { return ref<Ndbc>("41002"); };
+using Rig = SessionRig;
 
-struct Rig : AppStateRig {
-  explicit Rig(FakeTransport::Script script = mov::test::providers::answer)
-      : AppStateRig{std::move(script), app::no_usgs_key, test_now()} {
-    state->stationLayers()->install<Coops>(layer_of<Coops>(coops_stations()));
-    state->stationLayers()->install<Ndbc>(layer_of<Ndbc>(two_ndbc_stations()));
-  }
-
-  [[nodiscard]] std::size_t sent() const { return fake.log->requests.size(); }
-
-  /// What was posted until now has been done.
-  [[nodiscard]] bool turn() const {
-    bool done = false;
-    QMetaObject::invokeMethod(
-        sessions, [&done] { done = true; }, Qt::QueuedConnection);
-    return mov::test::drive_until([&done] { return done; }, 30s);
-  }
-  /// Runs the loop until no data are on their way and no session is.
-  [[nodiscard]] bool settle() {
-    return turn() and
-           mov::test::drive_until(
-               [this] {
-                 time.advance(0ms);
-                 return not sessions->opening() and not sessions->saving() and
-                        state->details()->kind() !=
-                            app::Details::Kind::Loading and
-                        not state->details()->refreshing() and
-                        std::ranges::none_of(
-                            state->compare().set().members(),
-                            [&](const auto& m) {
-                              return m and state->compare().data().takes_cancel(
-                                               m->id);
-                            });
-               },
-               30s);
-  }
-  [[nodiscard]] bool save(const std::filesystem::path& path) {
-    return sessions->save_as(path) == Sessions::SaveStart::started and settle();
-  }
-  void open(const std::filesystem::path& path) {
-    sessions->open(path);
-    REQUIRE(settle());
-  }
-
-  /// What another Sessions over the same view-models works with.
-  [[nodiscard]] app::SessionsServices services(
-      std::function<void(const char*)> on_step = {}) {
-    return {.parts = state->session_parts(),
-            .toasts = *state->notifications(),
-            .settings = settings,
-            .display = *state->displaySetting(),
-            .clock = time,
-            .timers = time,
-            .on_step = std::move(on_step)};
-  }
-
-  /// "title [action]" of every toast shown.
-  [[nodiscard]] Lines toasts() const {
-    const NotificationListModel& model = *state->notifications();
-    Lines out;
-    for (int row = 0; row < model.rowCount({}); ++row) {
-      const auto cell = [&](int role) {
-        return model.data(model.index(row), role);
-      };
-      std::string line =
-          cell(NotificationListModel::TitleRole).toString().toStdString();
-      for (const QString& action :
-           cell(NotificationListModel::ActionsRole).toStringList()) {
-        line += " [" + action.toStdString() + "]";
-      }
-      out.push_back(line);
-    }
-    return out;
-  }
-  [[nodiscard]] bool told(const std::string& line) const {
-    return std::ranges::contains(toasts(), line);
-  }
-  /// Presses the first action of the toast that starts with `title`.
-  void press(std::string_view title) {
-    const Lines lines = toasts();
-    const auto at = std::ranges::find_if(lines, [&](const std::string& line) {
-      return line.starts_with(title);
-    });
-    REQUIRE(at != lines.end());
-    state->notifications()->act(static_cast<int>(at - lines.begin()), 0);
-  }
-
-  /// Every kind of work, and somewhere to look.
-  void fill() {
-    app::ProjectLayerListModel& layers = *state->projectLayers();
-    const view::LayerId run =
-        add_table(layers, run_table(), QStringLiteral("run.nc"));
-    layers.setModel(0, true);
-    layers.setOwnColor(0, QStringLiteral("#0080ff"));
-    layers.setLineStyle(0, 1);
-    layers.rename(app::LayerKey{run}, QStringLiteral("Ivan, run 3"));
-    core::SeriesSettings::Fields series =
-        app::stations_of(layers.layers()[0])->set().series.fields();
-    series.later = 30min;
-    REQUIRE(layers.set_series(run, series).has_value());
-    const view::LayerId marks =
-        add_marks(layers, QStringLiteral("ivan_marks.csv"), spread_marks());
-    layers.set_plot_settings(
-        marks, {.intercept = core::Intercept::free, .band = std::nullopt});
-    layers.setShown(1, false);
-    state->stationLayers()->set_shown(
-        core::TypeSet{core::StationType::ndbc_buoy});
-    app::CompareSet& set = state->compare().set();
-    set.add(pensacola());
-    set.add(buoy());
-    set.add(view::ProjectStationRef{.layer = run, .station = 1});
-    state->selection()->select(pensacola());
-    state->mapCamera()->setPosition({.lat = 30.25, .lon = -87.5}, 9.0);
-    REQUIRE(settle());
-    set.set_shown(must(set.members()[1]).id, false);
-    set.highlight(must(set.members()[0]).id);
-    state->comparePanel()->setMeasureIndex(2);
-    state->comparePanel()->setComparing(true);
-    time.advance(app::MapCamera::settle_delay);
-  }
-
-  mov::test::ScratchDir files;
-  Sessions* sessions = &state->sessions();
-};
-
-/// Holds what a Sessions does on the pool until it is let go, or this ends.
-class Gate {
- public:
-  Gate() = default;
-  Gate(const Gate&) = delete;
-  Gate& operator=(const Gate&) = delete;
-  Gate(Gate&&) = delete;
-  Gate& operator=(Gate&&) = delete;
-  ~Gate() { let_go(); }
-
-  void let_go() { open_->store(true); }
-  [[nodiscard]] std::function<void(const char*)> on_step() const {
-    return [open = open_](const char*) {
-      while (not open->load()) {
-        std::this_thread::yield();
-      }
-    };
-  }
-
- private:
-  std::shared_ptr<std::atomic<bool>> open_ =
-      std::make_shared<std::atomic<bool>>(false);
-};
+/// run_table() with a station whose name is longer than a file takes.
+[[nodiscard]] std::shared_ptr<const core::StationTable> table_no_file_holds() {
+  const auto run = run_table();
+  std::vector<core::StationRow> rows;
+  std::vector<core::TimeAxis> axes{core::TimeAxis{test_now()}};
+  rows.push_back(
+      {.station = {.id = core::StationKey::make("1").value(),
+                   .name = core::StationText::make(
+                               std::string(io::session_limits::string_bytes + 1,
+                                           'n'))
+                               .value(),
+                   .location =
+                       core::Location::make({.lat = 30, .lon = -88}).value(),
+                   .native = std::nullopt,
+                   .source = std::nullopt},
+       .axis = 0});
+  auto table = core::StationTable::make(
+      {{.meta = run->schema().front(),
+        .per_station = {core::Column{core::finite_or_missing(1.0)}}}},
+      std::move(axes), std::move(rows));
+  REQUIRE(table.has_value());
+  return std::make_shared<const core::StationTable>(*std::move(table));
+}
 
 [[nodiscard]] io::SessionFile file_at(const std::filesystem::path& path) {
   auto read = io::read_session(path, {});
@@ -254,7 +136,8 @@ class Gate {
 
 /// `state` of `rig` that a user would miss.
 struct Seen {
-  std::vector<QString> layers;
+  /// By id too: the same file opened again gives the same names.
+  std::vector<std::pair<view::LayerId, QString>> layers;
   std::optional<view::Selected> selected;
   std::size_t compared;
   app::SessionFileState file;
@@ -269,7 +152,9 @@ struct Seen {
            .file = rig.sessions->file()};
   std::ranges::transform(rig.state->projectLayers()->layers(),
                          std::back_inserter(out.layers),
-                         &app::ProjectLayer::name);
+                         [](const app::ProjectLayer& layer) {
+                           return std::pair{layer.id, layer.name};
+                         });
   return out;
 }
 
@@ -284,7 +169,9 @@ TEST_CASE("a session that is opened is the one that was saved",
   REQUIRE(rig.save(first));
   const io::SessionFile saved = file_at(first);
   CHECK(saved.work.layers.size() == 2);
-  CHECK(saved.answers.size() == 2);
+  // The gauge's twice: beside the run in the run's datum, and compared in its
+  // own.
+  CHECK(saved.answers.size() == 3);
   CHECK(rig.told("Saved ivan.movs"));
 
   const bool after_a_new_one = GENERATE(true, false);
@@ -460,12 +347,20 @@ TEST_CASE("what cannot be read leaves the session as it was",
     rig.sessions = &rig.state->sessions();
   }
   SECTION("a cancel") {
-    rig.sessions->open(path);
-    rig.sessions->cancel();
+    Gate gate;
+    Sessions held{rig.services(gate.on_step("tell"))};
+    held.open(path);
+    rig.time.advance(1s);
+    rig.press("Open ivan.movs without saving?");
+    REQUIRE(mov::test::drive_until([&] { return gate.reached() == 1; }, 30s));
+    held.cancel();
+    CHECK_FALSE(held.opening());
+    gate.let_go();
     REQUIRE(mov::test::drive_until(
         [] { return QThreadPool::globalInstance()->activeThreadCount() == 0; },
         30s));
     REQUIRE(rig.settle());
+    CHECK_FALSE(rig.told("Opened ivan.movs"));
   }
   CHECK(seen(rig) == before);
   CHECK_FALSE(rig.sessions->changed());
@@ -499,6 +394,36 @@ TEST_CASE("every kind of work is a change, and no kind of look is",
         {"a role", [&] { layers.setModel(0, false); }},
         {"a plot",
          [&] { layers.set_plot_settings(layers.layers()[1].id, {}); }},
+        {"its classes",
+         [&] {
+           app::HwmClassesForm& form = *state.hwmClassesForm();
+           form.open(app::LayerKey{layers.layers()[1].id});
+           form.limits()->type(6, QStringLiteral("9"));
+           REQUIRE(form.apply());
+         }},
+        {"a shift",
+         [&] {
+           const view::LayerId run = layers.layers()[0].id;
+           core::SeriesSettings::Fields series =
+               app::stations_of(layers.layers()[0])->set().series.fields();
+           series.later = 45min;
+           REQUIRE(layers.set_series(run, series).has_value());
+         }},
+        {"how far a pair is",
+         [&] {
+           state.session_parts().pairs.set_tolerance(
+               must(view::PairingTolerance::make(6000)));
+         }},
+        {"a pair",
+         [&] {
+           state.session_parts().pairs.pair_by_rule(
+               {.layer = layers.layers()[0].id, .station = 0});
+         }},
+        {"what a run is compared with",
+         [&] {
+           state.session_parts().pairs.compare_with(layers.layers()[0].id,
+                                                    app::Against::measured);
+         }},
         {"a type",
          [&] {
            state.stationLayers()->set_shown(
@@ -524,6 +449,8 @@ TEST_CASE("every kind of work is a change, and no kind of look is",
       told = 0;
       edit();
       CHECK(rig.sessions->changed());
+      // The classes are told of once the pool has sorted the marks into them.
+      CHECK(mov::test::drive_until([&] { return told > 0; }, 30s));
       turn();
       CHECK(told == 1);
       // Asked, so that the next one opens.
@@ -809,6 +736,17 @@ TEST_CASE("no text of a file reaches the user raw", "[app][sessions]") {
   REQUIRE(rig.save(path));
   rig.open(path);
   CHECK(name() == plain);
+}
+
+TEST_CASE("a layer that no session can hold is told of when it is added",
+          "[app][sessions]") {
+  Rig rig;
+  add_table(*rig.state->projectLayers(), table_no_file_holds(),
+            QStringLiteral("odd.nc"));
+  REQUIRE(mov::test::drive_until(
+      [&] { return rig.told("odd.nc cannot be saved in a session"); }, 30s));
+  REQUIRE(rig.save(rig.files / "odd.movs"));
+  CHECK_FALSE(rig.sessions->has_file());
 }
 
 TEST_CASE("layers that are too large for a file are told of once",

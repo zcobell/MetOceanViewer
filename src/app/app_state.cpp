@@ -86,7 +86,8 @@ void remember_shown_types(StationLayers& layers, const Sessions& sessions,
     });
   };
   save();
-  QObject::connect(&layers, &StationLayers::shownChanged, &layers, save);
+  // Of the sessions, which go before the layers do.
+  QObject::connect(&layers, &StationLayers::shownChanged, &sessions, save);
 }
 
 /// The in-view counts follow the camera once it settles (§5.4).
@@ -130,6 +131,10 @@ void forget_removed_layers(ProjectLayerListModel& layers, Selection& selection,
                    &Selection::forget_layer);
   QObject::connect(&layers, &ProjectLayerListModel::removed, &compared,
                    &CompareSet::forget_layer);
+  QObject::connect(&layers, &ProjectLayerListModel::replaced, &selection,
+                   &Selection::forget_layers);
+  QObject::connect(&layers, &ProjectLayerListModel::replaced, &compared,
+                   &CompareSet::forget_layers);
 }
 
 /// Comparing and a scatter plot end each other: they show in one card
@@ -252,18 +257,23 @@ AppState::AppState(AppStateServices services)
       hwm_card_{project_layers_, selection_},
       hwm_walk_{project_layers_, selection_},
       hwm_plot_{project_layers_, selection_, hover_, services.timer_source},
-      add_data_{AddDataServices{.queue = services.netcdf,
-                                .projects = project_layers_,
-                                .toasts = notifications_,
-                                .timers = services.timer_source,
-                                .clock = services.clock,
-                                .display = display_setting_,
-                                .settings = services.settings_store}},
+      add_data_{add_data_services(services)},
       sessions_{sessions_services(services)} {
   connect_parts(services);
 }
 
 AppState::~AppState() = default;
+
+AddDataServices AppState::add_data_services(
+    const AppStateServices& services) noexcept {
+  return {.queue = services.netcdf,
+          .projects = project_layers_,
+          .toasts = notifications_,
+          .timers = services.timer_source,
+          .clock = services.clock,
+          .display = display_setting_,
+          .settings = services.settings_store};
+}
 
 SessionsServices AppState::sessions_services(
     const AppStateServices& services) noexcept {

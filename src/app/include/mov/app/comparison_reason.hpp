@@ -45,9 +45,12 @@ struct ShowTime {
 };
 /// Asks the gauge's network again.
 struct TryAgain {};
+/// Asks it for the first time, for data that were held back.
+struct LoadGauge {};
 /// What the button beside a reason does; monostate: there is none.
-using WayOut = std::variant<std::monostate, PairNearest, StateUnits, ShiftRun,
-                            ShowOnDatum, ShowCompared, ShowTime, TryAgain>;
+using WayOut =
+    std::variant<std::monostate, PairNearest, StateUnits, ShiftRun, ShowOnDatum,
+                 ShowCompared, ShowTime, TryAgain, LoadGauge>;
 
 struct Reason {
   QString text;

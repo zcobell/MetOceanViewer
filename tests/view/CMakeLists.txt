@@ -59,6 +59,7 @@ mov_add_test(
         test_scale_bar.cpp
         test_series_display.cpp
         test_session.cpp
+        test_session_laws.cpp
         test_shift_example.cpp
         test_settings.cpp
         test_same_place.cpp
@@ -111,6 +112,8 @@ mov_add_test(
         test_viewport_constexpr.cpp
     LIBRARIES mov::view nlohmann_json::nlohmann_json
 )
+# session_maker.hpp: the sessions that the laws are tried on.
+target_include_directories(mov_view_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/io" "${PROJECT_SOURCE_DIR}/src/io")
 target_compile_definitions(mov_view_tests PRIVATE MOV_TEST_REPO_DIR="${PROJECT_SOURCE_DIR}")
 mov_add_fuzz_test(fuzz_civil_time SOURCES fuzz_civil_time.cpp LIBRARIES mov::view CORPUS view/civil_time)
 

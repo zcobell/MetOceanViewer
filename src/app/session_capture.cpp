@@ -7,10 +7,8 @@
 #include <algorithm>
 #include <cstddef>
 #include <iterator>
-#include <memory>
 #include <optional>
 #include <ranges>
-#include <string>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -41,6 +39,7 @@
 #include "mov/view/compare_slot.hpp"
 #include "mov/view/hwm_content.hpp"
 #include "mov/view/hwm_ref.hpp"
+#include "mov/view/pairing.hpp"
 #include "mov/view/saved_answer.hpp"
 #include "mov/view/session.hpp"
 #include "mov/view/station_ref.hpp"
@@ -52,43 +51,8 @@ namespace {
 
 using Slots = view::CompareSlot;
 
-[[nodiscard]] view::LayerWork work_of(const ProjectLayer& layer) {
-  using Settings = std::variant<view::StationSettings, view::MarksSettings>;
-  return {.id = layer.id,
-          .name = layer.name.toStdString(),
-          .source = layer.source,
-          .shown = layer.shown,
-          .settings = std::visit(
-              core::Overloaded{[](const StationLayer& stations) -> Settings {
-                                 return stations.set();
-                               },
-                               [](const HwmLayer& marks) -> Settings {
-                                 return view::MarksSettings{
-                                     .classes = marks.classes(),
-                                     .plot = marks.plot_settings()};
-                               }},
-              layer.content)};
-}
-
-[[nodiscard]] view::LayerData data_of(const ProjectLayer& layer) {
-  return std::visit(
-      core::Overloaded{
-          [](const StationLayer& stations) -> view::LayerData {
-            const std::shared_ptr<const StationContent>& content =
-                stations.data();
-            return view::StationsData{
-                .kind = content->kind,
-                .table = core::Shared<core::StationTable>::of(content->table)
-                             .value()};
-          },
-          [](const HwmLayer& marks) -> view::LayerData {
-            const core::Shared<HwmData>& data = marks.data();
-            // The content within the data, which it keeps.
-            return core::Shared<view::HwmContent>::of(
-                       {data.pointer(), &data->content})
-                .value();
-          }},
-      layer.content);
+[[nodiscard]] bool has_member(const CompareSet& set) {
+  return std::ranges::any_of(set.members(), &std::optional<Member>::has_value);
 }
 
 /// Compare's range as it was asked for; before the first station has started,
@@ -100,20 +64,19 @@ using Slots = view::CompareSlot;
 
 [[nodiscard]] std::optional<view::CompareWork> compare_of(
     const SessionParts& parts) {
-  const CompareSet::Members& members = parts.compare.set().members();
-  if (std::ranges::none_of(
-          members, [](const auto& member) { return member.has_value(); })) {
+  if (not has_member(parts.compare.set())) {
     return std::nullopt;
   }
   view::CompareWork work{.range = compared_range(parts),
                          .measure = parts.compare.measure()};
-  std::ranges::transform(
-      members, work.members.begin(), [](const std::optional<Member>& member) {
-        return member.transform([](const Member& m) {
-          return view::ComparedWork{.choice = view::saved_choice(m.choice),
-                                    .shown = m.shown};
-        });
-      });
+  std::ranges::transform(parts.compare.set().members(), work.members.begin(),
+                         [](const std::optional<Member>& member) {
+                           return member.transform([](const Member& m) {
+                             return view::ComparedWork{
+                                 .choice = view::saved_choice(m.choice),
+                                 .shown = m.shown};
+                           });
+                         });
   return work;
 }
 
@@ -138,69 +101,140 @@ using SelectedWork = std::variant<view::SavedChoice, view::HwmRef>;
   });
 }
 
-[[nodiscard]] view::SessionLook look_of(const SessionParts& parts) {
+[[nodiscard]] std::optional<view::CompareLook> compare_look_of(
+    const SessionParts& parts) {
   const CompareSet& set = parts.compare.set();
+  if (not has_member(set)) {
+    return std::nullopt;
+  }
   const CompareRange* const compared = parts.compare.data().range();
+  return view::CompareLook{
+      .at = compared != nullptr ? instants_of(*compared) : std::nullopt,
+      .highlighted = set.highlighted().and_then(
+          [&set](MemberId id) { return set.slot_of(id); }),
+      .comparing = parts.compare.panel().comparing()};
+}
+
+[[nodiscard]] view::SessionLook look_of(const SessionParts& parts) {
   return {.camera = parts.camera.position(),
           .range = parts.query.request().range,
           .selected = selected_of(parts),
           .window = window_of(*parts.details.chart()),
-          .compared_at =
-              compared != nullptr ? instants_of(*compared) : std::nullopt,
-          .highlighted = set.highlighted().and_then(
-              [&set](MemberId id) { return set.slot_of(id); }),
-          .picked_datum = parts.query.picked_datum(),
-          .comparing = parts.compare.panel().comparing()};
+          .compare = compare_look_of(parts),
+          .picked_datum = parts.query.picked_datum()};
 }
 
-/// The network's answer that `ready` shows; null for a file's series.
-[[nodiscard]] const FetchedArrival* answer_in(const Ready& ready) {
-  return std::get_if<FetchedArrival>(&ready.arrival);
+/// All of the session but its answers.
+[[nodiscard]] view::SessionState state_without_answers(
+    const SessionParts& parts, const view::TypeStates& types) {
+  const PairChoices pairs = parts.pairs.choices();
+  return {.layers = core::to_vector(parts.layers.layers() |
+                                    std::views::transform(&state_of)),
+          .types = view::with_shown(types, parts.networks.shown()),
+          .pairing = {.tolerance = pairs.tolerance,
+                      .manual = pairs.manual,
+                      .against_tide = pairs.against_tide},
+          .compare = compare_of(parts),
+          .look = look_of(parts),
+          .answers = {}};
 }
 
-/// What is shown of the networks' answers.
-[[nodiscard]] std::vector<const FetchedArrival*> arrivals_in(
-    const SessionParts& parts) {
-  std::vector<const FetchedArrival*> found;
-  const auto keep = [&found](const FetchedArrival* arrival) {
-    if (arrival != nullptr) {
-      found.push_back(arrival);
-    }
-  };
-  if (const auto* const ready = std::get_if<Ready>(&parts.details.state())) {
-    keep(answer_in(*ready));
+// ---- The answers ----
+
+/// Where a session keeps a network's data: stations, and what is shown there.
+struct Place {
+  /// More than one where it is not known yet which station it will be.
+  std::vector<view::StationRef> stations;
+  /// Null while nothing of a network is shown there.
+  const FetchedArrival* arrival;
+};
+
+/// The network's answer that `state` shows; null for a file's series, and for
+/// any other state.
+template <class State>
+[[nodiscard]] const FetchedArrival* arrival_in(const State& state) {
+  const auto* const ready = std::get_if<Ready>(&state);
+  return ready != nullptr ? std::get_if<FetchedArrival>(&ready->arrival)
+                          : nullptr;
+}
+
+[[nodiscard]] std::optional<Place> member_place(
+    const SessionParts& parts, const std::optional<Member>& member) {
+  if (not member) {
+    return std::nullopt;
   }
-  std::ranges::for_each(
-      parts.compare.set().members(), [&](const std::optional<Member>& member) {
-        const MemberState* const state =
-            member ? parts.compare.data().state(member->id) : nullptr;
-        const auto* const ready =
-            state != nullptr ? std::get_if<Ready>(state) : nullptr;
-        if (ready != nullptr) {
-          keep(answer_in(*ready));
-        }
-      });
-  keep(parts.comparison.gauge_arrival());
-  return found;
+  const MemberState* const state = parts.compare.data().state(member->id);
+  return Place{.stations = {view::station_of(member->choice)},
+               .arrival = state != nullptr ? arrival_in(*state) : nullptr};
 }
 
-/// Whether data that a session can have are still on their way to the screen.
-[[nodiscard]] bool is_waiting(const SessionParts& parts) {
-  const bool member_waits = std::ranges::any_of(
-      parts.compare.set().members(), [&](const std::optional<Member>& member) {
-        const MemberState* const state =
-            member ? parts.compare.data().state(member->id) : nullptr;
-        return member and (state == nullptr or
-                           (not std::holds_alternative<Ready>(*state) and
-                            not unanswered(*state)));
+/// The stations that can stand beside `run`: the partner for each of its
+/// quantities, or every station of a saved answer while a station list that
+/// decides it is still to come.
+[[nodiscard]] std::vector<view::StationRef> gauges_beside(
+    const SessionParts& parts, const view::ProjectStationRef& run) {
+  const ProjectLayer* const layer = parts.layers.find(run.layer);
+  const StationLayer* const stations =
+      layer != nullptr ? stations_of(*layer) : nullptr;
+  if (stations == nullptr) {
+    return {};
+  }
+  const std::vector<view::Pairing> pairings = core::filter_map(
+      view::compared_quantities(stations->adjusted()),
+      [&](const core::QuantityId& quantity) {
+        return view::pairing_of(parts.pairs.inputs(), run, quantity);
       });
-  // The gauge beside a run is asked once the run is shown.
-  const std::optional<view::StationRef> station = parts.selection.station();
-  const bool gauge_waits =
-      station and std::holds_alternative<view::ProjectStationRef>(*station) and
-      parts.comparison.gauge_arrival() == nullptr;
-  return member_waits or gauge_waits or
-         std::holds_alternative<Loading>(parts.details.state());
+  if (std::ranges::any_of(pairings, [](const view::Pairing& pairing) {
+        return std::holds_alternative<view::Undecided>(pairing);
+      })) {
+    return core::to_vector(
+        parts.answers.good() |
+        std::views::transform([](const view::KeptAnswer& answer) {
+          return view::station_of(view::from_saved(answer->asked().choice));
+        }));
+  }
+  return core::filter_map(pairings, [](const view::Pairing& pairing) {
+    const auto* const paired = std::get_if<view::Paired>(&pairing);
+    return paired != nullptr ? std::optional{paired->station} : std::nullopt;
+  });
+}
+
+/// The selected station's, the compared ones', and that of the gauge beside a
+/// selected run.
+[[nodiscard]] std::vector<Place> places_in(const SessionParts& parts) {
+  std::vector<Place> places;
+  const std::optional<view::StationRef> selected = parts.selection.station();
+  if (selected) {
+    places.push_back({.stations = {*selected},
+                      .arrival = arrival_in(parts.details.state())});
+  }
+  std::ranges::move(
+      core::filter_map(parts.compare.set().members(),
+                       [&parts](const std::optional<Member>& member) {
+                         return member_place(parts, member);
+                       }),
+      std::back_inserter(places));
+  if (const auto* const run =
+          selected ? std::get_if<view::ProjectStationRef>(&*selected)
+                   : nullptr) {
+    places.push_back({.stations = gauges_beside(parts, *run),
+                      .arrival = parts.comparison.gauge_arrival()});
+  }
+  return places;
+}
+
+/// The saved answers of the stations of `places` that show nothing.
+[[nodiscard]] std::vector<view::KeptAnswer> kept_answers(
+    const SessionParts& parts, const std::vector<Place>& places) {
+  const auto is_wanted = [&places](const view::KeptAnswer& answer) {
+    const view::StationRef station =
+        view::station_of(view::from_saved(answer->asked().choice));
+    return std::ranges::any_of(places, [&station](const Place& place) {
+      return place.arrival == nullptr and
+             std::ranges::contains(place.stations, station);
+    });
+  };
+  return core::to_vector(parts.answers.good() | std::views::filter(is_wanted));
 }
 
 /// `arrival` with its station's name and place; nullopt when nobody knows the
@@ -221,17 +255,37 @@ using SelectedWork = std::variant<view::SavedChoice, view::HwmRef>;
 
 }  // namespace
 
+view::LayerState state_of(const ProjectLayer& layer) {
+  using Content = std::variant<view::StationsLayer, view::MarksLayer>;
+  constexpr core::Overloaded content_of{
+      [](const StationLayer& stations) -> Content {
+        const StationContent& file = *stations.data();
+        return view::StationsLayer{
+            .set = stations.set(),
+            .data = {
+                .kind = file.kind,
+                .table =
+                    core::Shared<core::StationTable>::of(file.table).value()}};
+      },
+      [](const HwmLayer& marks) -> Content {
+        const core::Shared<HwmData>& data = marks.data();
+        return view::MarksLayer{
+            .set = {.classes = marks.classes(), .plot = marks.plot_settings()},
+            // The content within the data, which it keeps.
+            .data = core::Shared<view::HwmContent>::of(
+                        {data.pointer(), &data->content})
+                        .value()};
+      }};
+  return {.id = layer.id,
+          .name = layer.name.toStdString(),
+          .source = layer.source,
+          .shown = layer.shown,
+          .content = std::visit(content_of, layer.content)};
+}
+
 WorkNow work_now(const SessionParts& parts, const view::TypeStates& types) {
-  const PairChoices pairs = parts.pairs.choices();
-  WorkNow now{
-      .work = {.layers = core::to_vector(parts.layers.layers() |
-                                         std::views::transform(work_of)),
-               .types = view::with_shown(types, parts.networks.shown()),
-               .pairing = {.tolerance = pairs.tolerance,
-                           .manual = pairs.manual,
-                           .against_tide = pairs.against_tide},
-               .compare = compare_of(parts)},
-      .stays = {}};
+  WorkNow now{.work = view::work_of(state_without_answers(parts, types)),
+              .stays = {}};
   std::ranges::transform(
       parts.compare.set().members(), now.stays.begin(),
       [](const std::optional<Member>& member) {
@@ -256,42 +310,44 @@ bool is_same_work(const WorkNow& before, const WorkNow& after) {
 }
 
 CapturedSession capture_session(const SessionParts& parts,
-                                view::SessionWork work) {
-  return {.state = {.work = std::move(work),
-                    .data = core::to_vector(parts.layers.layers() |
-                                            std::views::transform(data_of)),
-                    .look = look_of(parts),
-                    .answers = {}},
-          .shown = core::filter_map(arrivals_in(parts),
-                                    [&parts](const FetchedArrival* arrival) {
-                                      return with_place(parts, *arrival);
-                                    }),
-          .coming = is_waiting(parts) ? parts.answers.good()
-                                      : std::vector<SharedAnswer>{}};
+                                const view::TypeStates& types) {
+  const std::vector<Place> places = places_in(parts);
+  return {.state = state_without_answers(parts, types),
+          .shown = core::filter_map(
+              places,
+              [&parts](const Place& place) -> std::optional<ShownAnswer> {
+                return place.arrival != nullptr
+                           ? with_place(parts, *place.arrival)
+                           : std::nullopt;
+              }),
+          .kept = kept_answers(parts, places)};
 }
 
 view::SessionState completed(CapturedSession captured) {
-  std::vector<SharedAnswer> answers = core::filter_map(
-      captured.shown,
-      [](const ShownAnswer& shown) -> std::optional<SharedAnswer> {
-        SharedAnswer answer =
-            saved_answer(shown.arrival, shown.name, shown.location);
-        return answer != nullptr ? std::optional{std::move(answer)}
-                                 : std::nullopt;
-      });
-  std::ranges::move(captured.coming, std::back_inserter(answers));
-  // One that Details and Compare both show is kept once. A loop: the first
-  // of equals stays, and a session has few.
-  for (SharedAnswer& answer : answers) {
-    const bool there = std::ranges::any_of(
-        captured.state.answers, [&answer](const SharedAnswer& kept) {
-          return kept->asked() == answer->asked() and
-                 kept->parts().range == answer->parts().range;
+  std::vector<view::KeptAnswer>& answers = captured.state.answers;
+  // A loop, as the one below: the first of equals stays, and there are few.
+  for (const ShownAnswer& shown : captured.shown) {
+    const auto answer = view::KeptAnswer::of(
+        saved_answer(shown.arrival, shown.name, shown.location));
+    // Details and Compare can show one question over different instants.
+    const bool there =
+        answer and
+        std::ranges::any_of(answers, [&answer](const view::KeptAnswer& kept) {
+          return kept->asked() == (*answer)->asked() and
+                 kept->parts().range == (*answer)->parts().range;
         });
-    if (not there) {
-      captured.state.answers.push_back(std::move(answer));
+    if (answer and not there) {
+      answers.push_back(*answer);
     }
   }
+  std::ranges::copy_if(
+      captured.kept, std::back_inserter(answers),
+      [shown = core::to_vector(answers)](const view::KeptAnswer& kept) {
+        return std::ranges::none_of(shown,
+                                    [&kept](const view::KeptAnswer& other) {
+                                      return other->asked() == kept->asked();
+                                    });
+      });
   return std::move(captured.state);
 }
 

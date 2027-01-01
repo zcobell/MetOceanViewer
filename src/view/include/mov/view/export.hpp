@@ -190,6 +190,8 @@ enum class NotReady : std::uint8_t {
   not_offered,
   /// Its network's catalog has no menus for it.
   unlisted,
+  /// A session has none, and the user has not asked for them.
+  held_back,
 };
 
 /// None of the member's chosen series has a sample in the chosen range that

@@ -62,6 +62,8 @@ class Selection : public QObject {
   /// Project layer `layer` was removed: a station or a mark of it is no longer
   /// selected (ProjectLayerListModel::removed).
   void forget_layer(view::LayerId layer);
+  /// The same for every project layer (ProjectLayerListModel::replaced).
+  void forget_layers();
 
   [[nodiscard]] const std::optional<view::Selected>& current() const noexcept {
     return current_;

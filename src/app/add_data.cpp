@@ -149,6 +149,14 @@ static_assert(std::ranges::all_of(view::file_kind_table,
          view::state_of(*file.form) == view::FormState::wrong;
 }
 
+/// Stops what runs for `file`, on the queue or on the pool.
+void stop_work(const AddFile& file) {
+  file.queued_stop.cancel();
+  if (file.pool_stop) {
+    file.pool_stop->store(true);
+  }
+}
+
 [[nodiscard]] bool is_complete(const AddFile& file) {
   return file.status == AddStatus::needs_options and file.form and
          view::state_of(*file.form) == view::FormState::complete;
@@ -493,14 +501,7 @@ AddData::AddData(const AddDataServices& services, QObject* parent)
                    &AddData::on_queue_blocked);
 }
 
-AddData::~AddData() {
-  for (const AddFile& file : files_.files()) {
-    file.queued_stop.cancel();
-    if (file.pool_stop) {
-      file.pool_stop->store(true);
-    }
-  }
-}
+AddData::~AddData() { std::ranges::for_each(files_.files(), &stop_work); }
 
 bool AddData::accepts(const QList<QUrl>& urls) {
   return std::ranges::any_of(urls, &QUrl::isLocalFile);
@@ -609,15 +610,36 @@ void AddData::cancel(int row) {
   if (not view::pending(file.status)) {
     return;
   }
-  file.queued_stop.cancel();
-  if (file.pool_stop) {
-    file.pool_stop->store(true);
-  }
+  stop_work(file);
   // Back to the options the user gave, while there is a pane to show them.
   finish(file.key,
          file.asked and dialog_open_ ? AddStatus::needs_options
                                      : AddStatus::cancelled,
          QString{});
+}
+
+std::vector<std::uint64_t> AddData::unfinished() const {
+  return core::to_vector(files_.files() |
+                         std::views::filter([](const AddFile& file) {
+                           return view::pending(file.status) or
+                                  file.status == AddStatus::needs_options;
+                         }) |
+                         std::views::transform(&AddFile::key));
+}
+
+void AddData::cancel_all(const QString& why) {
+  const std::vector<std::uint64_t> all = unfinished();
+  if (all.empty()) {
+    return;
+  }
+  // All of them end before the first that is built can become a layer.
+  std::ranges::for_each(all, [&](std::uint64_t key) {
+    if (const AddFile* const file = files_.find(key)) {
+      stop_work(*file);
+      end(key, AddStatus::cancelled, why, 0);
+    }
+  });
+  after_end();
 }
 
 void AddData::act(ActionId id, RequestGeneration generation) {
@@ -1109,20 +1131,19 @@ void AddData::commit_in_order() {
     if (not built) {
       return;  // the first file under way is not built yet
     }
-    QString name = file->name;
+    const QString name = file->name;
     QString message = file->message;
     const std::size_t warnings = file->warnings;
     // The file ends first: the layer's signals find it added.
     end(key, AddStatus::added, std::move(message), warnings);
-    std::visit(
-        core::Overloaded{[&](StationLayer stations) {
-                           stations.set_color(projects_.next_color());
-                           projects_.add(std::move(name), std::move(stations));
-                         },
-                         [&](HwmLayer marks) {
-                           projects_.add(std::move(name), std::move(marks));
-                         }},
-        *std::move(built));
+    std::visit(core::Overloaded{[&](StationLayer stations) {
+                                  stations.set_color(projects_.next_color());
+                                  projects_.add(name, std::move(stations));
+                                },
+                                [&](HwmLayer marks) {
+                                  projects_.add(name, std::move(marks));
+                                }},
+               *std::move(built));
   }
 }
 

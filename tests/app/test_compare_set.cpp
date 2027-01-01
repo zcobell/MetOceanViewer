@@ -485,6 +485,13 @@ TEST_CASE("a member that leaves is not highlighted when it is told of",
     CHECK(rig.set.highlighted() == std::nullopt);
     CHECK(log.said() == Lines{"none highlighted", "removed A", "removed B"});
   }
+  SECTION("it leaves with all layers, and the buoy stays") {
+    rig.set.highlight(second);
+    log.clear();
+    rig.set.forget_layers();
+    CHECK(log.said() == Lines{"none highlighted", "removed A", "removed B"});
+    CHECK(mov::view::station_of(rig.member('C').choice) == buoy(1));
+  }
   SECTION("one that has left is not highlighted") {
     rig.remove('B');
     log.clear();

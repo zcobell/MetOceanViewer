@@ -1119,13 +1119,14 @@ with its own answer; Refresh, its failure, and the way back; a product that is g
   (`tests/app/test_session_answer.cpp`). The two
   that have no counterpart: `SeriesInput::origin`, which in an answer is always `given` (what is
   computed for display belongs to a project station, and is in no answer); and an NDBC column that
-  the menu does not have, which the file may name and which reads as none.
+  the menu does not have, which the file may name. The buoy then has the usual column, its answer is
+  left out, and the user is told.
 - The footer uses the app's own date style, "Saved Dec 20, 14:05", with the year when it is another.
 - `DatumBy::follows_run` is stored and compared like the others; P10 is the first to set it. The
   USGS choice has one since P9. An answer's `UsgsAnswer` does not name it, and `io::UsgsPick` can: P14
   carries it over.
-- **A save while newer data are being asked for** (P14) writes the saved answers of what is asked, as
-  they are what can be shown. It may also share the `RawSeries` instead of copying it.
+- **A save while newer data are being asked for** (P14) writes the saved answers of the stations asked,
+  as they are what can be shown. It may also share the `RawSeries` instead of copying it.
 - `PairFetch` (P10) asks the table as the other two do.
 
 ---
@@ -1277,8 +1278,8 @@ told "the lines are in the wrong order", not "damaged".
 | Layer | New |
 |---|---|
 | `io` | `session.hpp`: `SessionFile`; `read_session(path, ctx) -> expected<Read<SessionFile>, Error>`, `write_session(path, SessionFile, stop)`. `gzip.hpp`: a sink and a reader by lines; zlib stays in `gzip.cpp` |
-| `view` | `session.hpp`: `SessionState{Work work; ViewPart view; answers}` in `view`'s types; `to_file`, `from_file(SessionFile, span<const LayerId> fresh) -> Read<SessionState>`. "Changed" is `work != saved.work`, with the compiler's own `==`, so no field can be forgotten; layers compare by their shared data |
-| `app` | `Sessions`: `OpenFile = variant<Untitled, Saved{path}, Partial{path, dropped}>`, snapshot, restore, recent files. `UnsavedChanges`, which `QuitGuard` (`quit_guard.hpp:31`) asks beside the export |
+| `view` | `session.hpp`: `SessionState`, all of a session in `view`'s types, a layer being one value with its data; `work_of(SessionState) -> SessionWork`, the same without data; `to_file`, `from_file`. "Changed" is `work != saved`, with the compiler's own `==`, so no field can be forgotten |
+| `app` | `Sessions`: `variant<Untitled, SavedIn, OpenedInPart>`, snapshot, restore. P15: recent files, and the question that `QuitGuard` (`quit_guard.hpp:31`) asks beside the export |
 | `ui` | the commands, `UnsavedDialog.qml` |
 
 - **Snapshot:** a turn of the GUI thread copies values and shares the tables; the pool converts and
@@ -1286,11 +1287,11 @@ told "the lines are in the wrong order", not "damaged".
 - **Restore** has two steps (L9):
   1. *Prepare*, on the pool: read, check, build each layer with a new `LayerId`, the map's joined
      source, the choices, the answers. All that can fail or throw is here.
-  2. *Swap*, in one turn: if the work has changed since the question was answered, ask again. Then
-     each owner takes its prepared part by moves (`install(…) noexcept`), all of them before the first
-     signal, and each then tells once: layers, types, pairs, `SavedAnswers`, Compare, query and
-     selection, camera. Fetches under way are stopped first. The layer list tells of a reset, not of
-     each removed layer. The old tables go to the pool to be freed: a gigabyte takes too long here.
+  2. *Swap*, in one turn and `noexcept`: if there is more to lose than when the question was
+     answered, ask again. Then files still being added and fetches under way are stopped, and one
+     owner after the other takes its prepared part and tells of it (§6.8). The layer list tells of a
+     reset, not of each removed layer. The old tables go to the pool to be freed: a gigabyte takes too
+     long here.
 
 ### 6.6 Opening from the system
 
@@ -1329,6 +1330,20 @@ interface but toasts and Add data's way in; P15 brings the rest.
   what runs. `session_capture` takes a session from the view-models, `session_install` puts one into
   them, and both see them only as `SessionParts`. `view::to_file` and `from_file` are the way between
   `view::SessionState` and `io::SessionFile`: pure, and the only place that knows both.
+- **Which answers are saved** goes by station: the selected one, the compared ones, and the gauge beside
+  a selected run. Where a network's data are shown it is those. Where none are, because they are on
+  their way, or a newer request failed or was held back, it is the open session's own of that station.
+  Whether some other station waits plays no part. A station that is shown nowhere any more has none.
+- **No save is refused for an answer.** One that has no room is left out, and the toast names its station:
+  it can be fetched again. A layer that no session can hold is told of when it is added, with the
+  whole check of the format and not its size alone (`io::session_share`), and so are layers that have no
+  room together.
+- **What a file can have sent.** A range comes back as it was saved, however long. What a session has no
+  answer for is asked of the networks when it opens, for 30 requests in all (`RequestBudget`): "the
+  latest 3 days" of a gauge is two, and a year of one-minute levels is 92. What does not fit in what is
+  left is not sent: the place where its data would be says how many requests it takes, with a button
+  "Load". The user lifts that for a station by the button, by selecting or adding it, or with another
+  range. 30 is provisional: six compared stations with a month each fit.
 - **Work and look.** `view::SessionWork` holds no data: a file's data never change, so a layer is the
   same when its id and its settings are. `app::is_same_work` compares two of them. The choice of a
   compared station counts only when it joins, since later a catalog can change it and the user cannot.
@@ -1346,12 +1361,20 @@ interface but toasts and Add data's way in; P15 brings the rest.
   selection and tray go first; then layers, types, pairs, answers; then range, selection, Compare
   and camera. So no view-model needs a second way in, without signals, which only a restore would test.
   Nothing in the swap reads a file, and a network is asked only after the turn, for what has no answer.
+  It is `noexcept`: without memory for the little that is left the program ends, since half a session
+  under another one's name would be saved over that.
+- **Files that are still being added** were for the session before. Opening another, or starting a new one,
+  cancels them, and their rows say so. The question before an open counts them as something to lose.
+- **One run, one generation.** `busyChanged` comes once a call is done, so a slot of it can start the
+  next. An open that takes another's place reads its file only when that one's read has ended: two large
+  sessions are never in memory beside the open one. The price is that a read that hangs, on a network
+  drive, holds up the next one until it gives up; Cancel frees the window, not the read.
 - **What it may not do.** Restoring makes no recent station (`Selection::restore`), offers no undo and
   says nothing in Compare's toasts (`Compare::forget`, `restore`), and does not write the user's camera
   or types while there is a file.
 - **What comes from the file** is written on one line with nothing hidden before it is shown
-  (`plain_line`): the names of layers and of saved stations. A range of more than 366 days without an
-  answer over it is replaced (`session_range_replaced`).
+  (`plain_line`): the names of layers, files and stations, labels and units. A layer's name is cut at 255
+  characters wherever it is given (`layer_name`), so that it comes back as the user left it.
 - **Questions are toasts** until P15: "Open … without saving?" and "Another program has changed …". An
   answer within half a second of the question is not taken, as it can be the second click of a double
   click. One that comes after more changes is asked again.
@@ -1361,6 +1384,14 @@ interface but toasts and Add data's way in; P15 brings the rest.
   `saveEnded` tells whoever waited for the save; `start_new` and a second `open` ask nothing about what
   is under way. `start_new` does not ask about changes: the caller has. The camera and the types it
   brings back are the settings'.
+- **`against_tide` stands with the pairs** and not in its layer: it is a choice of what a run is compared
+  with, made, applied and forgotten with the pairs by hand. As a member of a layer it would need a rule
+  of its own against a layer of observations, which `role` gives.
+- **Not in a session:** "Same times" and the window of the statistics. They are how one comparison is
+  looked at, and end with it.
+- **Left for later:** a pass over all layers for the title at each change is not measured at the limits
+  (`Sessions::check`); a fetched series is copied when it is saved and when it is opened, which §6.4
+  does not count; an open that is cancelled while a large layer is built ends with that layer.
 - **Not built:** the text in the row of a layer that makes a session too large (§6.1). It is told once
   in a toast.
 

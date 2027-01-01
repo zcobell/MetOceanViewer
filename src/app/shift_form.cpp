@@ -23,6 +23,7 @@
 #include "mov/app/edited_series.hpp"
 #include "mov/app/layer_key.hpp"
 #include "mov/app/layer_words.hpp"
+#include "mov/app/plain_line.hpp"
 #include "mov/app/project_layer.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/to_list.hpp"
@@ -203,7 +204,7 @@ QString ShiftForm::columnLine() const {
   }
   const core::SeriesMeta meta = meta_of(*edited, edited_.column());
   QStringList parts{to_qstring(view::quantity_title(meta)),
-                    to_qstring(view::unit_line(meta))};
+                    plain_line(view::unit_line(meta))};
   parts.removeAll(QString{});
   return parts.join(QStringLiteral(", "));
 }

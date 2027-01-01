@@ -20,6 +20,7 @@
 #include "mov/app/chart_content.hpp"
 #include "mov/app/displayed.hpp"
 #include "mov/app/list_row.hpp"
+#include "mov/app/plain_line.hpp"
 #include "mov/app/to_qstring.hpp"
 #include "mov/core/datum.hpp"
 #include "mov/core/units.hpp"
@@ -75,7 +76,7 @@ QVariant SeriesListModel::data(const QModelIndex& index, int role) const {
     case LabelRole:
       return full_label(shown);
     case UnitRole:
-      return meta.unit() ? to_qstring(core::symbol(*meta.unit())) : QString{};
+      return meta.unit() ? plain_line(core::symbol(*meta.unit())) : QString{};
     case DatumRole:
       return meta.datum() ? to_qstring(core::to_string(*meta.datum()))
                           : QString{};

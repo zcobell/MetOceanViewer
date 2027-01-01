@@ -347,6 +347,12 @@ class AddData : public ToastSource {
   Q_INVOKABLE void addAll();
   /// Stops row `row`'s file, if it is under way.
   Q_INVOKABLE void cancel(int row);
+  /// Ends every unfinished() file, which says `why`: none becomes a layer any
+  /// more. For another session, which they were not added to.
+  void cancel_all(const QString& why);
+  /// The files that would still become layers: those under way, and those that
+  /// need options. By AddFile::key, in their order.
+  [[nodiscard]] std::vector<std::uint64_t> unfinished() const;
   /// The dialog is asked to close (Done, Esc): called at once, not after
   /// its exit transition, so a file that ends meanwhile is settled as the
   /// silent batch it now is.

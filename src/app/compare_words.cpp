@@ -19,6 +19,7 @@
 #include "mov/app/compare_data.hpp"
 #include "mov/app/details_words.hpp"
 #include "mov/app/displayed.hpp"
+#include "mov/app/plain_line.hpp"
 #include "mov/app/range_field.hpp"
 #include "mov/app/station_fetch.hpp"
 #include "mov/app/to_qstring.hpp"
@@ -88,7 +89,8 @@ namespace {
           [&subject](const Stalled&) {
             return stalled_words(subject.source).title;
           },
-          [](const Cancelled&) { return QStringLiteral("Cancelled"); }},
+          [](const Cancelled&) { return QStringLiteral("Cancelled"); },
+          [](const HeldBack& held) { return held_back_words(held).title; }},
       standing);
 }
 
@@ -293,7 +295,7 @@ QString unit_line(const ChartContent& chart) {
   if (panes.empty()) {
     return {};
   }
-  return to_qstring(view::unit_line(
+  return plain_line(view::unit_line(
       chart.series()[panes.front().series.front()].series->series().meta()));
 }
 

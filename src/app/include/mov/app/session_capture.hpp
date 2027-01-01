@@ -9,7 +9,7 @@
 
 #include "mov/app/compare_set.hpp"
 #include "mov/app/data_state.hpp"
-#include "mov/app/saved_answers.hpp"
+#include "mov/app/project_layer.hpp"
 #include "mov/app/session_parts.hpp"
 #include "mov/core/geo.hpp"
 #include "mov/core/station.hpp"
@@ -39,6 +39,9 @@ struct WorkNow {
 /// in a compared station that stayed is none.
 [[nodiscard]] bool is_same_work(const WorkNow& before, const WorkNow& after);
 
+/// `layer` with its data, which it shares.
+[[nodiscard]] view::LayerState state_of(const ProjectLayer& layer);
+
 /// Data that are shown, and what a session needs to know of their station.
 struct ShownAnswer {
   FetchedArrival arrival;
@@ -46,23 +49,27 @@ struct ShownAnswer {
   core::Location location;
 };
 
+/// A session, all of one moment, with the answers still to be made of what is
+/// shown.
 struct CapturedSession {
   /// Without its answers.
   view::SessionState state;
   /// Of the selected station first, then of the compared ones and of the gauge
   /// beside a run. One can be there twice.
   std::vector<ShownAnswer> shown;
-  /// The open session's own answers while what is shown of them is still on its
-  /// way: without them a save right after an open would lose data. Else empty.
-  std::vector<SharedAnswer> coming;
+  /// The open session's own answers of those of these stations that show no
+  /// data now: they are still on their way, or a newer request failed. Without
+  /// them a save would lose data that the user has.
+  std::vector<view::KeptAnswer> kept;
 };
 
-/// The session in `parts`, whose work now is `work`. It shares all data, so it
+/// The session in `parts`; `types` as for work_now(). It shares all data, so it
 /// takes no time in their size.
 [[nodiscard]] CapturedSession capture_session(const SessionParts& parts,
-                                              view::SessionWork work);
+                                              const view::TypeStates& types);
 
-/// `captured` with its answers, which copies series: for the pool.
+/// `captured` with its answers, which copies series: for the pool. An answer is
+/// there once, and a kept one gives way to a shown one of the same question.
 [[nodiscard]] view::SessionState completed(CapturedSession captured);
 
 }  // namespace mov::app

@@ -70,7 +70,8 @@ namespace {
                        [](const NotOffered&) { return Problem; },
                        [](const Failed&) { return Problem; },
                        [](const Stalled&) { return Problem; },
-                       [](const Cancelled&) { return Problem; }},
+                       [](const Cancelled&) { return Problem; },
+                       [](const HeldBack&) { return Problem; }},
       row);
 }
 
@@ -80,7 +81,7 @@ namespace {
                                                 const MemberStanding& row) {
   using enum ComparePanel::RowAction;
   if (data.takes_retry(id)) {
-    return Retry;
+    return std::holds_alternative<HeldBack>(row) ? Load : Retry;
   }
   if (data.takes_cancel(id)) {
     return Cancel;

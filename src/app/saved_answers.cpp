@@ -22,6 +22,7 @@
 #include "mov/core/to_vector.hpp"
 #include "mov/view/query_state.hpp"
 #include "mov/view/saved_answer.hpp"
+#include "mov/view/session.hpp"
 #include "mov/view/station_ref.hpp"
 
 namespace mov::app {
@@ -54,6 +55,8 @@ void SavedAnswers::replace(std::vector<SharedAnswer> answers) {
         return Entry{.answer = a};
       }));
   std::vector<Entry> old = std::exchange(entries_, std::move(entries));
+  by_file_.clear();
+  budget_ = {};
   Q_EMIT replaced();
   drop_on_pool(std::move(old));  // years of minutes, perhaps
 }
@@ -73,12 +76,36 @@ SharedAnswer SavedAnswers::find(const view::Question& asked,
   });
 }
 
-std::vector<SharedAnswer> SavedAnswers::good() const {
+std::vector<view::KeptAnswer> SavedAnswers::good() const {
   return core::filter_map(
-      entries_, [](const Entry& entry) -> std::optional<SharedAnswer> {
-        return entry.newer != Newer::same_instants ? std::optional{entry.answer}
-                                                   : std::nullopt;
+      entries_, [](const Entry& entry) -> std::optional<view::KeptAnswer> {
+        return entry.newer != Newer::same_instants
+                   ? view::KeptAnswer::of(entry.answer)
+                   : std::nullopt;
       });
+}
+
+void SavedAnswers::limit(std::vector<AskedByFile> questions) {
+  by_file_ = std::move(questions);
+}
+
+void SavedAnswers::lift(const view::StationRef& station) {
+  std::erase_if(by_file_, [&station](const AskedByFile& question) {
+    return question.station == station;
+  });
+}
+
+RequestBudget* SavedAnswers::budget_for(const view::Question& asked) {
+  return budget_of({.station = view::station_of(view::from_saved(asked.choice)),
+                    .range = asked.range});
+}
+
+RequestBudget* SavedAnswers::budget_for(const view::ProjectStationRef& run) {
+  return budget_of({.station = run, .range = std::nullopt});
+}
+
+RequestBudget* SavedAnswers::budget_of(const AskedByFile& question) {
+  return std::ranges::contains(by_file_, question) ? &budget_ : nullptr;
 }
 
 void SavedAnswers::newer_came(const view::Question& asked,

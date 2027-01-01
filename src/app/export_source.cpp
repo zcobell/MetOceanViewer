@@ -118,6 +118,7 @@ struct WhyNoData {
   Why operator()(const Cancelled& /*state*/) const { return cancelled; }
   Why operator()(const NotOffered& /*state*/) const { return not_offered; }
   Why operator()(const Unlisted& /*state*/) const { return unlisted; }
+  Why operator()(const HeldBack& /*state*/) const { return held_back; }
 
  private:
   using enum view::NotReady;

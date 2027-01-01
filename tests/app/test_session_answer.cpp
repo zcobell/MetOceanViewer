@@ -18,6 +18,7 @@
 #include "mov/app/details.hpp"
 #include "mov/app/displayed.hpp"
 #include "mov/app/project_layer.hpp"
+#include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/saved_answers.hpp"
 #include "mov/core/geo.hpp"
 #include "mov/core/provider/coops.hpp"
@@ -25,6 +26,7 @@
 #include "mov/io/read.hpp"
 #include "mov/io/read_limits.hpp"
 #include "mov/io/session.hpp"
+#include "mov/test/must.hpp"
 #include "mov/test/providers/station_answers.hpp"
 #include "mov/view/coops_choice.hpp"
 #include "mov/view/layer_id.hpp"
@@ -44,6 +46,7 @@ namespace core = mov::core;
 namespace io = mov::io;
 namespace view = mov::view;
 using mov::app::SharedAnswer;
+using mov::test::must;
 using mov::test::app::answered;
 using mov::test::app::saved_buoy;
 using mov::test::app::saved_pensacola;
@@ -57,7 +60,9 @@ using mov::test::app::saved_river;
       io::parse_session(std::as_bytes(std::span{*text}), io::ReadContext{});
   REQUIRE(read.has_value());
   CHECK(read->warnings.empty());
-  io::Read<view::SessionState> back = view::from_file(read->value, {});
+  mov::app::ProjectLayerListModel layers;
+  const auto ids = layers.reserve_ids<io::session_limits::layers>();
+  io::Read<view::SessionState> back = view::from_file(read->value, ids);
   CHECK(back.warnings.empty());
   return std::move(back.value);
 }
@@ -76,7 +81,7 @@ TEST_CASE("what each network answered is written and read back as it was",
   REQUIRE_FALSE(kept->parts().inputs.empty());
 
   const view::SessionState back =
-      reopened({.work = {}, .data = {}, .look = {}, .answers = {kept}});
+      reopened({.answers = {must(view::KeptAnswer::of(kept))}});
   REQUIRE(back.answers.size() == 1);
   CHECK(*back.answers.front() == *kept);
 }
