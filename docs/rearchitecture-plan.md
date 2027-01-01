@@ -1132,6 +1132,10 @@ style A). The mockups are not in the repository.
      "An export is still being saved. Quit anyway?", with "Keep saving" (the default, and Escape)
      and "Quit". Every way to quit asks; Quit cancels the export, and the old file stays as it was.
      The end of the session (log out, shutdown) is not held up: there the export is cancelled.
+     *Amended for unsaved work (decided 2027-01-01, owner):* with changes that are not saved, or
+     files still being added, a log out or a shutdown is held up and asks as Quit does. An export
+     alone still does not hold it up. Where the question is shown, the export is cancelled only
+     once the user has chosen to go.
      *Provisional (main session; the owner is to confirm):* an export that ends well, with
      nothing to add, while the question is open lets the app quit, as the user asked. One that
      fails, or is saved with a remark in its toast (a station left out, a converted unit, a disk

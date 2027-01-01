@@ -97,10 +97,6 @@ class SessionCommands : public QObject {
   /// not saved, or nothing would be lost. If not, this has asked, or waits for
   /// a save: quitReady() says when.
   [[nodiscard]] bool request_quit();
-  /// As request_quit(), as the login session ends: nothing is asked, and what
-  /// is not saved is lost. But a save under way is waited for, and quitReady()
-  /// comes however that ended.
-  [[nodiscard]] bool request_quit_unasked();
 
   // ---- The answer to saveFileRequested ----
   /// Whoever asked for the file has asked whether one there may be replaced.
@@ -145,8 +141,6 @@ class SessionCommands : public QObject {
     /// The user has agreed to lose this for it.
     std::optional<SessionLosses> agreed = std::nullopt;
     Save save = Save::not_asked;
-    /// Nothing is asked for it (request_quit_unasked).
-    bool unasked = false;
   };
   struct Asked {
     SessionQuestion question;
