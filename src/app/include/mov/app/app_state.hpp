@@ -17,6 +17,7 @@
 #include "mov/app/compare.hpp"
 #include "mov/app/compare_panel.hpp"
 #include "mov/app/comparison_card.hpp"
+#include "mov/app/comparison_export.hpp"
 #include "mov/app/details.hpp"
 #include "mov/app/display_setting.hpp"
 #include "mov/app/export.hpp"
@@ -191,6 +192,9 @@ class AppState : public QObject {
   Q_PROPERTY(mov::app::HwmPlotPanel* hwmPlot READ hwmPlot CONSTANT FINAL)
   /// What can be saved of a layer of high-water marks.
   Q_PROPERTY(mov::app::HwmExport* hwmExport READ hwmExport CONSTANT FINAL)
+  /// What can be saved of the comparison of runs with a gauge.
+  Q_PROPERTY(mov::app::ComparisonExport* comparisonExport READ comparisonExport
+                 CONSTANT FINAL)
   Q_PROPERTY(mov::app::AddData* addData READ addData CONSTANT FINAL)
 
  public:
@@ -263,6 +267,9 @@ class AppState : public QObject {
   [[nodiscard]] HwmWalk* hwmWalk() noexcept { return &hwm_walk_; }
   [[nodiscard]] HwmPlotPanel* hwmPlot() noexcept { return &hwm_plot_; }
   [[nodiscard]] HwmExport* hwmExport() noexcept { return &hwm_export_; }
+  [[nodiscard]] ComparisonExport* comparisonExport() noexcept {
+    return &comparison_export_;
+  }
   [[nodiscard]] AddData* addData() noexcept { return &add_data_; }
   /// The selected station's fetch (§4.3); Details shows it.
   [[nodiscard]] SelectionFetch& selection_fetch() noexcept {
@@ -367,6 +374,8 @@ class AppState : public QObject {
   HwmWalk hwm_walk_;
   HwmPlotPanel hwm_plot_;
   HwmExport hwm_export_;
+  ComparisonExport comparison_export_{
+      {.card = comparison_card_, .saver = file_saver_}};
   AddData add_data_;
 };
 

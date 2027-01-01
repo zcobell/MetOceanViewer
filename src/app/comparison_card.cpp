@@ -87,6 +87,14 @@ void put(RunRow& row, const comparison_words::MeasureTexts& texts) {
   }
 }
 
+/// What a row says for its measures, or for its peak, where there are none.
+[[nodiscard]] QString missing_in(const RunRow& row) {
+  if (not row.reason.isEmpty()) {
+    return row.reason;
+  }
+  return row.peak_known ? QString{} : row.peak;
+}
+
 /// A measure of "All measures" that is a number without a unit.
 struct Ratio {
   QString name;
@@ -449,6 +457,37 @@ std::ptrdiff_t ComparisonCard::measured_runs() const {
       [](const view::Comparison& run) { return run.has_value(); });
 }
 
+bool ComparisonCard::at_common_times() const {
+  return same_times_ and measured_runs() > 1;
+}
+
+std::optional<ComparisonCard::OnScreen> ComparisonCard::on_screen() const {
+  const std::span<const view::Comparison> all = comparisons();
+  if (all.empty()) {
+    return std::nullopt;
+  }
+  // Of the same runs as the table, though their series can be older.
+  const StatisticsSubject& subject = numbers().subject;
+  assert(subject.compared and subject.compared->runs.size() == all.size());
+  const StatisticsSubject::AtGauge& at = *subject.compared;
+  return OnScreen{
+      .gauge = facts_of(stations_, table().gauge),
+      .at = at,
+      .within = subject.within,
+      .at_common_times = at_common_times(),
+      .runs = core::to_vector(std::views::iota(std::size_t{0}, all.size()) |
+                              std::views::transform([&](std::size_t i) {
+                                const Run& run = table().runs[i];
+                                const RunRow row = row_of(i).first;
+                                return OnScreen::Run{
+                                    .station = facts_of(stations_, run.station),
+                                    .distance = run.distance,
+                                    .series = at.runs[i],
+                                    .comparison = all[i],
+                                    .missing = missing_in(row)};
+                              }))};
+}
+
 bool ComparisonCard::of_a_window() const {
   return numbers_ and numbers_->subject.is_window;
 }
@@ -675,7 +714,7 @@ QString ComparisonCard::range_text(const core::TimeRange& range) const {
 }
 
 QString ComparisonCard::time_text_now() const {
-  const bool together = same_times_ and measured_runs() > 1;
+  const bool together = at_common_times();
   const QString times = together ? QStringLiteral("at the times that %1 have")
                                        .arg(all_of(table().runs.size()))
                                  : QString{};

@@ -46,6 +46,7 @@ mov_add_test(
         test_compare_undo.cpp
         test_compare_words.cpp
         test_comparison_card.cpp
+        test_comparison_export.cpp
         test_comparison_reason.cpp
         test_comparison_words.cpp
         test_content_policy.cpp

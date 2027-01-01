@@ -159,6 +159,30 @@ class ComparisonCard : public QObject {
   }
   [[nodiscard]] PairPicker* pairs() noexcept { return &picker_; }
 
+  /// The numbers of the table as they are on the screen, with what they are of.
+  /// What it refers to is the card's, until the next event.
+  struct OnScreen {
+    struct Run {
+      StationFacts station;
+      core::Length distance;
+      const ComparedSeries& series;
+      const view::Comparison& comparison;
+      /// What the table says for its measures, or for its peak, where there are
+      /// none. Else empty.
+      QString missing;
+    };
+    StationFacts gauge;
+    const StatisticsSubject::AtGauge& at;
+    /// The whole time, or the window.
+    core::TimeRange within;
+    /// Each run is measured at the times that all have.
+    bool at_common_times;
+    std::vector<Run> runs;
+  };
+  /// nullopt without a table, and while its first numbers are made or where
+  /// they could not be.
+  [[nodiscard]] std::optional<OnScreen> on_screen() const;
+
   /// The numbers on the screen are those of what is compared now: for tests.
   [[nodiscard]] bool is_settled() const;
 
@@ -276,6 +300,8 @@ class ComparisonCard : public QObject {
   [[nodiscard]] const view::ShownSeries* observed_by(std::size_t run) const;
   /// How many runs have measures at their own times.
   [[nodiscard]] std::ptrdiff_t measured_runs() const;
+  /// The runs are measured at the times that all have, and there are several.
+  [[nodiscard]] bool at_common_times() const;
   /// The numbers are here, and of a window.
   [[nodiscard]] bool of_a_window() const;
   [[nodiscard]] std::vector<StatText> highest_texts() const;

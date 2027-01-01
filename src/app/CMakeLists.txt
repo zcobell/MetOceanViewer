@@ -73,6 +73,7 @@ mov_add_module(
         compare_words.cpp
         compared_marks.cpp
         comparison_card.cpp
+        comparison_export.cpp
         comparison_models.cpp
         comparison_reason.cpp
         comparison_words.cpp
@@ -184,6 +185,7 @@ mov_add_module(
         include/mov/app/compare_undo.hpp
         include/mov/app/compare_words.hpp
         include/mov/app/comparison_card.hpp
+        include/mov/app/comparison_export.hpp
         include/mov/app/comparison_models.hpp
         include/mov/app/data_state.hpp
         include/mov/app/details.hpp
