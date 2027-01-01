@@ -15,10 +15,16 @@
 
 #include "mov/core/meta.hpp"
 #include "mov/core/quantity.hpp"
-#include "mov/core/to_vector.hpp"
+#include "mov/core/skill.hpp"
+#include "mov/core/time.hpp"
+#include "mov/core/units.hpp"
+#include "mov/view/comparison.hpp"
 #include "mov/view/layer_id.hpp"
+#include "mov/view/observed_choice.hpp"
 #include "mov/view/pairing.hpp"
 #include "mov/view/series_display.hpp"
+#include "mov/view/series_origin.hpp"
+#include "mov/view/value_digits.hpp"
 
 namespace mov::view {
 
@@ -106,44 +112,126 @@ bool is_stand_in(const Measure& measure, const ShownSeries& series) {
          series.role() == SeriesRole::predicted;
 }
 
-// ---- The runs' measures
-// ------------------------------------------------------
+// ---- The runs' measures ------------------------------------------------------
 
-std::optional<LayerId> run_of(const Measure& /*measure*/) noexcept {
+std::optional<LayerId> run_of(const Measure& measure) noexcept {
+  if (const auto* const model = std::get_if<ModelMeasure>(&measure)) {
+    return model->layer;
+  }
+  if (const auto* const minus = std::get_if<ModelMinusObserved>(&measure)) {
+    return minus->layer;
+  }
   return std::nullopt;
 }
 
 bool is_difference(const Measure& measure) noexcept {
   const auto* const own = std::get_if<SeriesMeasure>(&measure);
-  return own != nullptr and is_difference(*own);
+  return own != nullptr ? is_difference(*own)
+                        : std::holds_alternative<ModelMinusObserved>(measure);
 }
 
-std::vector<Measure> measures(std::span<const LayerId> /*runs*/) {
-  return core::to_vector(
-      series_measures |
-      std::views::transform([](SeriesMeasure own) { return Measure{own}; }));
+std::vector<Measure> measures(std::span<const LayerId> runs) {
+  std::vector<Measure> all{series_measures.begin(), series_measures.end()};
+  std::ranges::for_each(runs, [&all](LayerId run) {
+    all.insert(all.end(), {ModelMeasure{run}, ModelMinusObserved{run}});
+  });
+  return all;
 }
 
 std::optional<core::QuantityId> compared_quantity(
-    const std::shared_ptr<const DisplayedSeries>& /*display*/) {
-  return std::nullopt;
+    const std::shared_ptr<const DisplayedSeries>& display) {
+  const auto observed = member_series(SeriesMeasure::observed, display);
+  if (not observed) {
+    return std::nullopt;
+  }
+  const core::QuantityId& quantity = (*observed)->series().meta().quantity();
+  if (core::is_direction(quantity)) {
+    return std::nullopt;
+  }
+  return (*observed)->role() == SeriesRole::predicted
+             ? core::QuantityId{core::Quantity::water_level}
+             : quantity;
 }
 
-RunAnswer run_lines(const std::shared_ptr<const DisplayedSeries>& /*member*/,
-                    const std::shared_ptr<const DisplayedSeries>& /*run*/,
-                    const ComparedWith& /*against*/,
-                    const core::QuantityId& /*quantity*/) {
-  return std::unexpected{SitsOut{NoStationOfRun{}}};
+namespace {
+
+/// `observed` taken from `modeled`, over all of its times.
+[[nodiscard]] std::expected<std::shared_ptr<const ShownSeries>, SitsOut>
+misfit_line(const ShownSeries& observed, const ShownSeries& modeled) {
+  const auto out = [](const auto& why) {
+    return std::unexpected{SitsOut{NotSubtracted{.why = why}}};
+  };
+  const core::SeriesMeta& meta = observed.series().meta();
+  if (const auto can = core::comparable(meta, modeled.series().meta());
+      not can) {
+    return out(can.error());
+  }
+  // Which has a unit: else the two were refused.
+  // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
+  const core::Unit unit = *meta.unit();
+  const auto pair = core::ObsVsModel::make(
+      {.observed = observed.series(), .modeled = modeled.series()}, unit);
+  if (not pair) {
+    return out(pair.error());
+  }
+  const std::span<const core::Time> times = observed.series().times();
+  // Half open: the last one is in it by a millisecond.
+  const auto all = times.empty()
+                       ? std::nullopt
+                       : std::optional{core::TimeRange::make(
+                             times.front(),
+                             times.back() + core::Time::duration{1})};
+  if (not all or not *all) {
+    return out(NoSeries{.of = NoSeries::Of::gauge});
+  }
+  auto line = core::misfit(*pair, **all);
+  if (not line) {
+    return std::visit(out, line.error());
+  }
+  return std::make_shared<const ShownSeries>(ShownSeries::make(
+      *std::move(line), SeriesRole::model_minus_observed, 0,
+      finer(observed.digits(), modeled.digits()), SeriesOrigin{},
+      note_of_difference({.name = "model", .note = modeled.note()},
+                         {.name = "observed", .note = observed.note()})));
 }
 
-RunAnswer own_run_lines(
-    const std::shared_ptr<const DisplayedSeries>& /*member*/) {
-  return std::unexpected{SitsOut{NoStationOfRun{}}};
+}  // namespace
+
+RunAnswer run_lines(const std::shared_ptr<const DisplayedSeries>& member,
+                    const std::shared_ptr<const DisplayedSeries>& run,
+                    const ComparedWith& against,
+                    const core::QuantityId& quantity) {
+  const ShownSeries* const modeled = modeled_series(*run, quantity);
+  if (modeled == nullptr) {
+    return std::unexpected{SitsOut{NoStationOfRun{}}};
+  }
+  const ShownSeries* const observed = observed_series(*member, against);
+  return RunLines{
+      .run = run,
+      .model = std::shared_ptr<const ShownSeries>{run, modeled},
+      .minus_observed =
+          observed != nullptr ? misfit_line(*observed, *modeled)
+          : std::holds_alternative<PredictedTide>(against)
+              ? std::unexpected{SitsOut{NoPredictions{}}}
+              : std::unexpected{SitsOut{NoObservations{}}}};
+}
+
+RunAnswer own_run_lines(const std::shared_ptr<const DisplayedSeries>& member) {
+  return member_series(SeriesMeasure::observed, member)
+      .transform([&member](std::shared_ptr<const ShownSeries> own) {
+        return RunLines{
+            .run = member,
+            .model = std::move(own),
+            .minus_observed = std::unexpected{SitsOut{NoObservations{}}}};
+      });
 }
 
 std::expected<std::shared_ptr<const ShownSeries>, SitsOut> run_series(
-    const Measure& /*measure*/, const RunLines& /*lines*/) {
-  return std::unexpected{SitsOut{NoStationOfRun{}}};
+    const Measure& measure, const RunLines& lines) {
+  if (std::holds_alternative<ModelMinusObserved>(measure)) {
+    return lines.minus_observed;
+  }
+  return lines.model;
 }
 
 }  // namespace mov::view

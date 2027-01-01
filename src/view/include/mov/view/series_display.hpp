@@ -145,6 +145,16 @@ struct SeriesNote {
   friend bool operator==(const SeriesNote&, const SeriesNote&) = default;
 };
 
+/// A series' note and what the series is called in that of a difference.
+struct NamedNote {
+  std::string_view name;
+  const SeriesNote& note;
+};
+/// What was done to the two series of a difference: "observed raised 0.12 m,
+/// predicted 1 h later".
+[[nodiscard]] SeriesNote note_of_difference(const NamedNote& of,
+                                            const NamedNote& less);
+
 /// A fetched series and its part, as the provider's result gives it.
 struct SeriesInput {
   core::TimeSeries series;

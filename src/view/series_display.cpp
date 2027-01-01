@@ -136,25 +136,6 @@ StatTile tile(TileKind kind, const ShownSeries& of, std::size_t place,
                   .at = extreme.time};
 }
 
-/// The note of observed - predicted: what was done to either, "observed raised
-/// 0.12 m".
-[[nodiscard]] SeriesNote note_of_difference(const SeriesNote& observed,
-                                            const SeriesNote& predicted) {
-  const auto both = [&](std::string SeriesNote::* part) {
-    std::string text;
-    if (not(observed.*part).empty()) {
-      text = "observed " + observed.*part;
-    }
-    if (not(predicted.*part).empty()) {
-      text += text.empty() ? "predicted " : ", predicted ";
-      text += predicted.*part;
-    }
-    return text;
-  };
-  return {.moved = both(&SeriesNote::moved),
-          .stated = both(&SeriesNote::stated)};
-}
-
 /// Peak observed, peak predicted and largest residual of a pair's `series`,
 /// each when its series is there and has a value.
 std::vector<StatTile> pair_tiles(std::span<const ShownSeries> series,
@@ -308,12 +289,31 @@ DisplayedSeries display_series(std::vector<SeriesInput> inputs,
     out.series.push_back(ShownSeries::make(
         *std::move(residual), SeriesRole::residual, 0,
         finer(observed->digits(), predicted->digits()), SeriesOrigin{},
-        note_of_difference(observed->note(), predicted->note())));
+        note_of_difference({.name = "observed", .note = observed->note()},
+                           {.name = "predicted", .note = predicted->note()})));
   } else {
     out.residual_error = residual.error();
   }
   out.tiles = tiles_of(out.series, std::nullopt);
   return out;
+}
+
+SeriesNote note_of_difference(const NamedNote& of, const NamedNote& less) {
+  const auto told = [](const NamedNote& named, std::string SeriesNote::* part) {
+    const std::string& text = named.note.*part;
+    return text.empty() ? std::string{}
+                        : std::format("{} {}", named.name, text);
+  };
+  const auto both = [&](std::string SeriesNote::* part) {
+    std::string text = told(of, part);
+    const std::string other = told(less, part);
+    if (not text.empty() and not other.empty()) {
+      text += ", ";
+    }
+    return text + other;
+  };
+  return {.moved = both(&SeriesNote::moved),
+          .stated = both(&SeriesNote::stated)};
 }
 
 std::string series_label(const ShownSeries& shown) {

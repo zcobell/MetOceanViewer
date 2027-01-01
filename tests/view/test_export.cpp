@@ -596,7 +596,8 @@ TEST_CASE("a run's lines are exported under who made them",
     level.label = "Water level of the run";
     return level;
   };
-  const auto beside = [&](view::CompareMember of, VerticalDatum datum) {
+  const auto beside = [&](view::CompareMember of, VerticalDatum datum,
+                          const view::ExportStation& at) {
     auto& ready = std::get<view::ReadyMember>(of.state);
     ready.run = view::run_lines(ready.display,
                                 display_of({hourly(kind(datum), {2.0, 3.0}),
@@ -604,20 +605,21 @@ TEST_CASE("a run's lines are exported under who made them",
                                            view::InputRole::model),
                                 core::QuantityId{core::Quantity::water_level},
                                 core::QuantityId{core::Quantity::water_level})
-                    .transform([](view::RunLines lines) {
-                      return view::RunOfMember{
-                          .station = run_station(4, "Storm", "node7", "Node 7"),
-                          .lines = std::move(lines)};
+                    .transform([&at](view::RunLines lines) {
+                      return view::RunOfMember{.station = at,
+                                               .lines = std::move(lines)};
                     });
     return of;
   };
+  const auto node7 = run_station(4, "Storm", "node7", "Node 7");
+  const auto node8 = run_station(4, "Storm", "node8", "Node 8", 1);
   const std::vector<view::CompareMember> members{
       beside(member(gauge("8761724", "Grand Isle"),
                     {hourly(observed_at(VerticalDatum::mllw), {1.5, 2.0})}),
-             VerticalDatum::mllw),
+             VerticalDatum::mllw, node7),
       beside(member(gauge("8729840", "Pensacola"),
                     {hourly(observed_at(VerticalDatum::mllw), {1.0, 1.0})}),
-             VerticalDatum::msl),
+             VerticalDatum::msl, node8),
       member(gauge("8729108", "Panama City"),
              {hourly(observed_at(VerticalDatum::mllw), {1.0, 1.0})})};
   const view::LayerId storm{4};
@@ -636,7 +638,7 @@ TEST_CASE("a run's lines are exported under who made them",
     const auto chart = compare_chart(members, view::ModelMeasure{storm});
     const auto plan = view::plan_export(shown_as(DataFormat::csv), chart);
     REQUIRE(plan.has_value());
-    CHECK(ids(plan) == Ids{"node7", "node7"});
+    CHECK(ids(plan) == Ids{"node7", "node8"});
     REQUIRE(plan->notes().skipped.size() == 1);
     CHECK(plan->notes().skipped.front() ==
           view::SkippedMember{.slot = slot(2),
@@ -646,7 +648,25 @@ TEST_CASE("a run's lines are exported under who made them",
     const auto all = view::plan_export(
         asking(DataFormat::csv, SeriesChoice::all, RangeChoice::whole), chart);
     REQUIRE(all.has_value());
-    CHECK(ids(all).size() == 3);  // two datums, and the waves of both
+    CHECK(ids(all) == Ids{"node7", "node7", "node8", "node8"});
+  }
+  SECTION("the model's once, where two gauges have one station of it") {
+    const auto chart = compare_chart(
+        {beside(member(gauge("8761724", "Grand Isle"),
+                       {hourly(observed_at(VerticalDatum::mllw), {1.5, 2.0})}),
+                VerticalDatum::mllw, node7),
+         beside(member(gauge("8761725", "Grand Isle, too"),
+                       {hourly(observed_at(VerticalDatum::mllw), {1.4, 2.1})}),
+                VerticalDatum::mllw, node7)},
+        view::ModelMeasure{storm});
+    for (const DataFormat format :
+         {DataFormat::csv, DataFormat::station_netcdf, DataFormat::imeds}) {
+      CAPTURE(format);
+      const auto plan = view::plan_export(shown_as(format), chart);
+      REQUIRE(plan.has_value());
+      CHECK(ids(plan) == Ids{"node7"});
+      CHECK(plan->notes().skipped.empty());
+    }
   }
   SECTION("the difference under the gauge's") {
     const auto chart = compare_chart(members, view::ModelMinusObserved{storm});

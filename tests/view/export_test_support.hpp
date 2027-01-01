@@ -156,11 +156,11 @@ inline const Kind discharge{
 }
 
 /// The first station of a layer `number` that the user calls `layer`.
-[[nodiscard]] inline view::ExportStation run_station(std::uint32_t number,
-                                                     std::string layer,
-                                                     std::string id,
-                                                     std::string name) {
-  return {view::ProjectStationRef{.layer = view::LayerId{number}, .station = 0},
+[[nodiscard]] inline view::ExportStation run_station(
+    std::uint32_t number, std::string layer, std::string id, std::string name,
+    std::uint32_t station = 0) {
+  return {view::ProjectStationRef{.layer = view::LayerId{number},
+                                  .station = station},
           file_station(std::move(id), std::move(name)),
           core::StationText::make(std::move(layer)).value()};
 }

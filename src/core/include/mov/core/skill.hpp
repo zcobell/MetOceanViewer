@@ -261,6 +261,22 @@ struct Peak {
   friend constexpr bool operator==(const Peak&, const Peak&) = default;
 };
 
+/// `delay` between two peaks that are known to `step`: 0 for less than one,
+/// else the nearest multiple of it (a half goes away from 0). As it is without
+/// a step.
+[[nodiscard]] constexpr std::chrono::milliseconds as_finely_as_known(
+    std::chrono::milliseconds delay, std::chrono::milliseconds step) noexcept {
+  const std::chrono::milliseconds size = delay.count() < 0 ? -delay : delay;
+  if (size < step) {
+    return std::chrono::milliseconds{0};
+  }
+  if (step.count() <= 0) {
+    return delay;
+  }
+  const std::chrono::milliseconds rounded = ((size + (step / 2)) / step) * step;
+  return delay.count() < 0 ? -rounded : rounded;
+}
+
 /// Both series have a peak that no gap can have cut short. Values are samples
 /// as they are, never interpolated; of separate equal peaks the first. For
 /// air pressure a peak is the lowest value.
@@ -290,17 +306,7 @@ struct PeakDifference {
   /// nearest multiple of it (a half goes away from 0). 0 reads "within step".
   [[nodiscard]] constexpr std::chrono::milliseconds rounded_delay()
       const noexcept {
-    const std::chrono::milliseconds d = delay();
-    const std::chrono::milliseconds size = d.count() < 0 ? -d : d;
-    if (size < step) {
-      return std::chrono::milliseconds{0};
-    }
-    if (step.count() <= 0) {  // not from peaks(), whose steps are positive
-      return d;
-    }
-    const std::chrono::milliseconds rounded =
-        ((size + (step / 2)) / step) * step;
-    return d.count() < 0 ? -rounded : rounded;
+    return as_finely_as_known(delay(), step);
   }
 
   friend constexpr bool operator==(const PeakDifference&,
