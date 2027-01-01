@@ -318,8 +318,11 @@ QString duration(std::chrono::milliseconds time) {
 
 QString days_listed(const QLocale& locale, const core::ValidRange& days) {
   const auto day = [&locale](std::chrono::sys_days on) {
-    return locale.toString(QDate{std::chrono::year_month_day{on}},
-                           QStringLiteral("MMM d, yyyy"));
+    // Not from a year_month_day: QDate takes one only where the standard
+    // library has all of chrono's calendar, and Apple's has not.
+    return locale.toString(
+        QDate{1970, 1, 1}.addDays(on.time_since_epoch().count()),
+        QStringLiteral("MMM d, yyyy"));
   };
   const auto first = days.first().transform(day);
   const auto last = days.last().transform(day);
