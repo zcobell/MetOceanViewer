@@ -118,7 +118,7 @@ class MemberRuns : public QObject {
   [[nodiscard]] Entry beside(MemberId id, const Ready& ready,
                              const view::RunBeside& at,
                              const core::QuantityId& quantity) const;
-  void make(MemberId id, std::shared_ptr<const Recipe> recipe);
+  void make(MemberId id, const std::shared_ptr<const Recipe>& recipe);
   /// `run` was made of `recipe`; dropped when the member has another by now.
   void on_made(MemberId id, const std::shared_ptr<const Recipe>& recipe,
                MemberRun run);

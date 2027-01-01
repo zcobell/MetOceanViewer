@@ -198,7 +198,8 @@ bool MemberRuns::follow() {
   return changed;
 }
 
-void MemberRuns::make(MemberId id, std::shared_ptr<const Recipe> recipe) {
+void MemberRuns::make(MemberId id,
+                      const std::shared_ptr<const Recipe>& recipe) {
   providers::run_guarded(
       *QThreadPool::globalInstance(),
       [recipe]() -> MemberRun {

@@ -39,6 +39,7 @@ using core::AtEdge;
 using core::Dry;
 using core::Extreme;
 using core::Gap;
+using core::LengthUnit;
 using core::longest_filled_step;
 using core::Missing;
 using core::NoPeakNearby;
@@ -55,6 +56,7 @@ using core::SeriesMeta;
 using core::Time;
 using core::TimeRange;
 using mov::test::at_minute;
+using mov::test::at_ms;
 using mov::test::minutes_between;
 using mov::test::navd_meters;
 using mov::test::near;
@@ -563,4 +565,50 @@ TEST_CASE(
                                {val(0.0), core::Sample{core::Dry{}}, val(0.0)});
     CHECK(lies_in_gap(dry, minutes_between(0, 13), at_minute(8)));
   }
+}
+
+namespace {
+
+// The model is `delay` later and 0.25 higher.
+PeakDifference late_by(milliseconds delay, milliseconds step) {
+  return PeakDifference{
+      .unit = LengthUnit::meter,
+      .observed = {.value = 1.5, .first = at_ms(0), .last = at_ms(0)},
+      .modeled = {.value = 1.75,
+                  .first = at_ms(delay.count()),
+                  .last = at_ms(delay.count())},
+      .step = step,
+      .beyond_reach = std::nullopt};
+}
+
+}  // namespace
+
+TEST_CASE("PeakDifference: height and delay are modeled minus observed",
+          "[core][skill][peaks]") {
+  CHECK(late_by(minutes{84}, minutes{30}).height() == 0.25);
+  CHECK(late_by(minutes{84}, minutes{30}).delay() == minutes{84});
+  CHECK(late_by(minutes{-6}, minutes{6}).delay() == minutes{-6});
+  CHECK(late_by(minutes{74}, minutes{30}).rounded_delay() == minutes{60});
+}
+
+TEST_CASE("PeakDifference: the delay is between the middles",
+          "[core][skill][peaks]") {
+  const auto delay = [](Peak observed, Peak modeled) {
+    return PeakDifference{.unit = LengthUnit::meter,
+                          .observed = observed,
+                          .modeled = modeled,
+                          .step = minutes{6},
+                          .beyond_reach = std::nullopt}
+        .delay();
+  };
+  constexpr Peak held{.value = 1.0, .first = at_ms(0), .last = at_ms(4000)};
+  constexpr Peak sharp{.value = 1.0, .first = at_ms(2000), .last = at_ms(2000)};
+  constexpr Peak late{.value = 1.0, .first = at_ms(9000), .last = at_ms(9000)};
+  CHECK(held.length() == milliseconds{4000});
+  CHECK(sharp.length() == milliseconds{0});
+  CHECK(delay(held, held) == milliseconds{0});
+  CHECK(delay(held, sharp) == milliseconds{0});
+  CHECK(delay(sharp, held) == milliseconds{0});
+  CHECK(delay(held, late) == milliseconds{7000});
+  CHECK(delay(late, held) == milliseconds{-7000});
 }
