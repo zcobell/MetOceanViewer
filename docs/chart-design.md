@@ -2188,7 +2188,7 @@ to it too (`docs/phase6-design.md` §8).
 
     | Platform | Log out or shutdown | Known from |
     |---|---|---|
-    | Windows | Qt makes the request when Windows asks (`WM_QUERYENDSESSION`): cancelled | Qt's source; not run |
+    | Windows | Qt makes the request when Windows asks (`WM_QUERYENDSESSION`): cancelled. Windows ends the process after the answer, so while a session is being saved the answer is no, and the application quits once it is saved | Qt's source; not run |
     | Linux, X11 with a session manager | Qt makes the request: cancelled | Qt's source; the handler in a test |
     | Linux, Wayland or no session manager | Qt says nothing. A process that is ended leaves the old file and a temporary one, removed later. A desktop may close the windows instead. The application cannot tell that from the user's own close, so the question shows | Qt's source; not run |
     | macOS | Qt makes the request at every quit; the system's quit event may have a reason (`session_end_mac.mm`). A log out, restart or shutdown: cancelled. For a quit of all applications, no reason, or one we do not know, the question opens (`ends_session`), since a needless question costs a click and a needless cancel costs the file | Qt's source and Apple's header; the decision in a test; the reading never compiled here |
@@ -2858,12 +2858,15 @@ seconds: a year of a gauge with several series as station netCDF, to a slow USB 
    The same with IMEDS: it stays, and the toast says what the file does not hold.
 5. Log out, and once restart, while an export runs: no question, the log out goes through, and the
    old file is unchanged. With the export done, a log out works as before.
-6. Each of steps 1 to 3 and 5 with unsaved changes in the session and no export: the question is "Save
+6. Save a session to a slow USB drive and log out while "Saving…" shows: the application quits once the
+   file is there, and it opens afterwards. Cancel a log out from another application's question (an
+   unsaved TextEdit document), then close our window with unsaved changes: it must ask.
+7. Each of steps 1 to 3 and 5 with unsaved changes in the session and no export: the question is "Save
    the changes?". Save at a quit saves and then quits. At a log out nothing is asked and the changes are
    lost.
-7. The File menu of the menu bar: Command+N, O, S and Shift+S each work once, Open recent opens as a
+8. The File menu of the menu bar: Command+N, O, S and Shift+S each work once, Open recent opens as a
    submenu with the last sessions, and its entries are disabled while a dialog is open.
-8. Look in the log (Console, or start the application from a terminal) for "quit event with the
+9. Look in the log (Console, or start the application from a terminal) for "quit event with the
    unknown reason", above all after the Dock's Quit, and send the code: it asked, and if it was a
    log out it should not have.
 

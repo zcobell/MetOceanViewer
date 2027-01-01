@@ -1163,8 +1163,8 @@ with its own answer; Refresh, its failure, and the way back; a product that is g
 | the display units and zone, for information (D140) | cache and update settings, the harmonics file |
 
 While a session file is open, the camera and the types shown are the session's: `MapCamera::remember`
-and the types' writer in `AppState` (`remember_shown_types`, `src/app/app_state.cpp:66`) ask
-`Sessions` first and write nothing. New brings the user's own back (D122).
+and the types' writer in `AppState` (`remember_shown_types`, `src/app/app_state.cpp`) ask
+`SettingsStore::remembers_look` first, which `Sessions` sets, and write nothing. New brings the user's own back (D122).
 
 ### 6.3 The format
 
@@ -1366,7 +1366,7 @@ window's title and the question before something is lost.
 - **Files that are still being added** were for the session before. Opening another, or starting a new one,
   cancels them, and their rows say so. The question before New, Open and Quit counts them as
   something to lose. Without other changes there is nothing to save then, and it only asks whether to
-  go on (`Question::DropFiles`).
+  go on (`SessionQuestion::Kind::DropFiles`).
 - **One run, one generation.** `busyChanged` comes once a call is done, so a slot of it can start the
   next. An open that takes another's place reads its file only when that one's read has ended: two large
   sessions are never in memory beside the open one. The price is that a read that hangs, on a network
@@ -1385,13 +1385,23 @@ window's title and the question before something is lost.
   what it was given for.
 - **A save under way** is waited for by New, Open and Quit, and by a session that is dropped or comes from
   the system. If the question asked for the save and it fails, is cancelled, or its file dialog is
-  dismissed, the wish ends with it. One that only waited goes on, and asks if it must.
+  dismissed, the wish ends with it. One that only waited goes on, and asks if it must. The same holds
+  when the user does not let the save replace another program's file.
+- **A save told to stop is over at once** for all of them: on a disk of the network that does not answer
+  it may never end. Its task asks the flag right before the rename, so it does not replace what a
+  later save wrote. Only a rename that hangs itself still can. At the end of the process the pool waits
+  for that task, so a process without a window may remain until the system gives the disk up.
 - **One question at a quit.** With unsaved work it is the session's, and it says too that an export under way
   will be cancelled. With an export alone it is the export's (`QuitDialog.qml`). At the end of the login
-  session neither is asked, for a minute: another application can refuse the log out, and then the
-  work here goes on.
+  session neither is asked, but a session that is being saved is waited for, and then the application
+  quits however that ended. On Windows, where nothing closes the window first, the log out is refused
+  for that long. Another application can refuse the log out too, and on X11 a checkpoint looks the same.
+  So the next key, pointer movement or activation of the window brings the questions back
+  (`mov/ui/session_end.hpp`).
 - **Another program's file.** Save looks at the size and time of the file before it writes. If they are
   others it writes nothing and asks (`ReplaceFileDialog.qml`, Cancel is the default).
+- **A name that is no text** (on Windows a path can hold half of a surrogate pair) is refused when a
+  session is opened or saved: neither the window nor the settings could name the file.
 - **Recent sessions** are the last ten that were opened or saved (`state/recentSessions`). One whose file has
   gone stays in the list, and says so when it is opened: looking for ten files at each opening of the menu
   would stop the window on a network drive that hangs.
