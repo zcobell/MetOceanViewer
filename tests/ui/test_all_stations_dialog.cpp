@@ -162,13 +162,17 @@ TEST_CASE("The dialog compares all stations", "[ui][all_stations]") {
         ->property("text")
         .toString();
   };
-  CHECK(reason(0).isEmpty());
+  CHECK(reason(0) == QString::fromUtf8("…"));
+  CHECK_FALSE(mov::test::item_in(screen.row_of(gauge(0)), "stationReason")
+                  ->isVisible());
+  QQuickItem& show = screen.in("showStationButton");
+  CHECK_FALSE(show.isEnabled());
 
   screen.compare();
-  CHECK(button.hasActiveFocus());
-  CHECK(button.property("text").toString() == QStringLiteral("Compare again"));
+  CHECK(button.property("text").toString() == QStringLiteral("Download again"));
+  CHECK(screen.text("downloadsText") == QStringLiteral("3 downloads"));
   CHECK(screen.text("stationsStatus") ==
-        QStringLiteral("2 of 3 gauges compared"));
+        QStringLiteral("2 of 3 stations compared"));
   CHECK(screen.in("stationsDone").isVisible());
   const QString tree = screen.harness.accessibility_tree();
   INFO(tree.toStdString());
@@ -182,11 +186,27 @@ TEST_CASE("The dialog compares all stations", "[ui][all_stations]") {
     CHECK(mov::test::is_open(screen.dialog()));
     CHECK(screen.current() == rig.row_of(gauge(1)));
   }
+  SECTION("the button at the foot shows the current station") {
+    mov::test::click_as_shown(screen.harness, screen.row_of(gauge(1)));
+    REQUIRE(show.isEnabled());
+    mov::test::click_as_shown(screen.harness, show);
+    CHECK(mov::test::wait_until_closed(screen.dialog()));
+    CHECK(rig.selection.station() ==
+          mov::view::StationRef{
+              mov::view::ProjectStationRef{.layer = rig.coast, .station = 1}});
+    // The numbers are there when it opens again.
+    CHECK(rig.all.compared());
+  }
+  SECTION("so does a double click") {
+    screen.frame();
+    screen.harness.double_click(screen.row_of(gauge(1)));
+    CHECK(mov::test::wait_until_closed(screen.dialog()));
+  }
   SECTION("the button beside a reason asks for the shift") {
     const QQuickItem& row = screen.row_of(gauge(2));
     CHECK(
         mov::test::item_in(row, "stationReason")->property("text").toString() ==
-        QStringLiteral("Gauge 2 has no NAVD88."));
+        QStringLiteral("This gauge has no NAVD88."));
     mov::test::click_as_shown(screen.harness,
                               *mov::test::item_in(row, "stationWayOut"));
     CHECK(screen.harness.root().property("shiftsAsked").toInt() == 1);
@@ -219,10 +239,11 @@ TEST_CASE("The table of all stations by keys", "[ui][all_stations]") {
   QuickHarness& harness = screen.harness;
   REQUIRE(rig.gauges_shown() ==
           QStringList{gauge(1), gauge(2), gauge(3), gauge(0)});
-  // Nothing is left to compare: the button is off, and the rows have its focus.
+  // Nothing is left to compare: the rows have the focus, as the button would
+  // download everything again.
   const QQuickItem& list = screen.in("stationsList");
   REQUIRE(rig.until([&list] { return list.hasActiveFocus(); }));
-  CHECK_FALSE(screen.in("compareButton").isEnabled());
+  CHECK(screen.in("compareButton").isEnabled());
   // The head is one stop before them, and they are another.
   harness.press_key(Qt::Key_Backtab, Qt::ShiftModifier);
   QQuickItem& rmse = screen.in("stationsHead5");
@@ -237,7 +258,8 @@ TEST_CASE("The table of all stations by keys", "[ui][all_stations]") {
   harness.press_key(Qt::Key_Down);
   harness.press_key(Qt::Key_Down);
   CHECK(screen.current() == 2);
-  harness.press_key(Qt::Key_Return);
+  harness.press_key(Qt::Key_Space, Qt::NoModifier, QStringLiteral(" "));
+  CHECK(mov::test::is_open(screen.dialog()));
   CHECK(rig.selection.station() ==
         mov::view::StationRef{
             mov::view::ProjectStationRef{.layer = rig.coast, .station = 3}});
@@ -263,6 +285,15 @@ TEST_CASE("The table of all stations by keys", "[ui][all_stations]") {
   CHECK(rig.gauges_shown() ==
         QStringList{gauge(3), gauge(2), gauge(1), gauge(0)});
   CHECK(screen.current() == 2);
+
+  // Enter on a row shows its station, and the table is out of the way.
+  mov::test::tab(harness);
+  REQUIRE(list.hasActiveFocus());
+  harness.press_key(Qt::Key_Return);
+  CHECK(mov::test::wait_until_closed(screen.dialog()));
+  CHECK(rig.selection.station() ==
+        mov::view::StationRef{
+            mov::view::ProjectStationRef{.layer = rig.coast, .station = 1}});
 }
 
 TEST_CASE("The dialog while it compares", "[ui][all_stations]") {
@@ -334,7 +365,7 @@ TEST_CASE("The dialog in the smallest window", "[ui][all_stations]") {
   const double right = frame.mapToScene({frame.width(), 0.0}).x();
   for (const char* const name :
        {"exportStationsButton", "compareButton", "downloadsText",
-        "stationWayOut", "stationsHead7", "stationNote"}) {
+        "stationWayOut", "stationsHead7", "stationNote", "showStationButton"}) {
     CAPTURE(name);
     const QQuickItem& item = screen.in(name);
     CHECK(item.mapToScene({item.width(), 0.0}).x() <= right);

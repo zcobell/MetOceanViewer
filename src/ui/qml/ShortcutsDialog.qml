@@ -101,8 +101,8 @@ DialogFrame {
             keys: qsTr("↑ ↓, Page Up, Page Down")
         },
         {
-            text: qsTr("Show it on the map"),
-            keys: qsTr("Enter")
+            text: qsTr("Select it, or show it"),
+            keys: qsTr("Space, Enter")
         },
         {
             text: qsTr("Sort, on the headings"),

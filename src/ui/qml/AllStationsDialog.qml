@@ -22,6 +22,13 @@ DialogFrame {
             dialog.open();
     }
 
+    // Shows the station of `row` on the map and in Details, which the dialog
+    // hides. The table is there again when it opens.
+    function showStation(row: int) {
+        dialog.stations.select(row);
+        dialog.close();
+    }
+
     // Save the table as a file.
     signal exportRequested
 
@@ -61,14 +68,17 @@ DialogFrame {
         Qt.callLater(dialog.keepFocus);
     }
 
-    // The button goes off when nothing is left to compare, and the fields while
-    // it compares. Whatever had the focus then gives it to what the user needs
-    // next: no key would reach the dialog otherwise, Escape neither.
+    // The fields go off while it compares, and the button when it can do
+    // nothing. Whatever had the focus then gives it to what the user needs next:
+    // no key would reach the dialog otherwise, Escape neither. Once all are
+    // compared that is the table: another press of the same key would download
+    // everything again.
     function keepFocus() {
         const item = dialog.contentItem.Window.activeFocusItem;
-        if (!dialog.opened || !dialog.activeFocus || (item?.enabled && item.activeFocusOnTab))
+        const is_over = item === start && !dialog.runs && dialog.stations.compared && !dialog.stations.hasWork;
+        if (!dialog.opened || !dialog.activeFocus || (!is_over && item?.enabled && item.activeFocusOnTab))
             return;
-        if (start.enabled)
+        if (start.enabled && !is_over)
             QuietFocus.give(start, start.focusReason);
         else
             table.takeFocus(start.focusReason);
@@ -105,7 +115,7 @@ DialogFrame {
                 onTextEdited: dialog.stations.fromText = from.text
                 onCalendarRequested: from.toggleCalendar(dialog.stations.fromDay(), dialog.stations.today())
                 onPicked: day => dialog.stations.setFromDay(day)
-                onAccepted: start.press()
+                onAccepted: start.pressForWork()
 
                 // Not a plain binding, which typing would break.
                 Binding {
@@ -124,7 +134,7 @@ DialogFrame {
                 onTextEdited: dialog.stations.toText = to.text
                 onCalendarRequested: to.toggleCalendar(dialog.stations.toDay(), dialog.stations.today())
                 onPicked: day => dialog.stations.setToDay(day)
-                onAccepted: start.press()
+                onAccepted: start.pressForWork()
 
                 Binding {
                     to.text: dialog.stations.toText
@@ -167,16 +177,20 @@ DialogFrame {
                 id: start
 
                 function press() {
-                    if (dialog.stations.running)
-                        return;
-                    if (dialog.stations.canStart)
+                    if (!dialog.stations.running && dialog.stations.canStart)
                         dialog.stations.start();
+                }
+
+                // Enter in a field downloads nothing that is here.
+                function pressForWork() {
+                    if (dialog.stations.hasWork)
+                        start.press();
                 }
 
                 objectName: "compareButton"
                 variant: dialog.stations.running ? Button.Quiet : dialog.stations.compared ? Button.Secondary : Button.Primary
                 glyph: dialog.stations.running ? "" : dialog.stations.compared ? Icons.refresh : Icons.compare_arrows
-                text: dialog.stations.running ? qsTr("Cancel") : dialog.stations.compared ? qsTr("Compare again") : qsTr("Compare")
+                text: dialog.stations.running ? qsTr("Cancel") : dialog.stations.startText
                 Accessible.description: dialog.stations.running ? "" : dialog.stations.downloadsText
                 enabled: dialog.stations.running || dialog.stations.canStart
                 onEnabledChanged: Qt.callLater(dialog.keepFocus)
@@ -195,6 +209,7 @@ DialogFrame {
             rows: dialog.stations.table
             comparing: dialog.stations.running
             onSelected: row => dialog.stations.select(row)
+            onShowRequested: row => dialog.showStation(row)
             onWayOutRequested: row => dialog.stations.takeWayOut(row)
 
             TextLabel {
@@ -214,8 +229,6 @@ DialogFrame {
             Layout.margins: Tokens.space4
             Layout.leftMargin: Tokens.space6
             Layout.rightMargin: Tokens.space6
-            // Its height while there is nothing to say.
-            Layout.minimumHeight: Tokens.iconSize
             spacing: Tokens.space2
 
             Icon {
@@ -237,26 +250,21 @@ DialogFrame {
             TextLabel {
                 id: note
 
-                // noteOf reads the rows: again with each change of them.
-                property int version: 0
-
                 objectName: "stationNote"
                 Layout.fillWidth: true
-                text: note.version >= 0 ? dialog.stations.noteOf(table.currentRow) : ""
+                text: table.currentNote
                 color: Tokens.textSecondary
                 font.pixelSize: Tokens.captionSize
                 horizontalAlignment: Text.AlignRight
                 wrapMode: Text.Wrap
                 maximumLineCount: 2
                 elide: Text.ElideRight
-
-                Connections {
-                    target: dialog.stations.table
-
-                    function onSorted() {
-                        note.version += 1;
-                    }
-                }
+            }
+            Button {
+                objectName: "showStationButton"
+                text: qsTr("Show station")
+                enabled: table.currentRow >= 0
+                onClicked: dialog.showStation(table.currentRow)
             }
         }
     }

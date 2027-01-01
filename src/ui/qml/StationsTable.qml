@@ -13,8 +13,9 @@ import MetOceanViewer.Design
 // The head is one tab stop: ← → move along its columns, and Space or Enter sorts
 // by the one that has the focus, the other way round if it is sorted by it. The
 // rows are another: ↑ ↓, Page Up, Page Down, Home and End move the current row,
-// which is read out once the key has rested, and Enter or Space selects its
-// station, as a click does. The button of the current row is the next tab stop.
+// which is read out once the key has rested. Space selects its station, as a
+// click does; Enter, or a double click, asks to see it, which takes the table
+// away. The button of the current row is the next tab stop.
 //
 // The user stays at the station where they were when the rows are sorted anew.
 Item {
@@ -26,10 +27,13 @@ Item {
 
     // A station was chosen, or the button beside its reason was pressed.
     signal selected(int row)
+    signal showRequested(int row)
     signal wayOutRequested(int row)
 
     // The row that the keys are at, or that was pressed last; -1 for none.
     readonly property int currentRow: list.currentIndex
+    // What is to say of its peak; empty for nothing.
+    readonly property string currentNote: (list.currentItem as StationRow)?.note ?? ""
 
     readonly property list<string> names: [qsTr("Gauge"), qsTr("ID"), qsTr("Distance"), qsTr("n"), qsTr("Bias"), qsTr("RMSE"), qsTr("R²"), qsTr("Peak")]
     // For those who do not see that the numbers are below.
@@ -69,6 +73,10 @@ Item {
     function choose(row: int) {
         if (row >= 0)
             table.selected(row);
+    }
+    function show(row: int) {
+        if (row >= 0)
+            table.showRequested(row);
     }
 
     Connections {
@@ -200,11 +208,13 @@ Item {
         required property string peak
         required property string peakTiming
         required property bool peakKnown
+        required property string note
         required property string reason
         required property string wayOut
         required property string sentence
 
         readonly property bool isCurrent: ListView.isCurrentItem
+        readonly property bool refused: !row.waiting && !row.hasNumbers
         readonly property var source: Tokens.sourceStyle(row.token, row.layerColor)
 
         objectName: `stationsRow${row.index}`
@@ -232,8 +242,8 @@ Item {
         Icon {
             x: (Tokens.stationsIconWidth - width) / 2 - Tokens.space1
             anchors.verticalCenter: parent.verticalCenter
-            glyph: row.reason !== "" ? Icons.info : row.source.glyph
-            color: row.reason !== "" ? Tokens.textSecondary : row.source.color
+            glyph: row.refused ? Icons.info : row.source.glyph
+            color: row.refused ? Tokens.textSecondary : row.source.color
         }
         TextLabel {
             x: table.columnX(0)
@@ -303,14 +313,14 @@ Item {
 
             x: table.columnX(3) + Tokens.space5
             anchors.verticalCenter: parent.verticalCenter
-            visible: !row.hasNumbers
+            visible: row.refused || (row.waiting && table.comparing)
             spacing: Tokens.space1
 
             TextLabel {
                 objectName: "stationReason"
                 anchors.verticalCenter: parent.verticalCenter
                 width: Math.min(Math.ceil(implicitWidth), table.rowWidth - why.x - (row.wayOut !== "" ? button.implicitWidth + why.spacing : 0))
-                text: row.waiting && table.comparing ? "…" : row.reason
+                text: row.reason
                 color: Tokens.textSecondary
                 elide: Text.ElideRight
                 Accessible.ignored: true
@@ -342,6 +352,7 @@ Item {
                 QuietFocus.give(list, Qt.MouseFocusReason);
                 table.choose(row.index);
             }
+            onDoubleTapped: table.show(row.index)
         }
     }
 
@@ -426,11 +437,14 @@ Item {
                 return table.step(-list.count);
             case Qt.Key_End:
                 return table.step(list.count);
-            case Qt.Key_Return:
-            case Qt.Key_Enter:
             case Qt.Key_Space:
                 if (!event.isAutoRepeat)
                     table.choose(list.currentIndex);
+                return;
+            case Qt.Key_Return:
+            case Qt.Key_Enter:
+                if (!event.isAutoRepeat)
+                    table.show(list.currentIndex);
                 return;
             }
             event.accepted = false;
