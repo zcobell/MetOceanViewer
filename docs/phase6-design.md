@@ -742,6 +742,40 @@ means, not how many gauges: a year at six minutes is 12 requests a gauge at CO-O
 job with progress and Cancel, at the lowest priority (`fetch::Priority::background`). A gauge that
 fails is a row with the reason.
 
+**The parts,** all in `app`:
+
+| Type | What it is |
+|---|---|
+| `all_stations_plan` | A pure function, run on the pool: of a copy of `RunPairs::inputs`, a run, the time to compare and the datum picked, the pairs of the run's stations, what is asked of each gauge, and how many requests that is |
+| `AllStationsJob` | Asks and compares: a few `PairFetch` at background priority, then one pool task a gauge. It keeps every answer |
+| `compare_at_gauge` | The pool task: the series of a gauge and of the stations paired with it (`derive_series`), then `statistics_of`. What it gives is small: the measures and texts, not the matched values |
+| `AllStationsTable` | The list model: the rows, and the order they are shown in |
+| `AllStations` | The dialog's view-model. `AppState` owns it, and it owns the other two |
+
+- **One rule for a pair and for its numbers.** `pairing_of`, `run_times`, `observed_choice`,
+  `derive_series` and `statistics_of` are those of Details, and so are the words and the buttons. The
+  datum is chosen for the station's whole time, as Details chooses it, also when less is compared.
+  So a row has the numbers of that station's own card for the same time. A test compares the two.
+- **Two stations of a run can have one gauge.** Each is a row, and the gauge is asked once.
+- **What is known stays known.** Answers are kept until the run is removed, another run is opened
+  here or another session is: also when the dialog closes. An answer for a longer time serves a
+  shorter one. "Compare again" asks only for what did not come, or for a time that is not covered.
+- **A gauge without data** of the station's whole time is passed over for the next one, as Details
+  does. The job keeps this to itself: `RunPairs` hears of it when the station is selected. Where no
+  other gauge is there, or less than the whole time is compared, the row says "No data in this time."
+- **What ends the job:** Cancel, closing the dialog, and any change that gives other pairs or other
+  questions: the layer, its settings, the tolerance, the picked datum, another session. A catalog that
+  is refreshed and gives the same pairs does not. Rows that were compared stay after a Cancel and after
+  the dialog closes, so a user can look at a station and come back to the table.
+- **No work on the GUI thread grows with the samples.** Rows are told to the view at most four times a
+  second while the job runs.
+- **A session stores nothing of this.**
+
+**Tests:** the plan over generated runs (shared gauge, own file, no gauge, lists awaited, requests
+counted); the job with `FakeTransport` (a gauge that fails, Cancel, nothing asked twice, a layer that
+goes, another session); each row against `ComparisonCard` for the whole time and for a later start; the
+order of the table; the CSV; the dialog's keys, names and way to the shift dialog; 5,000 stations.
+
 ### 3.7 Tests
 
 - `core`: the measures against exact values from a Python script, as the HWM golden file has them
