@@ -127,5 +127,6 @@ TEST_CASE("a row in one sentence", "[app][all_stations]") {
                         "R² 0.50, peak not observed")));
   CHECK(sentence(1).endsWith(QStringLiteral(" away: Not compared yet.")));
   CHECK(sentence(2) ==
-        QStringLiteral("Grand Isle, 9 m away: The run has nothing in this time."));
+        QStringLiteral(
+            "Grand Isle, 9 m away: The run has nothing in this time."));
 }

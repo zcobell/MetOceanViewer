@@ -103,11 +103,12 @@ void KeptAnswers::drop_if(std::vector<GaugeAnswer>& of_gauge,
   if (needless.empty()) {
     return;
   }
-  samples_ -= std::ranges::fold_left(
-      needless | std::views::transform(samples_of), std::size_t{0}, std::plus{});
-  drop_on_pool(std::vector<GaugeAnswer>(
-      std::make_move_iterator(needless.begin()),
-      std::make_move_iterator(needless.end())));
+  samples_ -=
+      std::ranges::fold_left(needless | std::views::transform(samples_of),
+                             std::size_t{0}, std::plus{});
+  drop_on_pool(
+      std::vector<GaugeAnswer>(std::make_move_iterator(needless.begin()),
+                               std::make_move_iterator(needless.end())));
   of_gauge.erase(needless.begin(), needless.end());
 }
 

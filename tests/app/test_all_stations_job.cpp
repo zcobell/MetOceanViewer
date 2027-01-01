@@ -9,6 +9,7 @@
 #include <chrono>
 #include <cstddef>
 #include <functional>
+#include <ranges>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -16,6 +17,7 @@
 #include "all_stations_rig.hpp"
 #include "mov/app/all_stations_job.hpp"
 #include "mov/app/all_stations_plan.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/fetch/estimate.hpp"
 #include "mov/fetch/policy.hpp"
 #include "mov/test/must.hpp"
@@ -37,7 +39,6 @@ using mov::test::app::storm_asked_for;
 using mov::test::app::test_now;
 using mov::test::providers::FakeAnswer;
 using mov::test::providers::FakeResponse;
-using mov::test::providers::FakeTransport;
 using mov::test::providers::Hang;
 using mov::test::providers::HttpRequest;
 using Scope = AllStationsJob::Scope;
@@ -126,10 +127,9 @@ TEST_CASE("a pause that one network asks for holds up no other",
           "[app][all_stations]") {
   // More stations at CO-OPS than there are lanes, and the last one at a gauge
   // that is here.
-  std::vector<mov::test::app::RunStationAt> places;
-  for (std::size_t i = 0; i < AllStationsJob::lanes + 1; ++i) {
-    places.push_back(at_gauge(i));
-  }
+  auto places = mov::core::to_vector(
+      std::views::iota(std::size_t{0}, AllStationsJob::lanes + 1) |
+      std::views::transform([](std::size_t i) { return at_gauge(i); }));
   places.push_back({.name = "Inland", .lat = 31.0});
   Rig rig{places, places.size() - 1, [](const HttpRequest& /*request*/) {
             return FakeResponse{

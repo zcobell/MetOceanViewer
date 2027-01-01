@@ -200,10 +200,10 @@ QFuture<AllStations::Planned> AllStations::plan_on_pool(
       *QThreadPool::globalInstance(),
       [asked = std::move(asked),
        same = std::move(same_pairs)]() mutable -> Planned {
-        auto plan = same != nullptr
-                        ? std::optional{over_another_time(*std::move(same),
-                                                          asked)}
-                        : all_stations_plan(asked);
+        auto plan =
+            same != nullptr
+                ? std::optional{over_another_time(*std::move(same), asked)}
+                : all_stations_plan(asked);
         return plan ? std::make_unique<AllStationsPlan>(*std::move(plan))
                     : nullptr;
       },
@@ -212,9 +212,9 @@ QFuture<AllStations::Planned> AllStations::plan_on_pool(
       });
 }
 
-AllStationsAsked AllStations::asked_now() const {
+AllStationsAsked AllStations::asked_now(view::LayerId run) const {
   AllStationsAsked next{.inputs = services_.pairs.inputs(),
-                        .run = *run_,
+                        .run = run,
                         .time = time(),
                         .picked = services_.query.picked_datum(),
                         .now = services_.clock.now()};
@@ -230,7 +230,7 @@ void AllStations::on_inputs() {
   // While a plan is made nobody knows what it will be of.
   if (active_ and run_ and
       (planning_ or job_.asked() == nullptr or
-       asked_now().inputs != job_.asked()->inputs)) {
+       asked_now(*run_).inputs != job_.asked()->inputs)) {
     plan();
   }
 }
@@ -246,24 +246,23 @@ void AllStations::plan() {
     return;
   }
   planning_ = true;
-  AllStationsAsked asked = asked_now();
+  AllStationsAsked asked = asked_now(*run_);
   const AllStationsAsked* const shown = job_.asked();
-  const bool same_pairs = shown != nullptr and
-                          shown->picked == asked.picked and
+  const bool same_pairs = shown != nullptr and shown->picked == asked.picked and
                           shown->inputs == asked.inputs;
   auto known =
       same_pairs ? std::make_unique<AllStationsPlan>(*job_.plan()) : nullptr;
   plan_on_pool(asked, std::move(known))
-      .then(this, [this, asked = std::move(asked)](
-                      QFuture<Planned> made) mutable {
-        planning_ = false;
-        Planned planned = providers::take_finished(made);
-        if (std::exchange(plan_again_, false)) {
-          plan();
-        } else if (run_) {
-          on_planned(std::move(asked), std::move(planned));
-        }
-      });
+      .then(this,
+            [this, asked = std::move(asked)](QFuture<Planned> made) mutable {
+              planning_ = false;
+              Planned planned = providers::take_finished(made);
+              if (std::exchange(plan_again_, false)) {
+                plan();
+              } else if (run_) {
+                on_planned(std::move(asked), std::move(planned));
+              }
+            });
   tell();
 }
 
@@ -419,11 +418,11 @@ void AllStations::show_all() {
     table_.reset({});
     return;
   }
+  const RowContext in = context(*plan);
   table_.reset(core::to_vector(
-      std::views::zip(plan->pairs, job_.outcomes()) |
-      std::views::transform([in = context(*plan)](const auto& row) {
-        const auto& [pair, result] = row;
-        return table_row(pair, result, in);
+      std::views::iota(std::size_t{0}, plan->pairs.size()) |
+      std::views::transform([&](std::size_t place) {
+        return table_row(plan->pairs[place], job_.outcomes()[place], in);
       })));
 }
 
@@ -486,8 +485,7 @@ void AllStations::select(int row) {
   const int place = table_.placeAt(row);
   if (plan != nullptr and place >= 0) {
     services_.selection.select(
-        view::StationRef{
-            plan->pairs[static_cast<std::size_t>(place)].run},
+        view::StationRef{plan->pairs[static_cast<std::size_t>(place)].run},
         Selection::Reveal::fly_to);
   }
 }
@@ -538,13 +536,13 @@ QString AllStations::subtitle() const {
                                   locale.toString(plan->stations));
   const bool is_tide =
       std::holds_alternative<view::PredictedTide>(plan->against);
-  QStringList parts{
-      is_tide ? QStringLiteral("%1 against the predicted tide")
-                    .arg(to_qstring(plan->title))
-              : to_qstring(plan->title),
-      all_near
-          ? QStringLiteral("%1 within %2").arg(having, tolerance_text(job_.asked()->inputs))
-          : having};
+  QStringList parts{is_tide ? QStringLiteral("%1 against the predicted tide")
+                                  .arg(to_qstring(plan->title))
+                            : to_qstring(plan->title),
+                    all_near
+                        ? QStringLiteral("%1 within %2")
+                              .arg(having, tolerance_text(job_.asked()->inputs))
+                        : having};
   if (plan->datum) {
     parts << QStringLiteral("on %1").arg(
         to_qstring(core::to_string(*plan->datum)));
@@ -590,8 +588,7 @@ QString AllStations::startText() const {
     return QStringLiteral("Download again");
   }
   if (due_.stations == due_.failed) {
-    return QStringLiteral("Try %1 again")
-        .arg(QLocale{}.toString(due_.failed));
+    return QStringLiteral("Try %1 again").arg(QLocale{}.toString(due_.failed));
   }
   return compared() ? QStringLiteral("Compare again")
                     : QStringLiteral("Compare");
@@ -665,8 +662,8 @@ QUrl AllStations::proposeStatistics() {
        .content = TextWriter{
            [rows = core::to_vector(
                 table_.order() | std::views::transform([&](std::size_t place) {
-                  return file_row(plan->pairs[place],
-                                  job_.outcomes()[place], in);
+                  return file_row(plan->pairs[place], job_.outcomes()[place],
+                                  in);
                 }))](std::ostream& out, const core::StopToken& stop) {
              return io::write_skill_csv(out, rows, stop);
            }}});

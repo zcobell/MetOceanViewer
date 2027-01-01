@@ -77,13 +77,11 @@ namespace {
 [[nodiscard]] QString note_of(const StationNumbers& numbers,
                               const RowContext& context) {
   const io::SkillMeasures& measures = numbers.measures;
-  const comparison_words::PeakOf peak{.run = context.run,
-                                      .peak = measures.peak,
-                                      .unit = measures.skill.unit};
-  return comparison_words::note(QLocale{}, std::span{&peak, 1},
-                                numbers.notation,
-                                core::peak_is_lowest(context.quantity),
-                                context.times);
+  const comparison_words::PeakOf peak{
+      .run = context.run, .peak = measures.peak, .unit = measures.skill.unit};
+  return comparison_words::note(
+      QLocale{}, std::span{&peak, 1}, numbers.notation,
+      core::peak_is_lowest(context.quantity), context.times);
 }
 
 [[nodiscard]] PairRow::Numbers numbers_of(const StationNumbers& numbers,
@@ -145,9 +143,9 @@ using State = decltype(PairRow::state);
           [&](const Unanswered& unanswered) {
             const QString network =
                 facts_of(context.stations, pair.gauge.station).label;
-            return why(unanswered_words(unanswered, network,
-                                        view::Published::at_once)
-                           .title);
+            return why(
+                unanswered_words(unanswered, network, view::Published::at_once)
+                    .title);
           },
           [&](fetch::Thrown thrown) {
             return why(comparison_words::no_measures(thrown));
@@ -160,13 +158,14 @@ using State = decltype(PairRow::state);
 PairRow table_row(const StationPair& pair, const StationResult& result,
                   const RowContext& context) {
   const StationFacts facts = facts_of(context.stations, pair.gauge.station);
-  return {.gauge = facts.name,
-          .id = facts.id,
-          .token = facts.token,
-          .layer_color = facts.layer_color(),
-          .distance_m = pair.gauge.distance.as(core::LengthUnit::meter),
-          .distance = comparison_words::distance(QLocale{}, pair.gauge.distance),
-          .state = state_of(pair, result, context)};
+  return {
+      .gauge = facts.name,
+      .id = facts.id,
+      .token = facts.token,
+      .layer_color = facts.layer_color(),
+      .distance_m = pair.gauge.distance.as(core::LengthUnit::meter),
+      .distance = comparison_words::distance(QLocale{}, pair.gauge.distance),
+      .state = state_of(pair, result, context)};
 }
 
 io::SkillRow file_row(const StationPair& pair, const StationResult& result,

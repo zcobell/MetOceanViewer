@@ -130,10 +130,9 @@ template <class T>
 /// What stands in the place of the numbers; empty where there are some.
 [[nodiscard]] QString in_their_place(const PairRow& row) {
   return std::visit(
-      core::Overloaded{
-          [](const PairRow::Numbers&) { return QString{}; },
-          [](PairRow::Waiting) { return QStringLiteral("…"); },
-          [](const PairRow::Why& why) { return why.reason; }},
+      core::Overloaded{[](const PairRow::Numbers&) { return QString{}; },
+                       [](PairRow::Waiting) { return QStringLiteral("…"); },
+                       [](const PairRow::Why& why) { return why.reason; }},
       row.state);
 }
 

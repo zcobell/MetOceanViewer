@@ -71,9 +71,9 @@ Derivation derivation_of(const FetchedArrival& arrival,
                      .column = buoy != nullptr ? buoy->column : std::nullopt}};
 }
 
-std::optional<Derivation> derivation_of(
-    const ProjectLayerListModel& layers, const view::ProjectStationRef& station,
-    core::UnitSystem units) {
+std::optional<Derivation> derivation_of(const ProjectLayerListModel& layers,
+                                        const view::ProjectStationRef& station,
+                                        core::UnitSystem units) {
   return series_of(layers, station).transform([units](ProjectSeries series) {
     return Derivation{.source = std::move(series),
                       .inputs = {.units = units, .column = std::nullopt}};

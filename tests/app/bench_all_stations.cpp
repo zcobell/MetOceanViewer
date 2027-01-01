@@ -109,9 +109,8 @@ TEST_CASE("a run of 5,000 stations at a network's gauges",
   const auto add_session = [&rig] {
     mov::app::PairFetch gauge{rig.providers.refs(), rig.saved, rig.time,
                               rig.time};
-    const auto plan = mov::app::all_stations_plan({.inputs = rig.pairs.inputs(),
-                                                   .run = rig.coast,
-                                                   .now = test_now()});
+    const auto plan = mov::app::all_stations_plan(
+        {.inputs = rig.pairs.inputs(), .run = rig.coast, .now = test_now()});
     gauge.ask(std::get<mov::app::PairQuestion>(plan->tasks.back().data));
     REQUIRE(rig.until([&gauge] { return gauge.arrival() != nullptr; }));
     const auto answer = mov::app::saved_answer(
@@ -130,8 +129,8 @@ TEST_CASE("a run of 5,000 stations at a network's gauges",
   rig.all.start();
   QElapsedTimer passed;
   passed.start();
-  const double longest = longest_turn_ms(
-      rig, [&passed] { return passed.hasExpired(30'000); });
+  const double longest =
+      longest_turn_ms(rig, [&passed] { return passed.hasExpired(30'000); });
   CHECK(rig.all.running());
   WARN("Half a minute: " << rig.all.statusText().toStdString()
                          << "; the longest time between two looks was "
@@ -161,6 +160,6 @@ TEST_CASE("a run of 5,000 stations is compared",
   INFO(rig.all.statusText().toStdString());
   CHECK(rig.all.finished());
   WARN("All of " << count << " in " << all.elapsed()
-                 << " ms; the longest time between two looks was "
-                 << longest << " ms");
+                 << " ms; the longest time between two looks was " << longest
+                 << " ms");
 }

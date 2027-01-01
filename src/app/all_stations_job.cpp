@@ -120,12 +120,12 @@ bool AllStationsJob::show(AllStationsAsked asked, AllStationsPlan plan) {
   if (not same) {
     news_.clear();
     drop_on_pool(std::exchange(
-        results_, core::to_vector(
-                      shown_->plan.pairs |
-                      std::views::transform([](const StationPair& pair) {
-                        return StationResult{.within = pair.covers,
-                                             .outcome = ToCompare{}};
-                      }))));
+        results_,
+        core::to_vector(shown_->plan.pairs |
+                        std::views::transform([](const StationPair& pair) {
+                          return StationResult{.within = pair.covers,
+                                               .outcome = ToCompare{}};
+                        }))));
   }
   return not same;
 }
@@ -208,10 +208,10 @@ void AllStationsJob::start(Scope scope) {
   // Numbers of another time would stand among the new ones.
   const auto take = [&](std::size_t at) {
     const GaugeTask& task = task_at(at);
-    const auto places = core::to_vector(
-        task.pairs | std::views::filter([&](std::size_t place) {
-          return is_in(scope, task, place);
-        }));
+    const auto places =
+        core::to_vector(task.pairs | std::views::filter([&](std::size_t place) {
+                          return is_in(scope, task, place);
+                        }));
     std::ranges::for_each(places, [&](std::size_t place) {
       results_[place] = {.within = task.within, .outcome = ToCompare{}};
       news_.push_back(place);
@@ -378,10 +378,10 @@ void AllStationsJob::begin(Lane& lane, std::size_t task) {
   std::visit(
       core::Overloaded{
           [&](InFile) {
-            if (auto gauge = derivation_of(services_.layers,
-                                           std::get<view::ProjectStationRef>(
-                                               task_at(task).gauge),
-                                           any_units)) {
+            if (auto gauge = derivation_of(
+                    services_.layers,
+                    std::get<view::ProjectStationRef>(task_at(task).gauge),
+                    any_units)) {
               compare(lane, *std::move(gauge));
             } else {
               end_task(lane, LayerGone{});

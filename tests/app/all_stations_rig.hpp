@@ -107,12 +107,11 @@ struct RunStationAt {
   };
   const core::Time start = five_days().begin();
   const auto level = [&hours_to](const RunStationAt& place) -> core::Column {
-    return core::to_vector(
-        hours_to(place.hours) |
-        std::views::transform([&place](std::int64_t hour) {
-          return core::finite_or_missing(
-              storm_level(static_cast<double>(hour) - place.later));
-        }));
+    return core::to_vector(hours_to(place.hours) |
+                           std::views::transform([&place](std::int64_t hour) {
+                             return core::finite_or_missing(storm_level(
+                                 static_cast<double>(hour) - place.later));
+                           }));
   };
   // Stations of one length share their times, as those of a model do.
   auto lengths =
@@ -121,10 +120,10 @@ struct RunStationAt {
   const auto again = std::ranges::unique(lengths);
   lengths.erase(again.begin(), again.end());
   const auto times = [&](std::int64_t count) {
-    return core::to_vector(
-        hours_to(count) | std::views::transform([start](std::int64_t hour) {
-          return start + (hour * std::chrono::hours{1});
-        }));
+    return core::to_vector(hours_to(count) |
+                           std::views::transform([start](std::int64_t hour) {
+                             return start + (hour * std::chrono::hours{1});
+                           }));
   };
   const auto station = [&lengths](const RunStationAt& place) {
     return core::StationRow{

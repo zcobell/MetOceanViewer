@@ -238,6 +238,7 @@ std::optional<AllStationsPlan> all_stations_plan(
       std::views::transform([&](std::uint32_t station) {
         return view::ProjectStationRef{.layer = asked.run, .station = station};
       });
+  const StationPairs pairs{asked.inputs, quantity};
   AllStationsPlan plan{
       .quantity = quantity,
       .title = series != nullptr ? view::quantity_title(series->meta())
@@ -245,11 +246,11 @@ std::optional<AllStationsPlan> all_stations_plan(
       .datum = series != nullptr ? series->meta().datum() : std::nullopt,
       .against = view::compared_with(asked.inputs, asked.run, quantity),
       .stations = run->stations().size(),
-      .pairs = core::filter_map(
-          stations, [pairs = StationPairs{asked.inputs, quantity}](
-                        const view::ProjectStationRef& station) {
-            return pairs.of(station);
-          }),
+      .pairs =
+          core::filter_map(stations,
+                           [&pairs](const view::ProjectStationRef& station) {
+                             return pairs.of(station);
+                           }),
       .tasks = {},
       .covers = {},
       .lists_awaited = std::apply(

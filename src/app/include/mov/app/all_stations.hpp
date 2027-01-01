@@ -199,10 +199,9 @@ class AllStations : public QObject {
   void check_times();
   [[nodiscard]] bool has_problem() const;
 
-
   /// What is to compare now: of the run that is shown with what its gauges
   /// turned out to lack.
-  [[nodiscard]] AllStationsAsked asked_now() const;
+  [[nodiscard]] AllStationsAsked asked_now(view::LayerId run) const;
   /// By pointer, since to move a plan can throw on Windows. Null where there is
   /// no such run any more, or it has nothing to compare.
   using Planned =

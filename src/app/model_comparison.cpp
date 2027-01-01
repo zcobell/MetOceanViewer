@@ -263,11 +263,10 @@ std::optional<Beside> ModelComparison::of_network() const {
   const view::StationChoice& choice = here->request.station;
   return view::as_member(choice).transform(
       [&](const view::MemberChoice& asked) {
-        return Beside{
-            .who = NetworkGauge{.station = here->station,
-                                .asked = view::saved_choice(asked)},
-            .of = derivation_of(*here, units_),
-            .series = nullptr};
+        return Beside{.who = NetworkGauge{.station = here->station,
+                                          .asked = view::saved_choice(asked)},
+                      .of = derivation_of(*here, units_),
+                      .series = nullptr};
       });
 }
 

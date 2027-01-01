@@ -236,13 +236,11 @@ TEST_CASE("with nothing left the gauges can be asked anew",
           "[app][all_stations]") {
   // Gauge 0 has its data by the second time.
   bool late = true;
-  AllStationsRig rig{{at_gauge(0), at_gauge(1)},
-                     2,
-                     [&late](const HttpRequest& r) {
-                       return asks_gauge(r, 0) and late
-                                  ? mov::test::app::no_data()
-                                  : storm_asked_for(r);
-                     }};
+  AllStationsRig rig{
+      {at_gauge(0), at_gauge(1)}, 2, [&late](const HttpRequest& r) {
+        return asks_gauge(r, 0) and late ? mov::test::app::no_data()
+                                         : storm_asked_for(r);
+      }};
   rig.open();
   rig.compare();
   CHECK(rig.all.statusText() == QStringLiteral("1 of 2 stations compared"));
@@ -259,11 +257,11 @@ TEST_CASE("with nothing left the gauges can be asked anew",
 
 TEST_CASE("a long download says how long, roughly", "[app][all_stations]") {
   constexpr std::size_t count = 400;
-  AllStationsRig rig{
-      core::to_vector(std::views::iota(std::size_t{0}, count) |
-                      std::views::transform(
-                          [](std::size_t i) { return at_gauge(i); })),
-      count};
+  AllStationsRig rig{core::to_vector(std::views::iota(std::size_t{0}, count) |
+                                     std::views::transform([](std::size_t i) {
+                                       return at_gauge(i);
+                                     })),
+                     count};
   rig.open();
   CHECK(rig.all.downloadsText() ==
         QStringLiteral("400 downloads, about 1 min"));
@@ -479,9 +477,8 @@ TEST_CASE("the run goes while the table has not been told all",
 
 TEST_CASE("the table is there again after a look at a station",
           "[app][all_stations]") {
-  AllStationsRig rig{{at_gauge(0), at_gauge(1)},
-                     2,
-                     all_but(0, mov::test::app::no_data)};
+  AllStationsRig rig{
+      {at_gauge(0), at_gauge(1)}, 2, all_but(0, mov::test::app::no_data)};
   rig.open();
   rig.compare();
   const QStringList shown = rig.gauges_shown();
@@ -504,9 +501,8 @@ TEST_CASE("other units and another zone need no new start",
   rig.compare();
   const auto asked = levels_asked(rig);
   CHECK(rig.text(gauge(0), AllStationsTable::RmseRole).endsWith(u" m"));
-  rig.settings.update([](auto& s) {
-    s.preferences.display.units = core::UnitSystem::english;
-  });
+  rig.settings.update(
+      [](auto& s) { s.preferences.display.units = core::UnitSystem::english; });
   rig.set_zone("America/Chicago");
   CHECK(rig.all.compared());
   CHECK(rig.text(gauge(0), AllStationsTable::RmseRole).endsWith(u" ft"));
@@ -541,15 +537,14 @@ TEST_CASE("a gauge that another station waits for is asked once",
 // Through the commands of the menu, with the run's own file as the other
 // session: its layer can have the same key.
 TEST_CASE("New and Open end a comparison", "[app][all_stations]") {
-  mov::test::app::AppStateRig rig{
-      [](const HttpRequest& r) {
-        FakeResponse response = storm_asked_for(r);
-        if (asks_gauge(r, 1)) {
-          response.when = Hang{};
-        }
-        return response;
-      },
-      app::no_usgs_key, mov::test::app::test_now()};
+  mov::test::app::AppStateRig rig{[](const HttpRequest& r) {
+                                    FakeResponse response = storm_asked_for(r);
+                                    if (asks_gauge(r, 1)) {
+                                      response.when = Hang{};
+                                    }
+                                    return response;
+                                  },
+                                  app::no_usgs_key, mov::test::app::test_now()};
   rig.state->stationLayers()->install<mov::test::app::Coops>(
       mov::test::app::layer_of<mov::test::app::Coops>(
           mov::test::app::many_gauges(2)));
@@ -668,7 +663,8 @@ TEST_CASE("the table is saved in its order, with the reasons",
   CHECK(cell(lines, 0, "run") == QStringLiteral("Coast"));
   CHECK(cell(lines, 1, "gauge_id") == QString::fromStdString(gauge_id(0)));
   CHECK(cell(lines, 2, "rmse").isEmpty());
-  CHECK(cell(lines, 2, "remark") == QStringLiteral("This gauge has no data in this time."));
+  CHECK(cell(lines, 2, "remark") ==
+        QStringLiteral("This gauge has no data in this time."));
 }
 
 TEST_CASE("a click on a row selects its station", "[app][all_stations]") {

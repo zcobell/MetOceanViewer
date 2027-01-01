@@ -41,8 +41,8 @@ using namespace std::chrono_literals;
 struct Rig : AllStationsRig {
   Rig() : AllStationsRig{{at_gauge(0), at_gauge(1)}, 2} {}
 
-  [[nodiscard]] app::AllStationsPlan plan(app::TimeToCompare over = {},
-                                          std::optional<std::size_t> only = {}) {
+  [[nodiscard]] app::AllStationsPlan plan(
+      app::TimeToCompare over = {}, std::optional<std::size_t> only = {}) {
     app::AllStationsPlan made =
         must(app::all_stations_plan({.inputs = pairs.inputs(),
                                      .run = coast,
@@ -137,7 +137,7 @@ TEST_CASE("only what the plan asks for stays", "[app][all_stations]") {
   CHECK(kept.samples() == samples_of_five_days);
 
   // The same gauge on another datum.
-  app::AllStationsPlan other =
+  const app::AllStationsPlan other =
       must(app::all_stations_plan({.inputs = rig.pairs.inputs(),
                                    .run = rig.coast,
                                    .picked = core::coops::Datum::mllw,

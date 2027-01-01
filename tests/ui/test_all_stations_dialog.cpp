@@ -165,7 +165,7 @@ TEST_CASE("The dialog compares all stations", "[ui][all_stations]") {
   CHECK(reason(0) == QString::fromUtf8("…"));
   CHECK_FALSE(mov::test::item_in(screen.row_of(gauge(0)), "stationReason")
                   ->isVisible());
-  QQuickItem& show = screen.in("showStationButton");
+  const QQuickItem& show = screen.in("showStationButton");
   CHECK_FALSE(show.isEnabled());
 
   screen.compare();
