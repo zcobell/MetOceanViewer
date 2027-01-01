@@ -178,6 +178,8 @@ Item {
             return unitsDialog.edit(layer);
         case ProjectMenu.Shift:
             return shiftDialog.edit(layer);
+        case ProjectMenu.CompareAll:
+            return allStationsDialog.compareAll(layer);
         case ProjectMenu.Classes:
             return classesDialog.edit(layer);
         case ProjectMenu.ScatterPlot:
@@ -198,6 +200,10 @@ Item {
     // Save the statistics of the runs beside the gauge that is shown.
     function saveStatistics() {
         shell.askWhere(shell.appState.comparisonExport.proposeStatistics(), qsTr("CSV (%1)").arg("*.csv"));
+    }
+    // Save the statistics of all stations of a run.
+    function saveAllStations() {
+        shell.askWhere(shell.appState.allStations.proposeStatistics(), qsTr("CSV (%1)").arg("*.csv"));
     }
     // Opens the save dialog on what is proposed as `file`. It is empty while
     // another file is being saved: the export dialog shows that one, with its
@@ -745,8 +751,26 @@ Item {
         focusFallback: shell.focusFallback
         onExportRequested: shell.saveStatistics()
     }
-    // What a button beside a run that has no numbers asks for. The event that
-    // pressed it is handled first: the dialog gives the focus back to it.
+    AllStationsDialog {
+        id: allStationsDialog
+
+        stations: shell.appState.allStations
+        focusFallback: shell.focusFallback
+        onExportRequested: shell.saveAllStations()
+    }
+    // What a button beside a run or a station that has no numbers asks for. The
+    // event that pressed it is handled first: the dialog gives the focus back to
+    // it.
+    Connections {
+        target: shell.appState.allStations
+
+        function onUnitsRequested(layer: layerKey) {
+            Qt.callLater(shell.actOnLayer, ProjectMenu.Units, layer);
+        }
+        function onShiftRequested(layer: layerKey) {
+            Qt.callLater(shell.actOnLayer, ProjectMenu.Shift, layer);
+        }
+    }
     Connections {
         target: shell.appState.comparisonCard
 

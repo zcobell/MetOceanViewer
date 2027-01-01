@@ -67,6 +67,8 @@ refresh
 
 # The comparison of runs with a gauge
 compare_arrows
+arrow_downward
+arrow_upward
 
 # Export dialog: the CSV, IMEDS, station netCDF, PNG and PDF formats
 table

@@ -1,0 +1,285 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+#include "mov/app/all_stations_table.hpp"
+
+#include <QAbstractListModel>
+#include <QByteArray>
+#include <QHash>
+#include <QObject>
+#include <QString>
+#include <QStringList>
+#include <QVariant>
+#include <algorithm>
+#include <cstddef>
+#include <functional>
+#include <iterator>
+#include <numeric>
+#include <optional>
+#include <utility>
+#include <vector>
+
+#include "mov/app/comparison_words.hpp"
+
+namespace mov::app {
+
+namespace {
+
+using Column = AllStationsTable::Column;
+
+/// Whether `a` stands before `b`; the other way round when `descending`.
+template <class T>
+[[nodiscard]] bool before(const T& a, const T& b, bool descending) {
+  return descending ? b < a : a < b;
+}
+
+/// The same of what a row can be without: then it stands last, either way.
+[[nodiscard]] bool before_if_known(const std::optional<double>& a,
+                                   const std::optional<double>& b,
+                                   bool descending) {
+  return a and b ? before(*a, *b, descending) : a.has_value() > b.has_value();
+}
+
+/// Of rows with numbers.
+[[nodiscard]] bool measures_before(const PairRow::Measures& a,
+                                   const PairRow::Measures& b, Column column,
+                                   bool descending) {
+  switch (column) {
+    case Column::Matched:
+      return before(a.count, b.count, descending);
+    case Column::Bias:
+      return before(a.bias, b.bias, descending);
+    case Column::Rmse:
+      return before(a.rmse, b.rmse, descending);
+    case Column::RSquared:
+      return before_if_known(a.r_squared, b.r_squared, descending);
+    case Column::Peak:
+      return before_if_known(a.peak, b.peak, descending);
+    case Column::Gauge:
+    case Column::Id:
+    case Column::Distance:
+      return false;
+  }
+  std::unreachable();  // the switch is total
+}
+
+/// Numbers, then no numbers yet, then a reason why there are none.
+[[nodiscard]] int rank(const PairRow& row) {
+  if (row.numbers) {
+    return 0;
+  }
+  return row.reason.isEmpty() ? 1 : 2;
+}
+
+[[nodiscard]] bool stands_before(const PairRow& a, const PairRow& b,
+                                 Column column, bool descending) {
+  if (rank(a) != rank(b)) {
+    return rank(a) < rank(b);
+  }
+  switch (column) {
+    case Column::Gauge: {
+      const int order = a.gauge.compare(b.gauge, Qt::CaseInsensitive);
+      return before(order, 0, descending);
+    }
+    case Column::Id:
+      return before(a.id, b.id, descending);
+    case Column::Distance:
+      return before(a.distance_m, b.distance_m, descending);
+    default:
+      return a.numbers and b.numbers and
+             measures_before(a.numbers->measures, b.numbers->measures, column,
+                             descending);
+  }
+}
+
+[[nodiscard]] bool starts_with_least(Column column) {
+  return column == Column::Gauge or column == Column::Id or
+         column == Column::Distance;
+}
+
+/// "Shell Beach, 31 m away: 1,677 matched times, bias −0.13 m, RMSE 0.21 m,
+/// R² 0.89, peak −0.24 m, within 30 min".
+[[nodiscard]] QString sentence(const PairRow& row) {
+  const QString who =
+      QStringLiteral("%1, %2 away").arg(row.gauge, row.distance);
+  if (not row.numbers) {
+    return QStringLiteral("%1: %2").arg(
+        who,
+        row.reason.isEmpty() ? QStringLiteral("not compared yet") : row.reason);
+  }
+  const comparison_words::MeasureTexts& texts = row.numbers->texts;
+  QStringList parts{QStringLiteral("%1 matched times").arg(texts.count),
+                    QStringLiteral("bias %1").arg(texts.bias),
+                    QStringLiteral("RMSE %1").arg(texts.rmse),
+                    QStringLiteral("R² %1").arg(texts.r_squared),
+                    QStringLiteral("peak %1").arg(
+                        texts.peak ? texts.peak->height : texts.peak.error())};
+  if (texts.peak) {
+    parts << texts.peak->timing;
+  }
+  return QStringLiteral("%1: %2").arg(who, parts.join(QStringLiteral(", ")));
+}
+
+/// The roles of a row with numbers.
+[[nodiscard]] QVariant number(const comparison_words::MeasureTexts& texts,
+                              int role) {
+  switch (role) {
+    case AllStationsTable::MatchedRole:
+      return texts.count;
+    case AllStationsTable::BiasRole:
+      return texts.bias;
+    case AllStationsTable::RmseRole:
+      return texts.rmse;
+    case AllStationsTable::RSquaredRole:
+      return texts.r_squared;
+    case AllStationsTable::PeakRole:
+      return texts.peak ? texts.peak->height : texts.peak.error();
+    case AllStationsTable::PeakTimingRole:
+      return texts.peak ? texts.peak->timing : QString{};
+    case AllStationsTable::PeakKnownRole:
+      return texts.peak.has_value();
+    default:
+      return {};
+  }
+}
+
+/// What number() gives where there are none: of the same type.
+[[nodiscard]] QVariant no_number(int role) {
+  return role == AllStationsTable::PeakKnownRole ? QVariant{false}
+                                                 : QVariant{QString{}};
+}
+
+}  // namespace
+
+AllStationsTable::AllStationsTable(QObject* parent)
+    : QAbstractListModel{parent} {}
+
+AllStationsTable::~AllStationsTable() = default;
+
+void AllStationsTable::reset(std::vector<PairRow> rows) {
+  const bool other_count = rows.size() != rows_.size();
+  beginResetModel();
+  rows_ = std::move(rows);
+  order_.resize(rows_.size());
+  std::iota(order_.begin(), order_.end(), std::size_t{0});
+  sort();
+  endResetModel();
+  if (other_count) {
+    Q_EMIT countChanged();
+  }
+}
+
+void AllStationsTable::update(std::vector<Change> changes) {
+  if (changes.empty()) {
+    return;
+  }
+  Q_EMIT aboutToSort();
+  std::ranges::for_each(changes, [this](Change& change) {
+    rows_[change.place] = std::move(change.row);
+  });
+  sort();
+  Q_EMIT dataChanged(index(0), index(count() - 1));
+  Q_EMIT sorted();
+}
+
+void AllStationsTable::sortBy(Column column) {
+  descending_ =
+      column == column_ ? not descending_ : not starts_with_least(column);
+  column_ = column;
+  Q_EMIT aboutToSort();
+  sort();
+  if (count() > 0) {
+    Q_EMIT dataChanged(index(0), index(count() - 1));
+  }
+  Q_EMIT sorted();
+  Q_EMIT orderChanged();
+}
+
+void AllStationsTable::sort() {
+  // Equal ones in the order of the run, whatever they were sorted by before.
+  std::ranges::sort(order_, [this](std::size_t a, std::size_t b) {
+    if (stands_before(rows_[a], rows_[b], column_, descending_)) {
+      return true;
+    }
+    return a < b and
+           not stands_before(rows_[b], rows_[a], column_, descending_);
+  });
+}
+
+int AllStationsTable::placeAt(int row) const {
+  return row >= 0 and row < count()
+             ? static_cast<int>(order_[static_cast<std::size_t>(row)])
+             : -1;
+}
+
+int AllStationsTable::rowOf(int place) const {
+  const auto found =
+      place >= 0 ? std::ranges::find(order_, static_cast<std::size_t>(place))
+                 : order_.end();
+  return found != order_.end()
+             ? static_cast<int>(std::distance(order_.begin(), found))
+             : -1;
+}
+
+const PairRow* AllStationsTable::at(int row) const noexcept {
+  return row >= 0 and row < count()
+             ? &rows_[order_[static_cast<std::size_t>(row)]]
+             : nullptr;
+}
+
+int AllStationsTable::rowCount(const QModelIndex& parent) const {
+  return parent.isValid() ? 0 : count();
+}
+
+QVariant AllStationsTable::data(const QModelIndex& index, int role) const {
+  const PairRow* const row = at(index.row());
+  if (row == nullptr) {
+    return {};
+  }
+  switch (role) {
+    case GaugeRole:
+      return row->gauge;
+    case StationIdRole:
+      return row->id;
+    case TokenRole:
+      return row->token;
+    case LayerColorRole:
+      return QVariant::fromValue(row->layer_color);
+    case DistanceRole:
+      return row->distance;
+    case WaitingRole:
+      return not row->numbers and row->reason.isEmpty();
+    case HasNumbersRole:
+      return row->numbers.has_value();
+    case ReasonRole:
+      return row->reason;
+    case WayOutRole:
+      return row->way_out_text;
+    case SentenceRole:
+      return sentence(*row);
+    default:
+      return row->numbers ? number(row->numbers->texts, role) : no_number(role);
+  }
+}
+
+QHash<int, QByteArray> AllStationsTable::roleNames() const {
+  return {{GaugeRole, "gauge"},
+          {StationIdRole, "stationId"},
+          {TokenRole, "token"},
+          {LayerColorRole, "layerColor"},
+          {DistanceRole, "distance"},
+          {WaitingRole, "waiting"},
+          {HasNumbersRole, "hasNumbers"},
+          {MatchedRole, "matched"},
+          {BiasRole, "bias"},
+          {RmseRole, "rmse"},
+          {RSquaredRole, "rSquared"},
+          {PeakRole, "peak"},
+          {PeakTimingRole, "peakTiming"},
+          {PeakKnownRole, "peakKnown"},
+          {ReasonRole, "reason"},
+          {WayOutRole, "wayOut"},
+          {SentenceRole, "sentence"}};
+}
+
+}  // namespace mov::app

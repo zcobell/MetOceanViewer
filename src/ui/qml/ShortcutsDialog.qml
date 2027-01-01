@@ -94,6 +94,22 @@ DialogFrame {
         }
     ]
 
+    // The same of the table of all stations, in step with StationsTable.qml.
+    readonly property var stationsKeys: [
+        {
+            text: qsTr("Go to another station"),
+            keys: qsTr("↑ ↓, Page Up, Page Down")
+        },
+        {
+            text: qsTr("Show it on the map"),
+            keys: qsTr("Enter")
+        },
+        {
+            text: qsTr("Sort, on the headings"),
+            keys: qsTr("← →, Enter")
+        }
+    ]
+
     // The same of the compared stations' list, in step with CompareMembers.qml.
     readonly property var compareKeys: [
         {
@@ -223,9 +239,20 @@ DialogFrame {
             }
         }
 
-        KeySection {
-            heading: qsTr("On the chart")
-            keyRows: dialog.chartKeys
+        ColumnLayout {
+            Layout.alignment: Qt.AlignTop
+            spacing: Tokens.space2
+
+            KeySection {
+                heading: qsTr("On the chart")
+                keyRows: dialog.chartKeys
+            }
+
+            KeySection {
+                Layout.topMargin: Tokens.space2
+                heading: qsTr("In the table of all stations")
+                keyRows: dialog.stationsKeys
+            }
         }
 
         ColumnLayout {

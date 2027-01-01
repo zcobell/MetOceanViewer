@@ -14,6 +14,7 @@
 #include "mov/app/data_state.hpp"
 #include "mov/app/display_task.hpp"
 #include "mov/app/displayed.hpp"
+#include "mov/app/pair_question.hpp"
 #include "mov/app/run_pairs.hpp"
 #include "mov/app/saved_answers.hpp"
 #include "mov/app/station_fetch.hpp"
@@ -37,20 +38,6 @@
 namespace mov::app {
 
 namespace {
-
-[[nodiscard]] bool same_choice(const std::optional<view::MemberChoice>& a,
-                               const std::optional<view::MemberChoice>& b) {
-  return a and b
-             ? view::same_choice(view::saved_choice(*a), view::saved_choice(*b))
-             : a.has_value() == b.has_value();
-}
-
-/// Whether both ask the same of the same gauge, whatever the time.
-[[nodiscard]] bool same_series(const PairQuestion& a, const PairQuestion& b) {
-  return a.series == b.series and
-         same_choice(a.choice.first, b.choice.first) and
-         same_choice(a.choice.if_none, b.choice.if_none);
-}
 
 /// What an answer about `series` has a value of.
 [[nodiscard]] core::QuantityId wanted_of(const view::GaugeSeries& series) {
@@ -79,11 +66,6 @@ namespace {
                                       usgs->series);
 }
 
-/// A fault of the program, as a fetch ends in it.
-[[nodiscard]] Failed task_failed() {
-  return {.failure = {.error = fetch::TaskFailed{}, .unit = std::nullopt}};
-}
-
 /// `choice` with the series of USGS site `station`, if it is its choice.
 [[nodiscard]] view::StationChoice with_series(
     const view::StationChoice& choice,
@@ -94,18 +76,67 @@ namespace {
       .value_or(choice);
 }
 
+/// The request for `choice` over `range`, with the series that the session has
+/// of a USGS site.
+[[nodiscard]] view::RequestState request_with(const view::MemberChoice& choice,
+                                              const core::TimeRange& range,
+                                              const SavedAnswers& saved,
+                                              core::Time now) {
+  view::RequestState request = pair_request(choice, range);
+  if (const view::UsgsAnswer* const site = saved.series_for(choice)) {
+    view::StationChoice listed = with_series(
+        request.station, core::StationId{site->station}, site->site, now);
+    // The session's list can be old: without the series the site is asked.
+    const auto series = asked_of_site(request.station);
+    if (not series or asked_of_site(listed) == series) {
+      request.station = std::move(listed);
+    }
+  }
+  return request;
+}
+
+/// What the session knows of a question.
+struct InSession {
+  view::RequestState request;
+  SharedAnswer answer;  ///< never null
+};
+/// The session's answer to `request`, if it has a value of `series`.
+[[nodiscard]] std::optional<InSession> in_session(
+    view::RequestState request, const view::GaugeSeries& series,
+    const SavedAnswers& saved) {
+  const auto asked = view::question_of(request);
+  SharedAnswer answer = asked ? saved.find(*asked) : nullptr;
+  return answer != nullptr and has_value_of(answer, wanted_of(series))
+             ? std::optional{InSession{.request = std::move(request),
+                                       .answer = std::move(answer)}}
+             : std::nullopt;
+}
+
+/// A fault of the program, as a fetch ends in it.
+[[nodiscard]] Failed task_failed() {
+  return {.failure = {.error = fetch::TaskFailed{}, .unit = std::nullopt}};
+}
+
 }  // namespace
 
-bool operator==(const PairQuestion& a, const PairQuestion& b) {
-  return same_series(a, b) and a.range == b.range;
+bool is_saved(const PairQuestion& question, const SavedAnswers& saved,
+              core::Time now) {
+  const auto known = [&](const view::MemberChoice& choice) {
+    return in_session(request_with(choice, question.range, saved, now),
+                      question.series.series, saved)
+        .has_value();
+  };
+  return known(question.choice.first) or
+         question.choice.if_none.transform(known).value_or(false);
 }
 
 PairFetch::PairFetch(FetchProviders providers, SavedAnswers& saved,
-                     const Clock& clock, TimerSource& timers, QObject* parent)
+                     const Clock& clock, TimerSource& timers,
+                     fetch::Priority priority, QObject* parent)
     : QObject{parent},
       saved_{&saved},
       clock_{&clock},
-      fetch_{providers, fetch::Priority::interactive,
+      fetch_{providers, priority,
              [this](const core::StationId<core::provider::Usgs>& station,
                     core::usgs::SiteSeries series, core::Time now) {
                return adopt(station, std::move(series), now);
@@ -217,19 +248,7 @@ std::optional<view::RequestState> PairFetch::request_for(
       part == Part::first ? std::optional{question.choice.first}
                           : question.choice.if_none;
   return choice.transform([this, &question](const view::MemberChoice& asked) {
-    view::RequestState request{.range = core::Between{.range = question.range},
-                               .station = view::station_choice(asked)};
-    if (const view::UsgsAnswer* const site = saved_->series_for(asked)) {
-      view::StationChoice listed =
-          with_series(request.station, core::StationId{site->station},
-                      site->site, clock_->now());
-      // The session's list can be old: without the series the site is asked.
-      const auto series = asked_of_site(request.station);
-      if (not series or asked_of_site(listed) == series) {
-        request.station = std::move(listed);
-      }
-    }
-    return request;
+    return request_with(asked, question.range, *saved_, clock_->now());
   });
 }
 
@@ -251,21 +270,17 @@ void PairFetch::begin(const PairQuestion& question) {
 
 bool PairFetch::give_saved(const PairQuestion& question, Part part) {
   const std::optional<view::RequestState> request = request_for(question, part);
-  if (not request) {
-    return false;
-  }
-  const auto asked = view::question_of(*request);
-  SharedAnswer answer = asked ? saved_->find(*asked) : nullptr;
-  if (answer == nullptr or
-      not has_value_of(answer, wanted_of(question.series.series))) {
+  auto known = request ? in_session(*request, question.series.series, *saved_)
+                       : std::nullopt;
+  if (not known) {
     return false;
   }
   part_ = part;
-  request_ = *request;
-  set(PairHere{
-      .arrival = saved_arrival(
-          std::move(answer), view::station_of(question.choice.first), *request),
-      .newer = {}});
+  request_ = known->request;
+  set(PairHere{.arrival = saved_arrival(std::move(known->answer),
+                                        view::station_of(question.choice.first),
+                                        known->request),
+               .newer = {}});
   return true;
 }
 

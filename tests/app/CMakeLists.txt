@@ -13,12 +13,16 @@ mov_add_test(
     SOURCES
         main.cpp
         bench_station_search.cpp
+        bench_all_stations.cpp
         bench_add_data.cpp
         bench_compare_chart.cpp
         bench_displayed.cpp
         test_add_data.cpp
         test_run_options.cpp
         test_app_services.cpp
+        test_all_stations.cpp
+        test_all_stations_plan.cpp
+        test_all_stations_table.cpp
         test_appearance.cpp
         test_catalog_refresher.cpp
         test_catalog_startup.cpp

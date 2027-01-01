@@ -26,6 +26,11 @@ mov_add_module(
         add_data.cpp
         app_services.cpp
         also_here.cpp
+        all_stations.cpp
+        all_stations_job.cpp
+        all_stations_plan.cpp
+        all_stations_rows.cpp
+        all_stations_table.cpp
         app_state.cpp
         appearance.cpp
         catalog_refresher.cpp
@@ -38,6 +43,7 @@ mov_add_module(
         hover.cpp
         fitted_text.cpp
         hwm_breaks.cpp
+        gauge_comparison.cpp
         hwm_card.cpp
         hwm_classes_form.cpp
         hwm_export.cpp
@@ -51,6 +57,7 @@ mov_add_module(
         hwm_words.cpp
         chart_page.cpp
         image_job.cpp
+        instant_text.cpp
         chart_keys.cpp
         chart_letters.cpp
         chart_models.cpp
@@ -112,6 +119,7 @@ mov_add_module(
         notification_list_model.cpp
         pair_fetch.cpp
         pair_picker.cpp
+        pair_question.cpp
         place_looks.cpp
         place_words.cpp
         plot_picture.cpp
@@ -149,6 +157,7 @@ mov_add_module(
         settings_writer.cpp
         shift_form.cpp
         side_panel_state.cpp
+        skill_row.cpp
         station_choices.cpp
         station_facts.cpp
         stall_clock.cpp
@@ -169,6 +178,9 @@ mov_add_module(
         # every public header with Q_OBJECT or Q_GADGET.
         include/mov/app/add_data.hpp
         include/mov/app/also_here.hpp
+        include/mov/app/all_stations.hpp
+        include/mov/app/all_stations_job.hpp
+        include/mov/app/all_stations_table.hpp
         include/mov/app/app_state.hpp
         include/mov/app/appearance.hpp
         include/mov/app/catalog_refresher.hpp

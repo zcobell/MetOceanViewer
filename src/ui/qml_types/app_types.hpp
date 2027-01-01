@@ -30,6 +30,8 @@
 #include <QObject>
 
 #include "mov/app/add_data.hpp"
+#include "mov/app/all_stations.hpp"
+#include "mov/app/all_stations_table.hpp"
 #include "mov/app/also_here.hpp"
 #include "mov/app/app_state.hpp"
 #include "mov/app/appearance.hpp"
@@ -455,6 +457,21 @@ struct MeasureListModelForeign {
   Q_GADGET
   QML_FOREIGN(mov::app::MeasureListModel)
   QML_NAMED_ELEMENT(MeasureListModel)
+  QML_UNCREATABLE("Created by the composition")
+};
+
+/// "Compare all stations" of a run (AppState::allStations), and its table, a
+/// list model.
+struct AllStationsForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::AllStations)
+  QML_NAMED_ELEMENT(AllStations)
+  QML_UNCREATABLE("Created by the composition")
+};
+struct AllStationsTableForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::AllStationsTable)
+  QML_NAMED_ELEMENT(AllStationsTable)
   QML_UNCREATABLE("Created by the composition")
 };
 

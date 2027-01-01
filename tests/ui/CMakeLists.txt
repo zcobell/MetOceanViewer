@@ -125,6 +125,7 @@ mov_add_test(
         test_text_controls.cpp
         test_tokens.cpp
         test_about_dialog.cpp
+        test_all_stations_dialog.cpp
         test_also_here_row.cpp
         test_button.cpp
         test_calendar_field.cpp

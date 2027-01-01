@@ -8,6 +8,7 @@
 
 #include <QByteArray>
 #include <QCoreApplication>
+#include <QRegularExpression>
 #include <QSizeF>
 #include <QString>
 #include <QStringList>
@@ -15,6 +16,7 @@
 #include <QUrl>
 #include <algorithm>
 #include <atomic>
+#include <catch2/catch_test_macros.hpp>
 #include <cstddef>
 #include <expected>
 #include <filesystem>
@@ -24,16 +26,61 @@
 #include <optional>
 #include <thread>
 #include <utility>
+#include <vector>
 
 #include "mov/app/chart_page.hpp"
 #include "mov/app/chart_picture.hpp"
+#include "mov/core/skill.hpp"
 #include "mov/core/stop_token.hpp"
+#include "mov/test/must.hpp"
+#include "mov/test/scratch_dir.hpp"
+#include "mov/view/comparison.hpp"
 #include "mov/view/export.hpp"
 
 namespace mov::test::app {
 
 [[nodiscard]] inline QUrl url_of(const std::filesystem::path& path) {
   return QUrl::fromLocalFile(QString::fromStdU16String(path.u16string()));
+}
+
+/// The cells of the CSV `file`, by line: those of its header first.
+[[nodiscard]] inline std::vector<QStringList> csv_cells(
+    const std::filesystem::path& file) {
+  const QStringList lines =
+      QString::fromStdString(mov::test::read_bytes(file))
+          .split(QStringLiteral("\r\n"), Qt::SkipEmptyParts);
+  std::vector<QStringList> cells;
+  // A comma with an even number of quotes after it is between two cells.
+  static const QRegularExpression between{
+      QStringLiteral(R"re(,(?=(?:[^"]*"[^"]*")*[^"]*$))re")};
+  std::ranges::transform(
+      lines, std::back_inserter(cells),
+      [](const QString& line) { return line.split(between); });
+  return cells;
+}
+
+/// The cell of row `row`, the header not counted, in the column `name`.
+[[nodiscard]] inline QString cell(const std::vector<QStringList>& lines,
+                                  std::size_t row, const char* name) {
+  const qsizetype column = lines.front().indexOf(QString::fromLatin1(name));
+  CAPTURE(name);
+  REQUIRE(column >= 0);
+  REQUIRE(lines.at(row + 1).size() == lines.front().size());
+  return lines.at(row + 1).at(column);
+}
+
+/// Whether the measures of row `row` are those of `on_screen`, to the last
+/// digit.
+[[nodiscard]] inline bool same_measures(const std::vector<QStringList>& lines,
+                                        std::size_t row,
+                                        const view::Compared& on_screen) {
+  const core::Skill& skill = on_screen.skill;
+  return cell(lines, row, "bias").toDouble() == skill.bias and
+         cell(lines, row, "rmse").toDouble() == skill.rmse and
+         cell(lines, row, "r_squared").toDouble() ==
+             mov::test::must(skill.r_squared) and
+         cell(lines, row, "matched_times").toULongLong() ==
+             on_screen.matched.values().size();
 }
 
 /// ui's page and painter of images, played by a test: a page of 1,000 by 700,

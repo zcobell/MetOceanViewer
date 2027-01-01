@@ -264,8 +264,8 @@ struct LayerPlan { ReadRequest read; std::optional<core::VerticalDatum> datum; L
 - **The statement of a quantity** is possible only for a series the file calls `value`, a unit and a
   datum only where the file has none. A statement that the layer's shift stands on cannot be taken
   back before the shift.
-- **"Compare all stations…"** comes with P19, and a layer of marks' drawing, menu and
-  classes came with P12 (§4.5).
+- **"Compare all stations…"** came with P19 (§3.6), and a layer of marks' drawing, menu and
+  classes with P12 (§4.5).
 - **The Shift dialog** asks for heights in the display units and for anything else in the series' own.
   A field that was not edited keeps the exact amount, of which it shows three decimals. A shift in
   time has a unit to choose (decision 155, `docs/gui-design.md` §4.9).
@@ -756,9 +756,11 @@ fails is a row with the reason.
   `derive_series` and `statistics_of` are those of Details, and so are the words and the buttons. The
   datum is chosen for the station's whole time, as Details chooses it, also when less is compared.
   So a row has the numbers of that station's own card for the same time. A test compares the two.
+- **The prediction stays out.** CO-OPS sends it with the level in Details, where it has a line; no
+  column here shows it. `measured_alone` asks for the same levels without it, in half of the requests.
 - **Two stations of a run can have one gauge.** Each is a row, and the gauge is asked once.
-- **What is known stays known.** Answers are kept until the run is removed, another run is opened
-  here or another session is: also when the dialog closes. An answer for a longer time serves a
+- **What is known stays known.** Answers are kept until the run that was compared last is removed or
+  another session is opened: also when the dialog closes, and for another run at the same gauges. An answer for a longer time serves a
   shorter one. "Compare again" asks only for what did not come, or for a time that is not covered.
 - **A gauge without data** of the station's whole time is passed over for the next one, as Details
   does. The job keeps this to itself: `RunPairs` hears of it when the station is selected. Where no
