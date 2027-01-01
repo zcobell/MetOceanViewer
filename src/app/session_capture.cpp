@@ -312,9 +312,13 @@ bool is_same_work(const WorkNow& before, const WorkNow& after) {
 }
 
 CapturedSession capture_session(const SessionParts& parts,
-                                const view::TypeStates& types) {
+                                const SessionExtras& extras) {
   const std::vector<Place> places = places_in(parts);
-  return {.state = state_without_answers(parts, types),
+  view::SessionState state = state_without_answers(parts, extras.types);
+  if (extras.window) {
+    state.look.window = extras.window;
+  }
+  return {.state = std::move(state),
           .shown = core::filter_map(
               places,
               [&parts](const Place& place) -> std::optional<ShownAnswer> {

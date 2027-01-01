@@ -35,6 +35,9 @@ namespace mov::test::app {
 [[nodiscard]] inline QUrl url_of(const std::filesystem::path& path) {
   return QUrl::fromLocalFile(QString::fromStdU16String(path.u16string()));
 }
+[[nodiscard]] inline std::filesystem::path path_of(const QUrl& url) {
+  return std::filesystem::path{url.toLocalFile().toStdU16String()};
+}
 
 /// ui's page and painter of images, played by a test: a page of 1,000 by 700,
 /// and "bytes" that name the picture.

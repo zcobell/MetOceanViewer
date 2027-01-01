@@ -16,6 +16,7 @@
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/query.hpp"
+#include "mov/app/session_commands.hpp"
 #include "mov/app/sessions.hpp"
 #include "mov/app/settings_file.hpp"
 #include "mov/app/settings_store.hpp"
@@ -66,18 +67,16 @@ void remember_open_groups(NetworkTreeListModel& tree, SettingsStore& settings) {
 /// (`state/networkTypes`, decision 122). A first run (no setting differs
 /// from its default) keeps `layers`' own start, which knows the home
 /// country; a user from before the types were remembered gets every type's
-/// default. Either is saved at once, so the next start is neither. The types of
-/// a session with a file are the session's, not the user's.
-void remember_shown_types(StationLayers& layers, const Sessions& sessions,
-                          SettingsStore& settings) {
+/// default. Either is saved at once, so the next start is neither.
+void remember_shown_types(StationLayers& layers, SettingsStore& settings) {
   const view::UserSettings& user = settings.current();
   const bool first_run = user == view::UserSettings{};
   if (not first_run) {
     layers.set_shown(view::saved_types(user.remembered.network_types,
                                        view::default_shown_types));
   }
-  const auto save = [&layers, &sessions, &settings] {
-    if (sessions.has_file()) {
+  const auto save = [&layers, &settings] {
+    if (not settings.remembers_look()) {
       return;
     }
     settings.update([&layers](view::UserSettings& s) {
@@ -86,8 +85,7 @@ void remember_shown_types(StationLayers& layers, const Sessions& sessions,
     });
   };
   save();
-  // Of the sessions, which go before the layers do.
-  QObject::connect(&layers, &StationLayers::shownChanged, &sessions, save);
+  QObject::connect(&layers, &StationLayers::shownChanged, &layers, save);
 }
 
 /// The in-view counts follow the camera once it settles (§5.4).
@@ -235,7 +233,6 @@ AppState::AppState(AppStateServices services)
       map_marks_{selection_, hover_, compare_.set(), stations(), map_camera_},
       file_saver_{services_of_file_saver(services, notifications_)},
       export_{export_services(services)},
-      quit_guard_{file_saver_},
       catalog_refresher_{services.catalogs, station_layers_, notifications_,
                          services.timer_source},
       catalog_startup_{CatalogStartupServices{
@@ -266,7 +263,10 @@ AppState::AppState(AppStateServices services)
                    .saver = file_saver_},
                   std::move(services.plot_page)},
       add_data_{add_data_services(services)},
-      sessions_{sessions_services(services)} {
+      sessions_{sessions_services(services)},
+      recent_sessions_{services.settings_store, sessions_},
+      session_commands_{sessions_, recent_sessions_, notifications_},
+      quit_guard_{file_saver_, session_commands_} {
   connect_parts(services);
 }
 
@@ -306,15 +306,15 @@ void AppState::connect_parts(const AppStateServices& services) {
                        notifications_);
   remember_open_groups(*station_layers_.network_tree(),
                        services.settings_store);
-  remember_shown_types(station_layers_, sessions_, services.settings_store);
+  remember_shown_types(station_layers_, services.settings_store);
   forget_removed_layers(project_layers_, selection_, compare_.set());
   tell_units(display_setting_, project_layers_);
   tell_time_charted(details_, query_);
   follow_tolerance(services.settings_store, run_pairs_);
   count_in_view(map_camera_, station_layers_);
   take_turns(*comparePanel(), hwm_plot_);
-  QObject::connect(&add_data_, &AddData::sessionFound, &sessions_,
-                   &Sessions::open);
+  QObject::connect(&add_data_, &AddData::sessionFound, &session_commands_,
+                   &SessionCommands::open);
 }
 
 }  // namespace mov::app

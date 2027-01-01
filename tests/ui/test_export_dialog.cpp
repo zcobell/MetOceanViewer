@@ -20,12 +20,16 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QElapsedTimer>
+#include <QEvent>
 #include <QFile>
+#include <QFocusEvent>
 #include <QGuiApplication>
 #include <QImage>
 #include <QList>
 #include <QMetaObject>
+#include <QMouseEvent>
 #include <QObject>
+#include <QPointF>
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QRectF>
@@ -67,6 +71,7 @@
 #include "mov/app/quit_guard.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/series_list_model.hpp"
+#include "mov/app/sessions.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/app/toast.hpp"
 #include "mov/core/provider/coops.hpp"
@@ -1158,8 +1163,8 @@ TEST_CASE("The quit question's accessibility tree and focus",
   CHECK(tree.contains(
       "  Dialog \"An export is still being saved. Quit anyway?\" focused\n"
       "    Button \"Close\"\n"
-      "    StaticText \"Quitting cancels the export: nothing is written, and "
-      "a file it was to replace stays as it was.\"\n"
+      "    StaticText \"Quitting cancels the export under way: nothing is "
+      "written, and a file it was to replace stays as it was.\"\n"
       "    Button \"Quit\"\n"
       "    Button \"Keep saving\" focused\n"));
   CHECK(tab_through(rig.harness(), 3) ==
@@ -1317,11 +1322,13 @@ void commit_data() {
 }
 
 /// The composition's answer to that, with `ends` for whether the session does.
-void session_ends_as(QuitRig& rig, bool ends) {
+void session_ends_as(
+    QuitRig& rig, bool ends,
+    mov::ui::AfterCommit after = mov::ui::AfterCommit::closes_windows) {
   REQUIRE(QObject::disconnect(qGuiApp, &QGuiApplication::commitDataRequest,
-                              &rig.saver(), nullptr));
-  mov::ui::cancel_export_at_session_end(*qGuiApp, rig.saver(),
-                                        [ends] { return ends; });
+                              &rig.guard(), nullptr));
+  mov::ui::tell_login_end(
+      *qGuiApp, rig.guard(), [ends] { return ends; }, after);
 }
 
 }  // namespace
@@ -1353,6 +1360,62 @@ TEST_CASE(
   commit_data();
   CHECK(rig.saver().saving());
   CHECK_FALSE(rig.guard().requestQuit());
+}
+
+// A session manager can also only ask what there is to save, and another
+// application can refuse to go.
+TEST_CASE("The user's next step ends the end of the session",
+          "[ui][export][quit]") {
+  QuitRig rig;
+  session_ends_as(rig, true);
+  app::add_table(*rig.shell.state().projectLayers(), app::run_table(),
+                 QStringLiteral("run.nc"));
+  commit_data();
+  CHECK(rig.guard().loginEnding());
+  CHECK(rig.guard().requestQuit());
+  QQuickWindow& window = rig.harness().window();
+  SECTION("a key") {
+    rig.harness().press_key(Qt::Key_A);
+    CHECK_FALSE(rig.guard().loginEnding());
+  }
+  SECTION("the pointer, on its way to the close button") {
+    QMouseEvent move{QEvent::MouseMove, QPointF{5, 5}, QPointF{5, 5},
+                     Qt::NoButton,      Qt::NoButton,  Qt::NoModifier};
+    QCoreApplication::sendEvent(&window, &move);
+    CHECK_FALSE(rig.guard().loginEnding());
+  }
+  SECTION("another window's place") {
+    QFocusEvent focus{QEvent::FocusIn, Qt::ActiveWindowFocusReason};
+    QCoreApplication::sendEvent(&window, &focus);
+    CHECK_FALSE(rig.guard().loginEnding());
+  }
+  CHECK_FALSE(rig.guard().requestQuit());
+  // And the next end of a session is one again.
+  commit_data();
+  CHECK(rig.guard().requestQuit());
+}
+
+// As on Windows, where no window is closed first.
+TEST_CASE("Where the end of the session ends the process, a save quits",
+          "[ui][export][quit]") {
+  QuitRig rig;
+  session_ends_as(rig, true, mov::ui::AfterCommit::ends_process);
+  app::add_table(*rig.shell.state().projectLayers(), app::run_table(),
+                 QStringLiteral("run.nc"));
+  mov::app::Sessions& sessions = rig.shell.state().sessions();
+  const auto path = rig.dir.path() / "ivan.movs";
+  const bool saves = GENERATE(true, false);
+  CAPTURE(saves);
+  if (saves) {
+    REQUIRE(sessions.save_as(path) == mov::app::Sessions::SaveStart::started);
+  }
+  commit_data();
+  CHECK(rig.quits() == 0);
+  rig.finish();
+  REQUIRE(drive_until([&] { return not sessions.saving(); },
+                      std::chrono::seconds{30}));
+  CHECK(rig.quits() == (saves ? 1 : 0));
+  CHECK(std::filesystem::exists(path) == saves);
 }
 
 // The codes as Apple's AERegistry.h has them (kAEQuitAll, ...).

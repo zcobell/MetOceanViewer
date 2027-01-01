@@ -20,8 +20,8 @@ Menu {
     CommandRow {
         command: menu.actions.openSession
     }
-    CommandRow {
-        command: menu.actions.openRecent
+    RecentMenu {
+        actions: menu.actions
     }
     CommandRow {
         command: menu.actions.saveSession

@@ -110,7 +110,12 @@ struct SessionRig : AppStateRig {
            settle();
   }
   void open(const std::filesystem::path& path) {
-    sessions->open(path);
+    REQUIRE(sessions->open(path));
+    REQUIRE(settle());
+  }
+  /// As open(), with the user's agreement to lose what there is now.
+  void open_anyway(const std::filesystem::path& path) {
+    REQUIRE(sessions->open(path, sessions->at_stake()));
     REQUIRE(settle());
   }
 
@@ -148,16 +153,6 @@ struct SessionRig : AppStateRig {
   [[nodiscard]] bool told(const std::string& line) const {
     return std::ranges::contains(toasts(), line);
   }
-  /// Presses the first action of the toast that starts with `title`.
-  void press(std::string_view title) {
-    const std::vector<std::string> lines = toasts();
-    const auto at = std::ranges::find_if(lines, [&](const std::string& line) {
-      return line.starts_with(title);
-    });
-    REQUIRE(at != lines.end());
-    state->notifications()->act(static_cast<int>(at - lines.begin()), 0);
-  }
-
   /// Every kind of work, and somewhere to look. No setting of it is the one
   /// that a new layer or session has, so that one that is lost on the way is
   /// missed.

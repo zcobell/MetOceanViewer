@@ -41,9 +41,8 @@ using mov::test::providers::answer;
 /// Adds `table` to `projects` as the model run `name`; its id.
 inline view::LayerId add_run(mov::app::ProjectLayerListModel& projects,
                              std::shared_ptr<const core::StationTable> table,
-                             QString name) {
-  const view::LayerId id =
-      add_table(projects, std::move(table), std::move(name));
+                             const QString& name) {
+  const view::LayerId id = add_table(projects, std::move(table), name);
   projects.setModel(projects.rowCount({}) - 1, true);
   return id;
 }

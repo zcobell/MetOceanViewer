@@ -33,6 +33,15 @@ class SettingsStore final : public QObject {
   /// emits changed() once. On the store's thread.
   void set(const view::UserSettings& next);
 
+  /// Whether what the user looks at is theirs to come back to at the next
+  /// start: where the map is, and the station types shown (`state/camera`,
+  /// `state/networkTypes`). While a session has a file it is the session's:
+  /// Sessions says so, and whoever keeps one of the two asks here first.
+  [[nodiscard]] bool remembers_look() const noexcept { return remembers_look_; }
+  void set_remembers_look(bool remembers) noexcept {
+    remembers_look_ = remembers;
+  }
+
   /// Applies `edit` to a copy of the settings, then set()s it.
   template <std::invocable<view::UserSettings&> F>
   void update(F edit) {
@@ -46,6 +55,7 @@ class SettingsStore final : public QObject {
 
  private:
   view::UserSettings current_;
+  bool remembers_look_ = true;
 };
 
 }  // namespace mov::app

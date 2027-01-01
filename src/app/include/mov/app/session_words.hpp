@@ -23,6 +23,9 @@
 
 namespace mov::app::session_words {
 
+/// A session's file as the user is told of it: without its folder.
+[[nodiscard]] QString name_of(const std::filesystem::path& file);
+
 /// The most lines that lost() gives; it counts the rest.
 inline constexpr std::size_t most_lines = 100;
 
@@ -39,6 +42,8 @@ inline constexpr std::size_t most_lines = 100;
                                  const ReadError& why);
 
 [[nodiscard]] Message saving(const std::filesystem::path& file);
+/// The save was told to stop, and has not yet.
+[[nodiscard]] Message cancelling();
 struct SavedFile {
   /// Its size, if that is known.
   std::optional<std::uint64_t> bytes;
@@ -57,12 +62,15 @@ struct SavedFile {
 [[nodiscard]] Message wait_for_save();
 [[nodiscard]] Message wait_for_open();
 
-/// Whether `file` may take the place of a session that has changes, or to which
-/// `files` files are still being added; one of the two at least.
-[[nodiscard]] Message ask_open(const std::filesystem::path& file, bool changed,
-                               std::size_t files);
-/// Whether it may be replaced, which another program wrote since.
-[[nodiscard]] Message ask_replace(const std::filesystem::path& file);
+/// Why what the user chose is no file that a session can be in.
+enum class NoFile : std::uint8_t {
+  /// It is not on this computer.
+  elsewhere,
+  /// Its name is no text.
+  no_text
+};
+[[nodiscard]] Message not_opened(NoFile why);
+[[nodiscard]] Message not_saved(NoFile why);
 
 /// No session can hold the layer called `name`.
 [[nodiscard]] Message no_session_holds(const QString& name,

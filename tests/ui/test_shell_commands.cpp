@@ -22,8 +22,10 @@
 #include <string>
 #include <utility>
 
+#include "../app/project_layer_fixtures.hpp"
 #include "control_checklist.hpp"
 #include "mov/app/first_run.hpp"
+#include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/core/provider/station_type.hpp"
@@ -62,7 +64,7 @@ QStringList shortcut_list(const QuickHarness& harness) {
 
 }  // namespace
 
-TEST_CASE("Each command has its keys, and only the built ones are enabled",
+TEST_CASE("Each command has its keys, and is enabled when it can do something",
           "[ui][shell]") {
   const ScratchDir dir;
   const ShellRig rig{dir.path()};
@@ -79,11 +81,12 @@ TEST_CASE("Each command has its keys, and only the built ones are enabled",
   constexpr const char* refresh_keys = "F5";
 #endif
   const auto cases = {
-      Case{.name = "newSession", .keys = "Ctrl+N", .enabled = false},
-      Case{.name = "openSession", .keys = "Ctrl+O", .enabled = false},
+      Case{.name = "newSession", .keys = "Ctrl+N", .enabled = true},
+      Case{.name = "openSession", .keys = "Ctrl+O", .enabled = true},
       Case{.name = "openRecent", .keys = "", .enabled = false},
-      Case{.name = "saveSession", .keys = "Ctrl+S", .enabled = false},
-      Case{.name = "saveSessionAs", .keys = "Ctrl+Shift+S", .enabled = false},
+      Case{.name = "clearRecent", .keys = "", .enabled = false},
+      Case{.name = "saveSession", .keys = "Ctrl+S", .enabled = true},
+      Case{.name = "saveSessionAs", .keys = "Ctrl+Shift+S", .enabled = true},
       Case{.name = "addData", .keys = "Ctrl+Shift+O", .enabled = true},
       Case{.name = "compareStations", .keys = "", .enabled = false},
       Case{.name = "refresh", .keys = refresh_keys, .enabled = false},
@@ -157,6 +160,7 @@ TEST_CASE("ShellActions.all holds every command, in the brand menu's order",
                       QStringLiteral("newSession"),
                       QStringLiteral("openSession"),
                       QStringLiteral("openRecent"),
+                      QStringLiteral("clearRecent"),
                       QStringLiteral("saveSession"),
                       QStringLiteral("saveSessionAs"),
                       QStringLiteral("addData"),
@@ -187,6 +191,13 @@ TEST_CASE("Every enabled command does what it says", "[ui][shell]") {
     };
   };
   const std::map<QString, std::function<void()>> effects{
+      {QStringLiteral("newSession"), opens("unsavedDialog")},
+      {QStringLiteral("openSession"),
+       [&rig] { CHECK(rig.counter("openSessionRequests") == 1); }},
+      {QStringLiteral("saveSession"),
+       [&rig] { CHECK(rig.counter("sessionFileRequests") == 1); }},
+      {QStringLiteral("saveSessionAs"),
+       [&rig] { CHECK(rig.counter("sessionFileRequests") == 1); }},
       {QStringLiteral("search"),
        [&harness] {
          CHECK(item_named(harness, "searchField")->hasActiveFocus());
@@ -219,6 +230,9 @@ TEST_CASE("Every enabled command does what it says", "[ui][shell]") {
   // The card shows on a first run: dismiss it, so that its command shows
   // it again.
   rig.state().firstRun()->dismiss();
+  // Something to lose, so that New asks.
+  app::add_table(*rig.state().projectLayers(), app::run_table(),
+                 QStringLiteral("run.nc"));
   for (const auto& [name, effect] : effects) {
     DYNAMIC_SECTION("" << name.toStdString()) {
       trigger(*command(rig, name.toLatin1().constData()));
@@ -284,20 +298,17 @@ TEST_CASE("A built command's keys run it", "[ui][shell]") {
     CHECK(rig.counter("quits") == 1);
   }
 
-  SECTION("the keys of commands not built yet do nothing") {
-    tab(harness);
-    const QString before = focused_name(harness);
-    for (const auto& [key, modifiers] :
-         {std::pair{Qt::Key_N, Qt::KeyboardModifiers{Qt::ControlModifier}},
-          std::pair{Qt::Key_O, Qt::KeyboardModifiers{Qt::ControlModifier}},
-          std::pair{Qt::Key_S, Qt::KeyboardModifiers{Qt::ControlModifier}},
-          std::pair{Qt::Key_S, Qt::ControlModifier | Qt::ShiftModifier}}) {
-      harness.press_key(key, modifiers);
-    }
-    CHECK(rig.counter("disabledTriggers") == 0);
-    CHECK(focused_name(harness) == before);
-    CHECK_FALSE(settings->property("visible").toBool());
-    CHECK(rig.counter("quits") == 0);
+  SECTION("the session's keys") {
+    harness.press_key(Qt::Key_O, Qt::ControlModifier);
+    CHECK(rig.counter("openSessionRequests") == 1);
+    harness.press_key(Qt::Key_S, Qt::ControlModifier);
+    CHECK(rig.counter("sessionFileRequests") == 1);
+    harness.press_key(Qt::Key_S, Qt::ControlModifier | Qt::ShiftModifier);
+    CHECK(rig.counter("sessionFileRequests") == 2);
+    app::add_table(*rig.state().projectLayers(), app::run_table(),
+                   QStringLiteral("run.nc"));
+    harness.press_key(Qt::Key_N, Qt::ControlModifier);
+    CHECK(wait_until_opened(*popup_named(harness, "unsavedDialog")));
   }
 
   SECTION("the keys are inert while a dialog holds the focus") {
@@ -351,11 +362,11 @@ TEST_CASE("The brand menu holds the commands and runs them", "[ui][shell]") {
   check_popup_gap(harness, *button, *menu);
   CHECK(harness.accessibility_tree().contains(
       QStringLiteral("  PopupMenu \"\" focused\n"
-                     "    MenuItem \"New session\" disabled\n"
-                     "    MenuItem \"Open session…\" disabled\n"
+                     "    MenuItem \"New session\"\n"
+                     "    MenuItem \"Open session…\"\n"
                      "    MenuItem \"Open recent\" disabled\n"
-                     "    MenuItem \"Save session\" disabled\n"
-                     "    MenuItem \"Save session as…\" disabled\n"
+                     "    MenuItem \"Save session\"\n"
+                     "    MenuItem \"Save session as…\"\n"
                      "    Separator \"\"\n"
                      "    MenuItem \"Add data…\"\n"
                      "    MenuItem \"Compare stations\" disabled\n"
@@ -383,9 +394,10 @@ TEST_CASE("The brand menu holds the commands and runs them", "[ui][shell]") {
   SECTION(
       "Settings opens its dialog, which gives the focus back to the "
       "menu button") {
-    // Down reaches the first enabled row, Add data; then Settings.
-    harness.press_key(Qt::Key_Down);
-    harness.press_key(Qt::Key_Down);
+    // New, Open, Save, Save as, Add data, Settings: Down skips the disabled.
+    for (int row = 0; row < 6; ++row) {
+      harness.press_key(Qt::Key_Down);
+    }
     harness.press_key(Qt::Key_Return);
     QObject* const settings = popup_named(harness, "settingsDialog");
     REQUIRE(wait_until_opened(*settings));
@@ -396,9 +408,9 @@ TEST_CASE("The brand menu holds the commands and runs them", "[ui][shell]") {
   }
 
   SECTION("Quit asks to quit") {
-    // Add data, Settings, the three Help rows, Check for updates, About,
-    // Quit: Down skips the disabled rows.
-    for (int row = 0; row < 8; ++row) {
+    // The session's four, Add data, Settings, the three Help rows, Check for
+    // updates, About, Quit: Down skips the disabled rows.
+    for (int row = 0; row < 12; ++row) {
       harness.press_key(Qt::Key_Down);
     }
     harness.press_key(Qt::Key_Return);
@@ -425,8 +437,9 @@ TEST_CASE("The macOS menu bar holds the brand menu's commands", "[ui][shell]") {
   in_bar.sort();
   in_brand_menu.sort();
   CHECK(in_bar == in_brand_menu);
-  // Every command but Search, which is the search field's.
-  CHECK(static_cast<std::size_t>(in_bar.size()) == commands.size() - 1);
+  // Every command but Search, which is the search field's, and the two of Open
+  // recent, a menu in either (test_session_menu.cpp).
+  CHECK(static_cast<std::size_t>(in_bar.size()) == commands.size() - 3);
   CHECK_FALSE(in_bar.contains(QStringLiteral("search")));
 }
 
@@ -578,7 +591,15 @@ TEST_CASE("The help button's menu holds Help's three commands", "[ui][shell]") {
 #endif
     INFO(shortcut_list(harness).join(u'|').toStdString());
     CHECK(shortcut_list(harness) ==
-          QStringList{QStringLiteral("Add data…"),
+          QStringList{QStringLiteral("New session"),
+                      keys_of("newSession"),
+                      QStringLiteral("Open session…"),
+                      keys_of("openSession"),
+                      QStringLiteral("Save session"),
+                      keys_of("saveSession"),
+                      QStringLiteral("Save session as…"),
+                      keys_of("saveSessionAs"),
+                      QStringLiteral("Add data…"),
                       keys_of("addData"),
                       QStringLiteral("Search stations"),
                       keys_of("search"),

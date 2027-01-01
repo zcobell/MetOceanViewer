@@ -36,20 +36,24 @@ Basic.MenuBar {
         }
     }
 
-    // A menu item of a command. Its label is plain text, as every label of
-    // the app's is (docs/gui-design.md §3.3); the native menu bar draws
-    // its own and ignores it.
-    component CommandItem: Basic.MenuItem {
+    // A menu item. Its label is plain text, as every label of the app's is
+    // (docs/gui-design.md §3.3); the native menu bar draws its own and ignores
+    // it.
+    component PlainItem: Basic.MenuItem {
         id: item
 
-        required property Command command
-
-        action: item.command.menuBarAction
         contentItem: TextLabel {
             leftPadding: item.leftPadding
             text: item.text
             color: item.enabled ? Tokens.textPrimary : Tokens.textTertiary
         }
+    }
+    component CommandItem: PlainItem {
+        id: commandItem
+
+        required property Command command
+
+        action: commandItem.command.menuBarAction
     }
 
     delegate: Basic.MenuBarItem {
@@ -62,6 +66,8 @@ Basic.MenuBar {
 
     Basic.Menu {
         title: qsTr("File")
+        // The entry of the menu in it.
+        delegate: PlainItem {}
 
         CommandItem {
             command: bar.actions.newSession
@@ -69,8 +75,33 @@ Basic.MenuBar {
         CommandItem {
             command: bar.actions.openSession
         }
-        CommandItem {
-            command: bar.actions.openRecent
+        // RecentMenu's.
+        Basic.Menu {
+            id: recentMenu
+
+            objectName: "macRecentMenu"
+            title: bar.actions.openRecent.menuBarAction.text
+            enabled: bar.actions.openRecent.menuBarAction.enabled
+
+            Basic.MenuSeparator {}
+            CommandItem {
+                command: bar.actions.clearRecent
+            }
+
+            Instantiator {
+                model: bar.actions.recentSessions?.rows ?? []
+
+                delegate: PlainItem {
+                    required property recentSession modelData
+
+                    // One line is all there is, and two folders may each have a
+                    // file of this name.
+                    text: `${modelData.name} – ${modelData.folder}`
+                    onTriggered: bar.actions.recentChosen(modelData)
+                }
+                onObjectAdded: (index, item) => recentMenu.insertItem(index, item as PlainItem)
+                onObjectRemoved: (index, item) => recentMenu.removeItem(item as PlainItem)
+            }
         }
         CommandItem {
             command: bar.actions.saveSession

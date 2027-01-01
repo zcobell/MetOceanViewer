@@ -131,7 +131,7 @@ void MapCamera::settle() {
 }
 
 void MapCamera::remember() {
-  if (remembering_ and position_) {
+  if (position_ and settings_->remembers_look()) {
     settings_->update([position = *position_](view::UserSettings& settings) {
       settings.remembered.camera = position;
     });

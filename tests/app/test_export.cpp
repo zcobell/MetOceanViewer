@@ -56,6 +56,8 @@
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/quit_guard.hpp"
 #include "mov/app/read_error.hpp"
+#include "mov/app/session_commands.hpp"
+#include "mov/app/sessions.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/app/toast.hpp"
 #include "mov/app/write_error.hpp"
@@ -85,6 +87,7 @@
 #include "mov/view/series_display.hpp"
 #include "mov/view/station_ref.hpp"
 #include "project_layer_fixtures.hpp"
+#include "session_rig.hpp"
 
 namespace {
 
@@ -1225,7 +1228,10 @@ namespace {
 struct GuardRig : Rig {
   using Rig::Rig;
 
-  app::QuitGuard guard{*saver};
+  /// The session beside the export, with nothing to lose at first.
+  mov::test::app::SessionRig session;
+  app::SessionCommands& commands = *session.state->sessionCommands();
+  app::QuitGuard guard{*saver, commands};
   int asked = 0;
   int agreed = 0;
   // Each time it agreed, it had nothing left to ask.
@@ -1368,6 +1374,93 @@ TEST_CASE("quitting asks nothing once the export was cancelled",
   CHECK_FALSE(rig.saver->saving());
   CHECK(rig.guard.requestQuit());
   CHECK(rig.asked == 0);
+}
+
+TEST_CASE("quitting asks once about the session and the export",
+          "[app][export][quit]") {
+  const GlobalPool pool{4};
+  const ScratchDir dir;
+  write_bytes(dir / "target", "old");
+  GuardRig rig{content_from(gauge_specs()), 0};
+  mov::test::app::add_table(*rig.session.state->projectLayers(),
+                            mov::test::app::run_table(),
+                            QStringLiteral("run.nc"));
+  int told = 0;
+  QObject::connect(&rig.guard, &app::QuitGuard::exportingChanged, &rig.guard,
+                   [&] { ++told; });
+  rig.save(Format::Csv, dir / "target");
+  CHECK(rig.guard.exporting());
+  CHECK(told == 1);
+  CHECK_FALSE(rig.guard.requestQuit());
+  CHECK(rig.commands.asking());
+  CHECK(rig.asked == 0);
+
+  SECTION("without saving") {
+    rig.commands.discard();
+    CHECK(rig.agreed == 1);
+    CHECK(rig.agreed_freely);
+    rig.meeting.go_on();
+    rig.finish();
+    CHECK(read_bytes(dir / "target") == "old");
+  }
+  SECTION("after saving") {
+    const bool saved = GENERATE(true, false);
+    CAPTURE(saved);
+    rig.commands.saveFirst();
+    rig.commands.saveTo(url_of(dir / (saved ? "a.movs" : "gone/a.movs")));
+    // Not before the session is safe.
+    CHECK(rig.saver->saving());
+    REQUIRE(rig.session.settle());
+    CHECK(rig.agreed == (saved ? 1 : 0));
+    CHECK(rig.agreed_freely);
+    CHECK(rig.saver->saving() == not saved);
+    rig.meeting.go_on();
+    rig.finish();
+    CHECK((read_bytes(dir / "target") == "old") == saved);
+  }
+  SECTION("the export ends first") {
+    rig.meeting.go_on();
+    rig.finish();
+    CHECK_FALSE(rig.guard.exporting());
+    CHECK(told == 2);
+    CHECK(rig.commands.asking());
+    CHECK(rig.agreed == 0);
+  }
+  CHECK(rig.asked == 0);
+}
+
+TEST_CASE("a quit that waited for the session still asks about the export",
+          "[app][export][quit]") {
+  const GlobalPool pool{4};
+  const ScratchDir dir;
+  GuardRig rig{content_from(gauge_specs()), 0};
+  mov::test::app::add_table(*rig.session.state->projectLayers(),
+                            mov::test::app::run_table(),
+                            QStringLiteral("run.nc"));
+  rig.save(Format::Csv, dir / "target");
+  REQUIRE(rig.session.sessions->save_as(dir / "a.movs") ==
+          app::Sessions::SaveStart::started);
+  CHECK_FALSE(rig.guard.requestQuit());
+  CHECK_FALSE(rig.guard.asking());
+  REQUIRE(rig.session.settle());
+  CHECK(rig.guard.asking());
+  CHECK(rig.agreed == 0);
+  CHECK(rig.saver->saving());
+}
+
+TEST_CASE("the end of the login session cancels the export",
+          "[app][export][quit]") {
+  const ScratchDir dir;
+  write_bytes(dir / "target", "old");
+  GuardRig rig{content_from(gauge_specs()), 0};
+  rig.save(Format::Csv, dir / "target");
+  rig.guard.login_ending();
+  CHECK_FALSE(rig.saver->saving());
+  CHECK(rig.guard.requestQuit());
+  CHECK(rig.asked == 0);
+  rig.meeting.go_on();
+  rig.finish();
+  CHECK(read_bytes(dir / "target") == "old");
 }
 
 // ---- Teardown ---------------------------------------------------------------

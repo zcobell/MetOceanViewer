@@ -91,6 +91,7 @@ mov_add_test(
         test_selection.cpp
         test_selection_fetch.cpp
         test_session_answer.cpp
+        test_session_commands.cpp
         test_session_interleavings.cpp
         test_sessions.cpp
         test_settings.cpp

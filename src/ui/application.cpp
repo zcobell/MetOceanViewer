@@ -89,7 +89,7 @@ CompositionRoot::CompositionRoot(app::AppServicesOptions options,
   QQmlEngine::setObjectOwnership(&state_, QQmlEngine::CppOwnership);
   follow_system_color_scheme(*QGuiApplication::styleHints(),
                              *state_.appearance());
-  cancel_export_at_session_end(*qGuiApp, *state_.fileSaver());
+  tell_login_end(*qGuiApp, *state_.quitGuard());
 }
 
 CompositionRoot::~CompositionRoot() = default;
