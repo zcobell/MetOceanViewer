@@ -173,6 +173,7 @@ void AllStations::forget() {
   anew_ = false;
   job_.forget();
   show_all();
+  tell();
   set_active(false);
 }
 
@@ -400,43 +401,43 @@ int AllStations::today() const {
 
 // ---- What came --------------------------------------------------------------
 
-RowContext AllStations::context() const {
+RowContext AllStations::context(const AllStationsPlan& plan) const {
   return {.stations = services_.stations,
           .inputs = job_.asked()->inputs,
-          .quantity = job_.plan()->quantity,
+          .quantity = plan.quantity,
           .run = name_,
           .units = services_.display.units(),
           .times = {.zone = services_.display.time_zone(),
                     .now = services_.clock.now()}};
 }
 
-PairRow AllStations::row_at(std::size_t place, const RowContext& in) const {
-  return table_row(job_.plan()->pairs[place], job_.outcomes()[place], in);
-}
-
 void AllStations::show_all() {
   static_cast<void>(job_.take_news());
   name_ = run_name();
-  if (job_.plan() == nullptr) {
+  const AllStationsPlan* const plan = job_.plan();
+  if (plan == nullptr) {
     table_.reset({});
     return;
   }
-  const RowContext in = context();
   table_.reset(core::to_vector(
-      std::views::iota(std::size_t{0}, job_.outcomes().size()) |
-      std::views::transform(
-          [&](std::size_t place) { return row_at(place, in); })));
+      std::views::zip(plan->pairs, job_.outcomes()) |
+      std::views::transform([in = context(*plan)](const auto& row) {
+        const auto& [pair, result] = row;
+        return table_row(pair, result, in);
+      })));
 }
 
 void AllStations::show_rows(std::span<const std::size_t> places) {
-  if (places.empty() or job_.plan() == nullptr) {
+  const AllStationsPlan* const plan = job_.plan();
+  if (places.empty() or plan == nullptr) {
     return;
   }
-  const RowContext in = context();
+  const RowContext in = context(*plan);
   table_.update(core::to_vector(
       places | std::views::transform([&](std::size_t place) {
-        return AllStationsTable::Change{.place = place,
-                                        .row = row_at(place, in)};
+        return AllStationsTable::Change{
+            .place = place,
+            .row = table_row(plan->pairs[place], job_.outcomes()[place], in)};
       })));
 }
 
@@ -481,11 +482,12 @@ void AllStations::tell() {
 }
 
 void AllStations::select(int row) {
+  const AllStationsPlan* const plan = job_.plan();
   const int place = table_.placeAt(row);
-  if (place >= 0) {
+  if (plan != nullptr and place >= 0) {
     services_.selection.select(
         view::StationRef{
-            job_.plan()->pairs[static_cast<std::size_t>(place)].run},
+            plan->pairs[static_cast<std::size_t>(place)].run},
         Selection::Reveal::fly_to);
   }
 }
@@ -651,18 +653,19 @@ bool AllStations::finished() const {
 bool AllStations::canExport() const { return not running() and compared_ > 0; }
 
 QUrl AllStations::proposeStatistics() {
-  if (not canExport() or not services_.saver.idle()) {
+  const AllStationsPlan* const plan = job_.plan();
+  if (plan == nullptr or not canExport() or not services_.saver.idle()) {
     return {};
   }
   const std::string name = name_.toStdString();
-  const RowContext in = context();
+  const RowContext in = context(*plan);
   return services_.saver.propose(
       {.file_name = view::layer_file_name("statistics",
                                           {.name = name, .file = {}}, "csv"),
        .content = TextWriter{
            [rows = core::to_vector(
                 table_.order() | std::views::transform([&](std::size_t place) {
-                  return file_row(job_.plan()->pairs[place],
+                  return file_row(plan->pairs[place],
                                   job_.outcomes()[place], in);
                 }))](std::ostream& out, const core::StopToken& stop) {
              return io::write_skill_csv(out, rows, stop);

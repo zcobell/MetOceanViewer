@@ -433,6 +433,20 @@ TEST_CASE("the job ends cleanly", "[app][all_stations]") {
   }
 }
 
+TEST_CASE("the run goes after all were compared", "[app][all_stations]") {
+  AllStationsRig rig{{at_gauge(0)}, 1};
+  rig.open();
+  rig.compare();
+  REQUIRE(rig.all.canExport());
+  rig.projects.remove(rig.projects.count() - 1);
+  CHECK(not rig.all.active());
+  CHECK(not rig.all.compared());
+  CHECK(not rig.all.canExport());
+  CHECK(rig.all.proposeStatistics().isEmpty());
+  CHECK(rig.all.statusText().isEmpty());
+  CHECK(rig.all.downloadsText().isEmpty());
+}
+
 // An answer is in the table a quarter of a second after it came at the latest:
 // between the two its run can go.
 TEST_CASE("the run goes while the table has not been told all",
@@ -539,6 +553,7 @@ TEST_CASE("New and Open end a comparison", "[app][all_stations]") {
   rig.state->stationLayers()->install<mov::test::app::Coops>(
       mov::test::app::layer_of<mov::test::app::Coops>(
           mov::test::app::many_gauges(2)));
+  mov::test::app::without_other_networks(*rig.state->stationLayers());
   const view::LayerId run = mov::test::app::add_run(
       *rig.state->projectLayers(),
       mov::test::app::run_at({at_gauge(0), at_gauge(1)}),

@@ -97,7 +97,7 @@ DialogFrame {
     // The same of the table of all stations, in step with StationsTable.qml.
     readonly property var stationsKeys: [
         {
-            text: qsTr("Go to another station"),
+            text: qsTr("Go to a station"),
             keys: qsTr("↑ ↓, Page Up, Page Down")
         },
         {

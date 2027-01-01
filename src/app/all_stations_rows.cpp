@@ -51,17 +51,19 @@ namespace {
                                   const StationPair& pair,
                                   const core::TimeRange& within,
                                   const RowContext& context) {
-  Reason reason = reason_of(why,
-                            {.run = pair.run,
-                             .gauge = pair.gauge.station,
-                             .against = pair.gauge.against,
-                             .gauge_is_shown = false,
-                             .within = within},
-                            {.run = context.run,
-                             .gauge = this_gauge(),
-                             .run_datum = compared.run_datum,
-                             .gauge_datum = compared.gauge_datum},
-                            context.inputs, context.times);
+  RunAtGauge at{.run = pair.run,
+                .gauge = pair.gauge.station,
+                .against = {},
+                .gauge_is_shown = false,
+                .within = within};
+  // Not above: there GCC 14 takes it, optimized, for one that is destroyed
+  // before it is made.
+  at.against = pair.gauge.against;
+  const comparison_words::Who who{.run = context.run,
+                                  .gauge = this_gauge(),
+                                  .run_datum = compared.run_datum,
+                                  .gauge_datum = compared.gauge_datum};
+  Reason reason = reason_of(why, at, who, context.inputs, context.times);
   reason.text = as_sentence(std::move(reason.text));
   return reason;
 }

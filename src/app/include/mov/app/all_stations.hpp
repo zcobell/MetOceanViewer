@@ -227,9 +227,8 @@ class AllStations : public QObject {
   void show_all();
   /// Counts anew what is asked and what has numbers.
   void tell();
-  /// Of the plan that is shown.
-  [[nodiscard]] RowContext context() const;
-  [[nodiscard]] PairRow row_at(std::size_t place, const RowContext& in) const;
+  /// Of `plan`, the one that is shown.
+  [[nodiscard]] RowContext context(const AllStationsPlan& plan) const;
   [[nodiscard]] QString run_name() const;
   /// What start() is for.
   [[nodiscard]] AllStationsJob::Scope scope() const noexcept {
