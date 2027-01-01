@@ -7,8 +7,11 @@
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
+#include <cstdint>
+#include <iterator>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <utility>
 #include <vector>
 
@@ -16,8 +19,10 @@
 #include "mov/core/datum.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/sample.hpp"
+#include "mov/core/series_ops.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/core/units.hpp"
 #include "mov/test/must.hpp"
 #include "mov/view/peak_against.hpp"
@@ -138,10 +143,10 @@ TEST_CASE("The coarser of two steps says how well the time is known",
   CHECK(peak_against(every(6min), every(30min), std::nullopt) ==
         PeakComparison{
             PeakAgainst{.higher = 0.0, .later = -24min, .step = 30min}});
-  CHECK(
-      peak_against(shown(mllw, {1.0}), shown(mllw, {0.5}, t0 + 30min),
-                   std::nullopt) ==
-      PeakComparison{PeakAgainst{.higher = 0.5, .later = -30min, .step = 0ms}});
+  CHECK(peak_against(shown(mllw, {1.0}), shown(mllw, {0.5}, t0 + 30min),
+                     std::nullopt) ==
+        PeakComparison{
+            PeakAgainst{.higher = 0.5, .later = -30min, .step = 30min + 1ms}});
 }
 
 TEST_CASE("A peak is not told against a station without values there",
@@ -152,20 +157,78 @@ TEST_CASE("A peak is not told against a station without values there",
   CHECK(peak_against(whole, stopped, std::nullopt) ==
         PeakComparison{PeakMissed::by_other});
   CHECK(peak_against(stopped, whole, std::nullopt) ==
-        PeakComparison{PeakMissed::by_this});
+        PeakComparison{PeakMissed::by_one});
   CHECK(peak_against(whole,
                      shown(mllw, {0.0, 1.0, std::nullopt, std::nullopt, 1.5}),
                      std::nullopt) == PeakComparison{PeakMissed::by_other});
   // Two that stop together have both their values there.
   CHECK(peak_against(stopped, stopped, std::nullopt) ==
         PeakComparison{PeakAgainst{.higher = 0.0, .later = 0ms, .step = 1h}});
+  // But in a time that goes on, both may have gone higher.
   CHECK(peak_against(stopped, stopped,
                      must(core::TimeRange::make(t0, t0 + 24h))) ==
-        PeakComparison{PeakAgainst{.higher = 0.0, .later = 0ms, .step = 1h}});
+        PeakComparison{PeakMissed::beside_gap});
+  // Each fails at the other's peak.
+  CHECK(peak_against(
+            shown(mllw, {0.0, 3.0, 1.0, std::nullopt, std::nullopt, 0.0}),
+            shown(mllw, {std::nullopt, std::nullopt, 1.0, 1.0, 3.0, 1.0}),
+            std::nullopt) == PeakComparison{PeakMissed::by_both});
   // Only what it has of the time compared matters.
   const core::TimeRange early = must(core::TimeRange::make(t0, t0 + 2h + 1ms));
   CHECK(peak_against(whole, stopped, early) ==
         PeakComparison{PeakAgainst{.higher = 0.5, .later = 0ms, .step = 1h}});
+}
+
+TEST_CASE("The peak of an air pressure is its lowest value",
+          "[view][peak_against]") {
+  const Kind pressure{.quantity = core::Quantity::air_pressure,
+                      .unit = core::PressureUnit::hectopascal};
+  const view::ShownSeries deep =
+      shown(pressure, {1012.0, 1000.0, 980.0, 1013.0});
+  const view::ShownSeries shallow =
+      shown(pressure, {1015.0, 990.0, 1011.0, 1010.0});
+  CHECK(must(view::peak_of(deep, std::nullopt)) ==
+        core::Extreme{.value = 980.0, .time = t0 + 2h});
+  CHECK(peak_against(deep, shallow, std::nullopt) ==
+        PeakComparison{PeakAgainst{.higher = -10.0, .later = 1h, .step = 1h}});
+}
+
+TEST_CASE("The time of a held peak is its middle, known to its length",
+          "[view][peak_against]") {
+  const auto every_six = [](const std::vector<double>& values) {
+    const auto times =
+        core::to_vector(std::views::iota(std::int64_t{0}, std::ssize(values)) |
+                        std::views::transform([](std::int64_t i) -> core::Time {
+                          return t0 + i * 6min;
+                        }));
+    return view::ShownSeries::make(
+        must(core::TimeSeries::make(
+            core::TimeAxis{times},
+            core::to_vector(values |
+                            std::views::transform(mov::test::exports::sample)),
+            mov::test::exports::meta_of(mllw))),
+        SeriesRole::observed, 0);
+  };
+  const view::ShownSeries held = every_six({0.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.0});
+  const view::ShownSeries sharp =
+      every_six({0.0, 0.25, 0.5, 1.0, 0.5, 0.25, 0.0});
+  CHECK(
+      peak_against(sharp, held, std::nullopt) ==
+      PeakComparison{PeakAgainst{.higher = 0.0, .later = 0ms, .step = 24min}});
+}
+
+TEST_CASE("Two series moved alike compare as before", "[view][peak_against]") {
+  const Values one{0.0, 1.0, 0.5, 0.25};
+  const Values two{0.0, 0.5, 0.75, 1.5};
+  const auto moved = [](Values values) {
+    std::ranges::for_each(values, [](std::optional<double>& v) {
+      v = v.transform([](double was) { return was + 0.5; });
+    });
+    return values;
+  };
+  CHECK(peak_against(shown(mllw, moved(one), t0 + 7h),
+                     shown(mllw, moved(two), t0 + 7h), std::nullopt) ==
+        peak_against(shown(mllw, one), shown(mllw, two), std::nullopt));
 }
 
 TEST_CASE("The days between daily values are no gaps",

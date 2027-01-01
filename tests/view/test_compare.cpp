@@ -277,10 +277,12 @@ TEST_CASE("a member is compared with a run by its observed line",
   CHECK(view::compared_quantity(display_of({tide(0.5)})) == water_level);
   CHECK(view::compared_quantity(display_of({waves()})) ==
         core::QuantityId{core::Quantity::wave_height});
-  CHECK(view::compared_quantity(display_of({})) == std::nullopt);
+  CHECK(view::compared_quantity(display_of({})) ==
+        std::unexpected{SitsOut{view::NoObservations{}}});
   CHECK(view::compared_quantity(display_of({hourly(
             {.quantity = core::Quantity::wind_direction, .unit = std::nullopt},
-            {10.0, 20.0})})) == std::nullopt);
+            {10.0, 20.0})})) ==
+        std::unexpected{SitsOut{view::OnlyDirection{}}});
 }
 
 TEST_CASE("a run gives its line, and that less the observations",
@@ -319,6 +321,38 @@ TEST_CASE("a run gives its line, and that less the observations",
     REQUIRE(tidal->minus_observed.has_value());
     CHECK(values_of(**tidal->minus_observed) == Values{1.0, 0.25});
   }
+  SECTION("what was done to the second series is told of the right one") {
+    const auto changed = [](core::TimeSeries series, view::InputRole role) {
+      return std::make_shared<const view::DisplayedSeries>(
+          view::display_series({{.series = std::move(series),
+                                 .role = role,
+                                 .note = {.moved = "+0.1 m", .stated = {}}}},
+                               core::UnitSystem::metric));
+    };
+    const auto note_of = [&](core::TimeSeries series, view::InputRole role,
+                             const view::ComparedWith& against) {
+      const view::RunAnswer moved = view::run_lines(
+          changed(std::move(series), role),
+          display_of({modeled({1.5, 0.75})}, view::InputRole::model), against,
+          water_level);
+      REQUIRE(moved.has_value());
+      REQUIRE(moved->minus_observed.has_value());
+      return (*moved->minus_observed)->note().moved;
+    };
+    CHECK(note_of(level(1.0), view::InputRole::observed, water_level) ==
+          "observed +0.1 m");
+    CHECK(note_of(tide(1.0), view::InputRole::predicted,
+                  view::PredictedTide{}) == "predicted +0.1 m");
+  }
+  SECTION("a run less itself is nothing") {
+    const view::RunAnswer same = view::run_lines(
+        display_of({modeled({1.0, 0.75})}),
+        display_of({modeled({1.0, 0.75})}, view::InputRole::model), water_level,
+        water_level);
+    REQUIRE(same.has_value());
+    REQUIRE(same->minus_observed.has_value());
+    CHECK(values_of(**same->minus_observed) == Values{0.0, 0.0});
+  }
 }
 
 TEST_CASE("a run that cannot be subtracted from has its line, and says why",
@@ -335,9 +369,22 @@ TEST_CASE("a run that cannot be subtracted from has its line, and says why",
   const auto out = [](SitsOut why) { return std::unexpected{why}; };
   CHECK(minus(display_of({level(1.0)}),
               modeled({1.0, 2.0}, VerticalDatum::msl)) ==
-        out(view::NotSubtracted{core::ComparisonErrc::datums_differ}));
+        out(view::NotSubtracted{.why = core::ComparisonErrc::datums_differ,
+                                .against = water_level,
+                                .gauge_datum = VerticalDatum::mllw,
+                                .run_datum = VerticalDatum::msl}));
   CHECK(minus(display_of({level(1.0)}), modeled({1.0})) ==
-        out(view::NotSubtracted{core::TooFewTimes{.matched = 1}}));
+        out(view::NotSubtracted{.why = core::TooFewTimes{.matched = 1},
+                                .against = water_level,
+                                .gauge_datum = VerticalDatum::mllw,
+                                .run_datum = VerticalDatum::mllw}));
+  // Of the tide, whose datum can be another than that of the level.
+  CHECK(minus(display_of({level(1.0), tide(1.0)}),
+              modeled({1.0, 2.0}, VerticalDatum::msl), view::PredictedTide{}) ==
+        out(view::NotSubtracted{.why = core::ComparisonErrc::datums_differ,
+                                .against = view::PredictedTide{},
+                                .gauge_datum = VerticalDatum::mllw,
+                                .run_datum = VerticalDatum::msl}));
   CHECK(minus(display_of({tide(1.0)}), modeled({1.0, 2.0})) ==
         out(view::NoObservations{}));
   CHECK(minus(display_of({level(1.0)}), modeled({1.0, 2.0}),

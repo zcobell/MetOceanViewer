@@ -33,6 +33,10 @@
 #include "mov/app/chart_values.hpp"
 #include "mov/app/compare_chart_feed.hpp"
 #include "mov/app/compare_data.hpp"
+#include "mov/app/compare_panel.hpp"
+#include "mov/app/compare_set.hpp"
+#include "mov/app/compare_undo.hpp"
+#include "mov/app/station_facts.hpp"
 #include "mov/app/zone_offsets.hpp"
 #include "mov/core/provider/query.hpp"
 #include "mov/core/time.hpp"
@@ -140,14 +144,15 @@ TEST_CASE("six gauges with a year of 6-minute values land on the chart",
   std::vector<double> landings;
   QObject::connect(rig.compare.get(), &app::CompareData::stateChanged,
                    &rig.context, [&] { heard = Clock::now(); });
-  app::CompareChartFeed feed{
-      {.set = rig.set,
-       .data = *rig.compare,
-       .display = rig.display,
-       .stations = {.catalogs = rig.layers, .projects = rig.projects},
-       .pairs = rig.pairs},
-      rig.time,
-      rig.time};
+  const app::StationSources stations{.catalogs = rig.layers,
+                                     .projects = rig.projects};
+  app::CompareChartFeed feed{{.set = rig.set,
+                              .data = *rig.compare,
+                              .display = rig.display,
+                              .stations = stations,
+                              .pairs = rig.pairs},
+                             rig.time,
+                             rig.time};
   app::ChartSurface& panel = *feed.chart()->panel();
   panel.setGeometry(geometry(416.0, 0.0));
   panel.setActive(true);
@@ -203,6 +208,27 @@ TEST_CASE("six gauges with a year of 6-minute values land on the chart",
   const auto [frame, overview] = cost_of(expanded);
   WARN(std::format("expanded, six panes: {:.2f} ms, its overview {:.2f} ms",
                    frame, overview));
+  app::CompareUndo undo{rig.set, *rig.compare, stations};
+  const app::ComparePanel rows{{.set = rig.set,
+                                .data = *rig.compare,
+                                .undo = undo,
+                                .feed = feed,
+                                .selection = rig.selection,
+                                .query = rig.query,
+                                .display = rig.display,
+                                .stations = stations,
+                                .clock = rig.time}};
+  const auto read_all = [&rows] {
+    for (const int role : rows.roleNames().keys()) {
+      for (int row = 0; row < rows.count(); ++row) {
+        std::ignore = rows.data(rows.index(row), role);
+      }
+    }
+  };
+  WARN(std::format("every text of six rows: {:.2f} ms", timed(read_all)));
+  rig.set.highlight(mov::test::must(rig.set.members()[0]).id);
+  WARN(std::format("the same, one of them highlighted: {:.2f} ms",
+                   timed(read_all)));
   WARN(std::format("another measure: {:.3f} ms", timed([&] {
                      feed.set_measure(mov::view::SeriesMeasure::residual);
                    })));

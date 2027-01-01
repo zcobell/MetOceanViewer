@@ -23,6 +23,7 @@
 #include "mov/core/overloaded.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/series_ops.hpp"
+#include "mov/core/skill.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
@@ -231,10 +232,11 @@ std::optional<core::Extreme> peak_of(
       .transform([&](Extrema extrema) {
         const core::Extreme low = at(extrema.min);
         const core::Extreme high = at(extrema.max);
-        return is_difference(shown.role()) and
-                       std::abs(low.value) > std::abs(high.value)
-                   ? low
-                   : high;
+        if (is_difference(shown.role())) {
+          return std::abs(low.value) > std::abs(high.value) ? low : high;
+        }
+        return core::peak_is_lowest(shown.series().meta().quantity()) ? low
+                                                                      : high;
       });
 }
 
@@ -325,7 +327,7 @@ std::string series_label(const ShownSeries& shown) {
     case SeriesRole::residual:
       return "Residual";
     case SeriesRole::model_minus_observed:
-      return "Model \xE2\x88\x92 observed";
+      return std::string{model_minus_observed_label};
     case SeriesRole::model:
     case SeriesRole::other:
       break;

@@ -13,11 +13,10 @@
 #include <variant>
 #include <vector>
 
-#include "mov/core/meta.hpp"
+#include "mov/core/overloaded.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/skill.hpp"
 #include "mov/core/time.hpp"
-#include "mov/core/units.hpp"
 #include "mov/view/comparison.hpp"
 #include "mov/view/layer_id.hpp"
 #include "mov/view/observed_choice.hpp"
@@ -114,20 +113,21 @@ bool is_stand_in(const Measure& measure, const ShownSeries& series) {
 
 // ---- The runs' measures ----
 
-std::optional<LayerId> run_of(const Measure& measure) noexcept {
-  if (const auto* const model = std::get_if<ModelMeasure>(&measure)) {
-    return model->layer;
-  }
-  if (const auto* const minus = std::get_if<ModelMinusObserved>(&measure)) {
-    return minus->layer;
-  }
-  return std::nullopt;
+std::optional<LayerId> run_of(const Measure& measure) {
+  return std::visit(
+      core::Overloaded{
+          [](SeriesMeasure) { return std::optional<LayerId>{}; },
+          [](ModelMeasure of) { return std::optional{of.layer}; },
+          [](ModelMinusObserved of) { return std::optional{of.layer}; }},
+      measure);
 }
 
-bool is_difference(const Measure& measure) noexcept {
-  const auto* const own = std::get_if<SeriesMeasure>(&measure);
-  return own != nullptr ? is_difference(*own)
-                        : std::holds_alternative<ModelMinusObserved>(measure);
+bool is_difference(const Measure& measure) {
+  return std::visit(
+      core::Overloaded{[](SeriesMeasure own) { return is_difference(own); },
+                       [](ModelMeasure) { return false; },
+                       [](ModelMinusObserved) { return true; }},
+      measure);
 }
 
 std::vector<Measure> measures(std::span<const LayerId> runs) {
@@ -138,61 +138,60 @@ std::vector<Measure> measures(std::span<const LayerId> runs) {
   return all;
 }
 
-std::optional<core::QuantityId> compared_quantity(
+std::expected<core::QuantityId, SitsOut> compared_quantity(
     const std::shared_ptr<const DisplayedSeries>& display) {
-  const auto observed = member_series(SeriesMeasure::observed, display);
-  if (not observed) {
-    return std::nullopt;
-  }
-  const core::QuantityId& quantity = (*observed)->series().meta().quantity();
-  if (core::is_direction(quantity)) {
-    return std::nullopt;
-  }
-  return (*observed)->role() == SeriesRole::predicted
-             ? core::QuantityId{core::Quantity::water_level}
-             : quantity;
+  using Out = std::expected<core::QuantityId, SitsOut>;
+  return member_series(SeriesMeasure::observed, display)
+      .and_then([](const std::shared_ptr<const ShownSeries>& observed) -> Out {
+        const core::QuantityId& quantity = observed->series().meta().quantity();
+        if (core::is_direction(quantity)) {
+          return std::unexpected{SitsOut{OnlyDirection{}}};
+        }
+        return observed->role() == SeriesRole::predicted
+                   ? core::QuantityId{core::Quantity::water_level}
+                   : quantity;
+      });
 }
 
 namespace {
 
-/// `observed` taken from `modeled`, over all of its times.
+/// `gauge`, which is what of the member `against` is, taken from `modeled`,
+/// over all of its times.
 [[nodiscard]] std::expected<std::shared_ptr<const ShownSeries>, SitsOut>
-misfit_line(const ShownSeries& observed, const ShownSeries& modeled) {
-  const auto out = [](const auto& why) {
-    return std::unexpected{SitsOut{NotSubtracted{.why = why}}};
+misfit_line(const ShownSeries& gauge, const ShownSeries& modeled,
+            const ComparedWith& against) {
+  const auto out = [&](const auto& why) {
+    return std::unexpected{
+        SitsOut{NotSubtracted{.why = why,
+                              .against = against,
+                              .gauge_datum = gauge.series().meta().datum(),
+                              .run_datum = modeled.series().meta().datum()}}};
   };
-  const core::SeriesMeta& meta = observed.series().meta();
-  if (const auto can = core::comparable(meta, modeled.series().meta());
-      not can) {
-    return out(can.error());
-  }
-  // Which has a unit: else the two were refused.
-  // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
-  const core::Unit unit = *meta.unit();
-  const auto pair = core::ObsVsModel::make(
-      {.observed = observed.series(), .modeled = modeled.series()}, unit);
+  const auto pair = paired(gauge.series(), modeled.series());
   if (not pair) {
     return out(pair.error());
   }
-  const std::span<const core::Time> times = observed.series().times();
+  const std::span<const core::Time> times = gauge.series().times();
   // Half open: the last one is in it by a millisecond.
   const auto all =
       times.empty()
           ? std::nullopt
           : std::optional{core::TimeRange::make(
                 times.front(), times.back() + core::Time::duration{1})};
-  if (not all or not *all) {
+  if (not all or not*all) {
     return out(NoSeries{.of = NoSeries::Of::gauge});
   }
   auto line = core::misfit(*pair, **all);
   if (not line) {
     return std::visit(out, line.error());
   }
+  const bool of_tide = std::holds_alternative<PredictedTide>(against);
   return std::make_shared<const ShownSeries>(ShownSeries::make(
       *std::move(line), SeriesRole::model_minus_observed, 0,
-      finer(observed.digits(), modeled.digits()), SeriesOrigin{},
-      note_of_difference({.name = "model", .note = modeled.note()},
-                         {.name = "observed", .note = observed.note()})));
+      finer(gauge.digits(), modeled.digits()), SeriesOrigin{},
+      note_of_difference(
+          {.name = "model", .note = modeled.note()},
+          {.name = of_tide ? "predicted" : "observed", .note = gauge.note()})));
 }
 
 }  // namespace
@@ -209,7 +208,8 @@ RunAnswer run_lines(const std::shared_ptr<const DisplayedSeries>& member,
   return RunLines{
       .run = run,
       .model = std::shared_ptr<const ShownSeries>{run, modeled},
-      .minus_observed = observed != nullptr ? misfit_line(*observed, *modeled)
+      .minus_observed = observed != nullptr
+                            ? misfit_line(*observed, *modeled, against)
                         : std::holds_alternative<PredictedTide>(against)
                             ? std::unexpected{SitsOut{NoPredictions{}}}
                             : std::unexpected{SitsOut{NoObservations{}}}};

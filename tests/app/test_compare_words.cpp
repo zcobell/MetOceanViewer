@@ -62,6 +62,7 @@ namespace view = mov::view;
   return row_text({.standing = standing,
                    .range = std::nullopt,
                    .measure = {.measure = measure, .run = {}},
+                   .station = QStringLiteral("Pensacola"),
                    .source = QStringLiteral("NOAA CO-OPS"),
                    .published = published,
                    .cut_at_today = cut_at_today,
@@ -161,6 +162,7 @@ TEST_CASE("a row notes what was asked for in vain", "[app][compare_words]") {
       .standing = app::Drawn{.series = chart::shown(chart::gauge_specs()[1])},
       .range = std::nullopt,
       .measure = {.measure = SeriesMeasure::observed, .run = {}},
+      .station = QStringLiteral("Pensacola"),
       .source = QStringLiteral("NOAA CO-OPS"),
       .published = view::Published::at_once,
       .cut_at_today = false,
@@ -189,6 +191,7 @@ TEST_CASE("a row whose newer data are on their way says how far they are",
       .standing = app::Drawn{.series = chart::shown(chart::gauge_specs()[0])},
       .range = std::nullopt,
       .measure = {.measure = SeriesMeasure::observed, .run = {}},
+      .station = QStringLiteral("Pensacola"),
       .source = QStringLiteral("NOAA CO-OPS"),
       .published = view::Published::at_once,
       .cut_at_today = false,
@@ -233,6 +236,7 @@ TEST_CASE("the peak is of the set's range", "[app][compare_words]") {
     return row_text({.standing = app::Drawn{.series = series},
                      .range = core::TimeRange::make(from, to).value(),
                      .measure = {.measure = SeriesMeasure::observed, .run = {}},
+                     .station = QStringLiteral("Pensacola"),
                      .source = QStringLiteral("NOAA CO-OPS"),
                      .published = view::Published::at_once,
                      .cut_at_today = false,
@@ -333,20 +337,20 @@ namespace {
 
 /// The row of a member at the run "Fine mesh" under `measure`.
 [[nodiscard]] RowText of_run(const MemberStanding& standing, Measure measure,
-                             bool against_tide = false,
-                             QString not_subtracted = {}) {
+                             const view::ComparedWith& with = core::QuantityId{
+                                 core::Quantity::water_level}) {
   return row_text(
       {.standing = standing,
        .range = std::nullopt,
        .measure = {.measure = measure, .run = QStringLiteral("Fine mesh")},
+       .station = QStringLiteral("Pensacola"),
        .source = QStringLiteral("NOAA CO-OPS"),
        .published = view::Published::at_once,
        .cut_at_today = false,
        .refreshing = std::nullopt,
        .not_refreshed = std::nullopt,
        .gone = std::nullopt,
-       .against_tide = against_tide,
-       .not_subtracted = std::move(not_subtracted)},
+       .compared_with = with},
       QLocale::c(), QTimeZone::utc(), chart::t0);
 }
 
@@ -363,58 +367,101 @@ TEST_CASE("a row under a run's measure says whose the line is",
       of_run(drawn(view::SeriesRole::model), view::ModelMeasure{fine});
   CHECK(model.parts.front() == QStringLiteral("Fine mesh"));
   CHECK(model.peak_word == QStringLiteral("peak"));
-  const RowText minus = of_run(drawn(view::SeriesRole::model_minus_observed),
-                               view::ModelMinusObserved{fine}, true);
+  const RowText minus =
+      of_run(drawn(view::SeriesRole::model_minus_observed),
+             view::ModelMinusObserved{fine}, view::PredictedTide{});
   CHECK(minus.parts.front() == QStringLiteral("Fine mesh \u2212 NOAA CO-OPS"));
   CHECK(minus.peak_word == QStringLiteral("largest"));
   CHECK(minus.note == QStringLiteral("Less the predicted tide"));
 
   CHECK(of_run(view::SitsOut{view::NoStationOfRun{}}, view::ModelMeasure{fine})
             .state == QStringLiteral("Sits out: no station of Fine mesh here"));
-  const RowText out = of_run(
-      view::SitsOut{
-          view::NotSubtracted{core::ComparisonErrc::modeled_datum_unknown}},
-      view::ModelMinusObserved{fine}, false,
-      QStringLiteral("The datum of Fine mesh is not stated."));
-  CHECK(out.state ==
+  CHECK(of_run(view::SitsOut{view::OnlyDirection{}}, view::ModelMeasure{fine})
+            .state ==
+        QStringLiteral("Sits out: a direction is not compared with a run"));
+}
+
+TEST_CASE("a row says which of the two series cannot be subtracted, and why",
+          "[app][compare_words][runs]") {
+  const auto out = [](const view::ComparedWith& against) {
+    return of_run(view::SitsOut{view::NotSubtracted{
+                      .why = core::ComparisonErrc::datums_differ,
+                      .against = against,
+                      .gauge_datum = core::VerticalDatum::mllw,
+                      .run_datum = core::VerticalDatum::navd88}},
+                  view::ModelMinusObserved{fine}, against);
+  };
+  const RowText observed = out(core::QuantityId{core::Quantity::water_level});
+  CHECK(observed.state ==
         QStringLiteral("Sits out: the observations can't be subtracted"));
-  CHECK(out.note == QStringLiteral("The datum of Fine mesh is not stated."));
+  CHECK(observed.note ==
+        QStringLiteral("The gauge is on MLLW, Fine mesh on NAVD88."));
+  const RowText tide = out(view::PredictedTide{});
+  CHECK(tide.state ==
+        QStringLiteral("Sits out: the predictions can't be subtracted"));
+  CHECK(tide.note == observed.note);
 }
 
 TEST_CASE("a peak is told against the highlighted station's",
           "[app][compare_words][against]") {
-  const auto said_of = [](std::optional<double> higher,
-                          std::chrono::milliseconds later,
-                          std::chrono::milliseconds step) {
+  using namespace std::chrono_literals;
+  const auto words = [](const view::PeakComparison& peak,
+                        const view::ShownSeries& series) {
     return app::compare_words::against_highlighted(
-               QLocale::c(),
-               {.peak =
-                    view::PeakAgainst{
-                        .higher = higher, .later = later, .step = step},
-                .letter = QStringLiteral("C")},
-               view::FixedNotation{.decimals = 2},
-               core::Unit{core::LengthUnit::meter})
+               QLocale::c(), {.peak = peak, .letter = QStringLiteral("C")},
+               series)
         .toStdString();
   };
-  using namespace std::chrono_literals;
+  const auto level = chart::shown({});
+  const auto said_of = [&](std::optional<double> higher,
+                           std::chrono::milliseconds later,
+                           std::chrono::milliseconds step) {
+    return words(
+        view::PeakAgainst{.higher = higher, .later = later, .step = step},
+        *level);
+  };
   CHECK(said_of(0.21, 36min, 6min) == "0.21 m higher than C, 36 min later");
   CHECK(said_of(-0.21, -2h, 1h) == "0.21 m lower than C, 2 h earlier");
   // No finer than the series can tell.
   CHECK(said_of(0.21, 38min, 6min) == "0.21 m higher than C, 36 min later");
   CHECK(said_of(0.001, 5min, 6min) == "as high as C, within 6 min");
-  CHECK(said_of(0.0, 0ms, 0ms) == "as high as C, at the same time");
   CHECK(said_of(std::nullopt, 2h, 1h) == "2 h later than C");
   CHECK(said_of(std::nullopt, -2h, 1h) == "2 h earlier than C");
   CHECK(said_of(std::nullopt, 0ms, 1h) == "within 1 h of C");
-  CHECK(said_of(std::nullopt, 0ms, 0ms) == "at the same time as C");
 
-  const auto missed = [](view::PeakMissed by) {
-    return app::compare_words::against_highlighted(
-               QLocale::c(), {.peak = by, .letter = QStringLiteral("C")},
-               view::FixedNotation{.decimals = 2},
-               core::Unit{core::LengthUnit::meter})
-        .toStdString();
-  };
+  const auto pressure = chart::shown({.quantity = core::Quantity::air_pressure,
+                                      .sample =
+                                          [](std::size_t i) {
+                                            return core::finite_or_missing(
+                                                980.0 + static_cast<double>(i));
+                                          },
+                                      .unit = core::PressureUnit::hectopascal});
+  CHECK(words(view::PeakAgainst{.higher = -2.0, .later = 2h, .step = 1h},
+              *pressure) == "2 hPa lower than C, 2 h later");
+  CHECK(words(view::PeakAgainst{.higher = 0.0, .later = 0ms, .step = 1h},
+              *pressure) == "as low as C, within 1 h");
+
+  const auto missed = [&](view::PeakMissed by) { return words(by, *level); };
   CHECK(missed(view::PeakMissed::by_other) == "C has no values at this peak");
-  CHECK(missed(view::PeakMissed::by_this) == "no values at the peak of C");
+  CHECK(missed(view::PeakMissed::by_one) == "no values at the peak of C");
+  CHECK(missed(view::PeakMissed::by_both) ==
+        "neither this nor C has values at the other's peak");
+  CHECK(missed(view::PeakMissed::beside_gap) ==
+        "a gap may hide the peak, here or at C");
+}
+
+TEST_CASE("the row of an air pressure tells its lowest value",
+          "[app][compare_words]") {
+  const RowText text = said(app::Drawn{
+      .series = chart::shown({.quantity = core::Quantity::air_pressure,
+                              .sample =
+                                  [](std::size_t i) {
+                                    return core::finite_or_missing(
+                                        i == 10 ? 980.0 : 1010.0);
+                                  },
+                              .unit = core::PressureUnit::hectopascal})});
+  CHECK(text.peak == QStringLiteral("980 hPa"));
+  CHECK(text.peak_word == QStringLiteral("lowest"));
+  CHECK(app::compare_words::peak_line(text).startsWith(
+      QStringLiteral("lowest ")));
 }

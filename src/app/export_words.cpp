@@ -18,6 +18,7 @@
 #include <variant>
 #include <vector>
 
+#include "mov/app/compare_words.hpp"
 #include "mov/app/export_source.hpp"
 #include "mov/app/message.hpp"
 #include "mov/app/to_list.hpp"
@@ -329,29 +330,13 @@ template <class Member, class Line>
   return QStringLiteral("its network's station list is not loaded");
 }
 
-[[nodiscard]] QString sits_out_words(const view::SitsOut& why) {
-  return std::visit(
-      core::Overloaded{
-          [](view::NoObservations) {
-            return QStringLiteral("no observations");
-          },
-          [](view::NoPredictions) { return QStringLiteral("no predictions"); },
-          [](view::ResidualUndefined) { return QStringLiteral("no residual"); },
-          [](view::NoStationOfRun) {
-            return QStringLiteral("no station of the run there");
-          },
-          [](const view::NotSubtracted&) {
-            return QStringLiteral(
-                "its observations can't be "
-                "subtracted from the run");
-          }},
-      why);
-}
-
 [[nodiscard]] QString skip_words(const view::SkipReason& why) {
   return std::visit(
       core::Overloaded{[](view::NotReady w) { return not_ready_words(w); },
-                       [](const view::SitsOut& w) { return sits_out_words(w); },
+                       [](const view::SitsOut& w) {
+                         return compare_words::reason(
+                             w, QStringLiteral("the run"));
+                       },
                        [](view::NoSamples) {
                          return QStringLiteral("no data in the range");
                        },

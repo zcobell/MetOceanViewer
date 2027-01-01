@@ -41,10 +41,10 @@ namespace mov::app {
 
 namespace {
 
-/// Two that are there and are of one station.
-[[nodiscard]] bool same_station(const MemberRun& a,
-                                const view::ProjectStationRef& station) {
-  const auto* const lines = std::get_if<RunAtMember>(&a);
+/// Whether `run` has the lines of `station`.
+[[nodiscard]] bool is_of(const MemberRun& run,
+                         const view::ProjectStationRef& station) {
+  const auto* const lines = std::get_if<RunAtMember>(&run);
   return lines != nullptr and lines->station == station;
 }
 
@@ -79,27 +79,61 @@ MemberRuns::MemberRuns(Sources sources, QObject* parent)
 
 MemberRuns::~MemberRuns() = default;
 
-void MemberRuns::show(std::optional<view::LayerId> run) { run_ = run; }
-
 const MemberRun* MemberRuns::of(MemberId id) const {
+  static const MemberRun on_its_way{Displaying{}};
   const auto found = std::ranges::find(entries_, id, &Entry::id);
-  return found != entries_.end() ? &found->run : nullptr;
+  if (found == entries_.end()) {
+    return nullptr;
+  }
+  return std::visit(
+      core::Overloaded{[](const Settled& as_it_is) { return &as_it_is.run; },
+                       [](const Made& made) { return &made.run; },
+                       [](const Making& making) {
+                         return making.held ? &making.held->run : &on_its_way;
+                       }},
+      found->state);
 }
 
 bool MemberRuns::units_are_changing() const {
   return std::ranges::any_of(entries_, [](const Entry& entry) {
-    return entry.on_its_way and entry.units and
-           entry.units != entry.recipe->run.inputs.units;
+    const auto* const making = std::get_if<Making>(&entry.state);
+    return making != nullptr and making->held and
+           making->held->units != making->recipe->run.inputs.units;
   });
 }
 
 bool MemberRuns::first_on_their_way() const {
   return std::ranges::any_of(entries_, [](const Entry& entry) {
-    return entry.on_its_way and std::holds_alternative<Displaying>(entry.run);
+    const auto* const making = std::get_if<Making>(&entry.state);
+    return making != nullptr and not making->held;
   });
 }
 
-std::optional<MemberRuns::Entry> MemberRuns::wanted(
+std::shared_ptr<const MemberRuns::Recipe> MemberRuns::recipe_of(
+    const Entry& entry) {
+  using Out = std::shared_ptr<const Recipe>;
+  return std::visit(
+      core::Overloaded{[](const Settled&) { return Out{}; },
+                       [](const auto& made) { return made.recipe; }},
+      entry.state);
+}
+
+std::optional<MemberRuns::Held> MemberRuns::held_of(
+    Entry before, const view::ProjectStationRef& station) {
+  auto held = std::visit(
+      core::Overloaded{[](Settled&&) { return std::optional<Held>{}; },
+                       [](Made&& made) {
+                         const core::UnitSystem units =
+                             made.recipe->run.inputs.units;
+                         return std::optional{
+                             Held{.run = std::move(made).run, .units = units}};
+                       },
+                       [](Making&& making) { return std::move(making).held; }},
+      std::move(before).state);
+  return held and is_of(held->run, station) ? std::move(held) : std::nullopt;
+}
+
+std::optional<MemberRuns::Wanted> MemberRuns::wanted(
     const Member& member) const {
   const MemberState* const state = data_->state(member.id);
   const auto* const ready =
@@ -107,89 +141,94 @@ std::optional<MemberRuns::Entry> MemberRuns::wanted(
   if (ready == nullptr or not run_) {
     return std::nullopt;
   }
-  const auto of = [&member](MemberRun run) {
-    return Entry{.id = member.id, .run = std::move(run)};
-  };
   const std::shared_ptr<const view::DisplayedSeries>& shown =
       ready->shown->shared();
-  const std::optional<core::QuantityId> quantity =
-      view::compared_quantity(shown);
+  const auto quantity = view::compared_quantity(shown);
   if (not quantity) {
-    return of(view::SitsOut{view::NoObservations{}});
+    return MemberRun{quantity.error()};
   }
   const view::StationRef station = view::station_of(member.choice);
   const auto* const own = std::get_if<view::ProjectStationRef>(&station);
   if (own != nullptr and own->layer == *run_) {
     view::RunAnswer lines = view::own_run_lines(shown);
-    return lines ? of(RunAtMember{.station = *own,
-                                  .against = *quantity,
-                                  .lines = *std::move(lines)})
-                 : of(std::move(lines).error());
+    return lines ? MemberRun{RunAtMember{.station = *own,
+                                         .against = *quantity,
+                                         .lines = *std::move(lines)}}
+                 : MemberRun{std::move(lines).error()};
   }
   return std::visit(
-      core::Overloaded{[&](const view::RunBeside& at) {
-                         return beside(member.id, *ready, at, *quantity);
-                       },
-                       [&](view::Undecided) { return of(Displaying{}); },
-                       [&](view::NoneNear) {
-                         return of(view::SitsOut{view::NoStationOfRun{}});
-                       }},
+      core::Overloaded{
+          [&](const view::RunBeside& at) -> Wanted {
+            return beside(*ready, at, *quantity);
+          },
+          [](view::Undecided) -> Wanted { return MemberRun{Displaying{}}; },
+          [](view::NoneNear) -> Wanted {
+            return MemberRun{view::SitsOut{view::NoStationOfRun{}}};
+          }},
       view::run_beside(pairs_->inputs(), *run_, station, *quantity));
 }
 
-MemberRuns::Entry MemberRuns::beside(MemberId id, const Ready& ready,
-                                     const view::RunBeside& at,
-                                     const core::QuantityId& quantity) const {
+MemberRuns::Wanted MemberRuns::beside(const Ready& ready,
+                                      const view::RunBeside& at,
+                                      const core::QuantityId& quantity) const {
   const view::ProjectStationRef station =
       view::drawn_station(at, std::nullopt).station;
   std::optional<ProjectSeries> series = series_of(*projects_, station);
   if (not series) {  // its layer has just gone
-    return {.id = id, .run = view::SitsOut{view::NoStationOfRun{}}};
+    return MemberRun{view::SitsOut{view::NoStationOfRun{}}};
   }
-  return {.id = id,
-          .run = Displaying{},
-          .recipe = std::make_shared<const Recipe>(
-              Recipe{.member = ready.shown->shared(),
-                     .station = station,
-                     .run = {.source = *std::move(series),
-                             .inputs = {.units = ready.inputs.choice.units,
-                                        .column = std::nullopt}},
-                     .against = at.against,
-                     .quantity = quantity}),
-          .on_its_way = true};
+  return std::make_shared<const Recipe>(
+      Recipe{.member = ready.shown->shared(),
+             .station = station,
+             .run = {.source = *std::move(series),
+                     .inputs = {.units = ready.inputs.choice.units,
+                                .column = std::nullopt}},
+             .against = at.against,
+             .quantity = quantity});
 }
 
-bool MemberRuns::follow() {
+bool MemberRuns::follow(std::optional<view::LayerId> run) {
+  run_ = run;
   std::vector<Entry> before = std::exchange(entries_, {});
   // What is to be made: apart from the entries, which change when it is made at
   // once.
   std::vector<std::pair<MemberId, std::shared_ptr<const Recipe>>> to_make;
   bool changed = false;
+  const auto entry_of = [&](MemberId id, Wanted next) -> Entry {
+    const auto found = std::ranges::find(before, id, &Entry::id);
+    Entry* const was = found != before.end() ? &*found : nullptr;
+    return std::visit(
+        core::Overloaded{
+            [&](MemberRun&& as_it_is) -> Entry {
+              const auto* const settled =
+                  was != nullptr ? std::get_if<Settled>(&was->state) : nullptr;
+              changed =
+                  changed or settled == nullptr or settled->run != as_it_is;
+              return {.id = id, .state = Settled{std::move(as_it_is)}};
+            },
+            [&](std::shared_ptr<const Recipe>&& recipe) -> Entry {
+              const std::shared_ptr<const Recipe> made =
+                  was != nullptr ? recipe_of(*was) : nullptr;
+              if (made != nullptr and *made == *recipe) {
+                return std::move(*was);
+              }
+              changed = true;
+              to_make.emplace_back(id, recipe);
+              return {.id = id,
+                      .state = Making{.recipe = recipe,
+                                      .held = was != nullptr
+                                                  ? held_of(std::move(*was),
+                                                            recipe->station)
+                                                  : std::nullopt}};
+            }},
+        std::move(next));
+  };
   entries_ = core::filter_map(
-      set_->members(),
-      [&](const std::optional<Member>& member) -> std::optional<Entry> {
-        std::optional<Entry> next =
-            member ? wanted(*member) : std::optional<Entry>{};
-        if (not next) {
-          return std::nullopt;
-        }
-        const auto was = std::ranges::find(before, next->id, &Entry::id);
-        if (next->recipe == nullptr) {
-          changed = true;
-          return next;
-        }
-        if (was != before.end() and was->recipe != nullptr and
-            *was->recipe == *next->recipe) {
-          return std::move(*was);
-        }
-        changed = true;
-        to_make.emplace_back(next->id, next->recipe);
-        if (was != before.end() and
-            same_station(was->run, next->recipe->station)) {
-          next->run = std::move(was->run);
-          next->units = was->units;
-        }
-        return next;
+      set_->members(), [&](const std::optional<Member>& member) {
+        return member.and_then([&](const Member& m) {
+          return wanted(m).transform(
+              [&](Wanted next) { return entry_of(m.id, std::move(next)); });
+        });
       });
   changed = changed or entries_.size() != before.size();
   drop_on_pool(std::move(before));
@@ -223,13 +262,12 @@ void MemberRuns::on_made(MemberId id,
                          const std::shared_ptr<const Recipe>& recipe,
                          MemberRun run) {
   const auto entry = std::ranges::find(entries_, id, &Entry::id);
-  if (entry == entries_.end() or entry->recipe != recipe) {
+  if (entry == entries_.end() or recipe_of(*entry) != recipe) {
     drop_on_pool(std::move(run));  // another one is wanted by now
     return;
   }
-  drop_on_pool(std::exchange(entry->run, std::move(run)));
-  entry->on_its_way = false;
-  entry->units = recipe->run.inputs.units;
+  drop_on_pool(std::exchange(entry->state,
+                             Made{.recipe = recipe, .run = std::move(run)}));
   Q_EMIT landed();
 }
 

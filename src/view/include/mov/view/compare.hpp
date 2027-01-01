@@ -15,6 +15,7 @@
 #include <variant>
 #include <vector>
 
+#include "mov/core/datum.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/series_ops.hpp"
 #include "mov/view/comparison.hpp"
@@ -93,8 +94,8 @@ struct ModelMinusObserved {
 using Measure = std::variant<SeriesMeasure, ModelMeasure, ModelMinusObserved>;
 
 /// The run that `measure` is of; nullopt for one of the members' own series.
-[[nodiscard]] std::optional<LayerId> run_of(const Measure& measure) noexcept;
-[[nodiscard]] bool is_difference(const Measure& measure) noexcept;
+[[nodiscard]] std::optional<LayerId> run_of(const Measure& measure);
+[[nodiscard]] bool is_difference(const Measure& measure);
 
 /// Every measure of a project with these runs, in the order that the user is
 /// offered them: the members' own, then two of each run.
@@ -103,6 +104,10 @@ using Measure = std::variant<SeriesMeasure, ModelMeasure, ModelMinusObserved>;
 /// The member has nothing observed.
 struct NoObservations {
   friend constexpr bool operator==(NoObservations, NoObservations) = default;
+};
+/// All that the member has is a direction, and a run is not compared by one.
+struct OnlyDirection {
+  friend constexpr bool operator==(OnlyDirection, OnlyDirection) = default;
 };
 /// The member has no prediction: a wave height, a gauge without tides.
 struct NoPredictions {
@@ -119,15 +124,20 @@ struct ResidualUndefined {
 struct NoStationOfRun {
   friend constexpr bool operator==(NoStationOfRun, NoStationOfRun) = default;
 };
-/// What the member observed cannot be taken from the run's series.
+/// What the member has cannot be taken from the run's series.
 struct NotSubtracted {
   NotCompared why;
+  /// What of the member it is.
+  ComparedWith against;
+  /// Of the two series; nullopt for one that states none.
+  std::optional<core::VerticalDatum> gauge_datum;
+  std::optional<core::VerticalDatum> run_datum;
   friend bool operator==(const NotSubtracted&, const NotSubtracted&) = default;
 };
 
 /// Why a member stays in the set without a line ("sits out").
-using SitsOut = std::variant<NoObservations, NoPredictions, ResidualUndefined,
-                             NoStationOfRun, NotSubtracted>;
+using SitsOut = std::variant<NoObservations, OnlyDirection, NoPredictions,
+                             ResidualUndefined, NoStationOfRun, NotSubtracted>;
 
 /// What a run gives a member to draw.
 struct RunLines {
@@ -136,15 +146,16 @@ struct RunLines {
   /// Of those the one of what the member is compared by. Never null.
   std::shared_ptr<const ShownSeries> model;
   /// That less what the member observed, or its predicted tide where the user
-  /// compares the run with it, at the member's times. Never null.
+  /// compares the run with it, at the member's times; or why there is none.
   std::expected<std::shared_ptr<const ShownSeries>, SitsOut> minus_observed;
+  friend bool operator==(const RunLines&, const RunLines&) = default;
 };
 using RunAnswer = std::expected<RunLines, SitsOut>;
 
 /// What a member with `display` is compared by: the quantity of its observed
-/// line, where a predicted level is a water level. nullopt without a line, and
-/// for a direction.
-[[nodiscard]] std::optional<core::QuantityId> compared_quantity(
+/// line, where a predicted level is a water level. NoObservations without a
+/// line, and OnlyDirection for a direction.
+[[nodiscard]] std::expected<core::QuantityId, SitsOut> compared_quantity(
     const std::shared_ptr<const DisplayedSeries>& display);
 
 /// The lines of the run's station whose series are `run`, for `member`, which
@@ -160,7 +171,7 @@ using RunAnswer = std::expected<RunLines, SitsOut>;
 [[nodiscard]] RunAnswer own_run_lines(
     const std::shared_ptr<const DisplayedSeries>& member);
 
-/// What `lines` has for `measure`, one of a run.
+/// What `lines` has for `measure`. Precondition: that is one of a run.
 [[nodiscard]] std::expected<std::shared_ptr<const ShownSeries>, SitsOut>
 run_series(const Measure& measure, const RunLines& lines);
 

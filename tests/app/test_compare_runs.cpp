@@ -10,6 +10,7 @@
 #include <QObject>
 #include <QString>
 #include <QStringList>
+#include <QThreadPool>
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
@@ -218,6 +219,43 @@ TEST_CASE("a gauge joins on the datum of the run that is compared",
   }
 }
 
+TEST_CASE("a row's reason is told once", "[app][compare_runs]") {
+  Rig rig;
+  const MemberId far = rig.landed(panama_city());
+  rig.feed.set_measure(ModelMeasure{rig.fine});
+  CHECK(rig.why_out(far) == SitsOut{view::NoStationOfRun{}});
+  int told = 0;
+  QObject::connect(&rig.feed, &app::CompareChartFeed::standingsChanged,
+                   &rig.context, [&told] { ++told; });
+  // The pairs are looked at again, and nothing here is another.
+  add_run(rig.projects, run_of_five_days(), QStringLiteral("Coarse mesh"));
+  CHECK(told == 0);
+}
+
+TEST_CASE("lines of a shift from before are not drawn", "[app][compare_runs]") {
+  Rig rig;
+  rig.landed(pensacola());
+  std::vector<double> firsts;
+  QObject::connect(rig.chart, &app::Chart::contentChanged, &rig.context, [&] {
+    if (not rig.lines().empty() and
+        rig.lines().front().series->role() == SeriesRole::model) {
+      firsts.push_back(rig.lines().front().series->plot().values().front());
+    }
+  });
+  // The second of the two is asked for before the first is there.
+  rig.feed.set_measure(ModelMeasure{rig.fine});
+  mov::test::app::shift(rig.projects, rig.fine, 1.0);
+  REQUIRE(rig.draws(SeriesRole::model));
+  // And what a late one would tell, two turns after the last is made.
+  int idle = 0;
+  REQUIRE(rig.until([&idle] {
+    idle += QThreadPool::globalInstance()->activeThreadCount() == 0 ? 1 : 0;
+    return idle == 3;
+  }));
+  CHECK_FALSE(firsts.empty());
+  CHECK(std::ranges::all_of(firsts, [](double level) { return level > 0.9; }));
+}
+
 TEST_CASE("the measures of a run are there as long as it is one",
           "[app][compare_runs]") {
   Rig rig;
@@ -345,7 +383,11 @@ TEST_CASE("a gauge on another datum sits out of the difference alone",
   const MemberId id = rig.landed(pensacola());
   rig.feed.set_measure(ModelMinusObserved{rig.fine});
   CHECK(rig.why_out(id) ==
-        SitsOut{view::NotSubtracted{core::ComparisonErrc::datums_differ}});
+        SitsOut{view::NotSubtracted{
+            .why = core::ComparisonErrc::datums_differ,
+            .against = core::QuantityId{core::Quantity::water_level},
+            .gauge_datum = core::VerticalDatum::mllw,
+            .run_datum = core::VerticalDatum::navd88}});
   CHECK(rig.text(0, ComparePanel::StateTextRole) ==
         "Sits out: the observations can't be subtracted");
   const std::string note = rig.text(0, ComparePanel::NoteRole);
@@ -424,6 +466,53 @@ TEST_CASE("a row has its peak against the highlighted station's",
             .contains("0.250 m lower than B, 2 h earlier"));
 }
 
+TEST_CASE("of two air pressures the lowest values are compared",
+          "[app][compare_runs][against]") {
+  Rig rig;
+  const auto landed = [&rig](double later, double deeper, const char* name) {
+    return rig.landed(station_of_run(
+        add_run(rig.projects, mov::test::app::run_of_pressure(later, deeper),
+                QString::fromUtf8(name))));
+  };
+  const MemberId first = landed(0.0, 0.0, "First");
+  landed(2.0, 5.0, "Second");
+  rig.set.highlight(first);
+  CHECK(rig.text(0, ComparePanel::PeakRole) == "975.0 hPa");
+  CHECK(rig.text(0, ComparePanel::PeakTimeRole).starts_with("lowest Sep 16"));
+  CHECK(rig.text(0, ComparePanel::SentenceRole)
+            .contains("lowest 975.0 hPa at Sep 16"));
+  CHECK(rig.text(1, ComparePanel::PeakRole) == "970.0 hPa");
+  CHECK(rig.text(1, ComparePanel::AgainstRole) ==
+        "5.0 hPa lower than A, 2 h later");
+}
+
+TEST_CASE("a station of a run has no peak against itself",
+          "[app][compare_runs][against]") {
+  Rig rig;
+  const LayerId coast = add_run(rig.projects, mov::test::app::run_table(),
+                                QStringLiteral("Coast"));
+  const MemberId gauge = rig.landed(pensacola());
+  const MemberId first = rig.landed(station_of_run(coast));
+  const MemberId second =
+      rig.landed(view::ProjectStationRef{.layer = coast, .station = 1});
+  rig.feed.set_measure(ModelMeasure{coast});
+  REQUIRE(rig.draws(SeriesRole::model, 3));
+  const auto against = [&rig] {
+    return std::vector{rig.text(0, ComparePanel::AgainstRole),
+                       rig.text(1, ComparePanel::AgainstRole),
+                       rig.text(2, ComparePanel::AgainstRole)};
+  };
+  using Texts = std::vector<std::string>;
+  // The run at the gauge is its first station.
+  rig.set.highlight(gauge);
+  CHECK(against() == Texts{"", "", "0.9 m lower than A, within 1 h"});
+  rig.set.highlight(first);
+  CHECK(against() == Texts{"", "", "0.9 m lower than B, within 1 h"});
+  rig.set.highlight(second);
+  CHECK(against() == Texts{"0.92 m higher than C, within 1 h",
+                           "0.92 m higher than C, within 1 h", ""});
+}
+
 TEST_CASE("an export takes the run's line with the run's station",
           "[app][compare_runs][export]") {
   Rig rig;
@@ -435,13 +524,16 @@ TEST_CASE("an export takes the run's line with the run's station",
       {.set = rig.set, .data = *rig.compare, .feed = rig.feed},
       {.catalogs = rig.layers, .projects = rig.projects});
   const auto run_of = [&taken](std::size_t slot) {
-    return std::get<view::ReadyMember>(must(taken.members.at(slot)).state).run;
+    return std::get<view::ReadyMember>(must(taken.members.at(slot)).state)
+        .gives;
   };
-  const auto there = run_of(0);
-  REQUIRE(there.has_value());
+  const auto given = run_of(0);
+  const auto* const there = std::get_if<view::RunOfMember>(&given);
+  REQUIRE(there != nullptr);
   CHECK(there->station.ref() == station_of_run(rig.fine));
   CHECK(there->lines.model == rig.lines().front().series);
-  const auto none = run_of(1);
-  REQUIRE_FALSE(none.has_value());
-  CHECK(none.error() == SitsOut{view::NoStationOfRun{}});
+  const auto given_far = run_of(1);
+  const auto* const none = std::get_if<SitsOut>(&given_far);
+  REQUIRE(none != nullptr);
+  CHECK(*none == SitsOut{view::NoStationOfRun{}});
 }

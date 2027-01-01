@@ -266,6 +266,7 @@ MemberStanding ComparePanel::standing_of(const Row& row) const {
 
 compare_words::RowText ComparePanel::text_of(const Row& row,
                                              const Member& member) const {
+  const StationFacts facts = facts_of(stations_, row.station);
   const view::StationChoice choice = view::station_choice(member.choice);
   const std::optional<core::TimeRange> covered = data_->covered();
   const QTimeZone zone = display_->time_zone();
@@ -280,7 +281,8 @@ compare_words::RowText ComparePanel::text_of(const Row& row,
       {.standing = standing,
        .range = covered,
        .measure = compare_words::named(feed_->measure(), stations_),
-       .source = facts_of(stations_, row.station).label,
+       .station = facts.name,
+       .source = facts.label,
        .published = view::published(choice),
        .cut_at_today =
            covered and view::cut_at_today(choice, day_in(zone, covered->end()),
@@ -289,9 +291,8 @@ compare_words::RowText ComparePanel::text_of(const Row& row,
        .not_refreshed =
            in_vain != nullptr ? std::optional{*in_vain} : std::nullopt,
        .gone = member.gone,
-       .against_tide = at != nullptr and
-                       std::holds_alternative<view::PredictedTide>(at->against),
-       .not_subtracted = why_not_subtracted(row, standing),
+       .compared_with =
+           at != nullptr ? std::optional{at->against} : std::nullopt,
        .against = against_highlighted(row, standing)},
       QLocale{}, zone, now);
 }
@@ -310,37 +311,42 @@ ComparePanel::against_highlighted(const Row& row,
   if (drawn == nullptr or its_line == nullptr or not slot) {
     return std::nullopt;
   }
-  return view::peak_against(*drawn->series, *its_line->series, data_->covered())
+  const view::ProjectStationRef* const station = model_station(row.id);
+  const view::ProjectStationRef* const its_station = model_station(*other);
+  if (station != nullptr and its_station != nullptr and
+      *station == *its_station) {
+    return std::nullopt;  // one line, twice
+  }
+  return peak_against(row, drawn->series, its_line->series)
       .transform([&slot](const view::PeakComparison& peak) {
         return compare_words::AgainstHighlighted{.peak = peak,
                                                  .letter = letter_of(*slot)};
       });
 }
 
-QString ComparePanel::why_not_subtracted(const Row& row,
-                                         const MemberStanding& standing) const {
-  const auto* const out = std::get_if<view::SitsOut>(&standing);
-  const auto* const why =
-      out != nullptr ? std::get_if<view::NotSubtracted>(out) : nullptr;
-  const MemberRun* const run = feed_->run_at(row.id);
+std::optional<view::PeakComparison> ComparePanel::peak_against(
+    const Row& row, const std::shared_ptr<const view::ShownSeries>& series,
+    const std::shared_ptr<const view::ShownSeries>& other) const {
+  const std::optional<core::TimeRange> within = data_->covered();
+  std::optional<ToldPeak>& told = told_peaks_.at(row.slot.index());
+  if (not told or told->series.lock() != series or
+      told->other.lock() != other or told->within != within) {
+    told = ToldPeak{.series = series,
+                    .other = other,
+                    .within = within,
+                    .peak = view::peak_against(*series, *other, within)};
+  }
+  return told->peak;
+}
+
+const view::ProjectStationRef* ComparePanel::model_station(MemberId id) const {
+  const MemberRun* const run =
+      std::holds_alternative<view::ModelMeasure>(feed_->measure())
+          ? feed_->run_at(id)
+          : nullptr;
   const auto* const at =
       run != nullptr ? std::get_if<RunAtMember>(run) : nullptr;
-  if (why == nullptr or at == nullptr) {
-    return {};
-  }
-  const std::optional<MemberStanding> observed =
-      data_->standing_of(row.id, view::SeriesMeasure::observed);
-  const auto* const its_own =
-      observed ? std::get_if<Drawn>(&*observed) : nullptr;
-  return comparison_words::not_compared(
-      why->why,
-      {.run = compare_words::named(feed_->measure(), stations_).run,
-       .gauge = facts_of(stations_, row.station).name,
-       .run_datum = at->lines.model->series().meta().datum(),
-       .gauge_datum = its_own != nullptr
-                          ? its_own->series->series().meta().datum()
-                          : std::nullopt},
-      {.zone = display_->time_zone(), .now = clock_->now()});
+  return at != nullptr ? &at->station : nullptr;
 }
 
 compare_words::NamedMeasure ComparePanel::charted() const {

@@ -150,7 +150,6 @@ void CompareChartFeed::set_measure(view::Measure measure) {
   if (std::exchange(measure_, next) == next) {
     return;
   }
-  runs_.show(view::run_of(next));
   sources_.set.lead_by(view::run_of(next));
   follow();
   Q_EMIT measureChanged();
@@ -217,7 +216,7 @@ void CompareChartFeed::note_landings() {
 }
 
 void CompareChartFeed::follow() {
-  const bool other_runs = runs_.follow();
+  const bool other_runs = runs_.follow(view::run_of(measure_));
   note_landings();
   update_lines();
   if (sources_.data.range() == nullptr) {

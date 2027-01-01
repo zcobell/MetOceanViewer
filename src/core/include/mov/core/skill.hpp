@@ -246,14 +246,6 @@ struct Gap {
   friend constexpr bool operator==(const Gap&, const Gap&) = default;
 };
 
-/// Whether `t` lies in a stretch without values of `series`: one longer than
-/// `longest`, or with a Dry sample in it. Not at a value, though one begins
-/// there. Before the first value and after the last one it goes to the ends of
-/// `within`.
-[[nodiscard]] bool lies_in_gap(
-    const TimeSeries& series, const TimeRange& within, Time t,
-    std::chrono::milliseconds longest = longest_filled_step);
-
 /// The peak of a series: a value, and the times from the first to the last of
 /// the neighboring samples that have it. A gauge that rounds holds its highest
 /// reading for a while, and the peak may have been at any time of that. An
@@ -268,6 +260,13 @@ struct Peak {
   }
   friend constexpr bool operator==(const Peak&, const Peak&) = default;
 };
+
+/// From the middle of `from` to the middle of `to`: positive when `to` is
+/// later.
+[[nodiscard]] constexpr std::chrono::milliseconds delay_between(
+    const Peak& from, const Peak& to) noexcept {
+  return ((to.first - from.first) + (to.last - from.last)) / 2;
+}
 
 /// `delay` between two peaks that are known to `step`: 0 for less than one,
 /// else the nearest multiple of it (a half goes away from 0). As it is without
@@ -307,8 +306,7 @@ struct PeakDifference {
   /// Modeled minus observed, between the middles of the two peaks: positive
   /// when the model is late.
   [[nodiscard]] constexpr std::chrono::milliseconds delay() const noexcept {
-    return ((modeled.first - observed.first) + (modeled.last - observed.last)) /
-           2;
+    return delay_between(observed, modeled);
   }
   /// The delay as finely as it is known: 0 for less than one `step`, else the
   /// nearest multiple of it (a half goes away from 0). 0 reads "within step".
@@ -368,5 +366,43 @@ using PeakResult = std::variant<PeakDifference, PeakWithheld>;
 /// otherwise report its highest later tide. Where a series reaches its peak
 /// value more than once, a gap or an edge beside any of these times counts.
 [[nodiscard]] PeakResult peaks(const ObsVsModel& pair, const TimeRange& asked);
+
+// ---- The peaks of two places ------------------------------------------------
+
+/// A series whose peak is told against another's. It is read while the call
+/// lasts.
+struct PeakSide {
+  const TimeSeries& series;
+  /// What is no gap of it: longer for one whose values stand farther apart by
+  /// themselves, as daily ones do.
+  std::chrono::milliseconds longest_step = longest_filled_step;
+};
+
+/// The peak of each, in its own unit.
+struct PeakPair {
+  Peak one;
+  Peak other;
+  /// How well the time between them is known, as PeakDifference::step.
+  std::chrono::milliseconds step;
+  friend constexpr bool operator==(const PeakPair&, const PeakPair&) = default;
+};
+/// Why two peaks say nothing of each other.
+enum class PeakMissed : std::uint8_t {
+  by_one,    ///< a gap of `one` holds or touches the peak of `other`
+  by_other,  ///< the other way round
+  by_both,
+  /// One of them is highest beside a gap of its own.
+  beside_gap,
+};
+using PeaksApart = std::variant<PeakPair, PeakMissed>;
+
+/// The peaks of two series in `within`, which need not be of one place: with
+/// the peaks and the gaps of peaks(), but without its reach, as a surge takes
+/// its time from one gauge to the next, and with a peak at an edge. nullopt
+/// when either has no value there. Precondition: both are of one quantity.
+/// O(n).
+[[nodiscard]] std::optional<PeaksApart> peaks_apart(const PeakSide& one,
+                                                    const PeakSide& other,
+                                                    const TimeRange& within);
 
 }  // namespace mov::core

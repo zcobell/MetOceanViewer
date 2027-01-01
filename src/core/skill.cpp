@@ -455,10 +455,9 @@ bool is_gap(const Track& track, const Stretch& s, milliseconds longest) {
 }
 
 // The gap that holds or touches `t`.
-std::optional<Gap> gap_at(const Track& track, Time t) {
-  return find_map(stretches_around(track, t), [&track](const Stretch& s) {
-    return is_gap(track, s, longest_filled_step) ? std::optional{s.ends}
-                                                 : std::nullopt;
+std::optional<Gap> gap_at(const Track& track, Time t, milliseconds longest) {
+  return find_map(stretches_around(track, t), [&](const Stretch& s) {
+    return is_gap(track, s, longest) ? std::optional{s.ends} : std::nullopt;
   });
 }
 
@@ -514,9 +513,29 @@ auto times_of(const Track& track, const Extreme& peak) {
 
 // The first gap of `other` at any of these times.
 std::optional<Gap> gap_at_peak(const Track& track, const Extreme& peak,
-                               const Track& other) {
+                               const Track& other,
+                               milliseconds longest = longest_filled_step) {
   return find_map(times_of(track, peak),
-                  [&other](Time t) { return gap_at(other, t); });
+                  [&](Time t) { return gap_at(other, t, longest); });
+}
+
+// peak_of the summary of `track`, which a row of Compare cannot wait for.
+std::optional<Extreme> top_of(const Track& track, const QuantityId& quantity) {
+  const double sign = peak_is_lowest(quantity) ? -1.0 : 1.0;
+  // No value is less than any, and of equal ones the first is given.
+  const auto top =
+      std::ranges::max_element(track.samples, {}, [sign](const Sample& s) {
+        return s.value().transform([sign](double v) { return sign * v; });
+      });
+  if (top == track.samples.end()) {
+    return std::nullopt;
+  }
+  return top->value().transform([&](double value) {
+    return Extreme{
+        .value = value,
+        .time =
+            track.times[static_cast<std::size_t>(top - track.samples.begin())]};
+  });
 }
 
 // The samples at most peak_reach from `peak`, which is in the time compared.
@@ -599,18 +618,45 @@ PeakResult peaks_within(const ObsVsModel& pair, const TimeRange& compared) {
 
 }  // namespace
 
-bool lies_in_gap(const TimeSeries& series, const TimeRange& within, Time t,
-                 milliseconds longest) {
-  const Track track = track_of(series, within);
-  const Stretch stretch = stretches_around(track, t).front();
-  const bool at_value = stretch.ends.first_after == std::optional{t};
-  return not at_value and is_gap(track, stretch, longest);
-}
-
 PeakResult peaks(const ObsVsModel& pair, const TimeRange& asked) {
   // At another time than the run's nothing is modeled; what was observed in
   // `asked` still says which peak that is about.
   return peaks_within(pair, time_compared(pair, asked).value_or(asked));
+}
+
+std::optional<PeaksApart> peaks_apart(const PeakSide& one,
+                                      const PeakSide& other,
+                                      const TimeRange& within) {
+  const Track mine = track_of(one.series, within);
+  const Track theirs = track_of(other.series, within);
+  const std::optional<Extreme> top = top_of(mine, one.series.meta().quantity());
+  const std::optional<Extreme> their_top =
+      top_of(theirs, other.series.meta().quantity());
+  if (not top or not their_top) {
+    return std::nullopt;
+  }
+  const bool by_one =
+      gap_at_peak(theirs, *their_top, mine, one.longest_step).has_value();
+  const bool by_other =
+      gap_at_peak(mine, *top, theirs, other.longest_step).has_value();
+  const bool beside_own =
+      gap_at_peak(mine, *top, mine, one.longest_step).has_value() or
+      gap_at_peak(theirs, *their_top, theirs, other.longest_step).has_value();
+  // Two that stop together miss each other's peak only as they miss their own.
+  if (beside_own and by_one == by_other) {
+    return PeakMissed::beside_gap;
+  }
+  if (by_one or by_other) {
+    return by_one and by_other ? PeakMissed::by_both
+           : by_one            ? PeakMissed::by_one
+                               : PeakMissed::by_other;
+  }
+  const Peak peak = peak_from(mine, *top);
+  const Peak their_peak = peak_from(theirs, *their_top);
+  return PeakPair{
+      .one = peak,
+      .other = their_peak,
+      .step = std::max(timing_of(mine, peak), timing_of(theirs, their_peak))};
 }
 
 }  // namespace mov::core

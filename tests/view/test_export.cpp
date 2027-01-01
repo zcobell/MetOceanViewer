@@ -599,20 +599,24 @@ TEST_CASE("a run's lines are exported under who made them",
   const auto beside = [&](view::CompareMember of, VerticalDatum datum,
                           const view::ExportStation& at) {
     auto& ready = std::get<view::ReadyMember>(of.state);
-    ready.run = view::run_lines(ready.display,
-                                display_of({hourly(kind(datum), {2.0, 3.0}),
-                                            hourly(wave_height, {1.0, 1.0})},
-                                           view::InputRole::model),
-                                core::QuantityId{core::Quantity::water_level},
-                                core::QuantityId{core::Quantity::water_level})
-                    .transform([&at](view::RunLines lines) {
-                      return view::RunOfMember{.station = at,
-                                               .lines = std::move(lines)};
-                    });
+    const view::RunAnswer lines = view::run_lines(
+        ready.display,
+        display_of(
+            {hourly(kind(datum), {2.0, 3.0}), hourly(wave_height, {1.0, 1.0})},
+            view::InputRole::model),
+        core::QuantityId{core::Quantity::water_level},
+        core::QuantityId{core::Quantity::water_level});
+    REQUIRE(lines.has_value());
+    ready.gives = view::RunOfMember{.station = at, .lines = *lines};
     return of;
   };
   const auto node7 = run_station(4, "Storm", "node7", "Node 7");
   const auto node8 = run_station(4, "Storm", "node8", "Node 8", 1);
+  const auto without = [](view::CompareMember of) {
+    std::get<view::ReadyMember>(of.state).gives =
+        view::SitsOut{view::NoStationOfRun{}};
+    return of;
+  };
   const std::vector<view::CompareMember> members{
       beside(member(gauge("8761724", "Grand Isle"),
                     {hourly(observed_at(VerticalDatum::mllw), {1.5, 2.0})}),
@@ -620,8 +624,8 @@ TEST_CASE("a run's lines are exported under who made them",
       beside(member(gauge("8729840", "Pensacola"),
                     {hourly(observed_at(VerticalDatum::mllw), {1.0, 1.0})}),
              VerticalDatum::msl, node8),
-      member(gauge("8729108", "Panama City"),
-             {hourly(observed_at(VerticalDatum::mllw), {1.0, 1.0})})};
+      without(member(gauge("8729108", "Panama City"),
+                     {hourly(observed_at(VerticalDatum::mllw), {1.0, 1.0})}))};
   const view::LayerId storm{4};
   const auto ids = [](const auto& plan) {
     std::vector<std::string> all;
@@ -678,8 +682,11 @@ TEST_CASE("a run's lines are exported under who made them",
     CHECK(plan->file_name().contains("-model-minus-observed"));
     REQUIRE(plan->notes().skipped.size() == 2);
     CHECK(plan->notes().skipped.front().why ==
-          view::SkipReason{view::SitsOut{
-              view::NotSubtracted{core::ComparisonErrc::datums_differ}}});
+          view::SkipReason{view::SitsOut{view::NotSubtracted{
+              .why = core::ComparisonErrc::datums_differ,
+              .against = core::QuantityId{core::Quantity::water_level},
+              .gauge_datum = VerticalDatum::mllw,
+              .run_datum = VerticalDatum::msl}}});
   }
 }
 

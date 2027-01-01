@@ -31,6 +31,7 @@ struct RunAtMember {
   /// What of the member the run is compared with.
   view::ComparedWith against;
   view::RunLines lines;
+  friend bool operator==(const RunAtMember&, const RunAtMember&) = default;
 };
 /// The same, or why there is none: the lines are being made, or a catalog is
 /// still to come that decides the pair; the member sits out; the memory ran
@@ -53,8 +54,10 @@ using MemberRun =
 /// units, newer data or another shift; the first ones, and those of another
 /// station, are Displaying until they are there.
 ///
-/// It is told to follow() by whoever owns it, and hears nothing itself, so that
-/// the owner reads it in step. GUI thread.
+/// It hears nothing itself, so that its owner reads it in step. The owner calls
+/// follow() after every change of the set, of a member's state (the display's
+/// units come with that) and of the pairs: RunPairs::changed tells of another
+/// run, of its stations' series and of how they are moved, too. GUI thread.
 class MemberRuns : public QObject {
   Q_OBJECT
 
@@ -73,11 +76,9 @@ class MemberRuns : public QObject {
   MemberRuns& operator=(MemberRuns&&) = delete;
   ~MemberRuns() override;
 
-  /// Gives the lines of `run` from the next follow() on; nullopt: of none.
-  void show(std::optional<view::LayerId> run);
-  /// Brings the lines to the members, the pairs and the layers as they are now.
-  /// Whether some member's changed.
-  bool follow();
+  /// Brings the lines of `run` (nullopt: of none) to the members, the pairs and
+  /// the layers as they are now. Whether what some member has is another.
+  bool follow(std::optional<view::LayerId> run);
 
   /// What member `id` has of the run; null while there is no run, and for a
   /// member that is not Ready. Good until the next turn or follow().
@@ -101,23 +102,43 @@ class MemberRuns : public QObject {
     core::QuantityId quantity;
     friend bool operator==(const Recipe&, const Recipe&) = default;
   };
+  /// What needed no work: why a member has no lines, or those that it has
+  /// itself, as a station of the run.
+  struct Settled {
+    MemberRun run;
+  };
+  struct Made {
+    std::shared_ptr<const Recipe> recipe;
+    MemberRun run;
+  };
+  /// Lines that stay while newer ones are made, and the units they are in.
+  struct Held {
+    MemberRun run;
+    core::UnitSystem units;
+  };
+  struct Making {
+    std::shared_ptr<const Recipe> recipe;
+    std::optional<Held> held;
+  };
   struct Entry {
     MemberId id;
-    MemberRun run;
-    /// Of the lines, or of those on their way; null where none are made.
-    std::shared_ptr<const Recipe> recipe{};
-    /// `run` is of an earlier recipe, or Displaying.
-    bool on_its_way = false;
-    /// The units that `run`'s lines are in.
-    std::optional<core::UnitSystem> units{};
+    std::variant<Settled, Made, Making> state;
   };
+  /// What a member is to have: as it is, or made of a recipe.
+  using Wanted = std::variant<MemberRun, std::shared_ptr<const Recipe>>;
 
-  /// What member `member` is to have; nullopt for one that is not Ready.
-  [[nodiscard]] std::optional<Entry> wanted(const Member& member) const;
-  /// The entry of a member beside the run's station `at`.
-  [[nodiscard]] Entry beside(MemberId id, const Ready& ready,
-                             const view::RunBeside& at,
-                             const core::QuantityId& quantity) const;
+  /// Null of what was not made.
+  [[nodiscard]] static std::shared_ptr<const Recipe> recipe_of(
+      const Entry& entry);
+  /// What `before` has to draw until the lines of `station` are made.
+  [[nodiscard]] static std::optional<Held> held_of(
+      Entry before, const view::ProjectStationRef& station);
+
+  /// nullopt for a member that is not Ready.
+  [[nodiscard]] std::optional<Wanted> wanted(const Member& member) const;
+  /// The same for a member beside the run's station `at`.
+  [[nodiscard]] Wanted beside(const Ready& ready, const view::RunBeside& at,
+                              const core::QuantityId& quantity) const;
   void make(MemberId id, const std::shared_ptr<const Recipe>& recipe);
   /// `run` was made of `recipe`; dropped when the member has another by now.
   void on_made(MemberId id, const std::shared_ptr<const Recipe>& recipe,

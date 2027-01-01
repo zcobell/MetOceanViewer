@@ -266,13 +266,18 @@ class ShownSeries {
   bool hidden_at_first_ = false;
 };
 
-/// The value a series is told by, and when: its highest, or of a difference the
-/// one of largest magnitude, with its sign; the first where several are equal.
+/// The value a series is told by, and when: its highest, of an air pressure its
+/// lowest (core::peak_is_lowest), or of a difference the one of largest
+/// magnitude, with its sign; the first where several are equal.
 /// `within` a range, or of all of them for nullopt. nullopt without a value
 /// there, and for a direction (core::is_direction). O(log n): from plot()'s
 /// index.
 [[nodiscard]] std::optional<core::Extreme> peak_of(
     const ShownSeries& shown, const std::optional<core::TimeRange>& within);
+
+/// What the difference of a run and a gauge is called, wherever it is named.
+inline constexpr std::string_view model_minus_observed_label =
+    "Model \xE2\x88\x92 observed";
 
 /// What a stat tile shows.
 enum class TileKind : std::uint8_t {

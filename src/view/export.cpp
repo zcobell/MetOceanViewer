@@ -369,25 +369,34 @@ std::vector<SharedSeries> all_of(
 /// when it has nothing of the run.
 std::expected<Offered, SitsOut> offered_by(const ReadyMember& member,
                                            const Measure& measure) {
-  if (const auto* const own = std::get_if<SeriesMeasure>(&measure)) {
-    return Offered{.station = member.station,
-                   .all = all_of(member.display),
-                   .drawn = member_series(*own, member.display)};
-  }
-  return member.run.transform([&](const RunOfMember& run) {
-    if (not is_difference(measure)) {
-      return Offered{.station = run.station,
-                     .all = all_of(run.lines.run),
-                     .drawn = run.lines.model};
-    }
-    std::vector<SharedSeries> all = all_of(member.display);
-    if (run.lines.minus_observed) {
-      all.push_back(*run.lines.minus_observed);
-    }
-    return Offered{.station = member.station,
-                   .all = std::move(all),
-                   .drawn = run.lines.minus_observed};
-  });
+  using Out = std::expected<Offered, SitsOut>;
+  return std::visit(
+      core::Overloaded{
+          [&](OwnSeries) -> Out {
+            const auto* const own = std::get_if<SeriesMeasure>(&measure);
+            assert(own != nullptr);
+            return Offered{.station = member.station,
+                           .all = all_of(member.display),
+                           .drawn = member_series(
+                               own != nullptr ? *own : SeriesMeasure::observed,
+                               member.display)};
+          },
+          [&](const RunOfMember& run) -> Out {
+            if (not is_difference(measure)) {
+              return Offered{.station = run.station,
+                             .all = all_of(run.lines.run),
+                             .drawn = run.lines.model};
+            }
+            std::vector<SharedSeries> all = all_of(member.display);
+            if (run.lines.minus_observed) {
+              all.push_back(*run.lines.minus_observed);
+            }
+            return Offered{.station = member.station,
+                           .all = std::move(all),
+                           .drawn = run.lines.minus_observed};
+          },
+          [](const SitsOut& why) -> Out { return std::unexpected{why}; }},
+      member.gives);
 }
 
 /// The series of `offered` that go into the file, or why it gives none.

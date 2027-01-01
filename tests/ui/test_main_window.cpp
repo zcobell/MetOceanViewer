@@ -1700,6 +1700,32 @@ TEST_CASE("Screenshots of the runs in Compare",
   shoot_both(rig, "compare-run-menu");
 }
 
+// Saves compare-pressure{,-small}-{light,dark}.png: a storm's air pressure in
+// two runs, each row with its lowest value.
+TEST_CASE("Screenshots of a pressure in Compare",
+          "[screenshot][run_window][compare_runs]") {
+  PictureRig rig{gauge_that(std::make_shared<GaugeDoes>(GaugeDoes::stops)),
+                 mov::test::ui::gauge_time};
+  mov::app::AppState& state = rig.state();
+  rig.window().resize(1280, 800);
+  const auto add = [&state](double later, double deeper, const char* name) {
+    state.compare().set().add(mov::view::ProjectStationRef{
+        .layer = add_model_run(
+            state, mov::test::app::run_of_pressure(later, deeper), name),
+        .station = 0});
+  };
+  add(0.0, 0.0, "Fine mesh");
+  add(2.0, 5.0, "Coarse mesh");
+  mov::app::ComparePanel& panel = *state.comparePanel();
+  panel.setComparing(true);
+  REQUIRE(mov::test::drive_until(
+      [&] { return panel.chart()->content().series().size() == 2; }, 30s));
+  panel.toggleHighlight(0);
+  shoot_both(rig, "compare-pressure");
+  rig.window().resize(960, 600);
+  shoot_both(rig, "compare-pressure-small");
+}
+
 // Saves, as above, the expanded chart over the recorded gauge, with its
 // residual (docs/chart-design.md §7.2):
 // - expanded-{light,dark}.png: the whole range, the pointer on it;

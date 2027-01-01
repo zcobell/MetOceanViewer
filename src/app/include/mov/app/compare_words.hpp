@@ -15,26 +15,28 @@
 #include "mov/app/compare_data.hpp"
 #include "mov/app/station_facts.hpp"
 #include "mov/core/time.hpp"
-#include "mov/core/units.hpp"
 #include "mov/view/axis_key.hpp"
 #include "mov/view/compare.hpp"
 #include "mov/view/coops_menus.hpp"
 #include "mov/view/menu_rows.hpp"
+#include "mov/view/pairing.hpp"
 #include "mov/view/peak_against.hpp"
 #include "mov/view/query_state.hpp"
-#include "mov/view/value_axis.hpp"
+#include "mov/view/series_display.hpp"
 
 /// The compare panel's words (docs/chart-design.md §7.3): what a member's row
 /// says, the card's title, and what is announced. Which state a member is in
 /// is app::standing's.
 namespace mov::app::compare_words {
 
-/// A measure, and what its run is called; empty for one of the stations' own.
+/// A measure, and what its run is called; empty just for one of the stations'
+/// own.
 struct NamedMeasure {
   view::Measure measure;
   QString run;
   friend bool operator==(const NamedMeasure&, const NamedMeasure&) = default;
 };
+/// Observed for the measure of a run that has just gone: it is the next one.
 [[nodiscard]] NamedMeasure named(const view::Measure& measure,
                                  StationSources stations);
 
@@ -53,11 +55,16 @@ struct AgainstHighlighted {
   QString letter;
 };
 /// "0.21 m higher than C, 38 min later", "as high as C, within 6 min"; "38 min
-/// earlier than C" where the heights do not compare; "C has no values at this
-/// peak". Of the time only what the two series' steps can tell.
-[[nodiscard]] QString against_highlighted(
-    const QLocale& locale, const AgainstHighlighted& against,
-    view::LabelNotation notation, const std::optional<core::Unit>& unit);
+/// earlier than C" where the values do not compare; "C has no values at this
+/// peak". Of the time only what the two series' steps can tell. `series` is the
+/// one that is told of.
+[[nodiscard]] QString against_highlighted(const QLocale& locale,
+                                          const AgainstHighlighted& against,
+                                          const view::ShownSeries& series);
+
+/// Why a member has no line: "no observations", "no station of Fine mesh here"
+/// for the run `run`.
+[[nodiscard]] QString reason(const view::SitsOut& why, const QString& run);
 
 /// What a member's row is about.
 struct RowSubject {
@@ -65,6 +72,8 @@ struct RowSubject {
   /// The set's, which the peak is of; nullopt for one that fits no Time.
   std::optional<core::TimeRange> range;
   NamedMeasure measure;
+  /// The station's name.
+  QString station;
   /// Its source's label: "NOAA CO-OPS".
   QString source;
   view::Published published;
@@ -79,12 +88,8 @@ struct RowSubject {
   std::optional<Unanswered> not_refreshed;
   /// What its station no longer offers (Member::gone).
   std::optional<view::NoLongerOffered> gone;
-  /// The run is compared with the station's predicted tide, and not with what
-  /// was measured.
-  bool against_tide = false;
-  /// Why the observations cannot be taken from the run, in a sentence
-  /// (comparison_words::not_compared); empty when they can.
-  QString not_subtracted{};
+  /// What of the station a run is compared with; nullopt without one here.
+  std::optional<view::ComparedWith> compared_with{};
   /// nullopt where no station is highlighted, this one is, or the two have no
   /// peaks to compare.
   std::optional<AgainstHighlighted> against{};
@@ -96,9 +101,9 @@ struct RowText {
   /// and the interval; else `state`. A state that names the source stands for
   /// it, and so does how far newer data are.
   QStringList parts;
-  /// The highest value, or a residual's largest, with the digits of its series;
-  /// when (time_text); and which of the two it is ("peak", "largest"). Empty
-  /// without a line.
+  /// The highest value, an air pressure's lowest, or a difference's largest,
+  /// with the digits of its series; when (time_text); and which of them it is
+  /// ("peak", "lowest", "largest"). Empty without a line.
   QString peak;
   QString peak_time;
   QString peak_word;
@@ -119,7 +124,7 @@ struct RowText {
 
 /// "NOAA CO-OPS · MLLW · 6-min", "NDBC · Sits out: no predictions".
 [[nodiscard]] QString second_line(const RowText& text);
-/// "peak Sep 11, 19:00"; empty without a line.
+/// "peak Sep 11, 19:00", "lowest Sep 11, 19:00"; empty without a line.
 [[nodiscard]] QString peak_line(const RowText& text);
 
 /// A row in one sentence, for a screen reader: "B, Shell Beach LA, NOAA CO-OPS,

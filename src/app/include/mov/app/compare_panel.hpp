@@ -13,9 +13,11 @@
 #include <QStringList>
 #include <QVariant>
 #include <QtCore/QtTypes>
+#include <array>
 #include <chrono>
 #include <cstddef>
 #include <initializer_list>
+#include <memory>
 #include <optional>
 #include <vector>
 
@@ -33,7 +35,10 @@
 #include "mov/app/range_field.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/station_facts.hpp"
+#include "mov/core/time.hpp"
 #include "mov/view/compare_slot.hpp"
+#include "mov/view/peak_against.hpp"
+#include "mov/view/series_display.hpp"
 #include "mov/view/station_ref.hpp"
 
 namespace mov::app {
@@ -322,6 +327,15 @@ class ComparePanel : public QAbstractListModel {
     view::CompareSlot slot;
     view::StationRef station;
   };
+  /// A comparison of two lines' peaks, and what it was made of. Each text of a
+  /// row asks for it, and it reads all values of both: 0.6 ms for two gauges
+  /// with a year of them, 22 ms for all texts of six rows.
+  struct ToldPeak {
+    std::weak_ptr<const view::ShownSeries> series;
+    std::weak_ptr<const view::ShownSeries> other;
+    std::optional<core::TimeRange> within;
+    std::optional<view::PeakComparison> peak;
+  };
 
   /// Connects the rows and the words to what they are made of.
   void follow();
@@ -354,10 +368,14 @@ class ComparePanel : public QAbstractListModel {
   /// for that one, and where the two have none to compare.
   [[nodiscard]] std::optional<compare_words::AgainstHighlighted>
   against_highlighted(const Row& row, const MemberStanding& standing) const;
-  /// Why what `row`'s member observed cannot be taken from its run; empty where
-  /// it can, and under another measure.
-  [[nodiscard]] QString why_not_subtracted(
-      const Row& row, const MemberStanding& standing) const;
+  /// view::peak_against in the set's range, from told_peaks_ where the lines
+  /// and the range are still those.
+  [[nodiscard]] std::optional<view::PeakComparison> peak_against(
+      const Row& row, const std::shared_ptr<const view::ShownSeries>& series,
+      const std::shared_ptr<const view::ShownSeries>& other) const;
+  /// The station of the run whose line `id` has under a run's own measure;
+  /// nullptr of any other line.
+  [[nodiscard]] const view::ProjectStationRef* model_station(MemberId id) const;
   /// The measure that the chart shows.
   [[nodiscard]] compare_words::NamedMeasure charted() const;
   /// Brings the menu to the measures as they are now, and tells.
@@ -374,6 +392,9 @@ class ComparePanel : public QAbstractListModel {
   StationSources stations_;
   CompareRangeField range_;
   std::vector<Row> rows_;
+  /// By a row's slot.
+  mutable std::array<std::optional<ToldPeak>, view::CompareSlot::count>
+      told_peaks_;
   MenuListModel measure_menu_;
   bool comparing_ = false;
   /// The highlighted member before the last toggleHighlight.

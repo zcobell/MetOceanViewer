@@ -167,11 +167,11 @@ struct RunPlace {
   return std::round((higher + surge + tide) * 1000.0) / 1000.0;
 }
 
-/// A run's water level at `place`, above NAVD88: five days of September 2020,
-/// hourly, of a surge on a tide, `later` than the first run's by so many hours
-/// and `higher` than it, in metres.
-[[nodiscard]] inline std::shared_ptr<const core::StationTable> run_of_level(
-    const std::function<double(double)>& level, const RunPlace& place = {}) {
+/// A run with the one series `of` at `place`: five days of September 2020,
+/// hourly, with `level`'s value so many hours after the start.
+[[nodiscard]] inline std::shared_ptr<const core::StationTable> run_of_hours(
+    const core::SeriesMeta& of, const std::function<double(double)>& level,
+    const RunPlace& place = {}) {
   using namespace std::chrono_literals;
   constexpr std::int64_t samples = 121;
   const core::Time start{
@@ -181,10 +181,7 @@ struct RunPlace {
   };
   const auto hours = std::views::iota(std::int64_t{0}, samples);
   auto table = core::StationTable::make(
-      {{.meta = core::SeriesMeta::make({.quantity = core::Quantity::water_level,
-                                        .unit = core::LengthUnit::meter})
-                    .assume_datum(core::VerticalDatum::navd88)
-                    .value(),
+      {{.meta = of,
         .per_station = {core::to_vector(hours |
                                         std::views::transform(sample))}}},
       {core::to_vector(hours |
@@ -201,6 +198,31 @@ struct RunPlace {
         .axis = 0}});
   REQUIRE(table);
   return std::make_shared<const core::StationTable>(*std::move(table));
+}
+
+/// The same with a water level above NAVD88, in meters.
+[[nodiscard]] inline std::shared_ptr<const core::StationTable> run_of_level(
+    const std::function<double(double)>& level, const RunPlace& place = {}) {
+  return run_of_hours(
+      core::SeriesMeta::make({.quantity = core::Quantity::water_level,
+                              .unit = core::LengthUnit::meter})
+          .assume_datum(core::VerticalDatum::navd88)
+          .value(),
+      level, place);
+}
+
+/// The storm's air pressure: lowest on its third day, `later` hours later and
+/// `deeper` hectopascals lower.
+[[nodiscard]] inline std::shared_ptr<const core::StationTable> run_of_pressure(
+    double later = 0.0, double deeper = 0.0) {
+  return run_of_hours(
+      core::SeriesMeta::make({.quantity = core::Quantity::air_pressure,
+                              .unit = core::PressureUnit::hectopascal}),
+      [later, deeper](double hours) {
+        const double low =
+            std::exp(-std::pow((hours - later - 54.0) / 16.0, 2));
+        return std::round(10.0 * (1013.0 - ((38.0 + deeper) * low))) / 10.0;
+      });
 }
 
 /// The storm's level, `later` hours later and `higher` meters higher.
