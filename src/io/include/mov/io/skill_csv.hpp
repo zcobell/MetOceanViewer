@@ -39,8 +39,9 @@ struct SkillMeasures {
   core::Time last;
   core::Skill skill;
   core::PeakResult peak;
-  /// Why `peak` is withheld, for people. Empty where it is not.
-  std::string peak_withheld;
+  /// What is to say of `peak` beside its numbers, for people: why it is
+  /// withheld, or that the run has a higher one elsewhere. Empty for nothing.
+  std::string peak_remark;
   friend bool operator==(const SkillMeasures&, const SkillMeasures&) = default;
 };
 
@@ -58,7 +59,8 @@ struct SkillRow {
   std::optional<core::VerticalDatum> datum;
   /// The time asked for; `last` is never at its end.
   core::TimeRange asked;
-  /// Only the times that all runs of the gauge have are used.
+  /// Only the times that all runs of the gauge have are used. Not for the peak,
+  /// which is always that of all the run's times.
   bool at_common_times;
   /// Those, or why there are none, for people.
   std::expected<SkillMeasures, std::string> measures;
@@ -69,11 +71,19 @@ struct SkillRow {
 /// Texts are cells by csv_text's rule. Numbers have all their digits: reading
 /// one gives the same double. Times are UTC with a `Z`.
 ///
-/// `unit` is that of the bias, the RMSE and the peaks. What does not exist is
-/// an empty cell, and `remark` says why: no measures at all, or no peaks. A
-/// peak that is held for a while has the time from its first to its last
-/// sample, and `peak_delay_minutes` (positive: the model is late) is between
-/// their middles; it is known to `peak_time_step_minutes`.
+/// What does not exist is an empty cell. `remark` says why a run has no
+/// measures or no peak; a ratio that is empty beside other measures has no
+/// remark: core defines none for these values, as no scatter index for a level
+/// and no R² for a constant series.
+///
+/// `unit` is that of the bias, the RMSE and the peaks. `times_used` is of the
+/// measures, `first_time_utc` and `last_time_utc`; a peak is always that of
+/// the run's own times, as `peak_times_used` says, so it can be outside those
+/// two. A peak that is held for a while has the time from its first to its
+/// last sample, and `peak_delay_minutes` (positive: the model is late) is
+/// between their middles; it is known to `peak_time_step_minutes`. A higher
+/// value of the run that is too far from the observed peak to be the same one
+/// is in `peak_modeled_beyond_reach`.
 ///
 /// `stop` is asked before each piece of some hundred rows: Cancelled. A failed
 /// stream is left to the caller, which has it.

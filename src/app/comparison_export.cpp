@@ -55,14 +55,14 @@ namespace {
 }
 
 [[nodiscard]] io::SkillMeasures measures_of(const view::Compared& compared,
-                                            std::string peak_withheld) {
+                                            std::string peak_remark) {
   const view::TimeSpan time = view::time_compared(compared);
   return {.matched_times = compared.matched.values().size(),
           .first = time.first,
           .last = time.last,
           .skill = compared.skill,
           .peak = compared.peak,
-          .peak_withheld = std::move(peak_withheld)};
+          .peak_remark = std::move(peak_remark)};
 }
 
 [[nodiscard]] io::SkillRow row_of(const ComparisonCard::OnScreen& numbers,
@@ -90,10 +90,10 @@ namespace {
           .measures = run.comparison
                           .transform([&run](const view::Compared& compared) {
                             return measures_of(compared,
-                                               run.missing.toStdString());
+                                               run.remark.toStdString());
                           })
                           .transform_error([&run](const view::NotCompared&) {
-                            return run.missing.toStdString();
+                            return run.remark.toStdString();
                           })};
 }
 

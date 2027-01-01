@@ -33,6 +33,7 @@ namespace mov::io {
 namespace {
 
 constexpr std::size_t rows_at_once = 256;
+constexpr std::string_view its_own_times = "its own";
 
 /// A column's name, and how it appends a row's cell: nothing for an empty one.
 struct Column {
@@ -133,7 +134,7 @@ constexpr auto columns = std::to_array<Column>({
     {.name = "times_used",
      .append =
          [](Out& o, const Row& r) {
-           o += r.at_common_times ? "common to all runs" : "its own";
+           o += r.at_common_times ? "common to all runs" : its_own_times;
          }},
     {.name = "first_time_utc",
      .append = of_measures<[](Out& o, const Measures& m) {
@@ -161,6 +162,9 @@ constexpr auto columns = std::to_array<Column>({
      .append = of_measures<ratio<&core::Skill::nash_sutcliffe>>},
     {.name = "scatter_index",
      .append = of_measures<ratio<&core::Skill::scatter_index>>},
+    {.name = "peak_times_used",
+     .append =
+         of_measures<[](Out& o, const Measures&) { o += its_own_times; }>},
     {.name = "peak_observed", .append = of_peak<[](Out& o, const Peak& p) {
                                 append_number(o, p.observed.value);
                               }>},
@@ -183,6 +187,18 @@ constexpr auto columns = std::to_array<Column>({
      .append = of_peak<[](Out& o, const Peak& p) {
        append_csv_time(o, p.modeled.last);
      }>},
+    {.name = "peak_modeled_beyond_reach",
+     .append = of_peak<[](Out& o, const Peak& p) {
+       if (p.beyond_reach) {
+         append_number(o, p.beyond_reach->value);
+       }
+     }>},
+    {.name = "peak_modeled_beyond_reach_utc",
+     .append = of_peak<[](Out& o, const Peak& p) {
+       if (p.beyond_reach) {
+         append_csv_time(o, p.beyond_reach->time);
+       }
+     }>},
     {.name = "peak_height_difference",
      .append =
          of_peak<[](Out& o, const Peak& p) { append_number(o, p.height()); }>},
@@ -196,7 +212,7 @@ constexpr auto columns = std::to_array<Column>({
      .append =
          [](Out& o, const Row& r) {
            append_csv_text(
-               o, r.measures ? r.measures->peak_withheld : r.measures.error());
+               o, r.measures ? r.measures->peak_remark : r.measures.error());
          }},
 });
 

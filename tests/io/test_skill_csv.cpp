@@ -26,6 +26,7 @@
 #include "mov/core/meta.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/sample.hpp"
+#include "mov/core/series_ops.hpp"
 #include "mov/core/skill.hpp"
 #include "mov/core/stop_token.hpp"
 #include "mov/core/time.hpp"
@@ -88,7 +89,7 @@ const core::TimeRange two_days = must(core::TimeRange::make(t0, t0 + 48h));
                                     .last = matched.values().back().time,
                                     .skill = core::skill(matched).value(),
                                     .peak = core::peaks(pair, two_days),
-                                    .peak_withheld = ""}};
+                                    .peak_remark = ""}};
 }
 
 [[nodiscard]] std::string text_of(const std::vector<io::SkillRow>& rows) {
@@ -184,12 +185,40 @@ TEST_CASE("the numbers are core's to the last digit", "[io][skill_csv]") {
   CHECK(cells.at("peak_modeled_last_utc") == "2004-09-16T07:00:00.000Z");
   CHECK(cells.at("peak_delay_minutes") == "60");
   CHECK(cells.at("peak_time_step_minutes") == "60");
+  CHECK(cells.at("peak_modeled_beyond_reach").empty());
+  CHECK(cells.at("peak_modeled_beyond_reach_utc").empty());
+}
+
+TEST_CASE("peaks that are held, and a higher one elsewhere",
+          "[io][skill_csv]") {
+  io::SkillRow row = row_of(0.9, 1.0);
+  // The model is early, by more at the start of the peak than at its end.
+  row.measures->peak = core::PeakDifference{
+      .unit = core::LengthUnit::foot,
+      .observed = {.value = 2.5, .first = t0 + 6h, .last = t0 + 6h + 30min},
+      .modeled = {.value = 2.25, .first = t0 + 4h, .last = t0 + 5h + 15min},
+      .step = 75min,
+      .beyond_reach = core::Extreme{.value = 3.125, .time = t0 + 30h + 12min}};
+  row.measures->peak_remark = "Higher elsewhere.";
+  const auto cells = cells_by_name(text_of({row}));
+  CHECK(cells.at("peak_observed_first_utc") == "2004-09-16T06:00:00.000Z");
+  CHECK(cells.at("peak_observed_last_utc") == "2004-09-16T06:30:00.000Z");
+  CHECK(cells.at("peak_modeled_first_utc") == "2004-09-16T04:00:00.000Z");
+  CHECK(cells.at("peak_modeled_last_utc") == "2004-09-16T05:15:00.000Z");
+  CHECK(cells.at("peak_height_difference") == "-0.25");
+  // Between the middles, and not rounded to the step.
+  CHECK(cells.at("peak_delay_minutes") == "-97.5");
+  CHECK(cells.at("peak_time_step_minutes") == "75");
+  CHECK(cells.at("peak_modeled_beyond_reach") == "3.125");
+  CHECK(cells.at("peak_modeled_beyond_reach_utc") ==
+        "2004-09-17T06:12:00.000Z");
+  CHECK(cells.at("remark") == "Higher elsewhere.");
 }
 
 TEST_CASE("what there is not is empty, with the reason", "[io][skill_csv]") {
   io::SkillRow no_peak = row_of(0.9, 1.0);
   no_peak.measures->peak = core::PeakWithheld{core::NotObserved{}};
-  no_peak.measures->peak_withheld = "not observed";
+  no_peak.measures->peak_remark = "not observed";
   no_peak.at_common_times = true;
   io::SkillRow nothing = row_of(0.9, 1.0);
   nothing.datum.reset();
@@ -201,13 +230,16 @@ TEST_CASE("what there is not is empty, with the reason", "[io][skill_csv]") {
   CHECK(first.at("peak_delay_minutes").empty());
   CHECK(first.at("remark") == "not observed");
   CHECK(first.at("times_used") == "common to all runs");
+  // Of the peaks even then.
+  CHECK(first.at("peak_times_used") == "its own");
   CHECK_FALSE(first.at("bias").empty());
 
   const auto second = cells_by_name(text, 1);
   CHECK(second.at("datum").empty());
   CHECK(std::ranges::all_of(
       std::array{"unit", "first_time_utc", "matched_times", "bias", "rmse",
-                 "r_squared", "peak_observed", "peak_time_step_minutes"},
+                 "r_squared", "peak_times_used", "peak_observed",
+                 "peak_time_step_minutes"},
       [&](const char* name) { return second.at(name).empty(); }));
   // A text, so no spreadsheet runs it.
   CHECK(second.at("remark") == "'=The datums differ.");

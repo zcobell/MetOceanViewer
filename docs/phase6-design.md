@@ -1360,8 +1360,11 @@ register the type.
   of: the run and the gauge, what was done to either (shifts, stated units), how far apart they are, the
   quantity, the unit, the datum, the time asked for and the one covered, and how many times matched. The
   numbers have all their digits, where the table has two or three decimals. The peaks are there with
-  their times and the step to which the delay is known; `remark` says why there is none, or why a run has
-  no measures, in the card's words.
+  their times and the step to which the delay is known, and so is a higher value of the run that is more
+  than 6 h from the observed peak. They are always those of the run's own times, also where the measures are
+  at the times that all runs have; the column `peak_times_used` says so beside `times_used`. `remark` says
+  why there is no peak, or why a run has no measures, in the card's words but with its days in UTC, as all
+  times of the file are. A ratio that core does not define for the values is an empty cell without a remark.
 - **Marks** as CSV: v4's six columns under a header that names the unit, so the file reads back
   as an HWM file. The class is left out: our own reader would refuse a seventh column.
 - **The scatter plot** as PNG and PDF, with a painter (`paint_plot`) and a page of its own

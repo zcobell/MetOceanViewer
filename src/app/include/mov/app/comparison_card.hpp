@@ -167,9 +167,9 @@ class ComparisonCard : public QObject {
       core::Length distance;
       const ComparedSeries& series;
       const view::Comparison& comparison;
-      /// What the table says for its measures, or for its peak, where there are
-      /// none. Else empty.
-      QString missing;
+      /// For a file, with its days in UTC: why it has no measures, or what is
+      /// to say of its peak (comparison_words::peak_remark). Else empty.
+      QString remark;
     };
     StationFacts gauge;
     const StatisticsSubject::AtGauge& at;
@@ -290,7 +290,8 @@ class ComparisonCard : public QObject {
   [[nodiscard]] comparison_words::MeasureTexts texts_of(
       std::size_t run, const view::Compared& compared) const;
   [[nodiscard]] Reason reason_of_row(std::size_t run,
-                                     const view::NotCompared& why) const;
+                                     const view::NotCompared& why,
+                                     const comparison_words::Times& in) const;
   /// The place of its line on the chart; -1 without one.
   [[nodiscard]] int line_of(const Run& run) const;
   [[nodiscard]] std::vector<MeasureRow> measure_rows() const;

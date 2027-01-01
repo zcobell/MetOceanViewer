@@ -5,6 +5,7 @@
 // what the card shows is what is in it. The format is
 // tests/io/test_skill_csv.cpp's.
 
+#include <QRegularExpression>
 #include <QString>
 #include <QStringList>
 #include <QThreadPool>
@@ -12,6 +13,7 @@
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <filesystem>
 #include <iterator>
@@ -29,6 +31,7 @@
 #include "mov/app/file_saver.hpp"
 #include "mov/app/netcdf_queue.hpp"
 #include "mov/app/notification_list_model.hpp"
+#include "mov/core/datum.hpp"
 #include "mov/core/skill.hpp"
 #include "mov/test/must.hpp"
 #include "mov/test/providers/fake_transport.hpp"
@@ -70,11 +73,12 @@ struct Rig : CardRig {
         QString::fromStdString(mov::test::read_bytes(file))
             .split(QStringLiteral("\r\n"), Qt::SkipEmptyParts);
     std::vector<QStringList> cells;
-    std::ranges::transform(lines, std::back_inserter(cells),
-                           [](const QString& line) {
-                             // None of these has a comma in a cell.
-                             return line.split(QLatin1Char(','));
-                           });
+    // A comma with an even number of quotes after it is between two cells.
+    static const QRegularExpression between{
+        QStringLiteral(R"re(,(?=(?:[^"]*"[^"]*")*[^"]*$))re")};
+    std::ranges::transform(
+        lines, std::back_inserter(cells),
+        [](const QString& line) { return line.split(between); });
     return cells;
   }
 
@@ -152,6 +156,7 @@ TEST_CASE("the statistics are saved as the table has them",
     CHECK(same_as_shown(common));
     CHECK(cell(common, 0, "times_used") ==
           QStringLiteral("common to all runs"));
+    CHECK(cell(common, 0, "peak_times_used") == QStringLiteral("its own"));
     CHECK(cell(common, 0, "matched_times") == cell(common, 1, "matched_times"));
     CHECK(cell(common, 0, "matched_times") != cell(own, 0, "matched_times"));
   }
@@ -184,6 +189,57 @@ TEST_CASE("a run without numbers is in the file with the reason",
   // The peak of the other is told, or why it is not.
   CHECK(cell(lines, 0, "remark") ==
         (rig.rows()[0].peak_known ? QString{} : rig.rows()[0].peak));
+}
+
+TEST_CASE("the datum in the file is the gauge's", "[app][comparison][export]") {
+  Rig rig{mov::test::app::answer_every_hour};
+  static_cast<void>(
+      add_level(rig, core::VerticalDatum::mllw, QStringLiteral("Above MLLW")));
+  rig.select_gauge();
+  REQUIRE(rig.has_rows(2));
+  const std::vector<QStringList> lines = rig.saved();
+  CHECK(cell(lines, 0, "datum") == QStringLiteral("NAVD88"));
+  CHECK(cell(lines, 1, "datum") == QStringLiteral("NAVD88"));
+  CHECK(
+      cell(lines, 1, "remark").contains(QStringLiteral("Above MLLW on MLLW")));
+}
+
+TEST_CASE("a remark has its days in UTC", "[app][comparison][export]") {
+  Rig rig{mov::test::app::answer_every_hour};
+  rig.set_zone("America/Chicago");
+  const mov::view::LayerId late =
+      add_run(rig.projects, run_of_five_days(), QStringLiteral("Late"));
+  mov::test::app::shift(rig.projects, late, 0.0, 24h * 30);
+  rig.select_gauge();
+  REQUIRE(rig.has_rows(2));
+  CHECK(rig.rows()[1].reason ==
+        QStringLiteral("Late covers Oct 13 – 18, 2020."));
+  CHECK(cell(rig.saved(), 1, "remark") ==
+        QStringLiteral("\"Late covers Oct 14 – 19, 2020.\""));
+}
+
+TEST_CASE("a higher peak far from the observed one is in the file",
+          "[app][comparison][export]") {
+  Rig rig{mov::test::app::storm_of_five_days};
+  rig.projects.remove(0);
+  // As the gauge, and highest in the fifth day.
+  static_cast<void>(
+      add_run(rig.projects, mov::test::app::run_of_level([](double hours) {
+                return mov::test::app::storm_level(hours) +
+                       (3.0 * std::exp(-std::pow((hours - 100.0) / 3.0, 2)));
+              }),
+              QStringLiteral("Two storms")));
+  rig.select_gauge();
+  REQUIRE(rig.has_rows(1));
+  const std::vector<QStringList> lines = rig.saved();
+  const double highest = cell(lines, 0, "peak_modeled_beyond_reach").toDouble();
+  CHECK(highest > 2.5);
+  CHECK(highest > cell(lines, 0, "peak_modeled").toDouble());
+  CHECK(cell(lines, 0, "peak_modeled_beyond_reach_utc") ==
+        QStringLiteral("2020-09-18T04:00:00.000Z"));
+  CHECK(cell(lines, 0, "remark") ==
+        QStringLiteral("The highest value of the run is more than 6 h from the "
+                       "observed peak."));
 }
 
 TEST_CASE("without numbers on the screen there is no file",
