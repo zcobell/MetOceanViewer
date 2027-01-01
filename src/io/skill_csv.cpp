@@ -84,87 +84,120 @@ using Peak = core::PeakDifference;
 using Out = std::string;
 
 constexpr auto columns = std::to_array<Column>({
-    {"run", [](Out& o, const Row& r) { append_csv_text(o, r.run.source); }},
-    {"run_station_id",
-     [](Out& o, const Row& r) { append_csv_text(o, r.run.id); }},
-    {"run_station_name",
-     [](Out& o, const Row& r) { append_csv_text(o, r.run.name); }},
-    {"run_changes",
-     [](Out& o, const Row& r) { append_csv_text(o, r.run_changes); }},
-    {"gauge_source",
-     [](Out& o, const Row& r) { append_csv_text(o, r.gauge.source); }},
-    {"gauge_id", [](Out& o, const Row& r) { append_csv_text(o, r.gauge.id); }},
-    {"gauge_name",
-     [](Out& o, const Row& r) { append_csv_text(o, r.gauge.name); }},
-    {"gauge_changes",
-     [](Out& o, const Row& r) { append_csv_text(o, r.gauge_changes); }},
-    {"compared_with",
-     [](Out& o, const Row& r) { append_csv_text(o, r.compared_with); }},
-    {"distance_m",
-     [](Out& o, const Row& r) {
-       append_number(o, r.distance.as(core::LengthUnit::meter));
-     }},
-    {"quantity",
-     [](Out& o, const Row& r) { append_csv_text(o, core::token(r.quantity)); }},
-    {"unit", of_measures<[](Out& o, const Measures& m) {
-       append_csv_text(o, core::symbol(m.skill.unit));
-     }>},
-    {"datum",
-     [](Out& o, const Row& r) {
-       if (r.datum) {
-         o += core::to_string(*r.datum);
-       }
-     }},
-    {"asked_from_utc",
-     [](Out& o, const Row& r) { append_csv_time(o, r.asked.begin()); }},
-    {"asked_to_utc",
-     [](Out& o, const Row& r) { append_csv_time(o, r.asked.end()); }},
-    {"times_used",
-     [](Out& o, const Row& r) {
-       o += r.at_common_times ? "common to all runs" : "its own";
-     }},
-    {"first_time_utc", of_measures<[](Out& o, const Measures& m) {
+    {.name = "run",
+     .append = [](Out& o, const Row& r) { append_csv_text(o, r.run.source); }},
+    {.name = "run_station_id",
+     .append = [](Out& o, const Row& r) { append_csv_text(o, r.run.id); }},
+    {.name = "run_station_name",
+     .append = [](Out& o, const Row& r) { append_csv_text(o, r.run.name); }},
+    {.name = "run_changes",
+     .append = [](Out& o, const Row& r) { append_csv_text(o, r.run_changes); }},
+    {.name = "gauge_source",
+     .append = [](Out& o,
+                  const Row& r) { append_csv_text(o, r.gauge.source); }},
+    {.name = "gauge_id",
+     .append = [](Out& o, const Row& r) { append_csv_text(o, r.gauge.id); }},
+    {.name = "gauge_name",
+     .append = [](Out& o, const Row& r) { append_csv_text(o, r.gauge.name); }},
+    {.name = "gauge_changes",
+     .append = [](Out& o,
+                  const Row& r) { append_csv_text(o, r.gauge_changes); }},
+    {.name = "compared_with",
+     .append = [](Out& o,
+                  const Row& r) { append_csv_text(o, r.compared_with); }},
+    {.name = "distance_m",
+     .append =
+         [](Out& o, const Row& r) {
+           append_number(o, r.distance.as(core::LengthUnit::meter));
+         }},
+    {.name = "quantity",
+     .append =
+         [](Out& o, const Row& r) {
+           append_csv_text(o, core::token(r.quantity));
+         }},
+    {.name = "unit", .append = of_measures<[](Out& o, const Measures& m) {
+                       append_csv_text(o, core::symbol(m.skill.unit));
+                     }>},
+    {.name = "datum",
+     .append =
+         [](Out& o, const Row& r) {
+           if (r.datum) {
+             o += core::to_string(*r.datum);
+           }
+         }},
+    {.name = "asked_from_utc",
+     .append = [](Out& o,
+                  const Row& r) { append_csv_time(o, r.asked.begin()); }},
+    {.name = "asked_to_utc",
+     .append = [](Out& o, const Row& r) { append_csv_time(o, r.asked.end()); }},
+    {.name = "times_used",
+     .append =
+         [](Out& o, const Row& r) {
+           o += r.at_common_times ? "common to all runs" : "its own";
+         }},
+    {.name = "first_time_utc",
+     .append = of_measures<[](Out& o, const Measures& m) {
        append_csv_time(o, m.first);
      }>},
-    {"last_time_utc", of_measures<[](Out& o, const Measures& m) {
+    {.name = "last_time_utc",
+     .append = of_measures<[](Out& o, const Measures& m) {
        append_csv_time(o, m.last);
      }>},
-    {"matched_times", of_measures<[](Out& o, const Measures& m) {
+    {.name = "matched_times",
+     .append = of_measures<[](Out& o, const Measures& m) {
        std::format_to(std::back_inserter(o), "{}", m.matched_times);
      }>},
-    {"bias", of_measures<[](Out& o, const Measures& m) {
-       append_number(o, m.skill.bias);
+    {.name = "bias", .append = of_measures<[](Out& o, const Measures& m) {
+                       append_number(o, m.skill.bias);
+                     }>},
+    {.name = "rmse", .append = of_measures<[](Out& o, const Measures& m) {
+                       append_number(o, m.skill.rmse);
+                     }>},
+    {.name = "r_squared",
+     .append = of_measures<ratio<&core::Skill::r_squared>>},
+    {.name = "willmott_index",
+     .append = of_measures<ratio<&core::Skill::willmott>>},
+    {.name = "nash_sutcliffe",
+     .append = of_measures<ratio<&core::Skill::nash_sutcliffe>>},
+    {.name = "scatter_index",
+     .append = of_measures<ratio<&core::Skill::scatter_index>>},
+    {.name = "peak_observed", .append = of_peak<[](Out& o, const Peak& p) {
+                                append_number(o, p.observed.value);
+                              }>},
+    {.name = "peak_observed_first_utc",
+     .append = of_peak<[](Out& o, const Peak& p) {
+       append_csv_time(o, p.observed.first);
      }>},
-    {"rmse", of_measures<[](Out& o, const Measures& m) {
-       append_number(o, m.skill.rmse);
+    {.name = "peak_observed_last_utc",
+     .append = of_peak<[](Out& o, const Peak& p) {
+       append_csv_time(o, p.observed.last);
      }>},
-    {"r_squared", of_measures<ratio<&core::Skill::r_squared>>},
-    {"willmott_index", of_measures<ratio<&core::Skill::willmott>>},
-    {"nash_sutcliffe", of_measures<ratio<&core::Skill::nash_sutcliffe>>},
-    {"scatter_index", of_measures<ratio<&core::Skill::scatter_index>>},
-    {"peak_observed",
-     of_peak<[](Out& o, const Peak& p) { append_number(o, p.observed.value); }>},
-    {"peak_observed_first_utc",
-     of_peak<[](Out& o, const Peak& p) { append_csv_time(o, p.observed.first); }>},
-    {"peak_observed_last_utc",
-     of_peak<[](Out& o, const Peak& p) { append_csv_time(o, p.observed.last); }>},
-    {"peak_modeled",
-     of_peak<[](Out& o, const Peak& p) { append_number(o, p.modeled.value); }>},
-    {"peak_modeled_first_utc",
-     of_peak<[](Out& o, const Peak& p) { append_csv_time(o, p.modeled.first); }>},
-    {"peak_modeled_last_utc",
-     of_peak<[](Out& o, const Peak& p) { append_csv_time(o, p.modeled.last); }>},
-    {"peak_height_difference",
-     of_peak<[](Out& o, const Peak& p) { append_number(o, p.height()); }>},
-    {"peak_delay_minutes",
-     of_peak<[](Out& o, const Peak& p) { append_minutes(o, p.delay()); }>},
-    {"peak_time_step_minutes",
-     of_peak<[](Out& o, const Peak& p) { append_minutes(o, p.step); }>},
-    {"remark",
-     [](Out& o, const Row& r) {
-       append_csv_text(
-           o, r.measures ? r.measures->peak_withheld : r.measures.error());
-     }},
+    {.name = "peak_modeled", .append = of_peak<[](Out& o, const Peak& p) {
+                               append_number(o, p.modeled.value);
+                             }>},
+    {.name = "peak_modeled_first_utc",
+     .append = of_peak<[](Out& o, const Peak& p) {
+       append_csv_time(o, p.modeled.first);
+     }>},
+    {.name = "peak_modeled_last_utc",
+     .append = of_peak<[](Out& o, const Peak& p) {
+       append_csv_time(o, p.modeled.last);
+     }>},
+    {.name = "peak_height_difference",
+     .append =
+         of_peak<[](Out& o, const Peak& p) { append_number(o, p.height()); }>},
+    {.name = "peak_delay_minutes",
+     .append =
+         of_peak<[](Out& o, const Peak& p) { append_minutes(o, p.delay()); }>},
+    {.name = "peak_time_step_minutes",
+     .append =
+         of_peak<[](Out& o, const Peak& p) { append_minutes(o, p.step); }>},
+    {.name = "remark",
+     .append =
+         [](Out& o, const Row& r) {
+           append_csv_text(
+               o, r.measures ? r.measures->peak_withheld : r.measures.error());
+         }},
 });
 
 void append_row(std::string& out, const SkillRow& row) {
