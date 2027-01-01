@@ -88,11 +88,10 @@ template <class T>
 }
 
 /// A session with a layer of each kind, each setting and an answer of each
-/// network. What it compares is observations: runs are not compared yet.
+/// network.
 [[nodiscard]] io::SessionFile full() {
   io::SessionFile file = session_from("io/session/full_before_tide.jsonl");
   REQUIRE(file.work.compare.has_value());
-  in(file.work.compare).measure = io::SeriesMeasure::residual;
   file.work.pairing.against_tide = {io::LayerIndex{0}};
   return file;
 }
@@ -153,6 +152,36 @@ TEST_CASE("a session's layers have the ids that they are given",
   CHECK(must(must(state.compare).members.at(4)).choice ==
         view::SavedChoice{
             view::ProjectStation{.ref = {.layer = LayerId{9}, .station = 1}}});
+  CHECK(must(state.compare).measure ==
+        view::Measure{view::ModelMinusObserved{LayerId{7}}});
+}
+
+TEST_CASE("everything that Compare can show has its word", "[view][session]") {
+  view::SessionState state = state_of(full());
+  const view::Measure measure =
+      GENERATE(view::Measure{view::SeriesMeasure::observed},
+               view::Measure{view::SeriesMeasure::predicted},
+               view::Measure{view::SeriesMeasure::residual},
+               view::Measure{view::ModelMeasure{LayerId{7}}},
+               view::Measure{view::ModelMinusObserved{LayerId{7}}});
+  in(state.compare).measure = measure;
+  const io::SessionFile file = again(state);
+  REQUIRE(io::check_session(file).has_value());
+  CHECK(state_of(file) == state);
+}
+
+TEST_CASE("what Compare shows of no run is the observations in a file",
+          "[view][session]") {
+  view::SessionState state = state_of(full());
+  // One of observations, one of marks and one that is gone.
+  const LayerId no_run = GENERATE(LayerId{9}, LayerId{12}, LayerId{99});
+  in(state.compare).measure =
+      GENERATE_COPY(view::Measure{view::ModelMeasure{no_run}},
+                    view::Measure{view::ModelMinusObserved{no_run}});
+  const io::SessionFile file = again(state);
+  REQUIRE(io::check_session(file).has_value());
+  CHECK(must(file.work.compare).measure ==
+        io::SessionMeasure{io::SeriesMeasure::observed});
 }
 
 TEST_CASE("every setting of a layer of stations is in its file",
@@ -363,14 +392,16 @@ TEST_CASE("what is shown otherwise than the file has it is told",
     // Its data are of a question that this version cannot ask.
     CHECK(read.value.answers.size() == file.answers.size() - 1);
   }
-  SECTION("a run that is compared") {
+  SECTION("a run in Compare that is none") {
     in(file.work.compare).measure =
-        io::ModelMinusObserved{.layer = io::LayerIndex{0}};
+        io::ModelMinusObserved{.layer = io::LayerIndex{1}};
+    REQUIRE(io::check_session(file).has_value());
     const auto read = view::from_file(file, fresh);
     CHECK(read.warnings ==
           std::vector{
               io::Warning{.code = io::WarningCode::session_measure_replaced}});
-    CHECK(must(read.value.compare).measure == view::Measure::observed);
+    CHECK(must(read.value.compare).measure ==
+          view::Measure{view::SeriesMeasure::observed});
   }
 }
 

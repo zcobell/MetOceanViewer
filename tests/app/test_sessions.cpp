@@ -25,6 +25,7 @@
 #include <memory>
 #include <new>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -64,6 +65,7 @@
 #include "mov/core/series_settings.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/time.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/io/session.hpp"
 #include "mov/providers/network.hpp"
 #include "mov/test/file_text.hpp"
@@ -201,6 +203,83 @@ TEST_CASE("a session that is opened is the one that was saved",
 
   REQUIRE(rig.save(second));
   CHECK(file_at(second) == saved);
+}
+
+TEST_CASE("what Compare shows of a run comes back with its session",
+          "[app][sessions][compare_runs]") {
+  Rig rig;
+  const auto path = rig.files / "runs.movs";
+  const auto second = rig.files / "again.movs";
+  rig.fill();
+  app::ComparePanel& panel = *rig.state->comparePanel();
+  const auto states = [&panel] {
+    return core::to_vector(
+        std::views::iota(0, panel.count()) |
+        std::views::transform([&panel](int row) {
+          return panel.data(panel.index(row), app::ComparePanel::StateTextRole)
+              .toString()
+              .toStdString();
+        }));
+  };
+  // Residual, and both of the run.
+  const int index = GENERATE(2, 3, 4);
+  CAPTURE(index);
+  panel.setMeasureIndex(index);
+  REQUIRE(rig.turn());
+  REQUIRE(pool_is_idle());
+  REQUIRE(rig.settle());
+  const Lines shown = states();
+  REQUIRE(rig.save(path));
+  const io::SessionFile saved = file_at(path);
+
+  const bool after_a_new_one = GENERATE(true, false);
+  CAPTURE(after_a_new_one);
+  if (after_a_new_one) {
+    REQUIRE(rig.sessions->start_new());
+    CHECK(rig.state->compare().measure() ==
+          view::Measure{view::SeriesMeasure::observed});
+    REQUIRE(rig.settle());
+  }
+  const std::size_t sent = rig.sent();
+  rig.open(path);
+  // Of the run by the name that it has now.
+  const view::LayerId run = rig.state->projectLayers()->layers()[0].id;
+  CHECK(panel.measureIndex() == index);
+  const view::Measure& now = rig.state->compare().measure();
+  CHECK(view::run_of(now) ==
+        (index > 2 ? std::optional{run} : std::optional<view::LayerId>{}));
+  CHECK_FALSE(rig.sessions->changed());
+  CHECK(mov::test::drive_until(
+      [&] {
+        rig.time.advance(0ms);
+        return states() == shown;
+      },
+      30s));
+  CHECK(rig.sent() == sent);
+  REQUIRE(rig.save(second));
+  CHECK(file_at(second) == saved);
+}
+
+TEST_CASE("a file that compares no run shows the observations",
+          "[app][sessions][compare_runs]") {
+  Rig rig;
+  const auto path = rig.files / "runs.movs";
+  const auto other = rig.files / "other.movs";
+  rig.fill();
+  rig.state->comparePanel()->setMeasureIndex(3);
+  REQUIRE(rig.save(path));
+  io::SessionFile file = file_at(path);
+  // The run is observations in it, and its choices as a run go.
+  std::get<io::SessionStations>(file.work.layers.at(0).data).role =
+      io::SessionRole::observations;
+  file.work.pairing.manual.clear();
+  file.work.pairing.against_tide.clear();
+  REQUIRE(io::write_session(other, file).has_value());
+
+  rig.open(other);
+  CHECK(rig.state->comparePanel()->measureIndex() == 0);
+  CHECK(rig.told("Opened other.movs, but not all of it"));
+  CHECK_FALSE(rig.sessions->changed());
 }
 
 TEST_CASE("a session of another run is shown without its catalogs",

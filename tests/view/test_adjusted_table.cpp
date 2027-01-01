@@ -35,7 +35,7 @@ namespace {
 constexpr core::StationIndex pensacola{0};
 constexpr core::StationIndex dauphin{1};
 const core::QuantityId unknown{core::GenericQuantity::value()};
-constexpr core::QuantityId wind_speed{core::Quantity::wind_speed};
+const core::QuantityId wind_speed{core::Quantity::wind_speed};
 
 std::vector<core::Location> two_places() {
   return {t::at(30.4, -87.2), t::at(30.3, -88.1)};

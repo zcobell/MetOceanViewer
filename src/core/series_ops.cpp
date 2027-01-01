@@ -23,6 +23,7 @@
 #include <vector>
 
 #include "core_access.hpp"
+#include "difference_label.hpp"
 #include "mov/core/meta.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/sample.hpp"
@@ -100,9 +101,6 @@ QuickStats quick_stats(const TimeSeries& s) {
 
 namespace {
 
-// "<obs> - <pred>" with U+2212 as UTF-8 bytes (sources hold no non-ASCII).
-constexpr std::string_view minus_sign = " \xE2\x88\x92 ";
-
 bool is(const QuantityId& q, Quantity expected) noexcept {
   const Quantity* registry = std::get_if<Quantity>(&q);
   return registry != nullptr and *registry == expected;
@@ -161,12 +159,10 @@ std::expected<SeriesMeta, ResidualErrc> residual_meta(const SeriesMeta& o,
         if (const auto fault = datum_fault(o, p)) {
           return std::unexpected{*fault};
         }
-        std::string label{o.label()};
-        label += minus_sign;
-        label += p.label();
-        return SeriesMeta::make({.quantity = Quantity::difference,
-                                 .label = std::move(label),
-                                 .unit = std::move(unit)});
+        return SeriesMeta::make(
+            {.quantity = Quantity::difference,
+             .label = difference_label(o.label(), p.label()),
+             .unit = std::move(unit)});
       });
 }
 

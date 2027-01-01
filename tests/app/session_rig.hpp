@@ -12,6 +12,7 @@
 #include <QObject>
 #include <QString>
 #include <QStringList>
+#include <QThreadPool>
 #include <algorithm>
 #include <atomic>
 #include <catch2/catch_test_macros.hpp>
@@ -67,6 +68,13 @@ namespace mov::test::app {
   return ref<Coops>("8729840");
 }
 [[nodiscard]] inline view::StationRef buoy() { return ref<Ndbc>("41002"); }
+
+/// Runs the loop until nothing is on the pool.
+[[nodiscard]] inline bool pool_is_idle() {
+  return mov::test::drive_until(
+      [] { return QThreadPool::globalInstance()->activeThreadCount() == 0; },
+      std::chrono::seconds{30});
+}
 
 struct SessionRig : AppStateRig {
   explicit SessionRig(
@@ -157,6 +165,10 @@ struct SessionRig : AppStateRig {
   /// that a new layer or session has, so that one that is lost on the way is
   /// missed.
   void fill() {
+    mov::app::CompareSet& set = state->compare().set();
+    // Before the run is there, so that it is compared in its own datum, and
+    // selected in the run's: two questions.
+    set.add(pensacola());
     mov::app::ProjectLayerListModel& layers = *state->projectLayers();
     const view::LayerId run =
         add_table(layers, run_table(), QStringLiteral("run.nc"));
@@ -180,8 +192,6 @@ struct SessionRig : AppStateRig {
     pairs.compare_with(run, mov::app::Against::predicted_tide);
     state->stationLayers()->set_shown(
         core::TypeSet{core::StationType::ndbc_buoy});
-    mov::app::CompareSet& set = state->compare().set();
-    set.add(pensacola());
     set.add(buoy());
     set.add(view::ProjectStationRef{.layer = run, .station = 1});
     state->selection()->select(pensacola());

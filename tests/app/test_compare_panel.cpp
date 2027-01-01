@@ -151,9 +151,9 @@ struct Rig : mov::test::app::CompareDataRig {
   void install_coops() {
     layers.install<Coops>(layer_of<Coops>(mov::test::app::coops_stations()));
   }
-  mov::view::LayerId add_layer(QString name) {
+  mov::view::LayerId add_layer(const QString& name) {
     return mov::test::app::add_project(projects, "io/imeds/msl_small.imeds",
-                                       std::move(name));
+                                       name);
   }
 
   /// `role` of every row, or of the one at `row`.
@@ -182,7 +182,8 @@ struct Rig : mov::test::app::CompareDataRig {
                                    .display = display,
                                    .stations = {.catalogs = layers,
                                                 .projects = projects,
-                                                .answers = &saved}},
+                                                .answers = &saved},
+                                   .pairs = pairs},
                                   time,
                                   time};
   mov::app::CompareUndo undo{
@@ -945,7 +946,8 @@ TEST_CASE("the measure is one for all rows, and fetches nothing",
   }
   CHECK(rig.panel.measureIndex() == 2);
   CHECK(titles == Lines{"Predicted", "Observed minus predicted"});
-  CHECK(rig.feed.measure() == mov::view::Measure::residual);
+  CHECK(rig.feed.measure() ==
+        mov::view::Measure{mov::view::SeriesMeasure::residual});
   CHECK(rig.sent() == sent);
 }
 

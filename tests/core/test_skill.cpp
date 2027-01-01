@@ -16,6 +16,7 @@
 #include <fstream>
 #include <optional>
 #include <random>
+#include <ranges>
 #include <span>
 #include <string>
 #include <utility>
@@ -466,6 +467,70 @@ TimeSeries random_series(std::mt19937& rng, std::size_t n) {
 }
 
 }  // namespace
+
+TEST_CASE("misfit is the model less each observation, and breaks at a gap",
+          "[core][skill][misfit]") {
+  const ObsVsModel pair = pair_of(
+      make_series({at_minute(-30), at_minute(0), at_minute(30), at_minute(40),
+                   at_minute(50), at_minute(90), at_minute(150)},
+                  {val(9.0), val(1.0), val(1.0), Sample{Missing{}},
+                   Sample{Dry{}}, val(1.0), val(1.0)},
+                  navd_meters()),
+      hourly({val(1.5), val(2.5), Sample{Missing{}}, val(1.25)},
+             navd_meters()));
+  const auto line = misfit(pair, whole);
+  REQUIRE(line.has_value());
+  // Before the run nothing is asked for; at 90 and 150 the run has a hole.
+  CHECK(std::ranges::equal(
+      line->times(), std::array{at_minute(0), at_minute(30), at_minute(40),
+                                at_minute(50), at_minute(90), at_minute(150)}));
+  CHECK(std::ranges::equal(
+      line->samples(),
+      std::array{val(0.5), val(1.0), Sample{Missing{}}, Sample{Dry{}},
+                 Sample{Missing{}}, Sample{Missing{}}}));
+  CHECK(line->meta().quantity() == QuantityId{Quantity::difference});
+  CHECK(line->meta().unit() == Unit{LengthUnit::meter});
+  CHECK_FALSE(line->meta().datum());
+
+  SECTION("an observation without a model value is Missing, not left out") {
+    const auto early = misfit(pair, minutes_between(-60, 31));
+    REQUIRE(early.has_value());
+    CHECK(std::ranges::equal(
+        early->samples(), std::array{Sample{Missing{}}, val(0.5), val(1.0)}));
+  }
+  SECTION("its values are those of the matched times") {
+    const Matched m = must_match(pair);
+    CHECK(std::ranges::equal(
+        m.values() | std::views::transform([](const MatchedValue& v) {
+          return val(v.modeled - v.observed);
+        }),
+        line->samples() | std::views::filter(&Sample::is_value)));
+  }
+  SECTION("fewer than two say why, as matched does") {
+    const TimeRange one = minutes_between(0, 30);
+    CHECK(misfit(pair, one) ==
+          std::unexpected{MatchError{TooFewTimes{.matched = 1}}});
+  }
+}
+
+TEST_CASE("misfit is worked out in the pair's unit and names its two sides",
+          "[core][skill][misfit]") {
+  const auto celsius = [](const char* label) {
+    return SeriesMeta::make({.quantity = Quantity::water_temperature,
+                             .label = label,
+                             .unit = TemperatureUnit::celsius});
+  };
+  const auto line =
+      misfit(pair_in(hourly({val(10.0), val(20.0)}, celsius("Gauge")),
+                     hourly({val(11.0), val(21.0)}, celsius("Run")),
+                     TemperatureUnit::fahrenheit),
+             whole);
+  REQUIRE(line.has_value());
+  REQUIRE(line->size() == 2);
+  // A degree Celsius more is 1.8 Fahrenheit more, not 33.8.
+  CHECK(near_abs(mov::test::must(line->samples()[0].value()), 1.8, 1e-12));
+  CHECK(line->meta().label() == "Run \u2212 Gauge");
+}
 
 TEST_CASE("matched agrees with a brute-force join, at the hour's limit",
           "[core][skill][matched]") {

@@ -99,7 +99,11 @@ using MemberStanding =
 
 /// A line without a value in `range` is Elsewhere; nothing is outside nullopt.
 [[nodiscard]] MemberStanding standing(
-    const MemberState& state, view::Measure measure,
+    const MemberState& state, view::SeriesMeasure measure,
+    const std::optional<core::TimeRange>& range);
+/// `series`, which is not null, or what keeps it from being drawn.
+[[nodiscard]] MemberStanding drawn_in(
+    std::shared_ptr<const view::ShownSeries> series,
     const std::optional<core::TimeRange>& range);
 
 /// A range that was asked for and has not stood long enough to be fetched.
@@ -265,7 +269,7 @@ class CompareData : public QObject {
   [[nodiscard]] std::optional<core::TimeRange> covered() const;
   /// Its row under `measure` over covered(); nullopt when it is not in the set.
   [[nodiscard]] std::optional<MemberStanding> standing_of(
-      MemberId id, view::Measure measure) const;
+      MemberId id, view::SeriesMeasure measure) const;
 
   /// How far the newer data of member `id` are, which is Ready with older ones
   /// meanwhile; null when none are on their way. Good until the next turn or

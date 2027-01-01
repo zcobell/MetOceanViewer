@@ -104,6 +104,7 @@ mov_add_module(
         mapbox_token.cpp
         mapbox_token_check.cpp
         menu_list_model.cpp
+        member_runs.cpp
         model_comparison.cpp
         model_inspection.cpp
         netcdf_queue.cpp
@@ -226,6 +227,7 @@ mov_add_module(
         include/mov/app/network_tree_list_model.hpp
         include/mov/app/notification_list_model.hpp
         include/mov/app/layer_key.hpp
+        include/mov/app/member_runs.hpp
         include/mov/app/model_comparison.hpp
         include/mov/app/pair_fetch.hpp
         include/mov/app/pair_picker.hpp

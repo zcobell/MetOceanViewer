@@ -8,8 +8,12 @@
 #include <QStringList>
 #include <QTimeZone>
 #include <algorithm>
+#include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <iterator>
+#include <optional>
+#include <ranges>
 #include <span>
 #include <utility>
 #include <variant>
@@ -17,19 +21,26 @@
 #include "mov/app/chart_content.hpp"
 #include "mov/app/chart_words.hpp"
 #include "mov/app/compare_data.hpp"
+#include "mov/app/comparison_words.hpp"
 #include "mov/app/details_words.hpp"
 #include "mov/app/displayed.hpp"
 #include "mov/app/plain_line.hpp"
+#include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/range_field.hpp"
+#include "mov/app/station_facts.hpp"
 #include "mov/app/station_fetch.hpp"
 #include "mov/app/to_qstring.hpp"
 #include "mov/core/datum.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/quantity.hpp"
+#include "mov/core/skill.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/view/axis_key.hpp"
 #include "mov/view/compare.hpp"
 #include "mov/view/compare_slot.hpp"
 #include "mov/view/coops_menus.hpp"
+#include "mov/view/layer_id.hpp"
+#include "mov/view/menu_rows.hpp"
 #include "mov/view/series_display.hpp"
 
 namespace mov::app::compare_words {
@@ -40,22 +51,6 @@ namespace {
 [[nodiscard]] QString counted(std::size_t stations) {
   return stations == 1 ? QStringLiteral("1 station")
                        : QStringLiteral("%1 stations").arg(stations);
-}
-
-[[nodiscard]] QString sits_out(const view::SitsOut& why) {
-  return std::visit(
-      core::Overloaded{
-          [](view::NoObservations) {
-            return QStringLiteral("Sits out: no observations");
-          },
-          [](view::NoPredictions) {
-            return QStringLiteral("Sits out: no predictions");
-          },
-          [](const view::ResidualUndefined&) {
-            return QStringLiteral(
-                "Sits out: observations and predictions can't be subtracted");
-          }},
-      why);
 }
 
 /// Why a member in `standing`, of what `subject` says besides, has no line;
@@ -74,7 +69,10 @@ namespace {
             return QStringLiteral("No data in this range");
           },
           [](const Elsewhere&) { return chart_words::no_values_in_range(); },
-          [](const view::SitsOut& why) { return sits_out(why); },
+          [&subject](const view::SitsOut& why) {
+            return QStringLiteral("Sits out: %1")
+                .arg(reason(why, subject.measure.run));
+          },
           [](const Unlisted& unlisted) {
             return unlisted_words(unlisted.station.reason).title;
           },
@@ -94,16 +92,40 @@ namespace {
       standing);
 }
 
+/// Why what the station has cannot be taken from the run; nullptr when that is
+/// not what `standing` says.
+[[nodiscard]] const view::NotSubtracted* why_not_subtracted(
+    const MemberStanding& standing) {
+  const auto* const out = std::get_if<view::SitsOut>(&standing);
+  return out != nullptr ? std::get_if<view::NotSubtracted>(out) : nullptr;
+}
+
 /// What `subject`'s line does not say, or why there is none; mostly empty.
 [[nodiscard]] QString line_note(const RowSubject& subject,
-                                const QTimeZone& zone) {
+                                const QTimeZone& zone, core::Time now) {
   if (const auto* const elsewhere = std::get_if<Elsewhere>(&subject.standing)) {
     return QStringLiteral("Its values: %1")
         .arg(days_text(elsewhere->values, zone, Years::named));
   }
+  if (const auto* const not_subtracted = why_not_subtracted(subject.standing)) {
+    return comparison_words::not_compared(
+        not_subtracted->why,
+        {.run = subject.measure.run,
+         .gauge = subject.station,
+         .run_datum = not_subtracted->run_datum,
+         .gauge_datum = not_subtracted->gauge_datum},
+        {.zone = zone, .now = now});
+  }
   const auto* const drawn = std::get_if<Drawn>(&subject.standing);
-  if (drawn != nullptr and view::is_stand_in(subject.measure, *drawn->series)) {
+  if (drawn != nullptr and
+      view::is_stand_in(subject.measure.measure, *drawn->series)) {
     return QStringLiteral("Predicted only");
+  }
+  if (drawn != nullptr and subject.compared_with != nullptr and
+      std::holds_alternative<view::PredictedTide>(*subject.compared_with) and
+      std::holds_alternative<view::ModelMinusObserved>(
+          subject.measure.measure)) {
+    return QStringLiteral("Less the predicted tide");
   }
   const bool answered =
       drawn != nullptr or std::holds_alternative<NoValues>(subject.standing);
@@ -120,7 +142,7 @@ namespace {
 /// RowText::note: what was asked in vain first, then what `subject`'s line does
 /// not say.
 [[nodiscard]] QString note_text(const RowSubject& subject,
-                                const QTimeZone& zone) {
+                                const QTimeZone& zone, core::Time now) {
   QStringList notes;
   if (subject.not_refreshed) {
     const auto ended =
@@ -132,9 +154,21 @@ namespace {
     notes
         << QStringLiteral("No longer offers %1").arg(gone_label(*subject.gone));
   }
-  notes << line_note(subject, zone);
+  notes << line_note(subject, zone, now);
   notes.removeAll(QString{});
   return notes.join(QStringLiteral(" · "));
+}
+
+/// Whose the line is: its station's source, or the run.
+[[nodiscard]] QString origin_of(const RowSubject& subject) {
+  return std::visit(
+      core::Overloaded{[&](view::SeriesMeasure) { return subject.source; },
+                       [&](view::ModelMeasure) { return subject.measure.run; },
+                       [&](view::ModelMinusObserved) {
+                         return QStringLiteral("%1 \u2212 %2")
+                             .arg(subject.measure.run, subject.source);
+                       }},
+      subject.measure.measure);
 }
 
 /// RowText::parts, of a row whose state is `state`.
@@ -151,7 +185,7 @@ namespace {
                               *subject.refreshing),
                    subject)};
   }
-  QStringList parts{subject.source};
+  QStringList parts{origin_of(subject)};
   if (const auto* const drawn = std::get_if<Drawn>(&subject.standing)) {
     if (const auto datum = drawn->series->series().meta().datum()) {
       parts << to_qstring(core::to_string(*datum));
@@ -163,32 +197,183 @@ namespace {
   return parts;
 }
 
-}  // namespace
-
-QString measure_name(view::Measure measure) {
+[[nodiscard]] QString own_name(view::SeriesMeasure measure) {
   switch (measure) {
-    case view::Measure::observed:
+    case view::SeriesMeasure::observed:
       return QStringLiteral("Observed");
-    case view::Measure::predicted:
+    case view::SeriesMeasure::predicted:
       return QStringLiteral("Predicted");
-    case view::Measure::residual:
+    case view::SeriesMeasure::residual:
       return QStringLiteral("Residual");
   }
   std::unreachable();  // the switch is total
 }
 
+}  // namespace
+
+NamedMeasure named(const view::Measure& measure, StationSources stations) {
+  const std::optional<view::LayerId> run = view::run_of(measure);
+  if (not run) {
+    return {.measure = measure, .run = {}};
+  }
+  const ProjectLayer* const layer = stations.projects.find(*run);
+  return layer != nullptr
+             ? NamedMeasure{.measure = measure, .run = layer->name}
+             : NamedMeasure{.measure = view::SeriesMeasure::observed,
+                            .run = {}};
+}
+
+QString reason(const view::SitsOut& why, const QString& run) {
+  return std::visit(
+      core::Overloaded{
+          [](view::NoObservations) {
+            return QStringLiteral("no observations");
+          },
+          [](view::OnlyDirection) {
+            return QStringLiteral("a direction is not compared with a run");
+          },
+          [](view::NoPredictions) { return QStringLiteral("no predictions"); },
+          [](const view::ResidualUndefined&) {
+            return QStringLiteral(
+                "observations and predictions can't be subtracted");
+          },
+          [&run](view::NoStationOfRun) {
+            return QStringLiteral("no station of %1 here").arg(run);
+          },
+          [](const view::NotSubtracted& of) {
+            return std::holds_alternative<view::PredictedTide>(of.against)
+                       ? QStringLiteral("the predictions can't be subtracted")
+                       : QStringLiteral("the observations can't be subtracted");
+          }},
+      why);
+}
+
+QString measure_name(const view::Measure& measure) {
+  return std::visit(
+      core::Overloaded{
+          [](view::SeriesMeasure own) { return own_name(own); },
+          [](view::ModelMeasure) { return QStringLiteral("Model"); },
+          [](view::ModelMinusObserved) {
+            return to_qstring(view::model_minus_observed_label);
+          }},
+      measure);
+}
+
+QString full_name(const NamedMeasure& of) {
+  const QString name = measure_name(of.measure);
+  return of.run.isEmpty() ? name : QStringLiteral("%1 · %2").arg(name, of.run);
+}
+
+view::Menu measure_menu(std::span<const NamedMeasure> measures,
+                        const view::Measure& chosen) {
+  const auto found =
+      std::ranges::find(measures, chosen, &NamedMeasure::measure);
+  return {.rows = core::to_vector(
+              measures | std::views::transform([](const NamedMeasure& of) {
+                const QString group = view::run_of(of.measure)
+                                          ? of.run
+                                          : QStringLiteral("Stations");
+                return view::MenuRow{
+                    .label = measure_name(of.measure).toStdString(),
+                    .detail = {},
+                    .group = group.toStdString()};
+              })),
+          .chosen = found != measures.end()
+                        ? std::optional{static_cast<std::size_t>(
+                              std::distance(measures.begin(), found))}
+                        : std::nullopt};
+}
+
 namespace {
 
-/// `measure` where its name alone would not say what it is.
-[[nodiscard]] QString measure_in_full(view::Measure measure) {
-  switch (measure) {
-    case view::Measure::observed:
-    case view::Measure::predicted:
-      return measure_name(measure);
-    case view::Measure::residual:
-      return QStringLiteral("Observed minus predicted");
+/// Two peaks that are both known, of `series` and of the station `other`.
+[[nodiscard]] QString known_against(const QLocale& locale,
+                                    const view::PeakAgainst& peak,
+                                    const QString& other,
+                                    const view::ShownSeries& series) {
+  using comparison_words::duration;
+  const std::chrono::milliseconds later =
+      core::as_finely_as_known(peak.later, peak.step);
+  const QString within = QStringLiteral("within %1").arg(duration(peak.step));
+  const QString apart = QStringLiteral("%1 %2").arg(
+      duration(std::chrono::abs(later)),
+      later.count() > 0 ? QStringLiteral("later") : QStringLiteral("earlier"));
+  if (not peak.higher) {
+    return later.count() == 0 ? QStringLiteral("%1 of %2").arg(within, other)
+                              : QStringLiteral("%1 than %2").arg(apart, other);
+  }
+  const core::SeriesMeta& meta = series.series().meta();
+  const auto told = [&, notation = series.notation()](double value) {
+    return chart_words::quantity(locale, value, notation, meta.unit());
+  };
+  const QString size = told(std::abs(*peak.higher));
+  const QString height =
+      size == told(0.0)  ? (core::peak_is_lowest(meta.quantity())
+                                ? QStringLiteral("as low as")
+                                : QStringLiteral("as high as"))
+      : *peak.higher > 0 ? QStringLiteral("%1 higher than").arg(size)
+                         : QStringLiteral("%1 lower than").arg(size);
+  return QStringLiteral("%1 %2, %3")
+      .arg(height, other, later.count() == 0 ? within : apart);
+}
+
+[[nodiscard]] QString missed_words(view::PeakMissed missed,
+                                   const QString& other) {
+  switch (missed) {
+    case view::PeakMissed::by_other:
+      return QStringLiteral("%1 has no values at this peak").arg(other);
+    case view::PeakMissed::by_one:
+      return QStringLiteral("no values at the peak of %1").arg(other);
+    case view::PeakMissed::by_both:
+      return QStringLiteral(
+                 "neither this nor %1 has values at the other's peak")
+          .arg(other);
+    case view::PeakMissed::beside_gap:
+      return QStringLiteral("a gap may hide the peak, here or at %1")
+          .arg(other);
   }
   std::unreachable();  // the switch is total
+}
+
+}  // namespace
+
+QString against_highlighted(const QLocale& locale,
+                            const AgainstHighlighted& against,
+                            const view::ShownSeries& series) {
+  return std::visit(
+      core::Overloaded{[&](const view::PeakAgainst& peak) {
+                         return known_against(locale, peak, against.letter,
+                                              series);
+                       },
+                       [&](view::PeakMissed missed) {
+                         return missed_words(missed, against.letter);
+                       }},
+      against.peak);
+}
+
+namespace {
+
+/// `of` where its name alone would not say what it is.
+[[nodiscard]] QString measure_in_full(const NamedMeasure& of) {
+  return std::visit(
+      core::Overloaded{[](view::SeriesMeasure own) {
+                         return own == view::SeriesMeasure::residual
+                                    ? QStringLiteral("Observed minus predicted")
+                                    : own_name(own);
+                       },
+                       [&of](view::ModelMeasure) { return of.run; },
+                       [&of](view::ModelMinusObserved) {
+                         return QStringLiteral("%1 minus observed").arg(of.run);
+                       }},
+      of.measure);
+}
+
+/// What `series` is told by (view::peak_of).
+[[nodiscard]] QString peak_word(const view::ShownSeries& series) {
+  return view::is_difference(series.role()) ? QStringLiteral("largest")
+         : core::peak_is_lowest(series.series().meta().quantity())
+             ? QStringLiteral("lowest")
+             : QStringLiteral("peak");
 }
 
 }  // namespace
@@ -201,7 +386,8 @@ RowText row_text(const RowSubject& subject, const QLocale& locale,
                .peak_time = {},
                .peak_word = {},
                .state = state,
-               .note = note_text(subject, zone)};
+               .against = {},
+               .note = note_text(subject, zone, now)};
   const auto* const drawn = std::get_if<Drawn>(&subject.standing);
   if (drawn == nullptr) {
     return text;
@@ -211,9 +397,11 @@ RowText row_text(const RowSubject& subject, const QLocale& locale,
         chart_words::quantity(locale, peak->value, drawn->series->notation(),
                               drawn->series->series().meta().unit());
     text.peak_time = time_text(locale, peak->time, zone, now);
-    text.peak_word = view::is_difference(subject.measure)
-                         ? QStringLiteral("largest")
-                         : QStringLiteral("peak");
+    text.peak_word = peak_word(*drawn->series);
+  }
+  if (subject.against) {
+    text.against =
+        against_highlighted(locale, *subject.against, *drawn->series);
   }
   return text;
 }
@@ -236,6 +424,9 @@ QString row_sentence(const QString& letter, const QString& name,
     parts << QStringLiteral("%1 %2 at %3")
                  .arg(text.peak_word, text.peak, text.peak_time);
   }
+  if (not text.against.isEmpty()) {
+    parts << text.against;
+  }
   if (not text.note.isEmpty()) {
     parts << text.note;
   }
@@ -246,17 +437,17 @@ QString row_sentence(const QString& letter, const QString& name,
   return parts.join(QStringLiteral(", "));
 }
 
-QString card_title(const ChartContent& chart, view::Measure measure,
+QString card_title(const ChartContent& chart, const NamedMeasure& measure,
                    std::size_t members) {
   if (members == 0) {
     return QStringLiteral("Compare stations");
   }
   const auto& panes = chart.panes(PaneLayout::overlay);
   return panes.size() == 1 ? chart_words::pane_title(chart, panes.front())
-                           : measure_name(measure);
+                           : full_name(measure);
 }
 
-QString chart_title(const ChartContent& chart, view::Measure measure) {
+QString chart_title(const ChartContent& chart, const NamedMeasure& measure) {
   const auto& panes = chart.panes(PaneLayout::overlay);
   if (panes.empty()) {
     return {};
@@ -269,13 +460,17 @@ QString chart_title(const ChartContent& chart, view::Measure measure) {
 }
 
 QString heading(const ChartContent& chart,
-                std::span<const view::AxisGroup> panes, view::Measure measure) {
-  const bool difference = view::is_difference(measure);
+                std::span<const view::AxisGroup> panes,
+                const NamedMeasure& measure) {
+  if (std::holds_alternative<view::ModelMinusObserved>(measure.measure)) {
+    return measure_in_full(measure);
+  }
+  const bool difference = view::is_difference(measure.measure);
   QStringList quantities;
   std::ranges::transform(
       panes, std::back_inserter(quantities),
       [&chart, difference](const view::AxisGroup& pane) {
-        // A line whose own quantity is a difference is one of water levels,
+        // A residual whose own quantity is a difference is one of water levels,
         // always (core::residual).
         return difference and pane.key.quantity() ==
                                   core::QuantityId{core::Quantity::difference}

@@ -1641,6 +1641,95 @@ TEST_CASE("Screenshots of the model comparison", "[screenshot][run_window]") {
   shoot_both(rig, "comparison-window");
 }
 
+// Saves, as above, Compare with a gauge and two runs of it:
+// - compare-run-observed, compare-run-model, compare-run-minus: each measure,
+//   the peaks against the highlighted run's, which the gauge missed; each also
+//   at 960 × 600 with "-small";
+// - compare-run-menu-{light,dark}.png: the measures to choose from;
+// - comparison-same-times-{light,dark}.png: Details, both runs over the times
+//   that they share.
+TEST_CASE("Screenshots of the runs in Compare",
+          "[screenshot][run_window][compare_runs]") {
+  PictureRig rig{gauge_that(std::make_shared<GaugeDoes>(GaugeDoes::stops)),
+                 mov::test::ui::gauge_time};
+  mov::app::AppState& state = rig.state();
+  rig.window().resize(1280, 1000);
+  const mov::view::LayerId fine =
+      add_model_run(state, mov::test::app::run_of_five_days(), "Fine mesh");
+  const mov::view::LayerId coarse = add_model_run(
+      state, mov::test::app::run_of_five_days(2.0, -0.3), "Coarse mesh");
+  rig.select(coops("8729840"));
+  fetch_days_of_run(rig);
+  REQUIRE(wait_for_lines(state, 5));
+  state.comparisonCard()->setSameTimes(true);
+  REQUIRE(wait_for_lines(state, 5));
+  shoot_both(rig, "comparison-same-times");
+
+  const auto both_sizes = [&rig](const std::string& name) {
+    rig.window().resize(1280, 800);
+    shoot_both(rig, name);
+    rig.window().resize(960, 600);
+    shoot_both(rig, name + "-small");
+    rig.window().resize(1280, 800);
+  };
+  mov::app::CompareSet& set = state.compare().set();
+  mov::app::ComparePanel& panel = *state.comparePanel();
+  set.add(coops("8729840"));
+  set.add(mov::view::ProjectStationRef{.layer = fine, .station = 0});
+  set.add(mov::view::ProjectStationRef{.layer = coarse, .station = 0});
+  panel.setComparing(true);
+  const auto lines = [&](std::size_t count, int measure) {
+    return mov::test::drive_until(
+        [&] {
+          return panel.measureIndex() == measure and
+                 panel.chart()->content().series().size() == count;
+        },
+        30s);
+  };
+  REQUIRE(lines(3, 0));
+  panel.toggleHighlight(1);
+  both_sizes("compare-run-observed");
+  panel.setMeasureIndex(3);
+  REQUIRE(lines(2, 3));
+  both_sizes("compare-run-model");
+  panel.setMeasureIndex(4);
+  REQUIRE(lines(1, 4));
+  both_sizes("compare-run-minus");
+
+  auto* const menu =
+      named(rig.window(), "measureMenu")->findChild<QObject*>("menuFieldPopup");
+  REQUIRE(menu != nullptr);
+  REQUIRE(QMetaObject::invokeMethod(menu, "open"));
+  REQUIRE(mov::test::wait_until_opened(*menu));
+  shoot_both(rig, "compare-run-menu");
+}
+
+// Saves compare-pressure{,-small}-{light,dark}.png: a storm's air pressure in
+// two runs, each row with its lowest value.
+TEST_CASE("Screenshots of a pressure in Compare",
+          "[screenshot][run_window][compare_runs]") {
+  PictureRig rig{gauge_that(std::make_shared<GaugeDoes>(GaugeDoes::stops)),
+                 mov::test::ui::gauge_time};
+  mov::app::AppState& state = rig.state();
+  rig.window().resize(1280, 800);
+  const auto add = [&state](double later, double deeper, const char* name) {
+    state.compare().set().add(mov::view::ProjectStationRef{
+        .layer = add_model_run(
+            state, mov::test::app::run_of_pressure(later, deeper), name),
+        .station = 0});
+  };
+  add(0.0, 0.0, "Fine mesh");
+  add(2.0, 5.0, "Coarse mesh");
+  mov::app::ComparePanel& panel = *state.comparePanel();
+  panel.setComparing(true);
+  REQUIRE(mov::test::drive_until(
+      [&] { return panel.chart()->content().series().size() == 2; }, 30s));
+  panel.toggleHighlight(0);
+  shoot_both(rig, "compare-pressure");
+  rig.window().resize(960, 600);
+  shoot_both(rig, "compare-pressure-small");
+}
+
 // Saves, as above, the expanded chart over the recorded gauge, with its
 // residual (docs/chart-design.md §7.2):
 // - expanded-{light,dark}.png: the whole range, the pointer on it;

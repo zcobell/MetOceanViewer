@@ -339,6 +339,11 @@ class AppState : public QObject {
   /// What export_ needs, once details_ and compare_ are there.
   [[nodiscard]] ExportServices export_services(AppStateServices& services);
 
+  [[nodiscard]] Query::Sources query_sources() noexcept {
+    return {.layers = station_layers_,
+            .pairs = run_pairs_,
+            .saved = saved_answers_};
+  }
   [[nodiscard]] ModelComparison::Sources comparison_sources() noexcept {
     return {.pairs = run_pairs_,
             .layers = project_layers_,

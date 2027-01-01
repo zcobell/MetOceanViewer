@@ -171,8 +171,8 @@ struct PairingLayer {
   LayerId id;
   /// A run's stations have partners, those of observations are partners.
   LayerRole role;
-  /// Decides whether a run is listed beside a gauge (runs_beside), and no pair:
-  /// observations that are hidden on the map still pair.
+  /// Decides whether a run is listed beside a gauge (shown_runs_beside), and no
+  /// pair: observations that are hidden on the map still pair.
   bool shown;
   PlacedStations placed;
 
@@ -370,9 +370,22 @@ struct RunBeside {
 /// observations, as their partner for `quantity`, in the layers' order: the
 /// inverse of pairing_of. Of a water level some can be compared with what the
 /// gauge measured and others with its tide. Empty for a run's station.
-[[nodiscard]] std::vector<RunBeside> runs_beside(
+[[nodiscard]] std::vector<RunBeside> shown_runs_beside(
     const PairingInputs& inputs, const StationRef& observed,
     const core::QuantityId& quantity);
+
+/// `inputs` with `run` as the only run that is shown, whether it is or not: for
+/// what is beside a gauge while one run is what the user looks at.
+[[nodiscard]] PairingInputs led_by(PairingInputs inputs, LayerId run);
+
+/// What shown_runs_beside has of led_by(inputs, run).
+/// NoneNear where none of its stations has `observed` as its partner for
+/// `quantity`, or there is no such run; Undecided while one of them can still
+/// turn out to.
+using BesideInRun = std::variant<RunBeside, NoneNear, Undecided>;
+[[nodiscard]] BesideInRun run_beside(const PairingInputs& inputs, LayerId run,
+                                     const StationRef& observed,
+                                     const core::QuantityId& quantity);
 
 /// The station that is drawn for a run: `selected` when it is among them, else
 /// the first.

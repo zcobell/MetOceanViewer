@@ -26,6 +26,7 @@
 #include "mov/app/data_state.hpp"
 #include "mov/app/details.hpp"
 #include "mov/app/displayed.hpp"
+#include "mov/app/member_runs.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/provider_layer.hpp"
 #include "mov/app/saved_answers.hpp"
@@ -38,6 +39,7 @@
 #include "mov/core/station.hpp"
 #include "mov/core/to_vector.hpp"
 #include "mov/fetch/error.hpp"
+#include "mov/fetch/thrown.hpp"
 #include "mov/io/station_catalog.hpp"
 #include "mov/view/axis_key.hpp"
 #include "mov/view/compare.hpp"
@@ -124,21 +126,64 @@ struct WhyNoData {
   using enum view::NotReady;
 };
 
-/// `station` as a member in `state`: its data, or why it has none.
+/// What `run` gives a member under its measure, or why there is nothing yet.
+[[nodiscard]] std::expected<std::variant<view::RunOfMember, view::SitsOut>,
+                            view::NotReady>
+given_by(const MemberRun& run, StationSources stations) {
+  using Out = std::expected<std::variant<view::RunOfMember, view::SitsOut>,
+                            view::NotReady>;
+  return std::visit(
+      core::Overloaded{[](Displaying) -> Out {
+                         return std::unexpected{view::NotReady::loading};
+                       },
+                       [](fetch::Thrown) -> Out {
+                         return std::unexpected{view::NotReady::failed};
+                       },
+                       [](const view::SitsOut& why) -> Out { return why; },
+                       [&](const RunAtMember& at) -> Out {
+                         auto station = export_station(stations, at.station);
+                         if (not station) {
+                           // Its layer has just gone, and the next measure is
+                           // on its way.
+                           return std::unexpected{view::NotReady::loading};
+                         }
+                         return view::RunOfMember{
+                             .station = *std::move(station), .lines = at.lines};
+                       }},
+      run);
+}
+
+/// `station` as a member in `state`: its data under `measure`, or why it has
+/// none. `run` is what it has of a run; null while it has nothing.
 [[nodiscard]] std::variant<view::WaitingMember, view::ReadyMember> member_in(
-    const MemberState& state, const view::ExportStation& station) {
+    const MemberState& state, const view::ExportStation& station,
+    const view::Measure& measure, const MemberRun* run,
+    StationSources stations) {
   using Out = std::variant<view::WaitingMember, view::ReadyMember>;
-  return std::visit(core::Overloaded{[&station](const Ready& ready) -> Out {
-                                       return view::ReadyMember{
-                                           .station = station,
-                                           .display = ready.shown->shared()};
-                                     },
-                                     [&station](const auto& none) -> Out {
-                                       return view::WaitingMember{
-                                           .station = station.named(),
-                                           .why = WhyNoData{}(none)};
-                                     }},
-                    state);
+  const auto waiting = [&station](const auto& why) -> Out {
+    return view::WaitingMember{.station = station.named(), .why = why};
+  };
+  return std::visit(
+      core::Overloaded{
+          [&](const Ready& ready) -> Out {
+            view::ReadyMember member{.station = station,
+                                     .display = ready.shown->shared()};
+            if (not view::run_of(measure)) {
+              return member;
+            }
+            if (run == nullptr) {
+              return waiting(view::NotReady::loading);
+            }
+            const auto given = given_by(*run, stations);
+            if (not given) {
+              return waiting(given.error());
+            }
+            std::visit([&member](const auto& one) { member.gives = one; },
+                       *given);
+            return member;
+          },
+          [&](const auto& none) -> Out { return waiting(WhyNoData{}(none)); }},
+      state);
 }
 
 /// Details' station, or why there is nothing of it.
@@ -188,7 +233,7 @@ void follow_chart(const Chart& chart, QObject* receiver,
               chart.content(),
               view::shown_groups(chart.content().panes(PaneLayout::overlay),
                                  chart.visibility()),
-              feed.measure()),
+              compare_words::named(feed.charted_measure(), stations)),
           .legend_notes = to_list(
               chart.content().series() |
               std::views::transform([stations](const ChartSeries& series) {
@@ -242,8 +287,10 @@ view::CompareSnapshot compare_snapshot(const CompareSources& compare,
     if (state == nullptr or not station) {
       return std::nullopt;
     }
-    return view::CompareMember{.state = member_in(*state, *station),
-                               .shown = member.shown};
+    return view::CompareMember{
+        .state = member_in(*state, *station, snapshot.measure,
+                           compare.feed.run_at(member.id), stations),
+        .shown = member.shown};
   };
   std::ranges::transform(compare.set.members(), snapshot.members.begin(),
                          [&exported](const std::optional<Member>& member) {
@@ -302,6 +349,8 @@ ExportSource compare_source(CompareSources compare, StationSources stations) {
                 QObject::connect(&data, &CompareData::stateChanged, receiver,
                                  changed);
                 QObject::connect(&feed, &CompareChartFeed::measureChanged,
+                                 receiver, changed);
+                QObject::connect(&feed, &CompareChartFeed::standingsChanged,
                                  receiver, changed);
                 QObject::connect(&feed,
                                  &CompareChartFeed::unitsAreChangingChanged,

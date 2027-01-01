@@ -167,7 +167,7 @@ struct TestColumn {
   return {std::move(table), none};
 }
 
-inline constexpr core::QuantityId water_level{core::Quantity::water_level};
+inline const core::QuantityId water_level{core::Quantity::water_level};
 
 /// A water level in meters, on `datum`.
 [[nodiscard]] inline TestColumn level(

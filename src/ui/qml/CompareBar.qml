@@ -21,8 +21,10 @@ ColumnLayout {
     spacing: Tokens.space1
 
     onVisibleChanged: {
-        if (!bar.visible)
-            range.dismiss();
+        if (bar.visible)
+            return;
+        range.dismiss();
+        menu.dismiss();
     }
 
     RowLayout {
@@ -32,10 +34,28 @@ ColumnLayout {
         SegmentedControl {
             objectName: "measureControl"
             Layout.fillWidth: true
+            visible: !bar.panel.hasRuns
             Accessible.name: qsTr("Measure")
             model: bar.panel.measureNames
             currentIndex: bar.panel.measureIndex
             onActivated: index => bar.measureChosen(index)
+        }
+
+        // Each run brings two more measures, and the bar has room for three.
+        MenuField {
+            id: menu
+
+            objectName: "measureMenu"
+            Layout.fillWidth: true
+            Layout.minimumWidth: 120
+            Layout.preferredWidth: implicitWidth
+            visible: bar.panel.hasRuns
+            label: qsTr("Measure")
+            glyph: Icons.show_chart
+            model: bar.panel.measureMenu
+            text: bar.panel.measureText
+            filterable: false
+            onActivated: row => bar.measureChosen(row)
         }
 
         RangeButton {

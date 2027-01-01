@@ -331,7 +331,8 @@ QString zone_names(core::TimeRange window, const view::ZoneOffsets& zone) {
 QString pane_title(const ChartContent& content, const view::AxisGroup& pane) {
   const core::QuantityId& quantity = pane.key.quantity();
   if (quantity == core::QuantityId{core::Quantity::difference}) {
-    return QStringLiteral("Residual");
+    return QString::fromStdString(
+        view::series_label(*content.series()[pane.series.front()].series));
   }
   const auto* const known = std::get_if<core::Quantity>(&quantity);
   return known != nullptr ? to_qstring(core::info(*known).long_name)

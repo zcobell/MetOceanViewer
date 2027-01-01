@@ -75,7 +75,7 @@ using namespace std::chrono_literals;
 
 namespace {
 
-constexpr core::QuantityId wind_speed{Quantity::wind_speed};
+const core::QuantityId wind_speed{Quantity::wind_speed};
 const core::QuantityId unknown{core::GenericQuantity::value()};
 
 core::Location here() { return t::at(30.4, -87.2); }
@@ -175,7 +175,7 @@ TEST_CASE("a gauge that was asked and has none leaves its place to the next",
   // Of the one quantity.
   CHECK(partner(inputs, t::station(1), wind_speed) ==
         Partner{.station = t::ndbc("PCLF1"), .by = PairedBy::possible_gauge});
-  CHECK(view::runs_beside(inputs, t::ndbc("PCLF1"), water_level).empty());
+  CHECK(view::shown_runs_beside(inputs, t::ndbc("PCLF1"), water_level).empty());
 
   // The user's own choice stands.
   inputs.manual = {{t::station(1), t::ndbc("PCLF1")}};
@@ -267,8 +267,9 @@ TEST_CASE("a file of the user's own without the run's time is passed over",
   // The next own one, before a gauge that is nearer.
   CHECK(partner(inputs, t::station(1)) ==
         Partner{.station = t::station(3), .by = PairedBy::own_file});
-  CHECK(view::runs_beside(inputs, t::station(2), water_level).empty());
-  CHECK(view::runs_beside(inputs, t::station(3), water_level).size() == 1);
+  CHECK(view::shown_runs_beside(inputs, t::station(2), water_level).empty());
+  CHECK(view::shown_runs_beside(inputs, t::station(3), water_level).size() ==
+        1);
   const std::vector<view::Nearby> reach =
       view::within_reach(inputs, t::station(1), water_level);
   REQUIRE(reach.size() == 3);
@@ -292,7 +293,8 @@ TEST_CASE("a file of the user's own without the run's time is passed over",
     inputs.manual = {{t::station(1), t::station(2)}};
     CHECK(partner(inputs, t::station(1)) ==
           Partner{.station = t::station(2), .by = PairedBy::user});
-    CHECK(view::runs_beside(inputs, t::station(2), water_level).size() == 1);
+    CHECK(view::shown_runs_beside(inputs, t::station(2), water_level).size() ==
+          1);
   }
   SECTION("nor once the user moves its times to the run's") {
     const auto file = t::table(
@@ -344,8 +346,8 @@ TEST_CASE("the user's pair, and None, are over the rule", "[view][pairing]") {
   CHECK_THAT(pair.distance.as(core::LengthUnit::meter),
              WithinAbs(5000.0, 0.01));
   // Both sides, however far.
-  CHECK(view::runs_beside(inputs, far, water_level).size() == 1);
-  CHECK(view::runs_beside(inputs, t::station(2), water_level).empty());
+  CHECK(view::shown_runs_beside(inputs, far, water_level).size() == 1);
+  CHECK(view::shown_runs_beside(inputs, t::station(2), water_level).empty());
   // The list for the user is the rule's.
   CHECK(
       view::within_reach(inputs, t::station(1), water_level).front().station ==
@@ -353,7 +355,7 @@ TEST_CASE("the user's pair, and None, are over the rule", "[view][pairing]") {
 
   inputs.manual = {{t::station(1), std::nullopt}};
   CHECK(pair_of(inputs, t::station(1)) == Pairing{view::UnpairedByUser{}});
-  CHECK(view::runs_beside(inputs, t::station(2), water_level).empty());
+  CHECK(view::shown_runs_beside(inputs, t::station(2), water_level).empty());
 }
 
 TEST_CASE("a pair whose station is gone says so, and why", "[view][pairing]") {
@@ -366,7 +368,7 @@ TEST_CASE("a pair whose station is gone says so, and why", "[view][pairing]") {
     inputs.manual = {{t::station(1), chosen}};
     const auto gone = std::get<view::PairGone>(pair_of(inputs, t::station(1)));
     CHECK(gone.chosen == chosen);
-    CHECK(view::runs_beside(inputs, chosen, water_level).empty());
+    CHECK(view::shown_runs_beside(inputs, chosen, water_level).empty());
     return gone.why;
   };
   CHECK(why(t::station(9)) == view::WhyGone::layer_removed);
@@ -388,7 +390,7 @@ TEST_CASE("only a run's station has a partner, and never of a run",
   CHECK(view::pairing_of(inputs, t::station(1), wind_speed) == std::nullopt);
   CHECK(partner(inputs, t::station(1)) ==
         Partner{.station = t::station(3), .by = PairedBy::own_file});
-  CHECK(view::runs_beside(inputs, t::station(1), water_level).empty());
+  CHECK(view::shown_runs_beside(inputs, t::station(1), water_level).empty());
 }
 
 TEST_CASE("the tolerance is inclusive, and what is beyond is named",
@@ -449,7 +451,8 @@ TEST_CASE("a pair across the antimeridian, and at a pole", "[view][pairing]") {
       .layers = {t::run(1, {place(run)}), t::observations(2, {place(gauge)})}};
   CHECK(partner(inputs, t::station(1)) ==
         Partner{.station = t::station(2), .by = PairedBy::own_file});
-  CHECK(view::runs_beside(inputs, t::station(2), water_level).size() == 1);
+  CHECK(view::shown_runs_beside(inputs, t::station(2), water_level).size() ==
+        1);
 }
 
 TEST_CASE("of equally near ones the first added layer, network, station",
@@ -482,7 +485,8 @@ TEST_CASE("of equally near ones the first added layer, network, station",
   CHECK(partner(inputs, t::station(1)) ==
         Partner{.station = t::usgs("USGS-02378500"),
                 .by = PairedBy::known_gauge});
-  CHECK(view::runs_beside(inputs, t::coops("8729840"), water_level).empty());
+  CHECK(view::shown_runs_beside(inputs, t::coops("8729840"), water_level)
+            .empty());
 }
 
 TEST_CASE("a hidden layer of observations pairs, a hidden run is not listed",
@@ -490,11 +494,12 @@ TEST_CASE("a hidden layer of observations pairs, a hidden run is not listed",
   view::PairingInputs inputs{
       .layers = {t::run(1, {here()}), t::observations(2, {here()})}};
   inputs.layers[1].shown = false;
-  CHECK(view::runs_beside(inputs, t::station(2), water_level).size() == 1);
+  CHECK(view::shown_runs_beside(inputs, t::station(2), water_level).size() ==
+        1);
   inputs.layers[0].shown = false;
   CHECK(partner(inputs, t::station(1)) ==
         Partner{.station = t::station(2), .by = PairedBy::own_file});
-  CHECK(view::runs_beside(inputs, t::station(2), water_level).empty());
+  CHECK(view::shown_runs_beside(inputs, t::station(2), water_level).empty());
   CHECK(view::quantities_beside(inputs, t::station(2)).empty());
 }
 
@@ -510,11 +515,14 @@ TEST_CASE(
           t::run(6, {t::north_of(here(), 400)})}};
   const auto stations_of = [&inputs](std::size_t run) {
     return core::to_vector(
-        view::runs_beside(inputs, t::station(2), water_level).at(run).stations |
+        view::shown_runs_beside(inputs, t::station(2), water_level)
+            .at(run)
+            .stations |
         std::views::transform(
             [](const view::RunStation& s) { return s.station.station; }));
   };
-  const auto beside = view::runs_beside(inputs, t::station(2), water_level);
+  const auto beside =
+      view::shown_runs_beside(inputs, t::station(2), water_level);
   REQUIRE(beside.size() == 2);
   CHECK(beside[0].layer == view::LayerId{5});
   CHECK(beside[1].layer == view::LayerId{1});
@@ -528,7 +536,7 @@ TEST_CASE(
                    {t::station(5, 99), t::station(2)}};
   CHECK(stations_of(0) == std::vector<std::uint32_t>{3, 2, 0});
 
-  const auto now = view::runs_beside(inputs, t::station(2), water_level);
+  const auto now = view::shown_runs_beside(inputs, t::station(2), water_level);
   CHECK(view::drawn_station(now[0], std::nullopt).station == t::station(5, 3));
   CHECK(view::drawn_station(now[0], t::station(5, 0)).station ==
         t::station(5, 0));
@@ -543,7 +551,8 @@ TEST_CASE("of stations at one place the first of the run comes first",
   const view::PairingInputs inputs{
       .layers = {t::run(1, places), t::observations(2, {here()})},
       .manual = {{t::station(1, 39), t::station(2)}}};
-  const auto beside = view::runs_beside(inputs, t::station(2), water_level);
+  const auto beside =
+      view::shown_runs_beside(inputs, t::station(2), water_level);
   REQUIRE(beside.size() == 1);
   const std::vector<view::RunStation>& stations = beside[0].stations;
   REQUIRE(stations.size() == places.size());
@@ -619,8 +628,8 @@ view::CoopsWish asked_beside(
                          [id = 1U](std::optional<VerticalDatum> d) mutable {
                            return t::run(id++, {here()}, {t::level(d)});
                          });
-  REQUIRE(view::runs_beside(inputs, t::coops("8729840"), water_level).size() ==
-          on.size());
+  REQUIRE(view::shown_runs_beside(inputs, t::coops("8729840"), water_level)
+              .size() == on.size());
   return std::get<view::CoopsChoice>(
              must(view::observed_choice(inputs, t::coops("8729840"),
                                         water_level, days(2020, 9, 1, 30),
@@ -731,6 +740,26 @@ TEST_CASE("a gauge starts on the datum of the run beside it",
         view::DatumBeside{view::NoDatumBeside{}});
 }
 
+TEST_CASE("a gauge can be led by one run, shown or hidden", "[view][pairing]") {
+  constexpr std::string_view levels =
+      R"({"observed":["six_minute"],"datums_offered":["MSL","MLLW","NAVD88"],
+          "datums":{"MLLW":-0.2,"NAVD88":-0.09}})";
+  view::PairingInputs inputs{
+      .layers = {t::run(1, {here()}, {t::level(VerticalDatum::navd88)}),
+                 t::run(2, {here()}, {t::level(VerticalDatum::mllw)})},
+      .gauges = t::installed(
+          {.coops = {{.id = "8729840", .place = here(), .says = levels}}})};
+  inputs.layers[1].shown = GENERATE(true, false);
+  const auto starts_on = [](const view::PairingInputs& with) {
+    return view::datum_beside(with, t::coops("8729840"), days(2020, 9, 1, 30));
+  };
+  CHECK(starts_on(inputs) == view::DatumBeside{core::coops::Datum::navd88});
+  CHECK(starts_on(view::led_by(inputs, LayerId{2})) ==
+        view::DatumBeside{core::coops::Datum::mllw});
+  CHECK(starts_on(view::led_by(inputs, LayerId{9})) ==
+        view::DatumBeside{view::NoDatumBeside{}});
+}
+
 TEST_CASE("a gauge's datum is undecided while a run near it has no pair yet",
           "[view][pairing][pending]") {
   constexpr std::string_view levels =
@@ -792,8 +821,8 @@ TEST_CASE("a gauge without data at the run's time is no partner",
   CHECK(partner(inputs, t::station(1)) ==
         Partner{.station = t::usgs("USGS-02291000"),
                 .by = PairedBy::known_gauge});
-  CHECK(
-      view::runs_beside(inputs, t::usgs("USGS-02291001"), water_level).empty());
+  CHECK(view::shown_runs_beside(inputs, t::usgs("USGS-02291001"), water_level)
+            .empty());
   // It is named, last, with its days: the user may still pick it.
   const auto reach = view::within_reach(inputs, t::station(1), water_level);
   REQUIRE(reach.size() == 2);
@@ -823,7 +852,8 @@ TEST_CASE("each station of a run is paired by its own time",
   CHECK(partner(inputs, t::station(1)) != newer);
   CHECK(partner(inputs, t::station(2)) == newer);
   CHECK(partner(inputs, t::station(3)) == newer);
-  CHECK(view::runs_beside(inputs, newer.station, water_level).size() == 2);
+  CHECK(view::shown_runs_beside(inputs, newer.station, water_level).size() ==
+        2);
 }
 
 TEST_CASE("with none at the run's time the nearest is named with its days",
@@ -902,9 +932,9 @@ TEST_CASE("a gauge on the run's datum goes before a nearer one without",
   CHECK(reach[0].station == pair.station);
   CHECK(reach[0].on == on_navd88);
   CHECK(reach[1].on == std::nullopt);
-  CHECK(view::runs_beside(inputs, pair.station, water_level).size() == 1);
-  CHECK(
-      view::runs_beside(inputs, t::usgs("USGS-08474395"), water_level).empty());
+  CHECK(view::shown_runs_beside(inputs, pair.station, water_level).size() == 1);
+  CHECK(view::shown_runs_beside(inputs, t::usgs("USGS-08474395"), water_level)
+            .empty());
   const view::ObservedChoice asked = must(view::observed_choice(
       inputs, pair.station, water_level, days(2020, 9, 1, 30), std::nullopt));
   CHECK(std::get<view::CoopsChoice>(asked.first).wish().datum ==
@@ -938,7 +968,7 @@ TEST_CASE("the user's file goes before a gauge on the run's datum",
 
 namespace {
 
-constexpr view::ComparedWith the_tide{view::PredictedTide{}};
+const view::ComparedWith the_tide{view::PredictedTide{}};
 constexpr std::string_view level_and_tide_on_navd88 =
     R"({"observed":["six_minute","hourly"],"predictions":"any_interval",
         "datums_offered":["MSL","MLLW","NAVD88"],
@@ -988,7 +1018,7 @@ TEST_CASE("a run against the tide pairs with a gauge that predicts it",
   CHECK(wind.against == view::ComparedWith{wind_speed});
 
   const auto beside = [&inputs](std::string_view id) {
-    return view::runs_beside(inputs, t::coops(id), water_level);
+    return view::shown_runs_beside(inputs, t::coops(id), water_level);
   };
   REQUIRE(beside("8729841").size() == 1);
   CHECK(beside("8729841").front().layer == LayerId{2});
@@ -1056,7 +1086,7 @@ TEST_CASE("the level and the tide of a gauge are asked for on one datum",
                                       days(2020, 9, 1, 30), std::nullopt));
   };
   const auto beside =
-      view::runs_beside(inputs, t::coops("8729840"), water_level);
+      view::shown_runs_beside(inputs, t::coops("8729840"), water_level);
   REQUIRE(beside.size() == 2);
   const view::ObservedChoice level = asked(beside[0].against);
   const view::ObservedChoice tide = asked(beside[1].against);
@@ -1092,7 +1122,7 @@ TEST_CASE("a catalog that is still to come can decide a pair",
   // A site can be nearer.
   t::network<Usgs>(inputs.gauges) = view::Pending{};
   CHECK(pair_of(inputs, t::station(1)) == Pairing{view::Undecided{}});
-  CHECK(view::runs_beside(inputs, gauge.station, water_level).empty());
+  CHECK(view::shown_runs_beside(inputs, gauge.station, water_level).empty());
   CHECK(inputs != all);
   t::network<Usgs>(inputs.gauges) = view::Unavailable{};
   CHECK(partner(inputs, t::station(1)) == gauge);
@@ -1567,7 +1597,7 @@ TEST_CASE("a gauge has the runs' stations that have it, and no other",
     }
     for (const StationRef& gauge : observed) {
       for (const view::RunBeside& run :
-           view::runs_beside(inputs, gauge, water_level)) {
+           view::shown_runs_beside(inputs, gauge, water_level)) {
         REQUIRE_FALSE(run.stations.empty());
         REQUIRE(run.against == what_of(inputs, run.stations.front().station));
         std::ranges::transform(run.stations, std::back_inserter(inverse),
@@ -1586,4 +1616,53 @@ TEST_CASE("a gauge has the runs' stations that have it, and no other",
     pairs += forward.size();
   }
   CHECK(pairs > 100);
+}
+
+TEST_CASE("one run beside a gauge, whether it is shown or hidden",
+          "[view][pairing][run_beside]") {
+  view::PairingInputs inputs{
+      .layers = {t::run(1, {here(), t::north_of(here(), 30)}),
+                 t::run(3, {t::north_of(here(), 9000)}),
+                 t::observations(2, {here()})},
+      .gauges = t::installed({})};
+  const StationRef gauge = t::station(2);
+  const auto beside = [&](std::uint32_t run) {
+    return view::run_beside(inputs, LayerId{run}, gauge, water_level);
+  };
+  const view::BesideInRun near = beside(1);
+  REQUIRE(std::holds_alternative<view::RunBeside>(near));
+  CHECK(std::get<view::RunBeside>(near) ==
+        view::shown_runs_beside(inputs, gauge, water_level).front());
+  inputs.layers[0].shown = false;
+  CHECK(view::shown_runs_beside(inputs, gauge, water_level).empty());
+  CHECK(beside(1) == near);
+
+  CHECK(beside(3) == view::BesideInRun{view::NoneNear{}});
+  // Neither a run nor there.
+  CHECK(beside(2) == view::BesideInRun{view::NoneNear{}});
+  CHECK(beside(9) == view::BesideInRun{view::NoneNear{}});
+  CHECK(
+      view::run_beside(inputs, LayerId{1}, gauge, core::Quantity::wind_speed) ==
+      view::BesideInRun{view::NoneNear{}});
+  // Not of a run's own station.
+  CHECK(view::run_beside(inputs, LayerId{1}, t::station(3), water_level) ==
+        view::BesideInRun{view::NoneNear{}});
+}
+
+TEST_CASE("a run beside a gauge is undecided while a catalog is to come",
+          "[view][pairing][run_beside]") {
+  view::PairingInputs inputs{
+      .layers = {t::run(1, {here()})},
+      .gauges = t::installed({.usgs = {{.id = "USGS-02378501",
+                                        .place = t::north_of(here(), 40),
+                                        .says = t::gage_height}}})};
+  const StationRef gauge = t::usgs("USGS-02378501");
+  const auto beside = [&] {
+    return view::run_beside(inputs, LayerId{1}, gauge, water_level);
+  };
+  CHECK(std::holds_alternative<view::RunBeside>(beside()));
+  t::network<Coops>(inputs.gauges) = view::Pending{};
+  CHECK(beside() == view::BesideInRun{view::Undecided{}});
+  inputs.layers.front().shown = false;
+  CHECK(beside() == view::BesideInRun{view::Undecided{}});
 }
