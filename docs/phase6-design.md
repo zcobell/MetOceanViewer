@@ -1389,8 +1389,9 @@ interface but toasts and Add data's way in; P15 brings the rest.
   of its own against a layer of observations, which `role` gives.
 - **Not in a session:** "Same times" and the window of the statistics. They are how one comparison is
   looked at, and end with it.
-- **Left for later:** a pass over all layers for the title at each change is not measured at the limits
-  (`Sessions::check`); a fetched series is copied when it is saved and when it is opened, which §6.4
+- **What the title's mark costs:** a pass over all layers at each change (`Sessions::check`), 7 ms for
+  1,000 layers in a debug build.
+- **Left for later:** a fetched series is copied when it is saved and when it is opened, which §6.4
   does not count; an open that is cancelled while a large layer is built ends with that layer.
 - **Not built:** the text in the row of a layer that makes a session too large (§6.1). It is told once
   in a toast.
