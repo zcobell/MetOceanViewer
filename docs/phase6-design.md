@@ -734,6 +734,36 @@ the measure is Observed again.
 - **For P19.** The same, and `statistics_of` is a plain function that a job can call. The tolerance and
   the user's pairs are in `RunPairs::inputs`.
 
+**As built (P18).** Compare against the runs, and the peaks against each other:
+- `view::Measure` is `SeriesMeasure` (observed, predicted, residual) or, per run, `ModelMeasure` or
+  `ModelMinusObserved`. `view::measures` has the list, the same for the menu, the feed and
+  `measureIndex`. Every layer that is a run is in it, hidden or not: a layer's eye is about the map.
+- `view::run_beside` is the pair of one gauge in one run. `run_lines` makes the two lines of it from the
+  shown series, and the difference is `core::misfit`: the model less each observation, at the times of
+  the gauge, without a value where the run has none near. A run's own station gives its own series
+  under Model.
+- `MemberRuns`, in `app`, has those lines for each member, made on the pool, and `CompareChartFeed`
+  draws them. The chart keeps the measure before until a run's first lines are there. With another
+  shift, newer data or other units the lines stay until the new ones come. `standing_of` of the feed,
+  not of `CompareData`, is what a row shows.
+- A Model line is the run's: its style, and in an export the run's station and source. A difference
+  belongs to the gauge. All differences of a length share a pane, as they have one quantity.
+- With a run in the project the bar has a menu in place of the three buttons, grouped by run. When the
+  run goes, the measure is Observed again.
+- Who has nothing to draw sits out: "no station of Fine mesh here", or "the observations can't be
+  subtracted" with the reason under it, in the words of "Model comparison". Against the predicted tide
+  a row says so.
+- `view::peak_against` compares two drawn lines: heights only where unit and datum allow it, times
+  always. The times are rounded to the coarser step of the two, so a gauge's six minutes and a run's
+  hour give "within 1 h". A difference has no peak to compare, so a row says nothing of it there.
+- A gauge that joins the set starts as a selected one does (`Query::first_choice_of`): on the datum of
+  the run beside it. One that joined before the run was there keeps its own.
+- **For P17.** `view::ReadyMember::run` has a member's lines under a run's measure, and `series_of`
+  takes them; a file names the run's station for a Model line.
+- **For the sessions.** `io::SessionMeasure` has the same three forms with a layer's index in place of
+  its id. The layers go in first: `CompareChartFeed::set_measure` takes a measure of a run that is not
+  there as Observed.
+
 ### 3.6 All stations of a run (D136)
 
 A layer's menu has "Compare all stations…": a table with a row per pair and its measures, sortable,

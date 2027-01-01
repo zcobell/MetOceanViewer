@@ -328,16 +328,22 @@ template <class Member, class Line>
 }
 
 [[nodiscard]] QString sits_out_words(const view::SitsOut& why) {
-  return std::visit(core::Overloaded{[](view::NoObservations) {
-                                       return QStringLiteral("no observations");
-                                     },
-                                     [](view::NoPredictions) {
-                                       return QStringLiteral("no predictions");
-                                     },
-                                     [](view::ResidualUndefined) {
-                                       return QStringLiteral("no residual");
-                                     }},
-                    why);
+  return std::visit(
+      core::Overloaded{
+          [](view::NoObservations) {
+            return QStringLiteral("no observations");
+          },
+          [](view::NoPredictions) { return QStringLiteral("no predictions"); },
+          [](view::ResidualUndefined) { return QStringLiteral("no residual"); },
+          [](view::NoStationOfRun) {
+            return QStringLiteral("no station of the run there");
+          },
+          [](const view::NotSubtracted&) {
+            return QStringLiteral(
+                "its observations can't be "
+                "subtracted from the run");
+          }},
+      why);
 }
 
 [[nodiscard]] QString skip_words(const view::SkipReason& why) {

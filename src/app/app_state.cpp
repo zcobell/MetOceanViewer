@@ -198,6 +198,7 @@ AppState::AppState(AppStateServices services)
                 .display = display_setting_,
                 .details = details_,
                 .stations = stations(),
+                .pairs = run_pairs_,
                 .saved = saved_answers_,
                 .toasts = notifications_,
                 .providers = services.providers,

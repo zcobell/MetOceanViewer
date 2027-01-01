@@ -51,6 +51,8 @@ Item {
     readonly property Chart compareChart: probe.comparePanel.chart
     readonly property RangeField compareRange: probe.comparePanel.range
     readonly property string compareMeasure: probe.comparePanel.measureNames[probe.comparePanel.measureIndex] ?? ""
+    readonly property bool compareRuns: probe.comparePanel.hasRuns
+    readonly property string compareMenu: `${probe.comparePanel.measureMenu.total}: ${probe.comparePanel.measureText}`
     readonly property int problemRow: ComparePanel.Problem
     readonly property int retryAction: ComparePanel.Retry
     readonly property Details details: probe.appState.details

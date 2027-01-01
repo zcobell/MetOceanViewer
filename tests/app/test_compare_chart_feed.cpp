@@ -82,7 +82,7 @@ using mov::test::providers::FakeTransport;
 using mov::test::providers::Hang;
 using mov::test::providers::HttpRequest;
 using mov::test::providers::is_coops;
-using mov::view::Measure;
+using mov::view::SeriesMeasure;
 namespace app = mov::app;
 namespace core = mov::core;
 namespace view = mov::view;
@@ -157,13 +157,13 @@ struct Rig : mov::test::app::CompareDataRig {
   }
 
   int contents = 0;
-  CompareChartFeed feed{
-      {.set = set,
-       .data = *compare,
-       .display = display,
-       .stations = {.catalogs = layers, .projects = projects}},
-      time,
-      time};
+  CompareChartFeed feed{{.set = set,
+                         .data = *compare,
+                         .display = display,
+                         .stations = {.catalogs = layers, .projects = projects},
+                         .pairs = pairs},
+                        time,
+                        time};
   app::Chart* chart = feed.chart();
 };
 
@@ -241,7 +241,8 @@ TEST_CASE("a feed made late has the lines there are", "[app][compare_chart]") {
       {.set = rig.set,
        .data = *rig.compare,
        .display = rig.display,
-       .stations = {.catalogs = rig.layers, .projects = rig.projects}},
+       .stations = {.catalogs = rig.layers, .projects = rig.projects},
+       .pairs = rig.pairs},
       rig.time,
       rig.time};
   CHECK(late.chart()->content().series().size() == 1);
@@ -285,19 +286,19 @@ TEST_CASE("another measure draws another series, and fetches nothing",
   std::vector<QStringList> told;
   QObject::connect(&rig.feed, &CompareChartFeed::measureChanged, &rig.context,
                    [&] { told.push_back(rig.lines()); });
-  CHECK(rig.feed.measure() == Measure::observed);
+  CHECK(rig.feed.measure() == mov::view::Measure{SeriesMeasure::observed});
   CHECK(rig.content().series().size() == 3);
 
-  rig.feed.set_measure(Measure::predicted);
+  rig.feed.set_measure(SeriesMeasure::predicted);
   // Asked for, a prediction needs no remark. The buoy has none: it sits out.
   const QStringList predicted{QStringLiteral("A Pensacola"),
                               QStringLiteral("B Panama City")};
   CHECK(rig.lines() == predicted);
-  rig.feed.set_measure(Measure::residual);
+  rig.feed.set_measure(SeriesMeasure::residual);
   CHECK(rig.lines() == QStringList{QStringLiteral("A Pensacola")});
   CHECK(rig.content().series()[0].series->role() == view::SeriesRole::residual);
   // The chart has followed when it is told; the same again is no change.
-  rig.feed.set_measure(Measure::residual);
+  rig.feed.set_measure(SeriesMeasure::residual);
   CHECK(told ==
         std::vector{predicted, QStringList{QStringLiteral("A Pensacola")}});
   CHECK(rig.sent() == sent);
@@ -362,15 +363,15 @@ TEST_CASE("the window stays as members land, leave and change",
 
   rig.landed(river());
   CHECK(rig.window() == zoomed);
-  rig.feed.set_measure(Measure::predicted);
+  rig.feed.set_measure(SeriesMeasure::predicted);
   CHECK(rig.window() == zoomed);
   // Nobody has a residual but Pensacola, and without it nobody: an empty
   // chart has no window, and gets this one back.
-  rig.feed.set_measure(Measure::residual);
+  rig.feed.set_measure(SeriesMeasure::residual);
   CHECK(rig.window() == zoomed);
   rig.set.remove(first);
   CHECK_FALSE(rig.chart->viewport());
-  rig.feed.set_measure(Measure::observed);
+  rig.feed.set_measure(SeriesMeasure::observed);
   CHECK(rig.window() == zoomed);
 }
 
@@ -394,7 +395,7 @@ TEST_CASE("a compared line is new to the chart when its own data land",
   rig.chart->seeDebuts();
 
   SECTION("not another measure") {
-    rig.feed.set_measure(Measure::predicted);
+    rig.feed.set_measure(SeriesMeasure::predicted);
     rig.turn();
     CHECK(rig.debuts() == both);
   }
@@ -525,7 +526,7 @@ TEST_CASE("another range, and another set, show their whole span",
   SECTION("the set emptied while it had no line, and filled again") {
     rig.landed(panama_city());
     rig.set.remove(id);
-    rig.feed.set_measure(Measure::residual);
+    rig.feed.set_measure(SeriesMeasure::residual);
     REQUIRE(rig.content().series().empty());
     rig.remove_all();
     rig.landed(pensacola());
@@ -803,7 +804,7 @@ TEST_CASE("another measure while the units change takes the old one's lines",
   REQUIRE(mov::test::drive_until([&] { return pool.holding() == 1; }, 10s));
   rig.display.chooseUnits(1);
   CHECK(rig.lines().size() == 2);
-  rig.feed.set_measure(Measure::predicted);
+  rig.feed.set_measure(SeriesMeasure::predicted);
   CHECK(told == std::vector{QStringList{}});
   pool.release();
   REQUIRE(mov::test::drive_until([&] { return rig.lines().size() == 2; }, 30s));
@@ -885,7 +886,7 @@ TEST_CASE("a member hidden in the set has a hidden line",
   rig.set.set_shown(b, true);
   CHECK(rig.shown() == QStringLiteral("B"));
   // A line of another measure is another series, and the same member.
-  rig.feed.set_measure(Measure::predicted);
+  rig.feed.set_measure(SeriesMeasure::predicted);
   CHECK(rig.shown() == QStringLiteral("B"));
   CHECK(rig.contents == 3);
 }
@@ -945,7 +946,8 @@ TEST_CASE(
       {.set = rig.set,
        .data = *rig.compare,
        .display = rig.display,
-       .stations = {.catalogs = rig.layers, .projects = rig.projects}},
+       .stations = {.catalogs = rig.layers, .projects = rig.projects},
+       .pairs = rig.pairs},
       rig.time,
       rig.time};
   // The rig's own feed heard first, and would hide the fault.
@@ -979,7 +981,8 @@ TEST_CASE("the set's highlighted member stands out on the chart",
       {.set = rig.set,
        .data = *rig.compare,
        .display = rig.display,
-       .stations = {.catalogs = rig.layers, .projects = rig.projects}},
+       .stations = {.catalogs = rig.layers, .projects = rig.projects},
+       .pairs = rig.pairs},
       rig.time,
       rig.time};
   CHECK(late.chart()->highlightedLetter() == QStringLiteral("B"));

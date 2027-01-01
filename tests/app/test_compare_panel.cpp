@@ -182,7 +182,8 @@ struct Rig : mov::test::app::CompareDataRig {
                                    .display = display,
                                    .stations = {.catalogs = layers,
                                                 .projects = projects,
-                                                .answers = &saved}},
+                                                .answers = &saved},
+                                   .pairs = pairs},
                                   time,
                                   time};
   mov::app::CompareUndo undo{
@@ -945,7 +946,8 @@ TEST_CASE("the measure is one for all rows, and fetches nothing",
   }
   CHECK(rig.panel.measureIndex() == 2);
   CHECK(titles == Lines{"Predicted", "Observed minus predicted"});
-  CHECK(rig.feed.measure() == mov::view::Measure::residual);
+  CHECK(rig.feed.measure() ==
+        mov::view::Measure{mov::view::SeriesMeasure::residual});
   CHECK(rig.sent() == sent);
 }
 

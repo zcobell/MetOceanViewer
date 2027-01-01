@@ -144,7 +144,8 @@ TEST_CASE("six gauges with a year of 6-minute values land on the chart",
       {.set = rig.set,
        .data = *rig.compare,
        .display = rig.display,
-       .stations = {.catalogs = rig.layers, .projects = rig.projects}},
+       .stations = {.catalogs = rig.layers, .projects = rig.projects},
+       .pairs = rig.pairs},
       rig.time,
       rig.time};
   app::ChartSurface& panel = *feed.chart()->panel();
@@ -203,7 +204,7 @@ TEST_CASE("six gauges with a year of 6-minute values land on the chart",
   WARN(std::format("expanded, six panes: {:.2f} ms, its overview {:.2f} ms",
                    frame, overview));
   WARN(std::format("another measure: {:.3f} ms", timed([&] {
-                     feed.set_measure(mov::view::Measure::residual);
+                     feed.set_measure(mov::view::SeriesMeasure::residual);
                    })));
   const auto span = mov::test::must(feed.chart()->content().span());
   for (const QTimeZone& zone : {QTimeZone{QByteArrayLiteral("America/Chicago")},

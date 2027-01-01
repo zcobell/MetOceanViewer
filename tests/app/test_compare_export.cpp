@@ -84,6 +84,7 @@ using mov::test::providers::is_coops;
 using mov::test::providers::json;
 using mov::view::Measure;
 using mov::view::NotReady;
+using mov::view::SeriesMeasure;
 using Scope = Export::Scope;
 using Format = Export::Format;
 using Series = Export::Series;
@@ -149,7 +150,8 @@ struct Rig : mov::test::app::CompareDataRig {
   app::CompareChartFeed feed{{.set = set,
                               .data = *compare,
                               .display = display,
-                              .stations = stations()},
+                              .stations = stations(),
+                              .pairs = pairs},
                              time,
                              time};
   mov::test::app::FakePage page;
@@ -193,11 +195,11 @@ TEST_CASE("a snapshot of the comparison has each member in its slot",
   const MemberId c = rig.landed(river());
   rig.set.remove(b);
   rig.set.set_shown(c, false);
-  rig.feed.set_measure(Measure::residual);
+  rig.feed.set_measure(SeriesMeasure::residual);
   rig.feed.chart()->zoomAt(0.5, 0.5);
 
   const view::CompareSnapshot taken = rig.snapshot();
-  CHECK(taken.measure == Measure::residual);
+  CHECK(taken.measure == view::Measure{SeriesMeasure::residual});
   CHECK(taken.window == must(rig.feed.chart()->viewport()).window());
   CHECK_FALSE(taken.members[1].has_value());
   const auto gauge = std::get<view::ReadyMember>(must(taken.members[0]).state);
@@ -361,7 +363,7 @@ TEST_CASE("predictions that stand in for observations are not left unsaid",
             .contains(QStringLiteral("predictions")));
 
   // Asked for themselves they go into any file, which names them.
-  rig.feed.set_measure(Measure::predicted);
+  rig.feed.set_measure(SeriesMeasure::predicted);
   CHECK(rig.refusal(Format::Imeds) == QString{});
   CHECK(stand_ins(Format::Csv).isEmpty());
   CHECK(rig.written(Format::Imeds)
@@ -430,7 +432,8 @@ TEST_CASE("a comparison's files read back as its series",
   };
   // The member's line, as the plan takes it.
   const auto line = [&](std::size_t i) {
-    const auto shown = view::member_series(taken.measure, member(i).display);
+    const auto shown = view::member_series(
+        std::get<SeriesMeasure>(taken.measure), member(i).display);
     REQUIRE(shown.has_value());
     return (*shown)->series();
   };
@@ -522,7 +525,7 @@ TEST_CASE("a comparison's file is of the press of Export",
                   .isEmpty());
   rig.set.remove(a);
   rig.set.set_shown(b, false);
-  rig.feed.set_measure(Measure::residual);
+  rig.feed.set_measure(SeriesMeasure::residual);
   rig.exporter.saveTo(url_of(rig.dir / "later"));
   REQUIRE(mov::test::drive_until([&] { return not rig.exporter.busy(); }, 60s));
   CHECK(read_bytes(rig.dir / "later") ==
@@ -540,8 +543,9 @@ TEST_CASE("a file leaves out exactly the members without a line",
                             rig.landed(ref<Coops>("8729108")),
                             rig.landed(buoy(1)), rig.landed(buoy(2)),
                             rig.landed(project_station(rig))};
-  for (const Measure measure :
-       {Measure::observed, Measure::predicted, Measure::residual}) {
+  for (const SeriesMeasure measure :
+       {SeriesMeasure::observed, SeriesMeasure::predicted,
+        SeriesMeasure::residual}) {
     CAPTURE(measure);
     rig.feed.set_measure(measure);
     const auto planned = view::plan_export(
@@ -582,8 +586,8 @@ TEST_CASE("the export tells when what it says of a scope may change",
   const MemberId a = must(rig.set.members()[1]).id;
   CHECK(about(Scope::Compare, [&] { rig.set.set_shown(a, false); }));
   CHECK(about(Scope::Compare, [&] { rig.set.set_shown(a, true); }));
-  CHECK(
-      about(Scope::Compare, [&] { rig.feed.set_measure(Measure::predicted); }));
+  CHECK(about(Scope::Compare,
+              [&] { rig.feed.set_measure(SeriesMeasure::predicted); }));
   CHECK(about(Scope::Compare, [&] { rig.feed.chart()->zoomAt(0.5, 0.5); }));
   CHECK(about(Scope::Compare, [&] { rig.display.chooseUnits(1); }));
   CHECK(about(Scope::Compare, [&] { rig.set.remove(a); }));
@@ -659,12 +663,12 @@ TEST_CASE("an image of the comparison says what it is of",
   CHECK(words.legend_notes ==
         QStringList{QStringLiteral("NOAA CO-OPS · 8729840"),
                     QStringLiteral("USGS")});
-  rig.feed.set_measure(Measure::residual);
+  rig.feed.set_measure(SeriesMeasure::residual);
   CHECK(rig.words().line ==
         QStringLiteral("Water level · Observed minus predicted"));
 
   const Format format = GENERATE(Format::Png, Format::Pdf);
-  rig.feed.set_measure(Measure::observed);
+  rig.feed.set_measure(SeriesMeasure::observed);
   CHECK(rig.written(format) ==
         "an image of Comparison of 2 stations with 2 series");
 }

@@ -166,10 +166,7 @@ view::Relisted<view::MemberChoice> CompareSet::choice_for(
   }
   return query_->saved_choice_of(station).value_or(
       view::Relisted<view::MemberChoice>{
-          .choice =
-              view::start_member(station, choice_catalog(sources_.catalogs),
-                                 query_->picked_datum()),
-          .gone = std::nullopt});
+          .choice = query_->first_choice_of(station), .gone = std::nullopt});
 }
 
 void CompareSet::add(const view::StationRef& station) {

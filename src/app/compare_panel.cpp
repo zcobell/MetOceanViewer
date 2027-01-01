@@ -31,10 +31,13 @@
 #include "mov/app/compare_set.hpp"
 #include "mov/app/compare_undo.hpp"
 #include "mov/app/compare_words.hpp"
+#include "mov/app/comparison_words.hpp"
 #include "mov/app/data_state.hpp"
 #include "mov/app/details_words.hpp"
 #include "mov/app/display_setting.hpp"
 #include "mov/app/list_row.hpp"
+#include "mov/app/member_runs.hpp"
+#include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/query.hpp"
 #include "mov/app/range_field.hpp"
 #include "mov/app/saved_answers.hpp"
@@ -47,8 +50,11 @@
 #include "mov/core/overloaded.hpp"
 #include "mov/core/provider/query.hpp"
 #include "mov/core/time.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/view/compare.hpp"
 #include "mov/view/compare_slot.hpp"
+#include "mov/view/observed_choice.hpp"
+#include "mov/view/peak_against.hpp"
 #include "mov/view/query_state.hpp"
 #include "mov/view/station_ref.hpp"
 
@@ -114,6 +120,7 @@ ComparePanel::ComparePanel(ComparePanelServices services, QObject* parent)
                       : std::nullopt;
       });
   follow();
+  tell_measures();
 }
 
 ComparePanel::~ComparePanel() = default;
@@ -124,8 +131,9 @@ void ComparePanel::follow() {
   QObject::connect(set_, &CompareSet::shownChanged, this, [this](MemberId id) {
     tell_row(id, {ShownRole, SentenceRole});
   });
-  QObject::connect(set_, &CompareSet::highlightedChanged, this,
-                   [this] { tell_rows({HighlightedRole, SentenceRole}); });
+  QObject::connect(set_, &CompareSet::highlightedChanged, this, [this] {
+    tell_rows({HighlightedRole, AgainstRole, SentenceRole});
+  });
   QObject::connect(set_, &CompareSet::choiceChanged, this,
                    [this](MemberId id) { tell_row(id); });
   QObject::connect(undo_, &CompareUndo::offerChanged, this,
@@ -133,13 +141,30 @@ void ComparePanel::follow() {
   QObject::connect(data_, &CompareData::stateChanged, this,
                    [this](MemberId id) {
                      tell_row(id);
+                     if (set_->highlighted() == id) {
+                       tell_rows({AgainstRole, SentenceRole});
+                     }
                      Q_EMIT wordsChanged();
                    });
   QObject::connect(feed_, &CompareChartFeed::measureChanged, this, [this] {
+    tell_measures();
     tell_rows();
     Q_EMIT measureChanged();
     Q_EMIT wordsChanged();
   });
+  QObject::connect(feed_, &CompareChartFeed::measuresChanged, this,
+                   &ComparePanel::tell_measures);
+  QObject::connect(feed_, &CompareChartFeed::standingsChanged, this, [this] {
+    tell_rows();
+    Q_EMIT wordsChanged();
+  });
+  // A run can have another name.
+  QObject::connect(&stations_.projects, &ProjectLayerListModel::layersChanged,
+                   this, [this] {
+                     tell_measures();
+                     tell_rows({DetailRole, StateTextRole, SentenceRole});
+                     Q_EMIT wordsChanged();
+                   });
   QObject::connect(feed_->chart(), &Chart::contentChanged, this,
                    &ComparePanel::wordsChanged);
   const auto tell_range = [this] {
@@ -217,6 +242,8 @@ QVariant ComparePanel::member_data(const Row& row, const Member& member,
       return text_of(row, member).peak;
     case PeakTimeRole:
       return compare_words::peak_line(text_of(row, member));
+    case AgainstRole:
+      return text_of(row, member).against;
     case StateTextRole:
       return text_of(row, member).state;
     case NoteRole:
@@ -233,8 +260,7 @@ QVariant ComparePanel::member_data(const Row& row, const Member& member,
 MemberStanding ComparePanel::standing_of(const Row& row) const {
   // None for a member that has left, whose row is still to go: a removed
   // layer's leave together, before the first of their rows.
-  return data_->standing_of(row.id, feed_->measure())
-      .value_or(MemberStanding{Waiting{}});
+  return feed_->standing_of(row.id).value_or(MemberStanding{Waiting{}});
 }
 
 compare_words::RowText ComparePanel::text_of(const Row& row,
@@ -245,10 +271,14 @@ compare_words::RowText ComparePanel::text_of(const Row& row,
   const core::Time now = clock_->now();
   const OnItsWay* const newer = data_->refreshing(row.id);
   const Unanswered* const in_vain = data_->not_refreshed(row.id);
+  const MemberStanding standing = standing_of(row);
+  const MemberRun* const run = feed_->run_at(row.id);
+  const auto* const at =
+      run != nullptr ? std::get_if<RunAtMember>(run) : nullptr;
   return compare_words::row_text(
-      {.standing = standing_of(row),
+      {.standing = standing,
        .range = covered,
-       .measure = feed_->measure(),
+       .measure = compare_words::named(feed_->measure(), stations_),
        .source = facts_of(stations_, row.station).label,
        .published = view::published(choice),
        .cut_at_today =
@@ -257,8 +287,73 @@ compare_words::RowText ComparePanel::text_of(const Row& row,
        .refreshing = newer != nullptr ? std::optional{*newer} : std::nullopt,
        .not_refreshed =
            in_vain != nullptr ? std::optional{*in_vain} : std::nullopt,
-       .gone = member.gone},
+       .gone = member.gone,
+       .against_tide = at != nullptr and
+                       std::holds_alternative<view::PredictedTide>(at->against),
+       .not_subtracted = why_not_subtracted(row, standing),
+       .against = against_highlighted(row, standing)},
       QLocale{}, zone, now);
+}
+
+std::optional<compare_words::AgainstHighlighted>
+ComparePanel::against_highlighted(const Row& row,
+                                  const MemberStanding& standing) const {
+  const std::optional<MemberId> other = set_->highlighted();
+  if (not other or other == row.id) {
+    return std::nullopt;
+  }
+  const auto* const drawn = std::get_if<Drawn>(&standing);
+  const std::optional<MemberStanding> its = feed_->standing_of(*other);
+  const auto* const its_line = its ? std::get_if<Drawn>(&*its) : nullptr;
+  const std::optional<view::CompareSlot> slot = set_->slot_of(*other);
+  if (drawn == nullptr or its_line == nullptr or not slot) {
+    return std::nullopt;
+  }
+  return view::peak_against(*drawn->series, *its_line->series, data_->covered())
+      .transform([&slot](const view::PeakAgainst& peak) {
+        return compare_words::AgainstHighlighted{.peak = peak,
+                                                 .letter = letter_of(*slot)};
+      });
+}
+
+QString ComparePanel::why_not_subtracted(const Row& row,
+                                         const MemberStanding& standing) const {
+  const auto* const out = std::get_if<view::SitsOut>(&standing);
+  const auto* const why =
+      out != nullptr ? std::get_if<view::NotSubtracted>(out) : nullptr;
+  const MemberRun* const run = feed_->run_at(row.id);
+  const auto* const at =
+      run != nullptr ? std::get_if<RunAtMember>(run) : nullptr;
+  if (why == nullptr or at == nullptr) {
+    return {};
+  }
+  const std::optional<MemberStanding> observed =
+      data_->standing_of(row.id, view::SeriesMeasure::observed);
+  const auto* const its_own =
+      observed ? std::get_if<Drawn>(&*observed) : nullptr;
+  return comparison_words::not_compared(
+      why->why,
+      {.run = compare_words::named(feed_->measure(), stations_).run,
+       .gauge = facts_of(stations_, row.station).name,
+       .run_datum = at->lines.model->series().meta().datum(),
+       .gauge_datum = its_own != nullptr
+                          ? its_own->series->series().meta().datum()
+                          : std::nullopt},
+      {.zone = display_->time_zone(), .now = clock_->now()});
+}
+
+compare_words::NamedMeasure ComparePanel::charted() const {
+  return compare_words::named(feed_->charted_measure(), stations_);
+}
+
+void ComparePanel::tell_measures() {
+  const auto named = core::to_vector(
+      feed_->measures() |
+      std::views::transform([this](const view::Measure& measure) {
+        return compare_words::named(measure, stations_);
+      }));
+  measure_menu_.set_menu(compare_words::measure_menu(named, feed_->measure()));
+  Q_EMIT measuresChanged();
 }
 
 QString ComparePanel::problem_text(MemberId id) const {
@@ -288,6 +383,7 @@ QHash<int, QByteArray> ComparePanel::roleNames() const {
           {DetailRole, "detail"},
           {PeakRole, "peak"},
           {PeakTimeRole, "peakTime"},
+          {AgainstRole, "against"},
           {StateTextRole, "stateText"},
           {NoteRole, "note"},
           {ActionRole, "action"},
@@ -502,24 +598,36 @@ void ComparePanel::addCandidate() {
 // ---- The bar, the chart and the words ----
 
 QStringList ComparePanel::measureNames() {
-  return to_list(view::measures |
-                 std::views::transform(&compare_words::measure_name));
+  return to_list(view::series_measures |
+                 std::views::transform([](view::SeriesMeasure own) {
+                   return compare_words::measure_name(own);
+                 }));
+}
+
+bool ComparePanel::hasRuns() const {
+  return feed_->measures().size() > view::series_measures.size();
+}
+
+QString ComparePanel::measureText() const {
+  return compare_words::full_name(
+      compare_words::named(feed_->measure(), stations_));
 }
 
 int ComparePanel::measureIndex() const {
+  const std::vector<view::Measure> all = feed_->measures();
   return static_cast<int>(
-      std::distance(view::measures.begin(),
-                    std::ranges::find(view::measures, feed_->measure())));
+      std::distance(all.begin(), std::ranges::find(all, feed_->measure())));
 }
 
 void ComparePanel::setMeasureIndex(int index) {
-  if (index >= 0 and std::cmp_less(index, view::measures.size())) {
-    feed_->set_measure(view::measures[static_cast<std::size_t>(index)]);
+  const std::vector<view::Measure> all = feed_->measures();
+  if (index >= 0 and std::cmp_less(index, all.size())) {
+    feed_->set_measure(all[static_cast<std::size_t>(index)]);
   }
 }
 
 QString ComparePanel::title() const {
-  return compare_words::card_title(feed_->chart()->content(), feed_->measure(),
+  return compare_words::card_title(feed_->chart()->content(), charted(),
                                    rows_.size());
 }
 
@@ -531,14 +639,13 @@ QString ComparePanel::memberNames() const {
 }
 
 QString ComparePanel::chartTitle() const {
-  return compare_words::chart_title(feed_->chart()->content(),
-                                    feed_->measure());
+  return compare_words::chart_title(feed_->chart()->content(), charted());
 }
 
 QString ComparePanel::heading() const {
   const ChartContent& content = feed_->chart()->content();
   return compare_words::heading(content, content.panes(PaneLayout::overlay),
-                                feed_->measure());
+                                charted());
 }
 
 QString ComparePanel::unitLine() const {
@@ -548,7 +655,7 @@ QString ComparePanel::unitLine() const {
 std::size_t ComparePanel::count_of(std::initializer_list<RowKind> kinds) const {
   return static_cast<std::size_t>(
       std::ranges::count_if(rows_, [this, kinds](const Row& row) {
-        const auto shown = data_->standing_of(row.id, feed_->measure());
+        const auto shown = feed_->standing_of(row.id);
         return shown and std::ranges::contains(kinds, kind_of(*shown));
       }));
 }

@@ -36,6 +36,7 @@ Item {
     required property string detail
     required property string peak
     required property string peakTime
+    required property string against
     required property string stateText
     required property string note
     required property int action
@@ -203,6 +204,18 @@ Item {
                     font.weight: Tokens.weightSemiBold
                     Accessible.ignored: true
                 }
+            }
+
+            // The peak against that of the highlighted station.
+            NumberLabel {
+                objectName: "compareAgainst"
+                Layout.fillWidth: true
+                visible: row.against !== ""
+                text: row.against
+                color: Tokens.textSecondary
+                font.pixelSize: Tokens.captionSize
+                wrapMode: row.compact ? Text.NoWrap : Text.WordWrap
+                Accessible.ignored: true
             }
 
             TextLabel {

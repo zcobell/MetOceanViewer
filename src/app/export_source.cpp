@@ -26,6 +26,7 @@
 #include "mov/app/details.hpp"
 #include "mov/app/displayed.hpp"
 #include "mov/app/image_page.hpp"
+#include "mov/app/member_runs.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/provider_layer.hpp"
 #include "mov/app/saved_answers.hpp"
@@ -38,6 +39,7 @@
 #include "mov/core/station.hpp"
 #include "mov/core/to_vector.hpp"
 #include "mov/fetch/error.hpp"
+#include "mov/fetch/thrown.hpp"
 #include "mov/io/station_catalog.hpp"
 #include "mov/view/axis_key.hpp"
 #include "mov/view/compare.hpp"
@@ -140,6 +142,33 @@ struct WhyNoData {
                     state);
 }
 
+/// `member`, which has its data, as it is under a run's measure: with what the
+/// run gives it, or without data while that is made.
+[[nodiscard]] std::variant<view::WaitingMember, view::ReadyMember> with_run(
+    view::ReadyMember member, const MemberRun& run, StationSources stations) {
+  using Out = std::variant<view::WaitingMember, view::ReadyMember>;
+  const auto waiting = [&member](view::NotReady why) -> Out {
+    return view::WaitingMember{.station = member.station.named(), .why = why};
+  };
+  return std::visit(
+      core::Overloaded{
+          [&](Displaying) { return waiting(view::NotReady::loading); },
+          [&](fetch::Thrown) { return waiting(view::NotReady::failed); },
+          [&](const view::SitsOut& why) -> Out {
+            member.run = std::unexpected{why};
+            return std::move(member);
+          },
+          [&](const RunAtMember& at) -> Out {
+            // Without one its layer has just gone, and so has the measure.
+            if (auto station = export_station(stations, at.station)) {
+              member.run = view::RunOfMember{.station = *std::move(station),
+                                             .lines = at.lines};
+            }
+            return std::move(member);
+          }},
+      run);
+}
+
 /// Details' station, or why there is nothing of it.
 [[nodiscard]] std::expected<view::ExportSnapshot, NoSnapshot> selected_station(
     const Details& details, const Chart& chart, StationSources stations) {
@@ -187,7 +216,7 @@ void follow_chart(const Chart& chart, QObject* receiver,
               chart.content(),
               view::shown_groups(chart.content().panes(PaneLayout::overlay),
                                  chart.visibility()),
-              feed.measure()),
+              compare_words::named(feed.charted_measure(), stations)),
           .legend_notes = to_list(
               chart.content().series() |
               std::views::transform([stations](const ChartSeries& series) {
@@ -241,7 +270,13 @@ view::CompareSnapshot compare_snapshot(const CompareSources& compare,
     if (state == nullptr or not station) {
       return std::nullopt;
     }
-    return view::CompareMember{.state = member_in(*state, *station),
+    auto its_state = member_in(*state, *station);
+    auto* const ready = std::get_if<view::ReadyMember>(&its_state);
+    const MemberRun* const run = compare.feed.run_at(member.id);
+    if (ready != nullptr and run != nullptr) {
+      its_state = with_run(std::move(*ready), *run, stations);
+    }
+    return view::CompareMember{.state = std::move(its_state),
                                .shown = member.shown};
   };
   std::ranges::transform(compare.set.members(), snapshot.members.begin(),
@@ -301,6 +336,8 @@ ExportSource compare_source(CompareSources compare, StationSources stations) {
                 QObject::connect(&data, &CompareData::stateChanged, receiver,
                                  changed);
                 QObject::connect(&feed, &CompareChartFeed::measureChanged,
+                                 receiver, changed);
+                QObject::connect(&feed, &CompareChartFeed::standingsChanged,
                                  receiver, changed);
                 QObject::connect(&feed,
                                  &CompareChartFeed::unitsAreChangingChanged,
