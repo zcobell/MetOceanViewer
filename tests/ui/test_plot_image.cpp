@@ -226,26 +226,20 @@ TEST_CASE("a plot's colors are opaque, and those of the window",
 }
 
 TEST_CASE("a class without a color is not drawn", "[ui][plot_image]") {
-  // On no line of the plot.
-  PlotImageRig rig{{app::observed_mark(1.13, 2.07)}};
+  PlotImageRig rig{{app::observed_mark(1.0, 2.0)}};
   const PlotPicture picture = rig.picture(rig.page(ImageFormat::png));
+  PlotPicture without = picture;
+  without.discs.clear();
+  without.bars.clear();
   mov::ui::PlotStyle style = rig.style(PictureTheme::light);
-  style.discs.fills.clear();
-  const auto bytes = mov::ui::paint_plot_png(picture, style, {});
-  REQUIRE(bytes.has_value());
-  const QImage image = decoded(*bytes);
-  const auto unpainted = [&image, &style](QPointF at) {
-    return alike(image.pixelColor(at.toPoint()), style.picture.surface);
+  const auto image = [&style](const PlotPicture& of) {
+    return decoded(mov::ui::paint_plot_png(of, style, {}).value());
   };
-  const auto in_plot =
-      std::ranges::find_if(picture.discs, [&](const mov::app::PlotDiscs& of) {
-        return not of.centers.isEmpty() and
-               picture.plot.contains(of.centers.front());
-      });
-  REQUIRE(in_plot != picture.discs.end());
-  CHECK(unpainted(in_plot->centers.front()));
-  REQUIRE(picture.bars.size() == 1);
-  CHECK(unpainted(picture.bars.front().box.center()));
+  const QImage bare = image(without);
+  // The discs and the bar are there to miss.
+  CHECK(image(picture) != bare);
+  style.discs.fills.clear();
+  CHECK(image(picture) == bare);
 }
 
 TEST_CASE("a PDF of the plot has its words as text, for paper",

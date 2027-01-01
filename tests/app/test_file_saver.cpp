@@ -123,7 +123,7 @@ struct Rig {
   /// Proposes a file and accepts the save dialog with `target`.
   void save(FileToSave file, const std::filesystem::path& target) {
     const QUrl proposed = saver.propose(std::move(file));
-    REQUIRE_FALSE(proposed.isEmpty());
+    REQUIRE(not proposed.isEmpty());
     saver.saveTo(url_of(target));
   }
   void finish() {
@@ -185,22 +185,22 @@ TEST_CASE("what an open save dialog names is what is saved",
   QObject::connect(&rig.saver, &FileSaver::pendingChanged,
                    [&] { told.push_back(rig.saver.pending()); });
   CHECK(rig.saver.idle());
-  REQUIRE_FALSE(rig.saver.propose(file_of(first)).isEmpty());
+  REQUIRE(not rig.saver.propose(file_of(first)).isEmpty());
   CHECK(rig.saver.pending());
-  CHECK_FALSE(rig.saver.idle());
+  CHECK(not rig.saver.idle());
   // Another is refused while the dialog is open.
   CHECK(rig.saver.propose(file_of(other)).isEmpty());
   CHECK(told == std::vector{true});
   rig.saver.saveTo(url_of(dir / "saved"));
-  CHECK_FALSE(rig.saver.pending());
+  CHECK(not rig.saver.pending());
   CHECK(told == std::vector{true, false});
   rig.finish();
   CHECK(read_bytes(dir / "saved") == bytes_of(first));
   // And taken once it is not.
-  CHECK_FALSE(rig.saver.propose(file_of(other)).isEmpty());
+  CHECK(not rig.saver.propose(file_of(other)).isEmpty());
   rig.saver.dropProposal();
   CHECK(rig.saver.idle());
-  CHECK_FALSE(rig.saver.propose(file_of(other)).isEmpty());
+  CHECK(not rig.saver.propose(file_of(other)).isEmpty());
   // A place that is no file ends the proposal too.
   rig.saver.saveTo(QUrl{QStringLiteral("https://example.org/a.csv")});
   CHECK(rig.saver.idle());
