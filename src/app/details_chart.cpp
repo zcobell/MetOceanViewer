@@ -127,6 +127,10 @@ ChartContent composed(ChartParts parts) {
   if (parts.run) {
     ChartSeries& compared = series[parts.run->series];
     free = compared.color;
+    // Alone, it is named by what it is of: whose it is, the heading says.
+    if (parts.lines.empty()) {
+      parts.run->look.name = compared.label;
+    }
     compared = in_look(std::move(compared), parts.run->look);
   }
   // Those that come with the station's own data are drawn in with them.

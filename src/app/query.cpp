@@ -295,6 +295,13 @@ void Query::start_with(view::MemberChoice made) {
   }
 }
 
+void Query::restore(const core::QueryRange& range,
+                    std::optional<core::coops::Datum> picked) {
+  picked_datum_ = picked;
+  picked_since_opening_ = false;
+  choose(range);
+}
+
 view::Relisted<view::StationChoice> Query::listed(
     const view::StationChoice& choice) const {
   const io::CoopsCatalog* const catalog = choice_catalog(*layers_);

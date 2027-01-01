@@ -270,10 +270,13 @@ class Member {
   /// The range the next start() asks.
   void choose_range(core::QueryRange range) { state_.range = range; }
   /// Starts the state's request at the clock's now.
-  void start() { start_at(rig_->time.now()); }
-  void start_at(core::Time now) {
+  void start(mov::app::RequestBudget* budget = nullptr) {
+    start_at(rig_->time.now(), budget);
+  }
+  void start_at(core::Time now, mov::app::RequestBudget* budget = nullptr) {
     record_.station = station_;
-    fetch_->start(view::edited_request(state_, now), now);
+    fetch_->start(view::edited_request(state_, now), now,
+                  mov::providers::CacheUse::read, budget);
   }
   /// The request start() makes at `now`.
   [[nodiscard]] view::EditedRequest request_at(core::Time now) const {
@@ -616,6 +619,36 @@ TEST_CASE("a request that sends nothing ends at once", "[app][station_fetch]") {
   CHECK(rig.sent() == 0);
   CHECK(rig.time.active_timers() == 0);
   CHECK(record.violations.empty());
+}
+
+TEST_CASE("a fetch without the requests for it is held back",
+          "[app][station_fetch]") {
+  Rig rig{answer};
+  mov::app::RequestBudget budget;
+  SECTION("a gauge's data, that another took them from") {
+    REQUIRE(budget.take(mov::app::RequestBudget::whole - 1));
+    Member member{rig, pensacola()};
+    member.start(&budget);
+    // Observed and predicted: two.
+    const auto* const held = member.record().last<mov::app::HeldBack>();
+    REQUIRE(held != nullptr);
+    CHECK(held->requests == 2);
+    CHECK_FALSE(member.fetch().loading());
+    CHECK(rig.sent() == 0);
+    CHECK(rig.time.active_timers() == 0);
+    // Asked by the user.
+    member.start();
+    REQUIRE(settle(member));
+    CHECK(member.record().last<Fetched>() != nullptr);
+  }
+  SECTION("a site's data after its series") {
+    REQUIRE(budget.take(mov::app::RequestBudget::whole - 1));
+    Member member{rig, river()};
+    member.start(&budget);
+    REQUIRE(settle(member));
+    CHECK(member.record().last<mov::app::HeldBack>() != nullptr);
+    CHECK(rig.sent() == 1);
+  }
 }
 
 TEST_CASE("start() stops the fetch in flight, whose outcome never comes",

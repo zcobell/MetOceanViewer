@@ -23,6 +23,7 @@ SelectionFetch::SelectionFetch(SelectionFetchSources sources,
                                FetchProviders providers, const Clock& clock,
                                TimerSource& timers, QObject* parent)
     : QObject{parent},
+      selection_{&sources.selection},
       query_{&sources.query},
       saved_{&sources.saved},
       clock_{&clock},
@@ -43,6 +44,8 @@ SelectionFetch::SelectionFetch(SelectionFetchSources sources,
                    &SelectionFetch::staleDropped);
   QObject::connect(&sources.selection, &Selection::changed, this,
                    &SelectionFetch::on_selection_changed);
+  QObject::connect(selection_, &Selection::chosen, this,
+                   &SelectionFetch::lift_limit);
   QObject::connect(query_, &Query::requestEdited, this,
                    &SelectionFetch::on_request_edited);
   QObject::connect(query_, &Query::fetchAsked, this,
@@ -75,7 +78,14 @@ void SelectionFetch::cancel() {
   Q_EMIT outcome(generation, Cancelled{});
 }
 
+void SelectionFetch::lift_limit() {
+  if (const auto station = selection_->station()) {
+    saved_->lift(*station);
+  }
+}
+
 void SelectionFetch::ask_network() {
+  lift_limit();
   first_ = AskFirst::network;
   restart();
 }
@@ -134,6 +144,7 @@ void SelectionFetch::on_fetch_asked() {
   if (restart_timer_->active() or station_.loading()) {
     return;  // on its way
   }
+  lift_limit();
   if (restored_ != nullptr) {
     // As below: the range was over when the answer was fetched.
     const view::SavedAnswerParts& kept = restored_->parts();
@@ -175,7 +186,8 @@ void SelectionFetch::restart() {
   }
   const core::Time now = clock_->now();
   station_.start(view::edited_request(query_->request(), now), now,
-                 cache_use(first_));
+                 cache_use(first_),
+                 asked_ ? saved_->budget_for(*asked_) : nullptr);
 }
 
 void SelectionFetch::adopt_saved_series() {

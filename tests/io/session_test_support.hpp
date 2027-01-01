@@ -194,10 +194,9 @@ template <core::Provider P>
       .saved =
           std::chrono::sys_seconds{std::chrono::seconds{october_ms / 1000}},
       .display = {.units = core::UnitSystem::metric, .zone = text("utc")},
-      .work = {.pairing = {.tolerance = meters(1000.0)}},
+      .work = {.pairing = {.tolerance = 1000}},
       .view = {.camera = {.center = location(29.5, -90.0), .zoom = 7.5},
-               .range = latest(std::chrono::days{3}),
-               .comparing = false}};
+               .range = latest(std::chrono::days{3})}};
 }
 
 /// A layer of each kind with every setting, everything that names a layer or a
@@ -285,7 +284,7 @@ template <core::Provider P>
   // Named, and not a temporary: GCC 14 warns at -O3 of the empty member's
   // station, which nobody reads.
   const io::SessionCompare compare{
-      .range = resolved(latest(std::chrono::hours{1}), 0, 60),
+      .range = latest(std::chrono::hours{1}),
       .measure = io::ModelMinusObserved{.layer = io::LayerIndex{0}},
       .members = {io::ComparedStation{.station = grand_isle, .shown = true},
                   std::nullopt,
@@ -296,9 +295,9 @@ template <core::Provider P>
   session.view.range = between(-60, 60);
   session.view.selected = io::StationPick{grand_isle};
   session.view.window = minutes(5, 25);
-  session.view.highlighted = 2;
+  session.view.compare = io::CompareLook{
+      .at = minutes(0, 60), .highlighted = 2, .comparing = true};
   session.view.picked_datum = coops::Datum::mllw;
-  session.view.comparing = true;
   session.answers = {
       io::SessionAnswer{
           .range = resolved(between(0, 60), 0, 60),
@@ -390,10 +389,11 @@ template <core::Provider P>
   session.work.types = {{"ndbc", false}};
   session.work.pairing.manual = {{place(0, 0), id<Coops>("8761724")}};
   session.work.compare = io::SessionCompare{
-      .range = resolved(between(0, 12), 0, 12),
+      .range = between(0, 12),
       .measure = io::ModelMinusObserved{.layer = io::LayerIndex{0}},
       .members = {io::ComparedStation{.station = grand_isle, .shown = true}}};
-  session.view.comparing = true;
+  session.view.compare =
+      io::CompareLook{.at = minutes(0, 12), .comparing = true};
   session.answers = {io::SessionAnswer{
       .range = resolved(between(0, 12), 0, 12),
       .station =

@@ -12,6 +12,7 @@
 
 #include <QList>
 #include <QModelIndex>
+#include <QObject>
 #include <QString>
 #include <QThreadPool>
 #include <QUrl>
@@ -315,15 +316,44 @@ TEST_CASE("a session is told from a file that can't be read",
   const auto& files = rig.files();
   REQUIRE(files.size() == 2);
   CHECK(files[0].kind == io::FileType::session);
-  CHECK(files[0].status == AddStatus::later);
-  CHECK(files[0].message ==
-        QStringLiteral("This version can't open sessions yet."));
+  // It came with another file, which would go into another session.
+  CHECK(files[0].status == AddStatus::not_alone);
+  CHECK_FALSE(files[0].message.isEmpty());
   CHECK(files[1].kind == io::FileType::legacy_session);
   CHECK(files[1].status == AddStatus::unreadable);
   CHECK(files[1].message ==
         QStringLiteral("Sessions of MetOceanViewer 4 can't be opened, but you "
                        "can add their data files themselves."));
   CHECK(rig.projects.count() == 0);
+}
+
+TEST_CASE("a session that comes alone is handed on, and is in no list",
+          "[app][add_data][session]") {
+  const mov::test::ScratchDir dir;
+  const std::filesystem::path path = dir / "storm.movs";
+  {
+    std::ofstream session{path};
+    session << R"({"format":"metoceanviewer-session","version":"1.0"})" << '\n';
+  }
+  Rig rig;
+  std::vector<std::filesystem::path> found;
+  QObject::connect(
+      &rig.add, &mov::app::AddData::sessionFound, &rig.add,
+      [&](const std::filesystem::path& file) { found.push_back(file); });
+  rig.add.addFiles({url_of(path)});
+  rig.drive();
+  CHECK(found == std::vector{path});
+  CHECK(rig.files().empty());
+  CHECK_FALSE(rig.add.dialogOpen());
+
+  // The dialog shows what came before, and stays.
+  rig.add.addFiles({url_of(dir.path())});
+  REQUIRE(rig.add.dialogOpen());
+  rig.add.addFiles({url_of(path)});
+  rig.drive();
+  CHECK(found.size() == 2);
+  CHECK(rig.files().size() == 1);
+  CHECK(rig.add.dialogOpen());
 }
 
 TEST_CASE("a folder is refused with a message", "[app][add_data]") {
@@ -746,9 +776,10 @@ TEST_CASE("a file that ends after the dialog's close is the silent batch's",
 TEST_CASE("the file chooser's filters come from the kinds table",
           "[app][add_data]") {
   CHECK(AddData::nameFilters() ==
-        QStringList{QStringLiteral("Station files (*.nc *.nc4 *.imeds *.txt "
-                                   "*.dat *.61 *.62 *.71 *.72 *.91 *.csv)"),
-                    QStringLiteral("All files (*)")});
+        QStringList{
+            QStringLiteral("Station files (*.nc *.nc4 *.imeds *.txt "
+                           "*.dat *.61 *.62 *.71 *.72 *.91 *.csv *.movs)"),
+            QStringLiteral("All files (*)")});
 }
 
 // ---- Files that need options ----

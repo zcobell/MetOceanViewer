@@ -15,6 +15,6 @@ TEST_CASE("the chooser's filters are the read kinds' patterns, each once",
   CHECK(mov::view::add_name_filters() ==
         std::vector<std::string>{
             "Station files (*.nc *.nc4 *.imeds *.txt *.dat *.61 *.62 *.71 *.72 "
-            "*.91 *.csv)",
+            "*.91 *.csv *.movs)",
             "All files (*)"});
 }

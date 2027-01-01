@@ -222,6 +222,13 @@ void Chart::setWindowEnd(qint64 end_ms) {
   }
 }
 
+void Chart::set_window(const core::TimeRange& window) {
+  if (viewport_) {
+    show_window(
+        viewport_->reset().with_start(window.begin()).with_end(window.end()));
+  }
+}
+
 void Chart::resetZoom() {
   if (viewport_) {
     show_window(viewport_->reset());

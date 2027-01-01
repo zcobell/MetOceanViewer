@@ -16,6 +16,7 @@
 #include <variant>
 
 #include "mov/app/clock.hpp"
+#include "mov/app/request_budget.hpp"
 #include "mov/app/stall_clock.hpp"
 #include "mov/app/timer.hpp"
 #include "mov/core/provider/query.hpp"
@@ -114,8 +115,16 @@ struct Cancelled {
   friend constexpr bool operator==(Cancelled, Cancelled) = default;
 };
 
+/// Nothing was sent: a session file asks for it and not the user, and it takes
+/// more requests than its RequestBudget has left.
+struct HeldBack {
+  /// What the fetch starts with.
+  std::size_t requests;
+  friend constexpr bool operator==(const HeldBack&, const HeldBack&) = default;
+};
+
 using FetchOutcome = std::variant<Idle, InMemory, Unlisted, NotOffered, Fetched,
-                                  Failed, Stalled, Cancelled>;
+                                  Failed, Stalled, Cancelled, HeldBack>;
 
 /// Whether a state offers Retry: it ended without data, for whatever reason.
 /// One rule for Details and the compared stations. A station that answered that
@@ -124,10 +133,12 @@ template <class... States>
 [[nodiscard]] constexpr bool can_retry(const std::variant<States...>& state) {
   static_assert((std::is_same_v<States, Failed> or ...) and
                 (std::is_same_v<States, Stalled> or ...) and
-                (std::is_same_v<States, Cancelled> or ...));
+                (std::is_same_v<States, Cancelled> or ...) and
+                (std::is_same_v<States, HeldBack> or ...));
   return std::holds_alternative<Failed>(state) or
          std::holds_alternative<Stalled>(state) or
-         std::holds_alternative<Cancelled>(state);
+         std::holds_alternative<Cancelled>(state) or
+         std::holds_alternative<HeldBack>(state);
 }
 
 /// Which fetch a signal belongs to: started, progressed and outcome of one
@@ -213,6 +224,8 @@ using AdoptSeries = std::function<view::EditedRequest(
 ///   fetches the site's series, hands them to the AdoptSeries sink, then
 ///   fetches the data of the request the sink returns (or ends in its outcome,
 ///   NotOffered when the site has no series to ask).
+/// - A request that a session file asks for comes with a RequestBudget: what
+///   takes more than it has left ends HeldBack, and nothing is sent.
 /// - The fetch in flight is one KeptChain (§3.4 rule 2): one cancel stops
 ///   whichever stage runs. Its stages are plain continuations on this
 ///   object; nothing crosses a pool stage.
@@ -274,9 +287,11 @@ class StationFetch : public QObject {
 
   /// Stops the fetch in flight and makes `request`, made at `now`, which
   /// becomes sent(). `cache` is how each of its steps uses the providers'
-  /// cache.
+  /// cache. With a `budget`, which must outlive the fetch, each step is sent
+  /// only when that has its requests left; else the fetch ends HeldBack.
   void start(view::EditedRequest request, core::Time now,
-             providers::CacheUse cache = providers::CacheUse::read);
+             providers::CacheUse cache = providers::CacheUse::read,
+             RequestBudget* budget = nullptr);
   /// Stops the fetch in flight, if one is, without an outcome, and moves
   /// to a new generation.
   void stop();
@@ -315,9 +330,9 @@ class StationFetch : public QObject {
   void progressed(mov::app::FetchGeneration generation,
                   const mov::app::FetchProgress& progress);
   /// What the fetch ended in, once per generation, with the generation of
-  /// its started. Idle, InMemory, Unlisted and NotOffered made by start()
-  /// have no started; after a USGS series stage, the sink's request can end
-  /// NotOffered, Idle or InMemory with the series' started. Not emitted
+  /// its started. Idle, InMemory, Unlisted, NotOffered and HeldBack made by
+  /// start() have no started; after a USGS series stage, the sink's request can
+  /// end NotOffered, Idle or InMemory with the series' started. Not emitted
   /// when stop() or start() stops the fetch. It can be emitted inside
   /// another of the object's emissions (class comment), and inside start()
   /// also for a request that was sent (a cache hit): an owner registers the
@@ -338,6 +353,8 @@ class StationFetch : public QObject {
   /// Starts what `request` (made at `now`) asks for, as step `step` (2 of
   /// 2 after the USGS series, else 1 of 1), or ends in its outcome.
   void dispatch(view::EditedRequest request, core::Time now, FetchStep step);
+  /// Whether `requests` may be sent; if not, the fetch has ended HeldBack.
+  [[nodiscard]] bool may_send(std::size_t requests);
   /// A USGS site's series as the series stage hands them to the sink: the
   /// id and the series as one value.
   struct FetchedSiteSeries {
@@ -377,6 +394,8 @@ class StationFetch : public QObject {
   const Clock* clock_;
   /// Of the fetch in flight.
   providers::CacheUse cache_ = providers::CacheUse::read;
+  /// Null for one that the user asked for.
+  RequestBudget* budget_ = nullptr;
   /// The fetch in flight, whichever stage (§3.4 rule 2).
   providers::KeptChain pending_;
   FetchGeneration generation_;

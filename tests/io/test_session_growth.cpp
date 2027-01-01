@@ -395,7 +395,7 @@ TEST_CASE("an alternative that is not known is a word that is not known",
     REQUIRE(read.has_value());
     CHECK(has(read->warnings, WarningCode::session_compare_dropped, ""));
     CHECK_FALSE(read->value.work.compare.has_value());
-    CHECK_FALSE(read->value.view.highlighted.has_value());
+    CHECK_FALSE(read->value.view.compare.has_value());
   }
   SECTION("the range of the panel is none") {
     const std::string later =

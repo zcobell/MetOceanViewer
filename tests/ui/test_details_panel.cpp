@@ -526,6 +526,27 @@ TEST_CASE("Details while loading: progress and Cancel, then Retry",
   CHECK(shown(harness, "detailsLoading"));
 }
 
+TEST_CASE("Details of data that a session asks for and nobody has loaded",
+          "[ui][details]") {
+  Rig rig{[](const HttpRequest&) { return FakeResponse{.when = Hang{}}; }};
+  QuickHarness harness;
+  load(harness, rig);
+  const mov::view::StationRef pensacola = mov::view::CatalogRef<Coops>{
+      .id = mov::test::providers::station<Coops>("8729840")};
+  // The ten years of 2010 to 2019.
+  rig.query.setCustomRange(1'262'304'000'000, 1'577'836'800'000);
+  rig.selection.restore(pensacola);
+  rig.saved.limit({{.station = pensacola, .range = rig.query.request().range}});
+  rig.time.advance(0ms);
+  REQUIRE(rig.details.kind() == Details::Kind::HeldBack);
+  CHECK(text_of(harness, "detailsMessageTitle") ==
+        QStringLiteral("Not loaded yet."));
+  REQUIRE(shown(harness, "detailsRetryButton"));
+  CHECK(text_of(harness, "detailsRetryButton") == QStringLiteral("Load"));
+  harness.click(*mov::test::item_named(harness, "detailsRetryButton"));
+  CHECK(rig.details.kind() == Details::Kind::Loading);
+}
+
 TEST_CASE("The focus goes with the parts of Details", "[ui][details]") {
   bool late = false;
   Rig rig{[&late](const HttpRequest& r) {

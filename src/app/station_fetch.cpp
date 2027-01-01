@@ -8,6 +8,7 @@
 #include <QThread>
 #include <QtCore/QtGlobal>
 #include <QtCore/QtLogging>
+#include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <string>
@@ -16,6 +17,8 @@
 #include <variant>
 
 #include "mov/core/overloaded.hpp"
+#include "mov/core/provider/query.hpp"
+#include "mov/fetch/estimate.hpp"
 #include "mov/providers/take_finished.hpp"
 
 namespace mov::app {
@@ -86,10 +89,11 @@ StationFetch::~StationFetch() {
 }
 
 void StationFetch::start(view::EditedRequest request, core::Time now,
-                         providers::CacheUse cache) {
+                         providers::CacheUse cache, RequestBudget* budget) {
   Q_ASSERT(thread() == QThread::currentThread());
   stop();
   cache_ = cache;
+  budget_ = budget;
   dispatch(std::move(request), now, FetchStep{.number = 1, .count = 1});
 }
 
@@ -131,12 +135,24 @@ void StationFetch::dispatch(view::EditedRequest request, core::Time now,
             finish(generation_, NotOffered{.problem = problem});
           },
           [this](const view::SeriesFirst& first) {
-            start_series(first.station);
+            if (may_send(1)) {
+              start_series(first.station);
+            }
           },
-          [this, step](const core::ProviderRequest& provider_request) {
-            start_data(provider_request, step);
+          [this, step, now](const core::ProviderRequest& provider_request) {
+            if (may_send(fetch::first_requests(provider_request, now))) {
+              start_data(provider_request, step);
+            }
           }},
       request);
+}
+
+bool StationFetch::may_send(std::size_t requests) {
+  if (budget_ == nullptr or budget_->take(requests)) {
+    return true;
+  }
+  finish(generation_, HeldBack{.requests = requests});
+  return false;
 }
 
 void StationFetch::end_stage() {

@@ -11,6 +11,7 @@
 #include <string_view>
 #include <variant>
 
+#include "mov/app/plain_line.hpp"
 #include "mov/app/project_layer.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/provider_layer.hpp"
@@ -20,6 +21,7 @@
 #include "mov/core/overloaded.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
+#include "mov/io/file_type.hpp"
 #include "mov/io/station_catalog.hpp"
 #include "mov/view/add_data.hpp"
 #include "mov/view/network_table.hpp"
@@ -48,22 +50,22 @@ template <io::CatalogProvider P>
                      .label = to_qstring(view::network_label<P>),
                      .type = {},
                      .at = std::nullopt};
-  const auto placed = [&facts](const core::StationText& name,
-                               const core::Location& at) {
-    if (not name.empty()) {
-      facts.name = to_qstring(name.view());
+  const auto placed = [&facts](const QString& name, const core::Location& at) {
+    if (not name.isEmpty()) {
+      facts.name = name;
     }
     facts.at = at;
   };
   const SharedLayer<P>& layer = sources.catalogs.layer<P>();
   const auto* const entry = layer ? layer->catalog->find(ref.id) : nullptr;
   if (entry != nullptr) {
-    placed(entry->station.name, entry->station.location);
+    placed(to_qstring(entry->station.name.view()), entry->station.location);
     facts.type = first_type_label<P>(core::station_types(entry->caps));
   } else if (const auto saved = sources.answers != nullptr
                                     ? sources.answers->place_of(ref)
                                     : std::nullopt) {
-    placed(saved->name, saved->location);
+    // From a file that anybody can have written.
+    placed(plain_line(saved->name.view()), saved->location);
   }
   return facts;
 }
@@ -84,11 +86,16 @@ template <io::CatalogProvider P>
   if (stations == nullptr or station == nullptr) {
     return facts;
   }
-  facts.id = to_qstring(station->id.view());
+  facts.id = plain_line(station->id.view());
   facts.name =
-      station->name.empty() ? facts.id : to_qstring(station->name.view());
+      station->name.empty() ? facts.id : plain_line(station->name.view());
   facts.label = layer->name;
-  facts.type = to_qstring(view::file_kind(stations->data()->kind).label);
+  facts.type = stations->data()
+                   ->kind
+                   .transform([](io::FileType kind) {
+                     return to_qstring(view::file_kind(kind).label);
+                   })
+                   .value_or(QString{});
   facts.source = ProjectSource{.color = stations->set().color};
   facts.at = station->location;
   return facts;

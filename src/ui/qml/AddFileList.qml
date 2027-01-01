@@ -55,6 +55,7 @@ ListView {
                 return [Icons.info, Tokens.textSecondary, true];
             case AddFileListModel.Unreadable:
             case AddFileListModel.Folder:
+            case AddFileListModel.NotAlone:
                 return [Icons.error, Tokens.danger, true];
             case AddFileListModel.Cancelled:
                 return [Icons.close, Tokens.textSecondary, false];

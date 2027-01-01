@@ -56,7 +56,7 @@ struct StandsIn {
 /// HasNone (run_pairs.hpp): the gauge answered, and has nothing of it then.
 using PairState =
     std::variant<NotAsked, Loading, PairHere, StandsIn, HasNone, Unlisted,
-                 NotOffered, Failed, Stalled, Cancelled>;
+                 NotOffered, Failed, Stalled, Cancelled, HeldBack>;
 
 /// The fetch of the gauge beside the selected run's station: over the run's own
 /// time, and beside SelectionFetch, which fetches the station that is selected.
@@ -88,9 +88,10 @@ class PairFetch : public QObject {
 
   /// Asks `question`, unless it is asked already; nullopt: no more. With
   /// `renew` neither the session's answers nor those that the providers kept
-  /// will do.
+  /// will do. `budget` is StationFetch::start's, until refresh().
   void ask(std::optional<PairQuestion> question,
-           providers::CacheUse cache = providers::CacheUse::read);
+           providers::CacheUse cache = providers::CacheUse::read,
+           RequestBudget* budget = nullptr);
   /// Asks the network again for what is shown, or for all of it where nothing
   /// is. Nothing while a fetch is under way.
   void refresh();
@@ -143,6 +144,7 @@ class PairFetch : public QObject {
   /// Of the fetch under way, or of the series shown.
   Part part_ = Part::first;
   providers::CacheUse cache_ = providers::CacheUse::read;
+  RequestBudget* budget_ = nullptr;
   view::RequestState request_;
   StationFetch fetch_;
   /// Runs until the network is asked.

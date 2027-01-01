@@ -222,6 +222,35 @@ TEST_CASE("the table of saved answers", "[app][saved_answers]") {
   }
 }
 
+TEST_CASE("what a file asks is sent as far as one budget goes",
+          "[app][saved_answers]") {
+  const view::Question level{
+      .range = view::range_of(view::RangePreset::last_5_days),
+      .choice = saved_pensacola()};
+  const view::Question waves{.range = level.range, .choice = saved_buoy()};
+  const view::ProjectStationRef run{.layer = view::LayerId{1}, .station = 0};
+  SavedAnswers saved;
+  CHECK(saved.budget_for(level) == nullptr);
+  saved.limit({{.station = pensacola(), .range = level.range},
+               {.station = run, .range = std::nullopt}});
+  mov::app::RequestBudget* const budget = saved.budget_for(level);
+  REQUIRE(budget != nullptr);
+  CHECK(saved.budget_for(run) == budget);  // one for all
+  CHECK(saved.budget_for(waves) == nullptr);
+  CHECK(budget->take(mov::app::RequestBudget::whole));
+  CHECK_FALSE(budget->take(1));
+
+  // Another range is the user's question.
+  CHECK(saved.budget_for(
+            {.range = view::range_of(view::RangePreset::last_24_hours),
+             .choice = level.choice}) == nullptr);
+  saved.lift(pensacola());
+  CHECK(saved.budget_for(level) == nullptr);
+  CHECK(saved.budget_for(run) == budget);
+  saved.replace({});
+  CHECK(saved.budget_for(run) == nullptr);
+}
+
 TEST_CASE("what a fetch brought is kept as an answer", "[app][saved_answers]") {
   Rig rig{answer};
   restore_choice(rig, saved_river());

@@ -57,8 +57,9 @@ struct Displaying {
 /// member always names a station. A project station, whose data are in memory,
 /// is only ever Waiting, Displaying, Ready, Failed or Cancelled: StationFetch
 /// ends it InMemory without a start.
-using MemberState = std::variant<Waiting, Fetching, Displaying, Ready, Unlisted,
-                                 NotOffered, Failed, Stalled, Cancelled>;
+using MemberState =
+    std::variant<Waiting, Fetching, Displaying, Ready, Unlisted, NotOffered,
+                 Failed, Stalled, Cancelled, HeldBack>;
 
 /// `state` when it is such an end, else nullopt.
 [[nodiscard]] std::optional<Unanswered> unanswered(const MemberState& state);
@@ -94,7 +95,7 @@ struct Elsewhere {
 using MemberStanding =
     std::variant<Waiting, Fetching, Displaying, Drawn, NoValues, Elsewhere,
                  view::SitsOut, Unlisted, NotOffered, Failed, Stalled,
-                 Cancelled>;
+                 Cancelled, HeldBack>;
 
 /// A line without a value in `range` is Elsewhere; nothing is outside nullopt.
 [[nodiscard]] MemberStanding standing(
@@ -197,6 +198,9 @@ struct CompareDataSources {
 ///   question the open session has the answer to, over the set's instants,
 ///   takes that and sends nothing. What it asks is then compared by question,
 ///   so a catalog that lands changes nothing.
+/// - **What a session file asks** is limited (SavedAnswers::budget_for): a
+///   member can end HeldBack, until the user adds the station, retries it or
+///   sets a range.
 /// - **"The latest 3 days" are the session's** until a member has data of later
 ///   ones: restore_range(), or the first member with an answer, gives the set
 ///   the instants that they were saved with, and the same range asked for again
