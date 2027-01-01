@@ -465,9 +465,8 @@ TEST_CASE("a gauge is looked for within 1 m to 10 km of a run's station",
         mov::view::default_pairing_tolerance);
   for (const std::int32_t meters : {1, 250, 10'000}) {
     const auto tolerance = mov::view::PairingTolerance::make(meters);
-    REQUIRE(tolerance.has_value());
     UserSettings settings;
-    settings.preferences.pairing_tolerance = *tolerance;
+    settings.preferences.pairing_tolerance = mov::test::must(tolerance);
     CHECK(parse_user_settings(serialize_user_settings(settings)).settings ==
           settings);
   }

@@ -333,10 +333,10 @@ QueuedRead<Sessions::Opened> Sessions::read_file(
     return std::unexpected{ReadError{io::Error{session.error()}}};
   }
   on_step("tell");
-  return Opened{
-      .session = std::make_unique<PreparedSession>(*std::move(session)),
-      .stamp = stamp,
-      .lost = std::move(state.warnings)};
+  auto prepared = std::make_unique<PreparedSession>(*std::move(session));
+  return Opened{.session = std::move(prepared),
+                .stamp = stamp,
+                .lost = std::move(state.warnings)};
 }
 
 void Sessions::on_read(std::uint64_t generation,
@@ -525,8 +525,8 @@ void Sessions::on_written(std::uint64_t generation, WorkNow written,
   Q_EMIT saveEnded(end);
 }
 
-Sessions::End Sessions::end_save(std::filesystem::path path, WorkNow written,
-                                 const SaveResult& result) {
+Sessions::End Sessions::end_save(const std::filesystem::path& path,
+                                 WorkNow written, const SaveResult& result) {
   if (not result) {
     show(is_stopped(result.error()) ? Toast::Kind::info : Toast::Kind::error,
          session_words::not_saved(path, result.error()));

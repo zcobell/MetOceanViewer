@@ -273,7 +273,7 @@ class Sessions : public ToastSource {
   void write(std::filesystem::path path, std::optional<FileStamp> expected);
   void on_written(std::uint64_t generation, WorkNow written,
                   const SaveResult& result);
-  [[nodiscard]] End end_save(std::filesystem::path path, WorkNow written,
+  [[nodiscard]] End end_save(const std::filesystem::path& path, WorkNow written,
                              const SaveResult& result);
 
   // None of these tells: whoever calls them does, once all is in place.

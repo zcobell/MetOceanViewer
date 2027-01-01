@@ -260,7 +260,10 @@ TEST_CASE("The question about a session without a file", "[ui][session]") {
   SECTION("and the ways to stay") {
     SECTION("Cancel") { rig.press(question, "cancelUnsavedButton"); }
     SECTION("Close") { rig.press(question, "closeButton"); }
-    SECTION("Escape") { rig.harness().press_key(Qt::Key_Escape); }
+    SECTION("Escape") {
+      rig.harness().press_key(Qt::Key_Escape);
+      CHECK(wait_until_closed(question));
+    }
     CHECK(wait_until_closed(question));
     CHECK(rig.commands().question() == SessionCommands::Question::NoQuestion);
     CHECK(rig.commands().next() == SessionCommands::Next::Nothing);
@@ -273,7 +276,7 @@ TEST_CASE("The question names the files, and what waits for it",
   SessionShell rig;
   rig.add_layer();
   rig.save("other.movs");
-  const auto path = rig.save("ivan.movs");
+  rig.save("ivan.movs");
   rig.add_layer();
   QObject& question = rig.popup("unsavedDialog");
   const auto tree = [&rig] {
@@ -362,7 +365,7 @@ TEST_CASE("The question about a long file name fits the smallest window",
     rig.add_file();
   }
   rig.commands().openRecent(0);
-  QObject& question = rig.popup("unsavedDialog");
+  const QObject& question = rig.popup("unsavedDialog");
   REQUIRE(wait_until_opened(question));
   const QQuickItem& body = *part(question, "contentItem");
   const QRectF box =

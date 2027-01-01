@@ -98,7 +98,7 @@ class SessionCommands : public QObject {
   [[nodiscard]] QString fileName() const;
   [[nodiscard]] bool needsFile() const noexcept;
   [[nodiscard]] Question question() const noexcept { return question_; }
-  [[nodiscard]] Next next() const noexcept;
+  [[nodiscard]] Next next() const;
   [[nodiscard]] QString nextFileName() const;
   [[nodiscard]] int addingFiles() const noexcept;
   [[nodiscard]] static QStringList nameFilters();

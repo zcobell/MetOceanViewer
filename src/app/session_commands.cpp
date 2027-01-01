@@ -79,7 +79,7 @@ bool SessionCommands::needsFile() const noexcept {
   return not std::holds_alternative<SavedIn>(sessions_.file());
 }
 
-SessionCommands::Next SessionCommands::next() const noexcept {
+SessionCommands::Next SessionCommands::next() const {
   if (not wish_) {
     return Next::Nothing;
   }
@@ -156,8 +156,9 @@ void SessionCommands::go_on() {
     return;
   }
   if (auto losses = not_agreed(wish_->agreed)) {
+    const bool changed = losses->changed;
     named_ = std::move(losses);
-    ask(named_->changed ? Question::SaveFirst : Question::DropFiles);
+    ask(changed ? Question::SaveFirst : Question::DropFiles);
     return;
   }
   static_cast<void>(answer(question_));
@@ -197,8 +198,9 @@ bool SessionCommands::answer(Question question) {
 }
 
 bool SessionCommands::agree() {
-  if (not wish_ or
-      not(answer(Question::SaveFirst) or answer(Question::DropFiles))) {
+  // The wish last: whoever hears of the answer may have given it up.
+  if (not(answer(Question::SaveFirst) or answer(Question::DropFiles)) or
+      not wish_) {
     return false;
   }
   wish_->agreed = named_;
@@ -207,7 +209,7 @@ bool SessionCommands::agree() {
 
 void SessionCommands::saveFirst() {
   // Nothing of DropFiles can be saved.
-  if (question_ != Question::SaveFirst or not agree()) {
+  if (question_ != Question::SaveFirst or not agree() or not wish_) {
     return;
   }
   wish_->saves_first = true;
@@ -298,10 +300,12 @@ void SessionCommands::on_save_ended(Sessions::End end) {
 QUrl SessionCommands::proposed_file() const {
   const auto here = path_of(sessions_.file());
   // Over a file that was opened in part goes nothing.
+  const bool in_part = std::holds_alternative<OpenedInPart>(sessions_.file());
   const std::filesystem::path name =
-      std::holds_alternative<OpenedInPart>(sessions_.file())
-          ? here->stem().concat(" copy.movs")
-          : here.value_or("Untitled.movs").filename();
+      here.transform([in_part](const std::filesystem::path& file) {
+            return in_part ? file.stem().concat(" copy.movs") : file.filename();
+          })
+          .value_or("Untitled.movs");
   const std::filesystem::path folder =
       here.or_else([this] { return recent_.file(0); })
           .transform([](const auto& last) { return last.parent_path(); })

@@ -38,7 +38,6 @@
 #include "mov/test/file_text.hpp"
 #include "mov/test/fixture.hpp"
 #include "mov/test/global_pool.hpp"
-#include "mov/test/must.hpp"
 #include "mov/view/add_data.hpp"
 #include "mov/view/settings.hpp"
 #include "project_layer_fixtures.hpp"
@@ -49,7 +48,6 @@ namespace {
 namespace app = mov::app;
 namespace io = mov::io;
 using app::SessionCommands;
-using mov::test::must;
 using namespace mov::test::app;
 using Question = SessionCommands::Question;
 using Next = SessionCommands::Next;
@@ -77,7 +75,7 @@ struct Rig : SessionRig {
     return *state->projectLayers();
   }
   /// Something to lose.
-  void add_layer() {
+  void add_layer() const {
     add_table(layers(), run_table(), QStringLiteral("run.nc"));
   }
   /// A session of one layer in a file, with a change since.
