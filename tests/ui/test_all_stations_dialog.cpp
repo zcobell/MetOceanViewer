@@ -157,9 +157,12 @@ TEST_CASE("The dialog compares all stations", "[ui][all_stations]") {
   CHECK_FALSE(screen.in("exportStationsButton").isEnabled());
   CHECK_FALSE(screen.in("stationsProgress").isVisible());
   // A row a gauge before anything came.
-  CHECK(mov::test::item_in(screen.row_of(gauge(0)), "stationReason")
-            ->property("text")
-            .toString() == QString::fromUtf8("…"));
+  const auto reason = [&screen](int i) {
+    return mov::test::item_in(screen.row_of(gauge(i)), "stationReason")
+        ->property("text")
+        .toString();
+  };
+  CHECK(reason(0).isEmpty());
 
   screen.compare();
   CHECK(button.hasActiveFocus());
@@ -189,6 +192,8 @@ TEST_CASE("The dialog compares all stations", "[ui][all_stations]") {
     CHECK(screen.harness.root().property("shiftsAsked").toInt() == 1);
     // The row is not pressed with it.
     CHECK_FALSE(rig.selection.station().has_value());
+    // What opens now gives the focus back to the rows.
+    CHECK(screen.in("stationsList").hasActiveFocus());
   }
   SECTION("the table can be saved") {
     mov::test::click_as_shown(screen.harness,
@@ -196,13 +201,12 @@ TEST_CASE("The dialog compares all stations", "[ui][all_stations]") {
     CHECK(screen.harness.root().property("exportsAsked").toInt() == 1);
   }
   SECTION("closed, it ends the job") {
-    rig.all.setFromText(QStringLiteral("Sep 15, 2020 00:00"));
     screen.harness.press_key(Qt::Key_Escape);
     CHECK(mov::test::wait_until_closed(screen.dialog()));
     CHECK_FALSE(rig.all.active());
   }
   SECTION("it goes with the run") {
-    rig.projects.remove(0);
+    rig.projects.remove(rig.projects.count() - 1);
     CHECK(mov::test::wait_until_closed(screen.dialog()));
   }
 }
@@ -215,15 +219,18 @@ TEST_CASE("The table of all stations by keys", "[ui][all_stations]") {
   QuickHarness& harness = screen.harness;
   REQUIRE(rig.gauges_shown() ==
           QStringList{gauge(1), gauge(2), gauge(3), gauge(0)});
-  // From the button to the head, one stop, and on to the rows, another.
-  mov::test::tab(harness);
+  // Nothing is left to compare: the button is off, and the rows have its focus.
+  const QQuickItem& list = screen.in("stationsList");
+  REQUIRE(rig.until([&list] { return list.hasActiveFocus(); }));
+  CHECK_FALSE(screen.in("compareButton").isEnabled());
+  // The head is one stop before them, and they are another.
+  harness.press_key(Qt::Key_Backtab, Qt::ShiftModifier);
   QQuickItem& rmse = screen.in("stationsHead5");
   REQUIRE(rmse.hasActiveFocus());
   CHECK(mov::test::focused_name(harness) == QStringLiteral("Sort by RMSE"));
   CHECK(mov::test::accessible_description(rmse) ==
         QStringLiteral("Sorted, largest first"));
   mov::test::tab(harness);
-  const QQuickItem& list = screen.in("stationsList");
   REQUIRE(list.hasActiveFocus());
   CHECK(screen.current() == 0);
 
@@ -275,6 +282,9 @@ TEST_CASE("The dialog while it compares", "[ui][all_stations]") {
   CHECK(screen.in("stationsProgress").isVisible());
   CHECK(screen.in("stationsProgress").property("value").toDouble() == 0.5);
   CHECK_FALSE(screen.in("compareFrom").isEnabled());
+  CHECK(mov::test::item_in(screen.row_of(gauge(1)), "stationReason")
+            ->property("text")
+            .toString() == QString::fromUtf8("…"));
   CHECK(screen.text("stationsStatus") ==
         QStringLiteral("Comparing: 1 of 2 done"));
   screen.harness.press_key(Qt::Key_Return);
@@ -306,6 +316,13 @@ TEST_CASE("The time to compare is typed or picked", "[ui][all_stations]") {
   REQUIRE(rig.until([&rig] { return rig.all.canStart(); }));
   screen.harness.press_key(Qt::Key_Return);
   CHECK(rig.all.running());
+  // The field is off while it compares: the button has the focus, and then the
+  // rows.
+  REQUIRE(rig.until([&rig] { return not rig.all.running(); }));
+  CHECK(rig.until(
+      [&screen] { return screen.in("stationsList").hasActiveFocus(); }));
+  screen.harness.press_key(Qt::Key_Escape);
+  CHECK(mov::test::wait_until_closed(screen.dialog()));
 }
 
 TEST_CASE("The dialog in the smallest window", "[ui][all_stations]") {

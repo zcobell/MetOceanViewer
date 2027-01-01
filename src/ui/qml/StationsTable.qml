@@ -21,6 +21,8 @@ Item {
     id: table
 
     required property AllStationsTable rows
+    // Numbers are on their way: the rows that wait for them say so.
+    required property bool comparing
 
     // A station was chosen, or the button beside its reason was pressed.
     signal selected(int row)
@@ -50,6 +52,10 @@ Item {
         return x;
     }
 
+    // Gives the rows the focus.
+    function takeFocus(reason: int) {
+        QuietFocus.give(list, reason);
+    }
     function moveTo(row: int) {
         if (list.count === 0)
             return;
@@ -282,9 +288,11 @@ Item {
                 Accessible.ignored: true
             }
             NumberLabel {
+                anchors.verticalCenter: parent.verticalCenter
                 visible: row.peakKnown
                 text: ` · ${row.peakTiming}`
                 color: Tokens.textSecondary
+                font.pixelSize: Tokens.labelSize
                 Accessible.ignored: true
             }
         }
@@ -302,7 +310,7 @@ Item {
                 objectName: "stationReason"
                 anchors.verticalCenter: parent.verticalCenter
                 width: Math.min(Math.ceil(implicitWidth), table.rowWidth - why.x - (row.wayOut !== "" ? button.implicitWidth + why.spacing : 0))
-                text: row.waiting ? "…" : row.reason
+                text: row.waiting && table.comparing ? "…" : row.reason
                 color: Tokens.textSecondary
                 elide: Text.ElideRight
                 Accessible.ignored: true
@@ -317,6 +325,9 @@ Item {
                 Accessible.description: row.gauge
                 onClicked: {
                     table.moveTo(row.index);
+                    // The dialog that it opens gives the focus back to what had
+                    // it, and what it does can take the button away.
+                    table.takeFocus(button.focusReason);
                     table.wayOutRequested(row.index);
                 }
             }

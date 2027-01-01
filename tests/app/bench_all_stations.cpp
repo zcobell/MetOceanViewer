@@ -6,6 +6,7 @@
 // long that thread is busy at a time while all are compared.
 
 #include <QElapsedTimer>
+#include <QString>
 #include <algorithm>
 #include <catch2/benchmark/catch_benchmark.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -58,30 +59,36 @@ TEST_CASE("a run of 5,000 stations: its plan and its table",
   };
 }
 
-// The test's transport answers on this thread too, which the application's does
-// not: what is measured is the most that it can be.
+// Its gauges are of a file: between two requests to CO-OPS the application
+// leaves 200 ms, and little else would be measured.
 TEST_CASE("a run of 5,000 stations is compared",
           "[.][benchmark][many_stations]") {
-  AllStationsRig rig{many_places(), count};
+  const auto places = many_places();
+  AllStationsRig rig{places, 1};
+  mov::test::app::add_table(rig.projects, mov::test::app::run_at(places),
+                            QStringLiteral("My gauges"));
   rig.open();
+  REQUIRE(rig.all.table()->count() == static_cast<int>(count));
   QElapsedTimer all;
   all.start();
   rig.all.start();
   QElapsedTimer turn;
   turn.start();
-  qint64 longest = 0;
+  std::chrono::nanoseconds longest{0};
   // Asked every 10 ms: what is longer is a thread that was busy.
   const bool is_done = mov::test::drive_until(
       [&] {
-        rig.time.advance(1ms);
-        longest = std::max(longest, turn.nsecsElapsed());
+        const std::chrono::nanoseconds took{turn.nsecsElapsed()};
+        longest = std::max(longest, took);
         turn.start();
+        rig.time.advance(std::chrono::ceil<std::chrono::milliseconds>(took));
         return not rig.all.running();
       },
       300s);
+  INFO(rig.all.statusText().toStdString());
   REQUIRE(is_done);
   CHECK(rig.all.finished());
   WARN("All of " << count << " in " << all.elapsed()
                  << " ms; the longest time between two looks was "
-                 << static_cast<double>(longest) / 1e6 << " ms");
+                 << static_cast<double>(longest.count()) / 1e6 << " ms");
 }

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Layouts
 import MetOceanViewer.Design
@@ -56,6 +58,20 @@ DialogFrame {
     onRunsChanged: {
         if (!dialog.runs)
             status.Accessible.announce(status.text);
+        Qt.callLater(dialog.keepFocus);
+    }
+
+    // The button goes off when nothing is left to compare, and the fields while
+    // it compares. Whatever had the focus then gives it to what the user needs
+    // next: no key would reach the dialog otherwise, Escape neither.
+    function keepFocus() {
+        const item = dialog.contentItem.Window.activeFocusItem;
+        if (!dialog.opened || !dialog.activeFocus || (item?.enabled && item.activeFocusOnTab))
+            return;
+        if (start.enabled)
+            QuietFocus.give(start, start.focusReason);
+        else
+            table.takeFocus(start.focusReason);
     }
 
     component TimeField: CalendarField {
@@ -163,6 +179,7 @@ DialogFrame {
                 text: dialog.stations.running ? qsTr("Cancel") : dialog.stations.compared ? qsTr("Compare again") : qsTr("Compare")
                 Accessible.description: dialog.stations.running ? "" : dialog.stations.downloadsText
                 enabled: dialog.stations.running || dialog.stations.canStart
+                onEnabledChanged: Qt.callLater(dialog.keepFocus)
                 onClicked: dialog.stations.running ? dialog.stations.cancel() : start.press()
             }
         }
@@ -176,6 +193,7 @@ DialogFrame {
             Layout.leftMargin: Tokens.space4
             Layout.rightMargin: Tokens.space2
             rows: dialog.stations.table
+            comparing: dialog.stations.running
             onSelected: row => dialog.stations.select(row)
             onWayOutRequested: row => dialog.stations.takeWayOut(row)
 
