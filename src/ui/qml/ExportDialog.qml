@@ -10,9 +10,9 @@ import MetOceanViewer.Design
 // The export dialog (docs/chart-design.md §7.4): the data of the Details chart
 // or of the comparison as a file, or that chart as an image. It asks for which
 // of the two when there are both, for the format, which series and which time
-// range, then for a place to save it: Export takes the chart as it is at the
-// press (Export::propose) and closes the dialog, and the Shell has Main.qml
-// open the save dialog (saveRequested). A toast tells how it ended.
+// range, then for a place to save it: at the press Export gives the chart as it
+// is to the FileSaver (Export::propose), the dialog closes, and the Shell has
+// Main.qml open the save dialog (saveRequested). A toast tells how it ended.
 //
 // It opens on what the card shows, and stays there until the user chooses the
 // other: a station whose data land, or fail to, changes only what can be done.
@@ -23,7 +23,8 @@ import MetOceanViewer.Design
 //
 // One file is written at a time. Opened meanwhile, the dialog shows that, with
 // Cancel; the next export can be chosen but not started. Closing the dialog
-// cancels nothing.
+// cancels nothing. It shows a file under way whatever that is of: a layer's
+// marks or their plot too, which are not among its choices.
 //
 // Under the formats it names the compared stations that the file would not have,
 // and why (Export::leftOut), and those with predictions for observations
@@ -36,6 +37,7 @@ DialogFrame {
     id: dialog
 
     required property Export exporter
+    required property FileSaver saver
     required property Details details
     // The comparison's chart, null while no station is compared, and what the
     // dialog calls the comparison.
@@ -250,7 +252,7 @@ DialogFrame {
         variant: Button.Primary
         text: qsTr("Export…")
         Accessible.description: dialog.remarks
-        enabled: !dialog.exporter.busy && dialog.refusals[dialog.chosenRow] === ""
+        enabled: !dialog.saver.busy && !dialog.saver.pending && dialog.refusals[dialog.chosenRow] === ""
         onClicked: dialog.exportNow()
     }
 
@@ -267,7 +269,7 @@ DialogFrame {
             Layout.fillWidth: true
             Layout.fillHeight: true
             room: Tokens.space6
-            roomBelow: dialog.exporter.busy ? Tokens.space3 : Tokens.space6
+            roomBelow: dialog.saver.busy ? Tokens.space3 : Tokens.space6
 
             ColumnLayout {
                 Layout.fillWidth: true
@@ -449,7 +451,7 @@ DialogFrame {
             Layout.fillWidth: true
             Layout.margins: Tokens.space6
             Layout.topMargin: 0
-            visible: dialog.exporter.busy
+            visible: dialog.saver.busy
             spacing: Tokens.space3
 
             ColumnLayout {
@@ -461,7 +463,7 @@ DialogFrame {
 
                     Layout.fillWidth: true
                     // The toast's words (mov/app/export_words.hpp).
-                    text: dialog.exporter.saving ? qsTr("Exporting…") : qsTr("Cancelling…")
+                    text: dialog.saver.saving ? qsTr("Exporting…") : qsTr("Cancelling…")
                     color: Tokens.textSecondary
                     font.pixelSize: Tokens.labelSize
                     // The bar carries it.
@@ -480,8 +482,8 @@ DialogFrame {
                 objectName: "cancelExportButton"
                 variant: Button.Quiet
                 text: qsTr("Cancel export")
-                enabled: dialog.exporter.saving
-                onClicked: dialog.exporter.cancel()
+                enabled: dialog.saver.saving
+                onClicked: dialog.saver.cancel()
             }
 
             // Cancel goes with the focus on it.

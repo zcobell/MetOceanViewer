@@ -15,6 +15,7 @@
 #include <memory>
 #include <optional>
 #include <ranges>
+#include <span>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -23,6 +24,7 @@
 #include "mov/app/chart_content.hpp"
 #include "mov/app/chart_words.hpp"
 #include "mov/app/layer_words.hpp"
+#include "mov/app/plain_line.hpp"
 #include "mov/app/to_qstring.hpp"
 #include "mov/app/zone_offsets.hpp"
 #include "mov/core/daily_series.hpp"
@@ -297,7 +299,7 @@ namespace {
                     std::shared_ptr<const view::ShownSeries>{series, &shown},
                 .owner = context.owner,
                 .color = shown.color(),
-                .label = to_qstring(view::series_label(shown)),
+                .label = plain_line(view::series_label(shown)),
                 .starts_visible = shown.visible()};
           })),
       context.zone, span);
@@ -389,26 +391,39 @@ std::shared_ptr<const view::DisplayedSeries> derive_series(
       of.inputs.units));
 }
 
+QString in_a_line(const StatText& tile) {
+  QStringList parts{tile.label, tile.value, tile.when};
+  parts.removeAll(QString{});
+  return parts.join(QLatin1Char(' '));
+}
+
+std::vector<StatText> stat_texts(std::span<const view::StatTile> tiles,
+                                 std::span<const view::ShownSeries> series,
+                                 const QTimeZone& zone, core::Time now) {
+  const QLocale locale;
+  return core::to_vector(
+      tiles | std::views::transform([&](const view::StatTile& tile) {
+        return StatText{.label = to_qstring(view::label(tile.kind)),
+                        .value = chart_words::quantity(
+                            locale, tile.value, tile.notation, tile.unit),
+                        .when = tile.at ? time_text(locale, *tile.at, zone, now)
+                                        : QString{},
+                        .series = tile.series,
+                        .color = series[tile.series].color()};
+      }));
+}
+
 Displayed worded(std::shared_ptr<const view::DisplayedSeries> series,
                  const DisplayContext& context) {
   assert(series != nullptr);
   const QLocale locale;
   DisplayText text;
-  text.tiles = core::to_vector(
-      series->tiles | std::views::transform([&](const view::StatTile& tile) {
-        return StatText{.label = to_qstring(view::label(tile.kind)),
-                        .value = chart_words::quantity(
-                            locale, tile.value, tile.notation, tile.unit),
-                        .when = tile.at ? time_text(locale, *tile.at,
-                                                    context.zone, context.now)
-                                        : QString{},
-                        .series = tile.series,
-                        .color = series->series[tile.series].color()};
-      }));
+  text.tiles =
+      stat_texts(series->tiles, series->series, context.zone, context.now);
   if (not series->series.empty()) {
     const core::SeriesMeta& meta = series->series.front().series().meta();
     text.title = to_qstring(view::quantity_title(meta));
-    text.unit_line = to_qstring(view::unit_line(meta));
+    text.unit_line = plain_line(view::unit_line(meta));
   }
   text.summary = summary_text(locale, *series);
   ChartContent chart = chart_of(series, context);

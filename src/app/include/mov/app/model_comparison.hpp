@@ -229,6 +229,8 @@ class ModelComparison : public QObject {
     return pairing_;
   }
   [[nodiscard]] const GaugeStatus& gauge() const noexcept { return gauge_; }
+  /// Whether the gauge of the run that is shown is there, or on its way.
+  [[nodiscard]] bool gauge_stands() const noexcept;
   /// What the gauge's network was asked for and has answered. A gauge of the
   /// user's own file is never asked: NotAsked.
   [[nodiscard]] const PairState& gauge_data() const noexcept {
@@ -308,6 +310,7 @@ class ModelComparison : public QObject {
   RunPairs* pairs_;
   const ProjectLayerListModel* layers_;
   const Query* query_;
+  SavedAnswers* saved_;
   std::optional<ComparisonSubject> subject_;
   core::UnitSystem units_ = core::UnitSystem::metric;
   std::optional<view::Pairing> pairing_;

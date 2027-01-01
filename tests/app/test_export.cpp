@@ -7,6 +7,8 @@
 // written. The pool and the netCDF queue are held where a test needs an order
 // of events; it waits only through drive_until.
 
+#include <QByteArray>
+#include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
 #include <QList>
@@ -14,6 +16,7 @@
 #include <QObject>
 #include <QString>
 #include <QStringList>
+#include <QThread>
 #include <QThreadPool>
 #include <QTimeZone>
 #include <QUrl>
@@ -26,6 +29,7 @@
 #include <expected>
 #include <filesystem>
 #include <memory>
+#include <new>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -41,10 +45,11 @@
 #include "export_test_support.hpp"
 #include "mov/app/chart.hpp"
 #include "mov/app/chart_content.hpp"
+#include "mov/app/chart_page.hpp"
 #include "mov/app/displayed.hpp"
 #include "mov/app/export.hpp"
 #include "mov/app/export_source.hpp"
-#include "mov/app/image_page.hpp"
+#include "mov/app/file_saver.hpp"
 #include "mov/app/netcdf_queue.hpp"
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/project_layer.hpp"
@@ -55,6 +60,7 @@
 #include "mov/app/sessions.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/app/toast.hpp"
+#include "mov/app/write_error.hpp"
 #include "mov/core/datum.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/station.hpp"
@@ -89,6 +95,7 @@ using namespace std::chrono_literals;
 using mov::app::Chart;
 using mov::app::ChartContent;
 using mov::app::Export;
+using mov::app::FileSaver;
 using mov::app::NotificationListModel;
 using mov::app::station_snapshot;
 using mov::app::Toast;
@@ -100,6 +107,7 @@ using mov::test::read_bytes;
 using mov::test::ScratchDir;
 using mov::test::write_bytes;
 using mov::test::app::FakePage;
+using mov::test::app::Meeting;
 using mov::test::app::url_of;
 using mov::test::chart::content_from;
 using mov::test::chart::gauge_specs;
@@ -148,40 +156,6 @@ class DeafRead {
   mov::providers::Posted<app::QueuedRead<bool>> read_;
 };
 
-/// Where a test meets an export's tasks: at poll `at` of their stop token, from
-/// 0, the task waits for go_on(). Its polls are counted either way.
-class Meeting {
- public:
-  explicit Meeting(std::optional<int> at) : at_{at} {}
-
-  /// ExportServices::watch_stop.
-  [[nodiscard]] auto watch() const {
-    return [state = state_, at = at_](core::StopToken real) {
-      return core::StopToken{[state, at, real = std::move(real)] {
-        if (state->polls++ == at) {
-          state->arrived = true;
-          while (not state->go_on) {
-            std::this_thread::yield();
-          }
-        }
-        return real.stop_requested();
-      }};
-    };
-  }
-  [[nodiscard]] int polls() const { return state_->polls; }
-  [[nodiscard]] bool arrived() const { return state_->arrived; }
-  void go_on() const { state_->go_on = true; }
-
- private:
-  struct State {
-    std::atomic<int> polls{0};
-    std::atomic<bool> arrived{false};
-    std::atomic<bool> go_on{false};
-  };
-  std::optional<int> at_;
-  std::shared_ptr<State> state_ = std::make_shared<State>();
-};
-
 /// station_snapshot of a chart that has one.
 [[nodiscard]] view::DetailsSnapshot snapshot_of(
     const Chart& chart, const app::StationSources& stations) {
@@ -215,11 +189,10 @@ struct Rig {
             QString{});
     REQUIRE(
         not exporter->propose(Scope::Station, format, series, range).isEmpty());
-    exporter->saveTo(url_of(target));
+    saver->saveTo(url_of(target));
   }
   void finish() {
-    REQUIRE(
-        mov::test::drive_until([this] { return not exporter->busy(); }, 60s));
+    REQUIRE(mov::test::drive_until([this] { return not saver->busy(); }, 60s));
   }
 
   [[nodiscard]] int rows() const { return toasts.rowCount({}); }
@@ -296,18 +269,21 @@ struct Rig {
   app::NetcdfQueue queue;
   QThreadPool image_pool;
   Chart chart{time, time};
+  std::unique_ptr<FileSaver> saver = std::make_unique<FileSaver>(
+      app::FileSaverServices{.netcdf = queue,
+                             .image_pool = image_pool,
+                             .toasts = toasts,
+                             .clock = time,
+                             .timers = time,
+                             .watch_stop = meeting.watch()});
   std::unique_ptr<Export> exporter =
       std::make_unique<Export>(app::ExportServices{
           .station = chart_alone(),
           // Of Details and of a comparison: test_compare_export.cpp.
           .compare = nothing_selected(),
-          .netcdf = queue,
-          .image_page = page.source(),
-          .image_pool = image_pool,
-          .toasts = toasts,
+          .chart_page = page.source(),
           .clock = time,
-          .timers = time,
-          .watch_stop = meeting.watch()});
+          .saver = *saver});
 };
 
 /// How often the tasks of an export of `format` ask their stop token.
@@ -462,9 +438,10 @@ TEST_CASE("an export writes the chart's CSV", "[app][export]") {
   const ScratchDir dir;
   Rig rig;
   int changes = 0;
-  QObject::connect(&rig.file(), &Export::busyChanged, [&] { ++changes; });
+  QObject::connect(rig.saver.get(), &FileSaver::busyChanged,
+                   [&] { ++changes; });
   rig.save(Format::Csv, dir / "a.csv");
-  CHECK(rig.file().busy());
+  CHECK(rig.saver->busy());
   CHECK(changes == 1);
   rig.finish();
   CHECK(changes == 2);
@@ -637,7 +614,7 @@ TEST_CASE("an export writes the chart as an image", "[app][export][image]") {
   CHECK(rig.page.asked_panes == 1);
   // It is of the chart at the press: the shown series, not all.
   rig.chart.setVisible(gauge::predicted, false);
-  rig.file().saveTo(url_of(dir / "target"));
+  rig.saver->saveTo(url_of(dir / "target"));
   rig.chart.set_content(ChartContent{}, app::Reset{});
   rig.finish();
   CHECK(read_bytes(dir / "target") == "an image of Pensacola with 2 series");
@@ -765,7 +742,7 @@ TEST_CASE("a PDF cancelled once it is laid out is not painted",
     REQUIRE(std::chrono::steady_clock::now() < deadline);
     std::this_thread::yield();
   }
-  rig.file().cancel();
+  rig.saver->cancel();
   rig.finish();
   CHECK(rig.page.times_painted() == 0);
   CHECK(rig.title() == QStringLiteral("Export cancelled"));
@@ -792,7 +769,7 @@ TEST_CASE("an export is of the chart at the press of Export", "[app][export]") {
   // While the save dialog is open, another station's data come.
   rig.chart.set_content(content_from(gauge_specs(), std::nullopt, "8729108"),
                         app::Reset{});
-  rig.file().saveTo(url_of(dir / "a.csv"));
+  rig.saver->saveTo(url_of(dir / "a.csv"));
   // While the file is written, the chart goes.
   rig.chart.set_content(ChartContent{}, app::Reset{});
   rig.finish();
@@ -817,10 +794,10 @@ TEST_CASE("a format that cannot hold the chart says why", "[app][export]") {
   // Nothing was taken, so nothing is written, and that is told.
   {
     const MessageCapture messages;
-    rig.file().saveTo(url_of(dir / "a.imeds"));
+    rig.saver->saveTo(url_of(dir / "a.imeds"));
     CHECK(messages.any_contains("without a proposal"));
   }
-  CHECK_FALSE(rig.file().busy());
+  CHECK_FALSE(rig.saver->busy());
   CHECK(entry_names(dir.path()).empty());
   REQUIRE(rig.rows() == 1);
   CHECK(rig.kind() == Toast::Kind::error);
@@ -844,12 +821,12 @@ TEST_CASE("the proposed file is a URL in the last export's folder",
   CHECK(first.isLocalFile());
   CHECK(first.fileName() ==
         QStringLiteral("noaa_coops-8729840-20261219-20261222.csv"));
-  rig.file().saveTo(url_of(dir / "a.csv"));
+  rig.saver->saveTo(url_of(dir / "a.csv"));
   rig.finish();
   CHECK(propose() == url_of(dir / "noaa_coops-8729840-20261219-20261222.csv"));
 
   // A file that was not written does not move it.
-  rig.file().saveTo(url_of(dir / "gone" / "a.csv"));
+  rig.saver->saveTo(url_of(dir / "gone" / "a.csv"));
   rig.finish();
   CHECK(propose() == url_of(dir / "noaa_coops-8729840-20261219-20261222.csv"));
 }
@@ -893,9 +870,9 @@ TEST_CASE("a dismissed save dialog writes nothing", "[app][export]") {
       rig.chart.content().series()[0].series;
   rig.chart.set_content(ChartContent{}, app::Reset{});
   CHECK_FALSE(series.expired());  // the proposal has it
-  rig.file().dropProposal();
+  rig.saver->dropProposal();
   CHECK(series.expired());
-  CHECK_FALSE(rig.file().busy());
+  CHECK_FALSE(rig.saver->busy());
   CHECK(entry_names(dir.path()).empty());
   CHECK(rig.rows() == 0);
 }
@@ -928,7 +905,7 @@ TEST_CASE("a quick export shows only that it is done", "[app][export]") {
   CHECK(rig.kind() == Toast::Kind::success);
   CHECK(rig.body().contains(QStringLiteral("a.csv")));
   CHECK(rig.actions().isEmpty());
-  rig.time.advance(Export::progress_delay);
+  rig.time.advance(FileSaver::progress_delay);
   CHECK(rig.rows() == 1);  // no progress toast afterwards
   rig.time.advance(NotificationListModel::lifetime);
   CHECK(rig.rows() == 0);
@@ -941,7 +918,7 @@ TEST_CASE("a slow export shows its progress, which becomes the done toast",
   Rig rig;
   pool.hold(1);
   rig.save(Format::Csv, dir / "a.csv");
-  rig.time.advance(Export::progress_delay - 1ms);
+  rig.time.advance(FileSaver::progress_delay - 1ms);
   CHECK(rig.rows() == 0);
   rig.time.advance(1ms);
   REQUIRE(rig.rows() == 1);
@@ -968,7 +945,7 @@ TEST_CASE("a progress toast the user closed still ends in the done toast",
   Rig rig;
   pool.hold(1);
   rig.save(Format::Csv, dir / "a.csv");
-  rig.time.advance(Export::progress_delay);
+  rig.time.advance(FileSaver::progress_delay);
   rig.toasts.dismiss(0);
   CHECK(rig.rows() == 0);
   pool.release();
@@ -1008,19 +985,19 @@ TEST_CASE("cancel before the pool runs the export", "[app][export]") {
       GENERATE(Format::Csv, Format::StationNetcdf, Format::Png, Format::Pdf);
   pool.hold(1);
   rig.save(format, dir / "target");
-  rig.time.advance(Export::progress_delay);
+  rig.time.advance(FileSaver::progress_delay);
   REQUIRE(rig.rows() == 1);
   rig.toasts.act(0, 0);
   // Until the task has seen it.
-  CHECK(rig.file().busy());
+  CHECK(rig.saver->busy());
   const auto cancelling = [&rig] {
     return rig.rows() == 1 and rig.title() == QStringLiteral("Cancelling…") and
            rig.kind() == Toast::Kind::info and rig.actions().isEmpty();
   };
   CHECK(cancelling());
   // A second press, and a new export meanwhile, change nothing.
-  rig.file().act(Export::cancel_action, {.value = 1});
-  rig.file().cancel();
+  rig.saver->act(FileSaver::cancel_action, {.value = 1});
+  rig.saver->cancel();
   CHECK(cancelling());
   CHECK(rig.file()
             .propose(Scope::Station, Format::Csv, Series::Shown, Range::Whole)
@@ -1037,9 +1014,9 @@ TEST_CASE("saving is told as it changes", "[app][export]") {
   const ScratchDir dir;
   Rig rig{content_from(gauge_specs()), 0};
   std::vector<bool> told;
-  QObject::connect(&rig.file(), &Export::savingChanged,
-                   [&] { told.push_back(rig.file().saving()); });
-  CHECK_FALSE(rig.file().saving());
+  QObject::connect(rig.saver.get(), &FileSaver::savingChanged,
+                   [&] { told.push_back(rig.saver->saving()); });
+  CHECK_FALSE(rig.saver->saving());
   rig.save(Format::Csv, dir / "target");
   CHECK(told == std::vector<bool>{true});
   SECTION("saved") {
@@ -1047,8 +1024,8 @@ TEST_CASE("saving is told as it changes", "[app][export]") {
     rig.finish();
   }
   SECTION("cancelled: told at once, not again at the end") {
-    rig.file().cancel();
-    CHECK(rig.file().busy());
+    rig.saver->cancel();
+    CHECK(rig.saver->busy());
     CHECK(told == std::vector<bool>{true, false});
     rig.meeting.go_on();
     rig.finish();
@@ -1061,17 +1038,17 @@ TEST_CASE("cancel without the progress toast", "[app][export]") {
   write_bytes(dir / "target", "old");
   GlobalPool pool{1};
   Rig rig;
-  rig.file().cancel();  // nothing to cancel
+  rig.saver->cancel();  // nothing to cancel
   CHECK(rig.rows() == 0);
   pool.hold(1);
   rig.save(Format::Csv, dir / "target");
-  rig.file().cancel();
+  rig.saver->cancel();
   REQUIRE(rig.rows() == 1);
   CHECK(rig.title() == QStringLiteral("Cancelling…"));
   // Closed, it does not come back: only the end does.
   rig.toasts.dismiss(0);
-  rig.file().cancel();
-  rig.time.advance(Export::progress_delay);
+  rig.saver->cancel();
+  rig.time.advance(FileSaver::progress_delay);
   CHECK(rig.rows() == 0);
   pool.release();
   check_cancelled(rig, dir);
@@ -1109,7 +1086,7 @@ TEST_CASE("cancel at every poll of the export, the last one included",
       // Written beside the target, whole: only the rename is left.
       CHECK(entry_names(dir.path()).size() == 2);
     }
-    rig.file().cancel();
+    rig.saver->cancel();
     rig.meeting.go_on();
     check_cancelled(rig, dir);
   }
@@ -1125,8 +1102,8 @@ TEST_CASE("cancel while the netCDF queue is busy with a read",
   // Shaped: the pool is done with it, and some turns later the write is queued.
   REQUIRE(mov::test::drive_until(pool_idle, 30s));
   REQUIRE(mov::test::drive_until([n = 0]() mutable { return ++n > 20; }, 30s));
-  CHECK(rig.file().busy());
-  rig.time.advance(Export::progress_delay);
+  CHECK(rig.saver->busy());
+  rig.time.advance(FileSaver::progress_delay);
   REQUIRE(rig.rows() == 1);
   rig.toasts.act(0, 0);
   // It does not wait for the read.
@@ -1146,7 +1123,7 @@ TEST_CASE("a queue that drops the write leaves nothing locked",
   REQUIRE(mov::test::drive_until(
       [&] {
         rig.queue.cancel_all();
-        return not rig.file().busy();
+        return not rig.saver->busy();
       },
       30s));
   read.release();
@@ -1158,7 +1135,7 @@ TEST_CASE("a cancel that comes too late does not hide the file",
   const ScratchDir dir;
   Rig rig;
   rig.save(Format::Csv, dir / "a.csv");
-  rig.time.advance(Export::progress_delay);
+  rig.time.advance(FileSaver::progress_delay);
   REQUIRE(rig.rows() == 1);
   // Written; its continuation has not run, since no event loop has.
   const auto deadline = std::chrono::steady_clock::now() + 30s;
@@ -1181,7 +1158,7 @@ TEST_CASE("an action of an earlier export's toast does nothing",
   GlobalPool pool{1};
   pool.hold(1);
   rig.save(Format::Csv, dir / "b.csv");
-  rig.file().act(Export::cancel_action, {.value = 1});
+  rig.saver->act(FileSaver::cancel_action, {.value = 1});
   pool.release();
   rig.finish();
   CHECK(std::filesystem::exists(dir / "b.csv"));
@@ -1201,7 +1178,7 @@ TEST_CASE("an export that cannot be written says why", "[app][export]") {
     INFO(rig.body().toStdString());
     CHECK(rig.body().contains(
         QString::fromStdString(std::make_error_code(cause).message())));
-    CHECK_FALSE(rig.file().busy());
+    CHECK_FALSE(rig.saver->busy());
   };
 
   SECTION("a read-only target") {
@@ -1235,8 +1212,8 @@ TEST_CASE("an export that cannot be written says why", "[app][export]") {
         not rig.file()
                 .propose(Scope::Station, format, Series::Shown, Range::Whole)
                 .isEmpty());
-    rig.file().saveTo(QUrl{QStringLiteral("https://example.org/a.csv")});
-    CHECK_FALSE(rig.file().busy());
+    rig.saver->saveTo(QUrl{QStringLiteral("https://example.org/a.csv")});
+    CHECK_FALSE(rig.saver->busy());
     REQUIRE(rig.rows() == 1);
     CHECK(rig.kind() == Toast::Kind::error);
     CHECK(rig.body().contains(QStringLiteral("this computer")));
@@ -1247,14 +1224,14 @@ TEST_CASE("an export that cannot be written says why", "[app][export]") {
 
 namespace {
 
-/// The guard over a Rig's Export, counting what it says.
+/// The guard over a Rig's FileSaver, counting what it says.
 struct GuardRig : Rig {
   using Rig::Rig;
 
   /// The session beside the export, with nothing to lose at first.
   mov::test::app::SessionRig session;
   app::SessionCommands& commands = *session.state->sessionCommands();
-  app::QuitGuard guard{file(), commands, session.time};
+  app::QuitGuard guard{*saver, commands, session.time};
   int asked = 0;
   int agreed = 0;
   // Each time it agreed, it had nothing left to ask.
@@ -1282,7 +1259,7 @@ TEST_CASE("quitting asks nothing when no export is being saved",
           .propose(Scope::Station, Format::Csv, Series::Shown, Range::Whole)
           .isEmpty());
   CHECK(rig.guard.requestQuit());
-  rig.file().saveTo(url_of(dir / "target"));
+  rig.saver->saveTo(url_of(dir / "target"));
   rig.finish();
   CHECK(rig.guard.requestQuit());
   // Answers to no question.
@@ -1309,7 +1286,7 @@ TEST_CASE("quitting while an export is being saved asks",
   SECTION("keep saving") {
     rig.guard.keepSaving();
     CHECK_FALSE(rig.guard.asking());
-    CHECK(rig.file().saving());
+    CHECK(rig.saver->saving());
     // The next one asks again.
     CHECK_FALSE(rig.guard.requestQuit());
     CHECK(rig.asked == 2);
@@ -1326,7 +1303,7 @@ TEST_CASE("quitting while an export is being saved asks",
     CHECK(rig.agreed == 1);
     CHECK(rig.agreed_freely);
     // The export has not heard it yet, and nobody waits for that.
-    CHECK(rig.file().busy());
+    CHECK(rig.saver->busy());
     CHECK(rig.guard.requestQuit());
     rig.meeting.go_on();
     rig.finish();
@@ -1344,7 +1321,7 @@ TEST_CASE("quitting while an export is being saved asks",
     CHECK(read_bytes(dir / "target") != "old");
   }
   SECTION("the export is cancelled elsewhere, as the session ends") {
-    rig.file().cancel();
+    rig.saver->cancel();
     CHECK(rig.guard.requestQuit());
     rig.meeting.go_on();
     rig.finish();
@@ -1368,7 +1345,7 @@ TEST_CASE("an export that fails while the quit is asked about keeps the app",
   CHECK(rig.kind() == Toast::Kind::error);
 }
 
-// Its toast has something to say, which nobody would read (D129, provisional).
+// Its toast has something to say, which nobody would read.
 TEST_CASE("an export that ends with a remark keeps the app",
           "[app][export][quit]") {
   const Format format = GENERATE(Format::Imeds, Format::StationNetcdf);
@@ -1392,9 +1369,9 @@ TEST_CASE("quitting asks nothing once the export was cancelled",
   const ScratchDir dir;
   GuardRig rig{content_from(gauge_specs()), 0};
   rig.save(Format::Csv, dir / "target");
-  rig.file().cancel();
-  REQUIRE(rig.file().busy());
-  CHECK_FALSE(rig.file().saving());
+  rig.saver->cancel();
+  REQUIRE(rig.saver->busy());
+  CHECK_FALSE(rig.saver->saving());
   CHECK(rig.guard.requestQuit());
   CHECK(rig.asked == 0);
 }
@@ -1433,11 +1410,11 @@ TEST_CASE("quitting asks once about the session and the export",
     rig.commands.saveFirst();
     rig.commands.saveTo(url_of(dir / (saved ? "a.movs" : "gone/a.movs")));
     // Not before the session is safe.
-    CHECK(rig.file().saving());
+    CHECK(rig.saver->saving());
     REQUIRE(rig.session.settle());
     CHECK(rig.agreed == (saved ? 1 : 0));
     CHECK(rig.agreed_freely);
-    CHECK(rig.file().saving() == not saved);
+    CHECK(rig.saver->saving() == not saved);
     rig.meeting.go_on();
     rig.finish();
     CHECK((read_bytes(dir / "target") == "old") == saved);
@@ -1468,7 +1445,7 @@ TEST_CASE("a quit that waited for the session still asks about the export",
   CHECK_FALSE(rig.guard.asking());
   REQUIRE(rig.session.settle());
   CHECK(rig.guard.asking());
-  CHECK(rig.file().saving());
+  CHECK(rig.saver->saving());
 }
 
 TEST_CASE("the end of the login session cancels the export",
@@ -1478,7 +1455,7 @@ TEST_CASE("the end of the login session cancels the export",
   GuardRig rig{content_from(gauge_specs()), 0};
   rig.save(Format::Csv, dir / "target");
   rig.guard.end_login();
-  CHECK_FALSE(rig.file().saving());
+  CHECK_FALSE(rig.saver->saving());
   CHECK(rig.guard.requestQuit());
   CHECK(rig.asked == 0);
   rig.meeting.go_on();
@@ -1488,7 +1465,7 @@ TEST_CASE("the end of the login session cancels the export",
 
 // ---- Teardown ---------------------------------------------------------------
 
-TEST_CASE("Export destroyed while its file is written", "[app][export]") {
+TEST_CASE("The saver destroyed while its file is written", "[app][export]") {
   const Format format =
       GENERATE(Format::Csv, Format::StationNetcdf, Format::Png);
   const int polls = polls_of(format);
@@ -1502,6 +1479,7 @@ TEST_CASE("Export destroyed while its file is written", "[app][export]") {
       REQUIRE(
           mov::test::drive_until([&] { return rig.meeting.arrived(); }, 30s));
       rig.exporter.reset();
+      rig.saver.reset();
       CHECK(rig.rows() == 0);
       rig.meeting.go_on();
     }  // then the images' pool and the queue, which wait for their tasks
@@ -1511,7 +1489,7 @@ TEST_CASE("Export destroyed while its file is written", "[app][export]") {
   }
 }
 
-TEST_CASE("Export destroyed before its file is written", "[app][export]") {
+TEST_CASE("The saver destroyed before its file is written", "[app][export]") {
   const ScratchDir dir;
   const Format format = GENERATE(Format::Csv, Format::StationNetcdf);
   GlobalPool pool{1};
@@ -1520,6 +1498,7 @@ TEST_CASE("Export destroyed before its file is written", "[app][export]") {
     pool.hold(1);
     rig.save(format, dir / "target");
     rig.exporter.reset();
+    rig.saver.reset();
     pool.release();
     REQUIRE(mov::test::drive_until(pool_idle, 30s));
   }

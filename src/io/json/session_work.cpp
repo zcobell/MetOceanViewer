@@ -230,14 +230,10 @@ Decoded<SessionPairing> Reader::pairing_of(const Value& v,
       .and_then([&] {
         return io::collect(
             [&] {
-              return at(v, "tolerance_m", [this](const Value& n) {
-                return meters_of(n).and_then(
-                    [&](core::Length tolerance) -> Decoded<core::Length> {
-                      if (tolerance < core::Length{}) {
-                        return std::unexpected{
-                            fault(ParseErrc::out_of_range, n)};
-                      }
-                      return tolerance;
+              return if_there(v, "tolerance_m", [this](const Value& n) {
+                return integer_of(n, 1, limits::tolerance)
+                    .transform([](std::int64_t meters) {
+                      return static_cast<std::int32_t>(meters);
                     });
               });
             },
@@ -309,34 +305,6 @@ Decoded<std::optional<SessionMeasure>> Reader::measure_of(
       .and_then([&](const std::optional<Word>& of)
                     -> Decoded<std::optional<SessionMeasure>> {
         return of ? measure(*of) : std::optional<SessionMeasure>{};
-      });
-}
-
-// `range`, and `at` when it is there; nullopt for a range that is not known.
-Decoded<std::optional<CompareRange>> Reader::compare_range_in(
-    const Value& compare) {
-  const auto range = [this](const Value& r) {
-    return left_out_if_newer(range_of(r, "work.compare.range"));
-  };
-  const auto bounds = [this](const Value& b) {
-    return bounds_of(b, "work.compare.at");
-  };
-  return io::collect([&] { return at(compare, "range", range); },
-                     [&] { return if_there(compare, "at", bounds); })
-      .and_then([&](const auto& parts) -> Decoded<std::optional<CompareRange>> {
-        const auto& [asked, at_time] = parts;
-        if (not asked) {
-          return std::optional<CompareRange>{};
-        }
-        if (not at_time) {
-          return std::optional{CompareRange{*asked}};
-        }
-        const auto resolved = core::ResolvedRange::make(*asked, *at_time);
-        if (not resolved) {
-          return std::unexpected{
-              fault(ParseErrc::bad_member, *json::member(compare, "at"))};
-        }
-        return std::optional{CompareRange{*resolved}};
       });
 }
 
@@ -416,9 +384,12 @@ Decoded<CompareDraft> Reader::compare_of(const Value& v,
           return known.value_or(SessionMeasure{SeriesMeasure::observed});
         });
   };
+  const auto range_known = [this](const Value& r) {
+    return left_out_if_newer(range_of(r, "work.compare.range"));
+  };
   return opened(v, compare_keep, "work.compare")
       .and_then([&] {
-        return io::collect([&] { return compare_range_in(v); },
+        return io::collect([&] { return at(v, "range", range_known); },
                            [&] { return at(v, "measure", measure); },
                            [&] {
                              return at(v, "members", [&](const Value& list) {
@@ -431,7 +402,7 @@ Decoded<CompareDraft> Reader::compare_of(const Value& v,
         if (not range) {
           warnings.push_back({.code = WarningCode::session_compare_dropped});
         }
-        CompareDraft draft{.compare = std::nullopt, .named = members.named};
+        CompareDraft draft{.range = range, .named = members.named};
         const bool is_left = std::ranges::any_of(
             members.stations, [](const auto& m) { return m.has_value(); });
         if (range and is_left) {
@@ -500,9 +471,8 @@ Reader::selected_of(const Value& v, const LayerPlaces& layers,
   return selected;
 }
 
-Decoded<SessionView> Reader::view_of(const Value& v, const LayerPlaces& layers,
-                                     const CompareDraft& compare,
-                                     std::vector<Warning>& warnings) {
+Decoded<std::optional<CompareLook>> Reader::compare_look_of(
+    const Value& v, const CompareDraft& compare) {
   // nullopt when the station of the slot is left out.
   const auto highlighted =
       [&](const Value& n) -> Decoded<std::optional<std::size_t>> {
@@ -515,6 +485,49 @@ Decoded<SessionView> Reader::view_of(const Value& v, const LayerPlaces& layers,
               compare.compare and compare.compare->members.at(slot);
           return is_there ? std::optional{slot} : std::nullopt;
         });
+  };
+  // Of a range that is not known nobody can say what it was.
+  const auto instants = [&](const Value& b) {
+    return bounds_of(b, "view.compare.at")
+        .and_then([&](const core::TimeRange& was) -> Decoded<core::TimeRange> {
+          if (compare.range and
+              not core::ResolvedRange::make(*compare.range, was)) {
+            return std::unexpected{fault(ParseErrc::bad_member, b)};
+          }
+          return was;
+        });
+  };
+  return opened(v, look_keep, "view.compare")
+      .and_then([&] {
+        return io::collect(
+            [&] { return if_there(v, "at", instants); },
+            [&] { return if_there(v, "highlighted", highlighted); },
+            [&] {
+              return at(v, "comparing",
+                        [this](const Value& b) { return bool_of(b); });
+            });
+      })
+      .transform([&compare](const auto& parts) {
+        const auto& [was, slot, comparing] = parts;
+        return compare.compare ? std::optional{CompareLook{
+                                     .at = was,
+                                     .highlighted = slot.value_or(std::nullopt),
+                                     .comparing = comparing}}
+                               : std::nullopt;
+      });
+}
+
+Decoded<SessionView> Reader::view_of(const Value& v, const LayerPlaces& layers,
+                                     const CompareDraft* compare,
+                                     std::vector<Warning>& warnings) {
+  const auto look = [&]() -> Decoded<std::optional<CompareLook>> {
+    return compare != nullptr ? at(v, "compare",
+                                   [&](const Value& o) {
+                                     return compare_look_of(o, *compare);
+                                   })
+                              : none_of(v, {"compare"}).transform([] {
+                                  return std::optional<CompareLook>{};
+                                });
   };
   const auto range = [this](const Value& r) {
     return left_out_if_newer(range_of(r, "view.range"));
@@ -541,22 +554,16 @@ Decoded<SessionView> Reader::view_of(const Value& v, const LayerPlaces& layers,
                 return bounds_of(r, "view.window");
               });
             },
-            [&] { return if_there(v, "highlighted", highlighted); },
-            [&] { return if_there(v, "picked_datum", datum); },
-            [&] {
-              return at(v, "comparing",
-                        [this](const Value& b) { return bool_of(b); });
-            });
+            look, [&] { return if_there(v, "picked_datum", datum); });
       })
       .transform([](auto&& parts) {
-        auto& [camera, asked, chosen, window, slot, picked, comparing] = parts;
+        auto& [camera, asked, chosen, window, compared, picked] = parts;
         return SessionView{.camera = camera,
                            .range = asked.value_or(std::nullopt),
                            .selected = std::move(chosen).value_or(std::nullopt),
                            .window = window,
-                           .highlighted = slot.value_or(std::nullopt),
-                           .picked_datum = picked.value_or(std::nullopt),
-                           .comparing = comparing};
+                           .compare = compared,
+                           .picked_datum = picked.value_or(std::nullopt)};
       });
 }
 
@@ -602,13 +609,16 @@ Decoded<Reader::WorkAndView> Reader::work_and_view_of(
                })
         .and_then([&](auto&& made) {
           auto& [types, pairing, compared] = made;
-          CompareDraft compare = std::move(compared).value_or(CompareDraft{});
-          return view_of(view, layers, compare, warnings)
+          return view_of(view, layers, compared ? &*compared : nullptr,
+                         warnings)
               .transform([&](SessionView&& looking) {
                 return WorkAndView{.layers = std::move(parts),
                                    .types = std::move(types),
                                    .pairing = std::move(pairing),
-                                   .compare = std::move(compare.compare),
+                                   .compare = std::move(compared).and_then(
+                                       [](CompareDraft&& draft) {
+                                         return std::move(draft).compare;
+                                       }),
                                    .view = std::move(looking)};
               });
         });

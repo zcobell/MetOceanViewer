@@ -136,6 +136,22 @@ TEST_CASE("a removed project layer's station is let go", "[app][selection]") {
   CHECK(selection.station() == ref<Ndbc>("41002"));
 }
 
+TEST_CASE("all project layers' stations and marks are let go",
+          "[app][selection]") {
+  Selection selection;
+  const mov::view::LayerId layer{2};
+  selection.select(mov::view::StationRef{
+      mov::view::ProjectStationRef{.layer = layer, .station = 0}});
+  selection.forget_layers();
+  CHECK_FALSE(selection.active());
+  selection.select(mov::view::HwmRef{.layer = layer, .mark = 7});
+  selection.forget_layers();
+  CHECK_FALSE(selection.active());
+  selection.select(ref<Ndbc>("41002"));
+  selection.forget_layers();
+  CHECK(selection.station() == ref<Ndbc>("41002"));
+}
+
 TEST_CASE("a mark is selected as a station is, and is none",
           "[app][selection]") {
   Selection selection;

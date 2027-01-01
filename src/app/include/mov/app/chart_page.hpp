@@ -3,67 +3,36 @@
 
 #pragma once
 
-#include <QByteArray>
-#include <QSizeF>
 #include <QString>
 #include <QStringList>
 #include <cstddef>
-#include <cstdint>
-#include <expected>
 #include <functional>
-#include <variant>
 
-#include "mov/app/chart_content.hpp"
 #include "mov/app/chart_picture.hpp"
+#include "mov/app/image_job.hpp"
 #include "mov/app/station_facts.hpp"
-#include "mov/app/write_error.hpp"
-#include "mov/core/stop_token.hpp"
 #include "mov/core/time.hpp"
 #include "mov/view/dash.hpp"
 #include "mov/view/export.hpp"
 #include "mov/view/viewport.hpp"
 
-/// A chart as an image (docs/chart-design.md §6.4, K13): what is on
-/// the page, and what Export needs of ui, which has the fonts, the colors and
-/// the painter (mov/ui/chart/chart_image.hpp). app sees neither QImage nor
-/// QPdfWriter, only the bytes. A picture (chart_picture.hpp) is what is laid
-/// out; an image is the file made of it.
+/// A chart as an image: its page, what is on it, and the job of making it.
 namespace mov::app {
 
 class Chart;
 
-/// The file's bytes, or export_cancelled() once the token asks it to stop.
-using ImagePainter = std::function<std::expected<QByteArray, ExportError>(
-    const ChartPicture&, const core::StopToken&)>;
-
-/// Where an ImagePainter may be called.
-enum class PaintThread : std::uint8_t {
-  pool,
-  /// QPdfWriter is not among the devices that Qt lets another thread paint on.
-  gui,
-};
-
-/// The page of an image and who paints it, as plain values taken at the press
-/// of Export: what the user does to the window later does not reach them.
-struct ImagePage {
-  /// PictureInputs' fields of these names.
-  QSizeF size;
+/// A chart's page.
+struct ChartPage : PageFor<ChartPicture> {
+  /// Rows past those that `size` has room for may make the picture so high.
   double max_height;
-  double dpi;
   view::LineWidths line_widths;
-  std::function<QSizeF(const QString&, PictureFont)> text_size;
-  ImagePainter paint;
-  PaintThread paint_on;
 };
 
-/// mov::ui::image_page: the page for an image in a format with so many panes,
+/// mov::ui::chart_page: the page for an image in a format with so many panes,
 /// in the window's theme as it is now (a PDF's always light). Called on the GUI
 /// thread.
-using ImagePageSource =
-    std::function<ImagePage(view::ImageFormat format, std::size_t panes)>;
-
-/// "MetOceanViewer 5.0.0": what made a file.
-[[nodiscard]] QString made_by();
+using ChartPageSource =
+    std::function<ChartPage(view::ImageFormat format, std::size_t panes)>;
 
 /// What an image says of its chart. Texts from outside are printable in it.
 struct PictureWords {
@@ -87,7 +56,9 @@ struct PictureWords {
 [[nodiscard]] PictureInputs picture_inputs(const Chart& chart,
                                            const view::Viewport& viewport,
                                            PictureWords words,
-                                           const ImagePage& page,
+                                           const ChartPage& page,
                                            core::Time made);
+/// The job of a chart's picture. One without panes has no room.
+[[nodiscard]] ImageJob chart_job(PictureInputs inputs, const ChartPage& page);
 
 }  // namespace mov::app

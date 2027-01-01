@@ -40,8 +40,8 @@ struct RecentSession {
 /// `RecentSessions`. Not final: QML's registration derives from it.
 class RecentSessions : public QObject {
   Q_OBJECT
-  Q_PROPERTY(QList<mov::app::RecentSession> rows READ rows NOTIFY rowsChanged
-                 FINAL)
+  Q_PROPERTY(
+      QList<mov::app::RecentSession> rows READ rows NOTIFY rowsChanged FINAL)
 
  public:
   /// Records each file that `sessions` has from now on. Both must outlive this.

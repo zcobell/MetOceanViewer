@@ -91,6 +91,8 @@ Card {
     // The height of the plots in the content, 0 without a chart: they give way
     // while the card grows.
     property real plotsHeight: 0
+    // Where the content begins, from the card's top.
+    readonly property real contentTop: frame.padding + scroller.y + scroller.room
     // How far the card's lower edge and what stands under the plots still are
     // from their places. The card is `cardLag` shorter than it asks to be.
     readonly property CardGrowth growth: CardGrowth {
@@ -105,6 +107,9 @@ Card {
     signal refreshRequested
     // The export button was pressed: the Shell opens the export dialog.
     signal exportRequested
+    // As HwmExportButton's, of the scatter plot.
+    signal savePlotRequested(int format)
+    signal saveMarksRequested
     // All compared stations are to go. `byKeyboard`: the button's ring showed.
     signal clearCompareRequested(bool byKeyboard)
 
@@ -266,6 +271,17 @@ Card {
                     text: qsTr("Export data")
                     enabled: frame.exportOffered
                     onClicked: frame.exportRequested()
+                }
+
+                Loader {
+                    active: frame.hwmPlot !== null
+                    visible: frame.mode === DetailsFrame.Plot
+                    sourceComponent: HwmExportButton {
+                        objectName: "exportPlotButton"
+                        panel: frame.hwmPlot
+                        onPlotRequested: format => frame.savePlotRequested(format)
+                        onMarksRequested: frame.saveMarksRequested()
+                    }
                 }
 
                 IconButton {

@@ -40,8 +40,8 @@ namespace mov::test {
 
 /// The Shell as Main.qml places it, with counters for what it asks of
 /// Main.qml (`quits`, `linkRequests`, `addFilesRequests`,
-/// `stationFileRequests`, `saveFileRequests`), for the triggers of the commands
-/// not built yet (`disabledTriggers`) and of Search (`searchTriggers`);
+/// `stationFileRequests`, `saveFileRequests`, `openSessionRequests`,
+/// `sessionFileRequests`), and for the triggers of Search (`searchTriggers`);
 /// `fallback` stands in for the map. `withMenuBar` adds the macOS menu bar, as
 /// Main.qml does on macOS. The map keeps `mapBottomInset` at the bottom for its
 /// attribution. `narrowest` makes the window the narrowest the app allows. The
@@ -58,7 +58,9 @@ Shell {
     property int stationFileRequests: 0
     property int linkRequests: 0
     property url lastLink
-    property int disabledTriggers: 0
+    property int openSessionRequests: 0
+    property int sessionFileRequests: 0
+    property url lastSessionFile
     property int searchTriggers: 0
     property int saveFileRequests: 0
     property url lastSaveFile
@@ -77,7 +79,11 @@ Shell {
         shell.linkRequests += 1;
         shell.lastLink = link;
     }
-    choosingExportFile: saveDialog.visible
+    onOpenSessionRequested: shell.openSessionRequests += 1
+    onSessionFileRequested: file => {
+        shell.sessionFileRequests += 1;
+        shell.lastSessionFile = file;
+    }
     onSaveFileRequested: (file, nameFilter) => {
         shell.saveFileRequests += 1;
         shell.lastSaveFile = file;
@@ -88,11 +94,9 @@ Shell {
     ExportFileDialog {
         id: saveDialog
         objectName: "exportFileDialog"
-        exporter: shell.appState.exporter
+        saver: shell.appState.fileSaver
     }
     Component.onCompleted: {
-        for (const name of ["newSession", "openSession", "saveSession", "saveSessionAs"])
-            shell.actions[name].triggered.connect(() => shell.disabledTriggers += 1);
         shell.actions.search.triggered.connect(() => shell.searchTriggers += 1);
     }
     Item {

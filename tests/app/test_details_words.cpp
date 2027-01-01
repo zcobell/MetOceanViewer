@@ -208,9 +208,6 @@ TEST_CASE("why a run has no gauge beside it", "[app][details]") {
         QStringLiteral("Waiting for the station lists."));
   CHECK(mov::app::fetching_gauge_words(gauge, QStringLiteral("NOAA CO-OPS")) ==
         QStringLiteral("Fetching Pensacola from NOAA CO-OPS."));
-  CHECK(mov::app::no_gauge_near_words(
-            mov::core::Length::in(100.0, mov::core::LengthUnit::meter)) ==
-        QStringLiteral("No gauge within 100 m to compare with."));
   CHECK(mov::app::gauge_without_words(gauge) ==
         QStringLiteral("Pensacola has no data for the run's time."));
   CHECK(mov::app::gauge_failed_words(gauge, QStringLiteral("Why.")) ==

@@ -80,19 +80,24 @@ bool SessionCommands::needsFile() const noexcept {
 }
 
 SessionCommands::Next SessionCommands::next() const noexcept {
-  if (not next_) {
+  if (not wish_) {
     return Next::Nothing;
   }
   return std::visit(
       core::Overloaded{[](const StartNewNext&) { return Next::StartNew; },
                        [](const OpenNext&) { return Next::Open; },
                        [](const QuitNext&) { return Next::Quit; }},
-      *next_);
+      wish_->what);
 }
 
 QString SessionCommands::nextFileName() const {
-  const auto* const open = next_ ? std::get_if<OpenNext>(&*next_) : nullptr;
+  const auto* const open =
+      wish_ ? std::get_if<OpenNext>(&wish_->what) : nullptr;
   return open != nullptr ? session_words::name_of(open->file) : QString{};
+}
+
+int SessionCommands::addingFiles() const noexcept {
+  return named_ ? static_cast<int>(named_->files.size()) : 0;
 }
 
 QStringList SessionCommands::nameFilters() {
@@ -125,40 +130,55 @@ void SessionCommands::openRecent(int row) {
 }
 
 bool SessionCommands::may_quit() {
-  if (sessions_.saving() or sessions_.would_lose()) {
-    request(QuitNext{});
-    return false;
+  if (not sessions_.saving() and not not_agreed(quit_agreed_)) {
+    return true;
   }
-  return true;
+  request(QuitNext{});
+  return false;
 }
 
 void SessionCommands::request(NextStep next) {
-  next_ = std::move(next);
+  quit_agreed_.reset();
+  wish_ = Wish{
+      .what = std::move(next), .agreed = std::nullopt, .saves_first = false};
   go_on();
 }
 
+std::optional<SessionLosses> SessionCommands::not_agreed(
+    const std::optional<SessionLosses>& agreed) const {
+  auto now = sessions_.at_stake();
+  return now and agreed and agreed->covers(*now) ? std::nullopt
+                                                 : std::move(now);
+}
+
 void SessionCommands::go_on() {
-  if (not next_ or sessions_.saving()) {
+  if (not wish_ or sessions_.saving()) {
     return;
   }
-  if (sessions_.would_lose()) {
-    ask(Question::SaveFirst);
+  if (auto losses = not_agreed(wish_->agreed)) {
+    named_ = std::move(losses);
+    ask(named_->changed ? Question::SaveFirst : Question::DropFiles);
     return;
   }
   static_cast<void>(answer(question_));
   // Taken first: what is done may ask for something else.
-  const NextStep next = *std::exchange(next_, std::nullopt);
+  const auto wish = std::exchange(wish_, std::nullopt);
+  if (not wish) {
+    return;
+  }
   std::visit(
-      core::Overloaded{
-          // Neither is refused: nothing is being saved.
-          [this](const StartNewNext&) {
-            static_cast<void>(sessions_.start_new());
-          },
-          [this](const OpenNext& open) {
-            static_cast<void>(sessions_.open(open.file));
-          },
-          [this](const QuitNext&) { Q_EMIT quitReady(); }},
-      next);
+      core::Overloaded{// Neither is refused: nothing is being saved.
+                       [this](const StartNewNext&) {
+                         static_cast<void>(sessions_.start_new());
+                       },
+                       [this, &may_go = wish->agreed](const OpenNext& open) {
+                         static_cast<void>(sessions_.open(open.file, may_go));
+                       },
+                       [this, &may_go = wish->agreed](const QuitNext&) {
+                         quit_agreed_ = may_go;
+                         Q_EMIT quitReady();
+                       }},
+      wish->what);
 }
 
 // ---- The question ----
@@ -176,10 +196,21 @@ bool SessionCommands::answer(Question question) {
   return true;
 }
 
+bool SessionCommands::agree() {
+  if (not wish_ or
+      not(answer(Question::SaveFirst) or answer(Question::DropFiles))) {
+    return false;
+  }
+  wish_->agreed = named_;
+  return true;
+}
+
 void SessionCommands::saveFirst() {
-  if (not answer(Question::SaveFirst)) {
+  // Nothing of DropFiles can be saved.
+  if (question_ != Question::SaveFirst or not agree()) {
     return;
   }
+  wish_->saves_first = true;
   if (next() == Next::Quit) {
     Q_EMIT quitAnswered();
   }
@@ -190,10 +221,9 @@ void SessionCommands::saveFirst() {
 }
 
 void SessionCommands::discard() {
-  if (not answer(Question::SaveFirst)) {
+  if (not agree()) {
     return;
   }
-  sessions_.agree_to_lose();
   if (next() == Next::Quit) {
     Q_EMIT quitAnswered();
   }
@@ -210,7 +240,7 @@ void SessionCommands::replace() {
 
 void SessionCommands::giveUp(Question question) {
   if (answer(question)) {
-    next_.reset();
+    wish_.reset();
   }
 }
 
@@ -225,11 +255,17 @@ void SessionCommands::saveTo(const QUrl& file) {
     on_save_started(sessions_.save_as(local_path(file)));
     return;
   }
-  next_.reset();
+  end_wish_that_saves();
   toasts_.post(error_toast(session_words::no_file_to_save()));
 }
 
-void SessionCommands::dropFile() { next_.reset(); }
+void SessionCommands::dropFile() { end_wish_that_saves(); }
+
+void SessionCommands::end_wish_that_saves() {
+  if (wish_ and wish_->saves_first) {
+    wish_.reset();
+  }
+}
 
 void SessionCommands::on_save_started(Sessions::SaveStart start) {
   switch (start) {
@@ -239,7 +275,7 @@ void SessionCommands::on_save_started(Sessions::SaveStart start) {
       saveAs();
       break;
     case Sessions::SaveStart::refused:
-      next_.reset();
+      end_wish_that_saves();
       break;
   }
 }
@@ -250,7 +286,8 @@ void SessionCommands::on_save_ended(Sessions::End end) {
       go_on();
       break;
     case Sessions::End::failed:
-      next_.reset();
+      end_wish_that_saves();
+      go_on();
       break;
     case Sessions::End::changed_on_disk:
       ask(Question::Replace);
@@ -268,10 +305,9 @@ QUrl SessionCommands::proposed_file() const {
   const std::filesystem::path folder =
       here.or_else([this] { return recent_.file(0); })
           .transform([](const auto& last) { return last.parent_path(); })
-          .value_or(std::filesystem::path{
-              QStandardPaths::writableLocation(
-                  QStandardPaths::DocumentsLocation)
-                  .toStdU16String()});
+          .value_or(std::filesystem::path{QStandardPaths::writableLocation(
+                                              QStandardPaths::DocumentsLocation)
+                                              .toStdU16String()});
   return QUrl::fromLocalFile(
       QString::fromStdU16String((folder / name).u16string()));
 }

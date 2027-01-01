@@ -410,14 +410,14 @@ When there is nothing to compare, the run's row says why, with the way out:
 | Case | Text and action |
 |---|---|
 | no station within the tolerance | "No gauge within 100 m. The nearest is 1.2 km away." Pair with it |
-| the pair chosen by hand is gone | "Its gauge's file was removed." Choose another… |
+| the pair chosen by hand is gone | "Its gauge's file was removed." The pair's button, "Choose a gauge" |
 | the run's datum is not stated | "Run A's datum is not stated." State it… |
 | the gauge does not offer that datum | "This gauge has no NAVD88." Shift Run A… |
 | the gauge is shown on another datum | "The gauge is on MLLW, Run A on NAVD88." Show the gauge on NAVD88 |
 | the gauge knows only its own zero | "This gauge gives heights above its own zero, not above a common datum." (D135) |
 | the gauge is shown for another quantity | "This is the wind speed." Show the water level |
 | the run is at another time | "Run A covers 8 to 18 Sep 2004." Show that time |
-| under 2 matched times | "No common times", or "Run A has no value for 3 h there; an hour is the most we fill in" |
+| under 2 matched times | "Fewer than two common times", or "Run A has no value for 3 h there; 1 h is the most we fill in" |
 
 ### 3.2 Measures (D130)
 
@@ -568,11 +568,11 @@ using Pairing = std::variant<Paired{StationRef, Length, PairedBy}, NoneNear, Und
 - `ComparisonErrc` and `MatchError` are their own types: `ResidualErrc` would refuse a temperature
   bias and two units that convert. They have the cases of §3.1's table that the series decide:
   quantity, direction, units, datums (STND at two stations is refused); step too long, too few.
-  `NotCompared` adds the others. `comparable` needs the metadata alone, so P11 asks it before a
+  `NotCompared` adds the others. `comparable` needs the metadata alone, so it is asked before a
   series is copied. `make` takes the display unit: nothing is converted after it.
-- **For P11.** `StepTooLong::step` is the shortest stretch without a model value at an observation, not
-  the run's step: hence "no value for 3 h there", never "a value every 3 h". "Same times for all" has
-  no operation in core: P11 builds it from the times in `Matched::values()`.
+- `StepTooLong::step` is the shortest stretch without a model value at an observation, not
+  the run's step: hence "no value for 3 h there", never "a value every 3 h". "Same times for all" is
+  `core::common_times` and `at_times`.
 - **The sums are the HWM ones.** P2 takes a plain `PairMoments` of `(x, y)` out of `core::Moments`
   (`hwm_stats.hpp:55`), which becomes `{seen, PairMoments}`; the HWM golden values must not change by
   a bit. It gives bias, RMSE, R² and Nash–Sutcliffe. Willmott's index is a second pass, as it needs
@@ -642,13 +642,13 @@ the measure is Observed again.
   `PredictedLevel` with no `if_none`; it is asked for on the same datum as the measured level, that
   of the first run beside the gauge that it serves. The key of `without` names the series, so a
   gauge without measurements keeps its tide.
-- **For P11, the tide.** The choice puts the run's layer into `against_tide`; the session's format
+- **The tide.** The choice puts the run's layer into `against_tide`; the session's format
   (§6.3) has no place for it yet. The row says "against the predicted tide" where `against` holds a
   `PredictedTide`; with `NoneNear`, ask `compared_with`. Beside one gauge some runs can be against the level and others
   against the tide: `ObservedVsPredicted`, which a gauge that has both is asked for, has both series.
   `core::comparable` takes the prediction as the observed side of a modeled water level, and never
   the other way round. The measures and the peak rule are the same.
-- **For P11.** `NoneNear` does not name a neighbor: `nearest_beyond` does, for the shown station
+- `NoneNear` does not name a neighbor: `nearest_beyond` does, for the shown station
   alone. The table of all stations (§3.6) says "no gauge near". The neighbor can be a gauge near by
   that is `NotThen`: the row gives its days in place of its distance.
 - Measured (release, one core of a 2.2 GHz Xeon E5-2696 v4; `[benchmark]` in
@@ -660,8 +660,8 @@ the measure is Observed again.
 
 **As built (P10).** In `app`; the chart of a run's station and its gauge, and of a gauge and its runs:
 - `RunPairs` makes the `PairingInputs` of the layers and the networks' gauges, and says `changed` only
-  when they differ. It holds what the user or a gauge's answer adds: `compare_with` (for P11) and
-  `note_without`. The pairs that the user makes (`PairingInputs::manual`) come to it with P11.
+  when they differ. It holds what the user or a gauge's answer adds: `compare_with`, `pair_with`,
+  `set_tolerance` and `note_without`.
 - `StationLayers::set_unavailable` is called where a network's catalog could not be read, so a pair
   does not wait for it.
 - `PairFetch` has the one fetch of the gauge. It asks the session's answers at once, and the network
@@ -682,7 +682,7 @@ the measure is Observed again.
 - The title, the tiles, the count in the footer and what Compare takes over are the selected
   station's. For a run's station the footer names the gauge and the age of its data ("From Fine mesh ·
   Pensacola (NOAA CO-OPS) updated 3 min ago"), and Refresh and Cancel are the gauge's. Refresh asks
-  also a gauge that had no data. `Details.comparisonNote`, under the chart, words `GaugeStatus`.
+  also a gauge that had no data. `reason_without_gauge` words `GaugeStatus`.
 - A station of the user's own files is a partner by the rule only with a value of the quantity at the
   run's time (D169). Its times are looked at first, then its values, which are in memory. One that has
   data of other times alone is `NotThen` in `within_reach`, after all that can be partners.
@@ -692,19 +692,46 @@ the measure is Observed again.
 - A run of wind or current components is compared, and named in its layer's color, by its speed, also
   where no network observes one (a current). Its components stay hidden and the gauge gives its speed
   alone. In a data export each station's speed brings that station's own components.
-- **For P11.** The quantity compared is the run's first (`compared_quantities`), a water level where it
-  has one; for a gauge it is the one shown. `ModelComparison::pairing` has the pair for the row, and
-  `comparisonNote` gives way to that row. The rows of the table are `beside()`, with the distance and
-  what each run is compared with; the selected station's own row needs the series that Details shows
-  passed in. The name in the heading is the pair's.
-  A gauge beside a run that has wind and no water level still opens on its water level. It should
-  open on the quantity that the run has, where it measures that and the user picked none
-  (`quantities_beside` and `observed_choice` give it; `Query::beside_run` is the place). The choice is
-  a product and not only a datum, and a USGS site's series come after the selection.
-  Refresh asks for hourly values again where those had come for want of six-minute ones, though the
+- The quantity compared is the run's first (`compared_quantities`), a water level where it has one; for
+  a gauge it is the one shown.
+- **Open.** Refresh asks for hourly values again where those had come for want of six-minute ones, though the
   gauge may have the others by now: decide whether it should start over.
 - `RunPairs::choices` and `replace_choices` are the user's choices as one value, which a session keeps
   and puts back (`against_tide`, `manual`, the tolerance). Which gauges had no data (`without`) is not kept: opening a session clears it.
+
+**As built (P11).** "Model comparison" and what it opens:
+- `view::compare` (`comparison.hpp`) makes the measures and the peak of one run at one gauge, or says why
+  not (`NotCompared`). `compare_shown` takes the two stations' shown series, so the numbers are in the
+  units and on the datum of the lines. `core::common_times` and `at_times` give "Same times": the peaks
+  stay each run's own, as a peak needs no common times. The switch is of one comparison: with another
+  gauge it is off again. While it is on, the table in Details says so.
+- `ComparisonCard`, in `app`, follows `Details` and `ModelComparison` and has all that the block, the
+  dialog and the expanded chart say. The statistics are made on the pool (`statistics_on_pool`), once for
+  each `StatisticsSubject`. While newer ones are on their way the old numbers stay if they are of the
+  same stations; else the rows are there and wait. The words are `comparison_words` and
+  `comparison_reason`, whose `WayOut` is what a button does.
+- A run without numbers has its reason and button in its row. Where no run can have any, the block has
+  the reason alone, and the station keeps its tiles.
+- `PairPicker` is the list under the button: the gauges in reach, the nearest beyond where there is none,
+  the user's own choice, and "None". Beside a gauge with several runs it first asks for which run. The
+  choice of what the rule would take is no choice of the user's: the pair follows the rule again.
+- A session has the settings' tolerance until the user has another one in the list (1 to 10,000 m).
+  `PairChoices::tolerance` is that own one, and nullopt while the session follows the settings: a saved
+  session without one goes on following them.
+- A gauge opens on what the runs beside it have, where they do not have its default: a run of winds has
+  it open on its wind speed. A choice of the user's for that station goes first.
+- "Statistics for" stands under the legend of the expanded chart, and has the numbers there too, since
+  the chart covers the table. The window is taken 300 ms after its last move. `ComparisonCard` keeps this
+  time for a station without runs too: `tiles` are the ones to show, and `timeText` says what the numbers
+  on the screen are of, which can be those of the window before. It is not kept for the next start.
+- The short form of the block has its ⓘ in the heading, not beside a value: one for all runs. Where the
+  table and the chart still do not fit, the first plot is as high as what is left, 64 px or more
+  (`chartLowHeight`). Where not even that fits, it keeps its height and the card scrolls.
+- **For P17.** `ComparisonCard::measures` has the rows of "All measures" as texts; an export with full
+  numbers takes `StatisticsResult`. The dialog's footer has room for "Export CSV…" (`leadingButtons`).
+- **For P18.** `view::compare` and `observed_series` need no `Details`.
+- **For P19.** The same, and `statistics_of` is a plain function that a job can call. The tolerance and
+  the user's pairs are in `RunPairs::inputs`.
 
 ### 3.6 All stations of a run (D136)
 
@@ -1092,13 +1119,14 @@ with its own answer; Refresh, its failure, and the way back; a product that is g
   (`tests/app/test_session_answer.cpp`). The two
   that have no counterpart: `SeriesInput::origin`, which in an answer is always `given` (what is
   computed for display belongs to a project station, and is in no answer); and an NDBC column that
-  the menu does not have, which the file may name and which reads as none.
+  the menu does not have, which the file may name. The buoy then has the usual column, its answer is
+  left out, and the user is told.
 - The footer uses the app's own date style, "Saved Dec 20, 14:05", with the year when it is another.
 - `DatumBy::follows_run` is stored and compared like the others; P10 is the first to set it. The
   USGS choice has one since P9. An answer's `UsgsAnswer` does not name it, and `io::UsgsPick` can: P14
   carries it over.
-- **A save while newer data are being asked for** (P14) writes the saved answers of what is asked, as
-  they are what can be shown. It may also share the `RawSeries` instead of copying it.
+- **A save while newer data are being asked for** (P14) writes the saved answers of the stations asked,
+  as they are what can be shown. It may also share the `RawSeries` instead of copying it.
 - `PairFetch` (P10) asks the table as the other two do.
 
 ---
@@ -1250,20 +1278,20 @@ told "the lines are in the wrong order", not "damaged".
 | Layer | New |
 |---|---|
 | `io` | `session.hpp`: `SessionFile`; `read_session(path, ctx) -> expected<Read<SessionFile>, Error>`, `write_session(path, SessionFile, stop)`. `gzip.hpp`: a sink and a reader by lines; zlib stays in `gzip.cpp` |
-| `view` | `session.hpp`: `SessionState{Work work; ViewPart view; answers}` in `view`'s types; `to_file`, `from_file(SessionFile, span<const LayerId> fresh) -> Read<SessionState>`. "Changed" is `work != saved.work`, with the compiler's own `==`, so no field can be forgotten; layers compare by their shared data |
-| `app` | `Sessions`: `OpenFile = variant<Untitled, Saved{path}, Partial{path, dropped}>`, snapshot, restore, recent files. `UnsavedChanges`, which `QuitGuard` (`quit_guard.hpp:31`) asks beside the export |
-| `ui` | the commands, `UnsavedDialog.qml` |
+| `view` | `session.hpp`: `SessionState`, all of a session in `view`'s types, a layer being one value with its data; `work_of(SessionState) -> SessionWork`, the same without data; `to_file`, `from_file`. "Changed" is `work != saved`, with the compiler's own `==`, so no field can be forgotten |
+| `app` | `Sessions`: `variant<Untitled, SavedIn, OpenedInPart>`, snapshot, restore. `SessionCommands`: New, Open, Save, Save as and the question before unsaved work is lost. `RecentSessions`. `QuitGuard` asks `SessionCommands` beside the export |
+| `ui` | the commands, `UnsavedDialog.qml`, `ReplaceFileDialog.qml`, `RecentMenu.qml`, `SessionFileDialog.qml` |
 
 - **Snapshot:** a turn of the GUI thread copies values and shares the tables; the pool converts and
   writes. What was changed during the save stays "changed".
 - **Restore** has two steps (L9):
   1. *Prepare*, on the pool: read, check, build each layer with a new `LayerId`, the map's joined
      source, the choices, the answers. All that can fail or throw is here.
-  2. *Swap*, in one turn: if the work has changed since the question was answered, ask again. Then
-     each owner takes its prepared part by moves (`install(…) noexcept`), all of them before the first
-     signal, and each then tells once: layers, types, pairs, `SavedAnswers`, Compare, query and
-     selection, camera. Fetches under way are stopped first. The layer list tells of a reset, not of
-     each removed layer. The old tables go to the pool to be freed: a gigabyte takes too long here.
+  2. *Swap*, in one turn and `noexcept`: if there is more to lose than when the question was
+     answered, ask again. Then files still being added and fetches under way are stopped, and one
+     owner after the other takes its prepared part and tells of it (§6.8). The layer list tells of a
+     reset, not of each removed layer. The old tables go to the pool to be freed: a gigabyte takes too
+     long here.
 
 ### 6.6 Opening from the system
 
@@ -1293,15 +1321,29 @@ told "the lines are in the wrong order", not "damaged".
   full disk at Quit; a file changed by another program.
 - A committed `1.0` file of each layer kind stays readable for good.
 
-### 6.8 As built (P14)
+### 6.8 As built (P14, P15)
 
-`Sessions` (`mov/app/sessions.hpp`, `AppState::sessions`) saves, opens and starts a session. It has no
-interface but toasts and Add data's way in; P15 brings the rest.
+`Sessions` (`mov/app/sessions.hpp`, `AppState::sessions`) saves, opens and starts a session, and asks
+nothing. `SessionCommands` (`mov/app/session_commands.hpp`) is what the user meets: the commands, the
+window's title and the question before something is lost.
 
-- **What belongs to whom.** `Sessions` has the file, the question whether something would be lost, and
-  what runs. `session_capture` takes a session from the view-models, `session_install` puts one into
+- **What belongs to whom.** `Sessions` has the file, what would be lost (`at_stake`), and what runs. `session_capture` takes a session from the view-models, `session_install` puts one into
   them, and both see them only as `SessionParts`. `view::to_file` and `from_file` are the way between
   `view::SessionState` and `io::SessionFile`: pure, and the only place that knows both.
+- **Which answers are saved** goes by station: the selected one, the compared ones, and the gauge beside
+  a selected run. Where a network's data are shown it is those. Where none are, because they are on
+  their way, or a newer request failed or was held back, it is the open session's own of that station.
+  Whether some other station waits plays no part. A station that is shown nowhere any more has none.
+- **No save is refused for an answer.** One that has no room is left out, and the toast names its station:
+  it can be fetched again. A layer that no session can hold is told of when it is added, with the
+  whole check of the format and not its size alone (`io::session_share`), and so are layers that have no
+  room together.
+- **What a file can have sent.** A range comes back as it was saved, however long. What a session has no
+  answer for is asked of the networks when it opens, for 30 requests in all (`RequestBudget`): "the
+  latest 3 days" of a gauge is two, and a year of one-minute levels is 92. What does not fit in what is
+  left is not sent: the place where its data would be says how many requests it takes, with a button
+  "Load". The user lifts that for a station by the button, by selecting or adding it, or with another
+  range. 30 is provisional: six compared stations with a month each fit.
 - **Work and look.** `view::SessionWork` holds no data: a file's data never change, so a layer is the
   same when its id and its settings are. `app::is_same_work` compares two of them. The choice of a
   compared station counts only when it joins, since later a catalog can change it and the user cannot.
@@ -1319,21 +1361,55 @@ interface but toasts and Add data's way in; P15 brings the rest.
   selection and tray go first; then layers, types, pairs, answers; then range, selection, Compare
   and camera. So no view-model needs a second way in, without signals, which only a restore would test.
   Nothing in the swap reads a file, and a network is asked only after the turn, for what has no answer.
+  It is `noexcept`: without memory for the little that is left the program ends, since half a session
+  under another one's name would be saved over that.
+- **Files that are still being added** were for the session before. Opening another, or starting a new one,
+  cancels them, and their rows say so. The question before New, Open and Quit counts them as
+  something to lose. Without other changes there is nothing to save then, and it only asks whether to
+  go on (`Question::DropFiles`).
+- **One run, one generation.** `busyChanged` comes once a call is done, so a slot of it can start the
+  next. An open that takes another's place reads its file only when that one's read has ended: two large
+  sessions are never in memory beside the open one. The price is that a read that hangs, on a network
+  drive, holds up the next one until it gives up; Cancel frees the window, not the read.
 - **What it may not do.** Restoring makes no recent station (`Selection::restore`), offers no undo and
   says nothing in Compare's toasts (`Compare::forget`, `restore`), and does not write the user's camera
   or types while there is a file.
 - **What comes from the file** is written on one line with nothing hidden before it is shown
-  (`plain_line`): the names of layers and of saved stations. A range of more than 366 days without an
-  answer over it is replaced (`session_range_replaced`).
-- **Questions are toasts** until P15: "Open … without saving?" and "Another program has changed …". An
-  answer within half a second of the question is not taken, as it can be the second click of a double
-  click. One that comes after more changes is asked again.
-- **In Add data** a session opens when it is the only file added. With others it is refused in its row:
+  (`plain_line`): the names of layers, files and stations, labels and units. A layer's name is cut at 255
+  characters wherever it is given (`layer_name`), so that it comes back as the user left it.
+- **The question and what is agreed.** New, Open and Quit are a *wish* that `SessionCommands` holds until
+  nothing stands in its way. The user agrees to lose what the question named: a value
+  (`SessionLosses`: the work and the files being added) that goes with the wish and into
+  `Sessions::open`. There the same value is compared with what is there when the file has been read. If
+  there is more, nothing is opened (`openHeld`) and the question comes again. So no agreement outlives
+  what it was given for.
+- **A save under way** is waited for by New, Open and Quit, and by a session that is dropped or comes from
+  the system. If the question asked for the save and it fails, is cancelled, or its file dialog is
+  dismissed, the wish ends with it. One that only waited goes on, and asks if it must.
+- **One question at a quit.** With unsaved work it is the session's, and it says too that an export under way
+  will be cancelled. With an export alone it is the export's (`QuitDialog.qml`). At the end of the login
+  session neither is asked, for a minute: another application can refuse the log out, and then the
+  work here goes on.
+- **Another program's file.** Save looks at the size and time of the file before it writes. If they are
+  others it writes nothing and asks (`ReplaceFileDialog.qml`, Cancel is the default).
+- **Recent sessions** are the last ten that were opened or saved (`state/recentSessions`). One whose file has
+  gone stays in the list, and says so when it is opened: looking for ten files at each opening of the menu
+  would stop the window on a network drive that hangs.
+- **Save as proposes** the session's own name and folder, else `Untitled.movs` beside the last session, else
+  the documents folder. For a session that was opened in part it is "<name> copy.movs".
+- **In Add data** a session opens, by the same question as Open's, when it is the only file added. With others it is refused in its row:
   it would take the place of the session that they go into.
-- **For P15:** `file`, `changed` and their signals make the title; `save` says when it needs a path;
-  `saveEnded` tells whoever waited for the save; `start_new` and a second `open` ask nothing about what
-  is under way. `start_new` does not ask about changes: the caller has. The camera and the types it
-  brings back are the settings'.
+- **New** asks nothing of `start_new` itself: the caller has asked. The camera and the types it brings back
+  are the settings'.
+- **`against_tide` stands with the pairs** and not in its layer: it is a choice of what a run is compared
+  with, made, applied and forgotten with the pairs by hand. As a member of a layer it would need a rule
+  of its own against a layer of observations, which `role` gives.
+- **Not in a session:** "Same times" and the window of the statistics. They are how one comparison is
+  looked at, and end with it.
+- **What the title's mark costs:** a pass over all layers at each change (`Sessions::check`), 7 ms for
+  1,000 layers in a debug build.
+- **Left for later:** a fetched series is copied when it is saved and when it is opened, which §6.4
+  does not count; an open that is cancelled while a large layer is built ends with that layer.
 - **Not built:** the text in the row of a layer that makes a session too large (§6.1). It is told once
   in a toast.
 
@@ -1357,19 +1433,50 @@ register the type.
   shifts, the time covered and why a peak is withheld, so that a number can be traced.
 - **Marks** as CSV: v4's six columns under a header that names the unit, so the file reads back
   as an HWM file. The class is left out: our own reader would refuse a seventh column.
-- **The scatter plot** as PNG and PDF, through `ChartPainter` and `ImagePage` with a page of its
-  own (CH §6.4).
+- **The scatter plot** as PNG and PDF, with a painter (`paint_plot`) and a page of its own
+  (`PlotPage`).
 
-**The seam to build first (P17).** `app::Export` has no way in for the last three. As Phase 5 left
-it, `propose(scope, ...)` and `saveTo()` know two fixed scopes, the selected station and the compare
-set; `view::plan_export` shapes their series and nothing else; `ExportSource::chart` is a
-`const Chart&`; and `write_bytes`, which writes atomically and can be cancelled, is private to
-`src/app/export.cpp`. P17 adds two entries beside the scopes, behind the same one save at a time,
-the same toasts and the same folder:
-- a **text** ready to write, with its proposed name: the statistics and the marks, each worded by a
-  pure function of `view`;
-- an **image source that is no `Chart`**: what makes an `ImagePage` of a size and a theme, which the
-  scatter plot has as well as the chart.
+**The seam, as built.** `app::FileSaver` saves one file at a time: the folder, the tasks, the toasts
+and Cancel are the same for all. Whoever knows what there is to save proposes it as a `FileToSave`: a
+name, what the toast says of it, and one of
+- a `view::DataPlan`: the series of a chart, which `app::Export` plans;
+- a `TextWriter`, which writes a text into the file's stream on the pool, piece by piece, and asks
+  the stop token before each: so a long one can be cancelled and never is in memory whole. The marks
+  are such a text, and the statistics will be;
+- an `ImageJob`: what lays a picture out, and the thread that may paint it. `image_job()` makes one of
+  any kind of picture and its `PageFor<Picture>`, so `FileSaver` knows no picture.
+
+From `propose()` to the end of its save dialog a file is pending. Another one is refused meanwhile, since
+not every platform's dialog keeps the window from being used.
+
+`app::HwmExport` (`AppState::hwmExport`) proposes both files of a layer of marks:
+- **Marks**: `marks-<layer>.csv`, `io::write_hwm_csv`, beside its reader in `io`. Heights are in the
+  file's own unit, not the one shown, with at most nine decimals, on which the classes compare them. A
+  mark where the model is dry has ADCIRC's -99999, and its sixth cell is empty. What the round trip
+  does not keep is in `hwm_file.hpp`: the seventh column of an ADCIRCModules file (how far the wet
+  node is), and heights beyond a billionth of the unit.
+  *Open, for the owner:* the header names the unit, but the reader takes the unit chosen in Add data
+  and skips the header with a warning. Should it warn when the header names another unit?
+- **The plot**: `scatter-<layer>.png` or `.pdf`. `app::plot_picture` lays out what the plot in the
+  window has: the name and the counts, the axes in the units shown, the band, the lines, the
+  statistics, the lines' meanings and the classes with their counts. The words are
+  `hwm_plot_words`' and `hwm_plot_keys`', for the window and the image alike. The rings of the selected mark and of the
+  one pointed at are the window's alone. A PNG is 960 by 720 logical pixels at 2 to one, in the theme
+  shown; a PDF is the chart's page, in light colors. Of discs of one class within half a logical pixel
+  one is drawn. A PDF has at most 5,000 discs (`ui::pdf_most_discs`): beyond that the pixel grows as far
+  as it takes, and the counts beside the plot stay those of all marks. Only the GUI thread can paint a
+  PDF, at 7 to 9 µs a disc: 84 ms for 10,000 scattered marks with a disc each, 0.7 s for 100,000 and
+  4.7 s for a million; with the limit 43, 35 and 33 ms. A PNG is painted on the pool (0.4, 2.4 and 16 s) and has them all.
+
+A layer's name in a file's name is data from outside: `view::layer_file_name` makes it a legal part of
+one on every system, as `view` does a station's. A cell of text in a CSV that a spreadsheet would take
+for a formula begins with `'` (`io::csv_text`, the one rule for every CSV we write, the command line's
+too); a number that we write is none, so `-0.7` stays as it is.
+
+The ways to it: the export button of the plot's card and of the expanded plot has a menu (Plot as PNG
+image…, Plot as PDF…, Marks as CSV…), and the layer's menu has Export marks as CSV…. There is no
+export dialog, since there is nothing else to choose. While another file is being saved they open the
+export dialog, which can cancel that one.
 
 **The composed chart of P10** has series of several stations, each with its own in
 `view::ChartedSeries`. In a file of several stations a layer's has the layer's name behind its own
@@ -1474,13 +1581,13 @@ files. Of HWM files only v4's own test files are there, with those of
 To change as the packages are built. Done: `packaging.md` with `packaging/` for
 `.movs`, and `cli.md` on session files (P1); `session-format.md` with its schema, and the session in
 `core-design.md` §5.11 and `adding-a-network.md` §3 (P3); `ObservedOf` in
-`adding-a-network.md` §5 (P9); the keys `defaults/hwmBreaksMeters` and `…Feet` in
-`gui-design.md` §4.10 (P12).
+`adding-a-network.md` §5 (P9); the keys `defaults/hwmBreaksMeters` and `…Feet` (P12) and
+`defaults/pairingToleranceMeters` (P11) in `gui-design.md` §4.10.
 
 | Page | What |
 |---|---|
 | `docs/packaging.md` and `packaging/` | `.movs` as the session type (§6.6) |
-| `docs/gui-design.md` §1.2, §4.9, §4.10 | the options pane; the keys `defaults/pairingToleranceMeters` and `state/recentSessions`; what a session holds |
+| `docs/gui-design.md` §1.2, §4.9, §4.10 | the options pane; the key `state/recentSessions`; what a session holds |
 | `docs/chart-design.md` §1.3, §6.2, §6.3 | a layer's color, the composed chart, the `Measure` variant, questions in place of requests |
 | `docs/core-design.md` §3, §5, §9.3 | `skill.hpp`, `PairMoments`, `rebase` |
 | `docs/v5-extras.md` item C | it says no interpolation in v5.0, and that `residual` serves model minus observed: §3.2 replaces both |

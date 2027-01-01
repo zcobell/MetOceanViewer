@@ -6,23 +6,23 @@
 #include <QObject>
 #include <utility>
 
-#include "mov/app/export.hpp"
+#include "mov/app/file_saver.hpp"
 #include "mov/app/session_commands.hpp"
 #include "mov/app/timer.hpp"
 
 namespace mov::app {
 
-QuitGuard::QuitGuard(Export& exporter, SessionCommands& session,
+QuitGuard::QuitGuard(FileSaver& saver, SessionCommands& session,
                      TimerSource& timers, QObject* parent)
     : QObject{parent},
-      exporter_{exporter},
+      saver_{saver},
       session_{session},
       login_ends_{timers.make_timer([] {})} {
-  connect(&exporter, &Export::ended, this, &QuitGuard::on_export_ended);
-  connect(&exporter, &Export::savingChanged, this,
+  connect(&saver, &FileSaver::ended, this, &QuitGuard::on_save_ended);
+  connect(&saver, &FileSaver::savingChanged, this,
           &QuitGuard::exportingChanged);
   connect(&session, &SessionCommands::quitAnswered, this,
-          [this] { export_may_go_ = exporter_.saving(); });
+          [this] { export_may_go_ = saver_.saving(); });
   connect(&session, &SessionCommands::quitReady, this,
           &QuitGuard::on_session_settled);
 }
@@ -38,15 +38,17 @@ bool QuitGuard::requestQuit() {
     set_asking(false);
     return false;
   }
-  set_asking(exporter_.saving());
+  set_asking(saver_.saving());
   return not asking_;
 }
 
 void QuitGuard::on_session_settled() {
   if (std::exchange(export_may_go_, false)) {
-    exporter_.cancel();
+    saver_.cancel();
   }
-  Q_EMIT quitAgreed();
+  if (requestQuit()) {  // else it asks about an export
+    Q_EMIT quitAgreed();
+  }
 }
 
 void QuitGuard::keepSaving() { set_asking(false); }
@@ -56,22 +58,22 @@ void QuitGuard::quitAnyway() {
     return;
   }
   set_asking(false);
-  exporter_.cancel();
+  saver_.cancel();
   Q_EMIT quitAgreed();
 }
 
 void QuitGuard::end_login() {
-  exporter_.cancel();
+  saver_.cancel();
   login_ends_->start(login_end_lasts);
 }
 
-void QuitGuard::on_export_ended(Export::End end) {
+void QuitGuard::on_save_ended(FileSaver::End end) {
   export_may_go_ = false;
   if (not asking_) {
     return;
   }
   set_asking(false);
-  if (end == Export::End::Saved) {
+  if (end == FileSaver::End::Saved) {
     Q_EMIT quitAgreed();
   }
 }

@@ -21,6 +21,7 @@
 #include "mov/app/chart_panes.hpp"
 #include "mov/app/chart_values.hpp"
 #include "mov/app/chart_words.hpp"
+#include "mov/app/plain_line.hpp"
 #include "mov/app/to_list.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/series_ops.hpp"
@@ -202,7 +203,7 @@ namespace {
       .ticks = {},
       .notation = view::value_notation(ticks),
       .title = title_of(in.panes, group),
-      .unit = QString::fromStdString(
+      .unit = plain_line(
           view::unit_line(content.series()[key].series->series().meta())),
       .empty_text = shows_something ? QString{} : empty_text(in, chosen.shown)};
   if (height > 0.0) {

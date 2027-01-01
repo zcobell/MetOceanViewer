@@ -6,10 +6,12 @@
 // and answer; what the format does not allow is made to fit; and what counts as
 // a change of the work.
 
+#include <array>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <ranges>
 #include <set>
@@ -38,7 +40,6 @@
 #include "mov/test/must.hpp"
 #include "mov/view/camera_position.hpp"
 #include "mov/view/compare.hpp"
-#include "mov/view/compare_slot.hpp"
 #include "mov/view/coops_choice.hpp"
 #include "mov/view/hwm_content.hpp"
 #include "mov/view/layer_color.hpp"
@@ -62,8 +63,14 @@ using mov::test::must;
 using view::LayerId;
 
 /// The ids that the layers of a file get: neither from 0 nor in a row.
-const std::vector<LayerId> fresh{LayerId{7}, LayerId{9}, LayerId{12},
-                                 LayerId{13}};
+// The array's arguments are named: Clang cannot deduce them of
+// a thousand.
+constexpr auto fresh =
+    []<std::size_t... I>(std::index_sequence<I...> /*rest*/) {
+      return std::array<LayerId, io::session_limits::layers>{
+          LayerId{7}, LayerId{9}, LayerId{12}, LayerId{13},
+          LayerId{20 + static_cast<std::uint32_t>(I)}...};
+    }(std::make_index_sequence<io::session_limits::layers - 4>{});
 
 [[nodiscard]] io::SessionFile session_from(std::string_view fixture) {
   auto read = io::read_session(mov::test::fixture(fixture), io::ReadContext{});
@@ -106,7 +113,11 @@ template <class T>
 
 [[nodiscard]] view::StationSettings& stations(view::SessionState& state,
                                               std::size_t layer) {
-  return std::get<view::StationSettings>(state.work.layers.at(layer).settings);
+  return std::get<view::StationsLayer>(state.layers.at(layer).content).set;
+}
+[[nodiscard]] view::StationsData& data(view::SessionState& state,
+                                       std::size_t layer) {
+  return std::get<view::StationsLayer>(state.layers.at(layer).content).data;
 }
 
 }  // namespace
@@ -128,18 +139,18 @@ TEST_CASE("a session is itself after it was in the application",
 TEST_CASE("a session's layers have the ids that they are given",
           "[view][session]") {
   const view::SessionState state = state_of(full());
-  REQUIRE(state.work.layers.size() == 3);
-  CHECK(core::to_vector(state.work.layers |
-                        std::views::transform(&view::LayerWork::id)) ==
+  REQUIRE(state.layers.size() == 3);
+  CHECK(core::to_vector(state.layers |
+                        std::views::transform(&view::LayerState::id)) ==
         std::vector{LayerId{7}, LayerId{9}, LayerId{12}});
   // Whatever names a layer names its id.
   const view::ProjectStationRef run{.layer = LayerId{7}, .station = 1};
   const view::StationRef gauge =
       view::ProjectStationRef{.layer = LayerId{9}, .station = 0};
-  CHECK(state.work.pairing.manual.at(run) == gauge);
-  CHECK(state.work.pairing.against_tide == view::RunsAgainstTide{LayerId{7}});
-  REQUIRE(state.work.compare.has_value());
-  CHECK(must(must(state.work.compare).members.at(4)).choice ==
+  CHECK(state.pairing.manual.at(run) == gauge);
+  CHECK(state.pairing.against_tide == view::RunsAgainstTide{LayerId{7}});
+  REQUIRE(state.compare.has_value());
+  CHECK(must(must(state.compare).members.at(4)).choice ==
         view::SavedChoice{
             view::ProjectStation{.ref = {.layer = LayerId{9}, .station = 1}}});
 }
@@ -154,13 +165,11 @@ TEST_CASE("every setting of a layer of stations is in its file",
       view::LayerColor{view::OwnColor{.red = 0, .green = 128, .blue = 255}});
   run.line = GENERATE(view::LineStyle::solid, view::LineStyle::long_dashes,
                       view::LineStyle::dotted);
-  std::get<view::StationsData>(state.data.at(0)).kind =
-      GENERATE(std::optional<io::FileType>{},
-               std::optional{io::FileType::adcirc_netcdf});
+  data(state, 0).kind = GENERATE(std::optional<io::FileType>{},
+                                 std::optional{io::FileType::adcirc_netcdf});
   const view::SessionState back = state_of(again(state));
   // Observations have no pair with a gauge, and no word of the tide.
-  CHECK(back.work.layers == state.work.layers);
-  CHECK(back.data == state.data);
+  CHECK(back.layers == state.layers);
 }
 
 TEST_CASE("every datum's chooser and every buoy's column has its word",
@@ -174,23 +183,23 @@ TEST_CASE("every datum's chooser and every buoy's column has its word",
            std::get<view::SavedChoice>(in(state.look.selected)))
            .wish)
         .datum_by = by;
-    auto& site = in(in(state.work.compare).members.at(2)).choice;
+    auto& site = in(in(state.compare).members.at(2)).choice;
     std::get<view::SavedUsgs>(site).datum_by = by;
     CHECK(state_of(again(state)) == state);
   }
   SECTION("a buoy's column") {
     for (const view::NdbcColumnRow& row : view::ndbc_column_menu) {
       INFO(row.label);
-      auto& buoy = in(in(state.work.compare).members.at(3)).choice;
+      auto& buoy = in(in(state.compare).members.at(3)).choice;
       std::get<view::NdbcChoice>(buoy).column = row.column;
-      CHECK(state_of(again(state)).work == state.work);
+      CHECK(view::work_of(state_of(again(state))) == view::work_of(state));
     }
   }
 }
 
 TEST_CASE("an answer is written without a copy of its series",
           "[view][session]") {
-  const view::SessionState state = state_of(full());
+  view::SessionState state = state_of(full());
   const io::SessionFile file = again(state);
   REQUIRE(file.answers.size() == 3);
   for (const auto& [answer, written] :
@@ -202,12 +211,11 @@ TEST_CASE("an answer is written without a copy of its series",
   }
   // Nor of a table or of marks.
   CHECK(std::get<io::SessionStations>(file.work.layers.at(0).data)
-            .table.pointer() ==
-        std::get<view::StationsData>(state.data.at(0)).table.pointer());
+            .table.pointer() == data(state, 0).table.pointer());
   CHECK(std::get<io::SessionMarks>(file.work.layers.at(2).data)
             .marks.pointer()
             .get() ==
-        &std::get<core::Shared<view::HwmContent>>(state.data.at(2))->marks);
+        &std::get<view::MarksLayer>(state.layers.at(2).content).data->marks);
 }
 
 // ---- what the format does not allow
@@ -233,8 +241,8 @@ TEST_CASE("the name of a layer and of its file are made to fit",
       // Not in the middle of a character.
       Case{long_name + cent, long_name, long_name});
   view::SessionState state = state_of(full());
-  state.work.layers.at(0).name = c.name;
-  state.work.layers.at(0).source = c.name;
+  state.layers.at(0).name = c.name;
+  state.layers.at(0).source = c.name;
   const io::SessionFile file = again(state);
   CHECK(file.work.layers.at(0).name.view() == c.written);
   CHECK(file.work.layers.at(0).source.view() == c.as_file);
@@ -262,12 +270,11 @@ TEST_CASE("a pair that no file can have is left out", "[view][session]") {
   SECTION("its partner is itself") {
     stations(state, 0).role = view::LayerRole::observations;
     const view::ProjectStationRef own{.layer = LayerId{7}, .station = 1};
-    state.work.pairing.manual[own] = view::StationRef{own};
+    state.pairing.manual[own] = view::StationRef{own};
     CHECK_FALSE(manual_of(again(state)).contains(second));
   }
   SECTION("a layer of it is gone") {
-    state.work.layers.erase(state.work.layers.begin());
-    state.data.erase(state.data.begin());
+    state.layers.erase(state.layers.begin());
     // The gauge's own word, which is of the first layer now.
     CHECK(manual_of(again(state)) ==
           io::ManualPairs{{io::LayerStation{.layer = io::LayerIndex{0},
@@ -278,7 +285,7 @@ TEST_CASE("a pair that no file can have is left out", "[view][session]") {
 
 TEST_CASE("only a run is compared with the tide in a file", "[view][session]") {
   view::SessionState state = state_of(full());
-  state.work.pairing.against_tide = {LayerId{7}, LayerId{9}, LayerId{99}};
+  state.pairing.against_tide = {LayerId{7}, LayerId{9}, LayerId{99}};
   CHECK(again(state).work.pairing.against_tide ==
         std::set<io::LayerIndex>{io::LayerIndex{0}});
   stations(state, 0).role = view::LayerRole::observations;
@@ -287,22 +294,21 @@ TEST_CASE("only a run is compared with the tide in a file", "[view][session]") {
 
 TEST_CASE("a comparison without a station is none", "[view][session]") {
   view::SessionState state = state_of(full());
-  REQUIRE(state.look.highlighted.has_value());
+  REQUIRE(in(state.look.compare).highlighted.has_value());
   const bool layer_goes = GENERATE(false, true);
   CAPTURE(layer_goes);
   if (not layer_goes) {
-    in(state.work.compare).members = {};
+    in(state.compare).members = {};
   } else {
-    auto& members = in(state.work.compare).members;
+    auto& members = in(state.compare).members;
     const auto of_layer = members.at(4);
     members = {};
     members.at(2) = of_layer;  // the highlighted place
-    state.work.layers.erase(state.work.layers.begin() + 1);
-    state.data.erase(state.data.begin() + 1);
+    state.layers.erase(state.layers.begin() + 1);
   }
   const io::SessionFile file = again(state);
   CHECK_FALSE(file.work.compare.has_value());
-  CHECK_FALSE(file.view.highlighted.has_value());
+  CHECK_FALSE(file.view.compare.has_value());
   CHECK(io::check_session(file).has_value());
 }
 
@@ -310,14 +316,14 @@ TEST_CASE("the instants of a comparison are of its range or left out",
           "[view][session]") {
   view::SessionState state = state_of(full());
   // "The last hour" cannot have been a day.
-  const core::TimeRange was = must(state.look.compared_at);
-  state.look.compared_at =
+  const core::TimeRange was = must(in(state.look.compare).at);
+  in(state.look.compare).at =
       core::TimeRange::make(was.begin(), was.end() + std::chrono::hours{23})
           .value();
   const io::SessionFile file = again(state);
   REQUIRE(file.work.compare.has_value());
-  CHECK(must(file.work.compare).range ==
-        io::CompareRange{must(state.work.compare).range});
+  CHECK(must(file.work.compare).range == must(state.compare).range);
+  CHECK_FALSE(must(file.view.compare).at.has_value());
   CHECK(io::check_session(file).has_value());
 }
 
@@ -334,8 +340,28 @@ TEST_CASE("what is shown otherwise than the file has it is told",
     CHECK(read.warnings == std::vector{io::Warning{
                                .code = io::WarningCode::newer_content_ignored,
                                .subject = "Ike, run 3"}});
-    CHECK(std::get<view::StationSettings>(read.value.work.layers.at(0).settings)
-              .color == view::LayerColor{must(view::PaletteSlot::make(0))});
+    CHECK(std::get<view::StationsLayer>(read.value.layers.at(0).content)
+              .set.color == view::LayerColor{must(view::PaletteSlot::make(0))});
+  }
+  SECTION("a buoy's column that the menu does not have") {
+    constexpr core::Quantity unlisted = core::Quantity::salinity;
+    const auto buoy = in(in(file.work.compare).members.at(3)).station;
+    io::NdbcStation other = std::get<io::NdbcStation>(buoy);
+    other.column = unlisted;
+    in(in(file.work.compare).members.at(3)).station = other;
+    file.view.selected = io::StationPick{other};
+    file.answers.at(2).station = other;
+    REQUIRE(io::check_session(file).has_value());
+    const auto read = view::from_file(file, fresh);
+    // Once, wherever the file has it.
+    CHECK(read.warnings == std::vector{io::Warning{
+                               .code = io::WarningCode::newer_content_ignored,
+                               .subject = std::string{other.id.value()}}});
+    const view::SavedChoice usual{
+        view::NdbcChoice{.station = other.id, .column = std::nullopt}};
+    CHECK(must(must(read.value.compare).members.at(3)).choice == usual);
+    // Its data are of a question that this version cannot ask.
+    CHECK(read.value.answers.size() == file.answers.size() - 1);
   }
   SECTION("a run that is compared") {
     in(file.work.compare).measure =
@@ -344,7 +370,7 @@ TEST_CASE("what is shown otherwise than the file has it is told",
     CHECK(read.warnings ==
           std::vector{
               io::Warning{.code = io::WarningCode::session_measure_replaced}});
-    CHECK(must(read.value.work.compare).measure == view::Measure::observed);
+    CHECK(must(read.value.compare).measure == view::Measure::observed);
   }
 }
 
@@ -373,48 +399,44 @@ TEST_CASE("what the user makes is a change, and where they look is none",
           "[view][session]") {
   const view::SessionState before = state_of(full());
   view::SessionState state = before;
-  REQUIRE(state.work == before.work);
+  REQUIRE(view::work_of(state) == view::work_of(before));
   using Change = void (*)(view::SessionState&);
   SECTION("work") {
     const Change change = GENERATE(
-        Change{[](view::SessionState& s) { s.work.layers.pop_back(); }},
-        Change{[](view::SessionState& s) { s.work.layers.at(0).name = "b"; }},
-        Change{
-            [](view::SessionState& s) { s.work.layers.at(0).shown = false; }},
+        Change{[](view::SessionState& s) { s.layers.pop_back(); }},
+        Change{[](view::SessionState& s) { s.layers.at(0).name = "b"; }},
+        Change{[](view::SessionState& s) { s.layers.at(0).shown = false; }},
         Change{[](view::SessionState& s) {
           stations(s, 0).line = view::LineStyle::dotted;
         }},
         Change{[](view::SessionState& s) {
-          std::get<view::MarksSettings>(s.work.layers.at(2).settings)
-              .plot.band = std::nullopt;
+          std::get<view::MarksLayer>(s.layers.at(2).content).set.plot.band =
+              std::nullopt;
         }},
-        Change{
-            [](view::SessionState& s) { s.work.types["ndbc.buoy"] = false; }},
+        Change{[](view::SessionState& s) { s.types["ndbc.buoy"] = false; }},
         Change{[](view::SessionState& s) {
-          s.work.pairing.tolerance =
-              core::Length::in(5.0, core::LengthUnit::meter);
+          s.pairing.tolerance = view::PairingTolerance::make(5);
         }},
-        Change{
-            [](view::SessionState& s) { s.work.pairing.against_tide.clear(); }},
-        Change{[](view::SessionState& s) { s.work.compare.reset(); }},
+        Change{[](view::SessionState& s) { s.pairing.against_tide.clear(); }},
+        Change{[](view::SessionState& s) { s.compare.reset(); }},
         Change{[](view::SessionState& s) {
-          s.work.compare.value().range = view::default_range;
+          s.compare.value().range = view::default_range;
         }},
         Change{[](view::SessionState& s) {
-          s.work.compare.value().members.at(0).value().shown = false;
+          s.compare.value().members.at(0).value().shown = false;
         }});
     change(state);
-    CHECK_FALSE(state.work == before.work);
+    CHECK_FALSE(view::work_of(state) == view::work_of(before));
   }
   SECTION("look") {
     state.look = {};
-    CHECK(state.work == before.work);
+    CHECK(view::work_of(state) == view::work_of(before));
   }
 }
 
 TEST_CASE("a session is worth keeping with a layer or a compared station",
           "[view][session]") {
-  view::SessionWork work = state_of(full()).work;
+  view::SessionWork work = view::work_of(state_of(full()));
   CHECK(view::is_worth_keeping(work));
   work.layers.clear();
   CHECK(view::is_worth_keeping(work));
@@ -424,45 +446,15 @@ TEST_CASE("a session is worth keeping with a layer or a compared station",
   CHECK_FALSE(view::is_worth_keeping({}));
 }
 
-TEST_CASE("a long range is taken from a file only with an answer over it",
-          "[view][session]") {
-  const auto days = [](int n) {
-    return core::QueryRange{
-        core::Latest{core::WindowSpan::make(std::chrono::days{n}).value()}};
-  };
+TEST_CASE("a range is as long as the file has it", "[view][session]") {
+  const core::QueryRange years =
+      core::Latest{must(core::WindowSpan::make(std::chrono::days{3650}))};
   io::SessionFile file = full();
-  REQUIRE(file.work.compare.has_value());
-  SECTION("a year") {
-    file.view.range = days(366);
-    in(file.work.compare).range = days(366);
-    const auto read = view::from_file(file, fresh);
-    CHECK(read.warnings.empty());
-    CHECK(read.value.look.range == days(366));
-    CHECK(must(read.value.work.compare).range == days(366));
-  }
-  SECTION("more, and nothing over it") {
-    file.view.range = days(367);
-    in(file.work.compare).range = days(367);
-    const auto read = view::from_file(file, fresh);
-    CHECK(
-        read.warnings ==
-        std::vector{io::Warning{.code = io::WarningCode::session_range_replaced,
-                                .subject = "view"},
-                    io::Warning{.code = io::WarningCode::session_range_replaced,
-                                .subject = "compare"}});
-    CHECK(read.value.look.range == view::default_range);
-    CHECK(must(read.value.work.compare).range == view::default_range);
-  }
-  SECTION("more, which a network answered") {
-    const core::TimeRange was = file.answers.at(0).range.at();
-    const auto years = core::TimeRange::make(
-                           was.begin(), was.begin() + std::chrono::days{1000})
-                           .value();
-    file.answers.at(0).range =
-        core::ResolvedRange::make(days(1000), years).value();
-    file.view.range = days(1000);
-    const auto read = view::from_file(file, fresh);
-    CHECK(read.warnings.empty());
-    CHECK(read.value.look.range == days(1000));
-  }
+  file.view.range = years;
+  in(file.work.compare).range = years;
+  in(file.view.compare).at = std::nullopt;
+  const view::SessionState state = state_of(file);
+  CHECK(state.look.range == years);
+  CHECK(must(state.compare).range == years);
+  CHECK(again(state) == file);
 }

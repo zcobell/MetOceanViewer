@@ -5,6 +5,7 @@
 
 namespace mov::app {
 
+class AddData;
 class Compare;
 class Details;
 class MapCamera;
@@ -19,6 +20,7 @@ class StationLayers;
 /// The view-models that a session is taken from (capture_session) and put into
 /// (install_session). Each must outlive whoever holds this.
 struct SessionParts {
+  AddData& files;
   ProjectLayerListModel& layers;
   StationLayers& networks;
   SavedAnswers& answers;

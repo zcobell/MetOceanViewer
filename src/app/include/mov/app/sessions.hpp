@@ -5,13 +5,14 @@
 
 #include <QObject>
 #include <QString>
+#include <QStringList>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <expected>
 #include <filesystem>
 #include <functional>
-#include <map>
 #include <memory>
 #include <optional>
 #include <variant>
@@ -23,6 +24,7 @@
 #include "mov/app/session_capture.hpp"
 #include "mov/app/session_install.hpp"
 #include "mov/app/session_parts.hpp"
+#include "mov/app/session_room.hpp"
 #include "mov/app/timer.hpp"
 #include "mov/app/toast.hpp"
 #include "mov/app/write_error.hpp"
@@ -30,6 +32,7 @@
 #include "mov/core/time.hpp"
 #include "mov/io/file_written.hpp"
 #include "mov/io/session.hpp"
+#include "mov/io/warning.hpp"
 #include "mov/view/layer_id.hpp"
 #include "mov/view/session.hpp"
 #include "mov/view/type_states.hpp"
@@ -70,8 +73,6 @@ struct SavedIn {
 /// lose: save() does not write it.
 struct OpenedInPart {
   std::filesystem::path path;
-  /// What it has, a line each (session_words::lost).
-  QString lost;
   friend bool operator==(const OpenedInPart&, const OpenedInPart&) = default;
 };
 using SessionFileState = std::variant<Untitled, SavedIn, OpenedInPart>;
@@ -79,6 +80,19 @@ using SessionFileState = std::variant<Untitled, SavedIn, OpenedInPart>;
 /// Its file, if it has one.
 [[nodiscard]] std::optional<std::filesystem::path> path_of(
     const SessionFileState& file);
+
+/// What is lost when another session takes the place of this one.
+struct SessionLosses {
+  WorkNow work;
+  /// The work is not saved.
+  bool changed;
+  /// The files that are still being added (AddData::unfinished).
+  std::vector<std::uint64_t> files;
+
+  /// Whether who agreed to lose this has agreed to lose `now`: no other work,
+  /// unless that is saved, and no file more.
+  [[nodiscard]] bool covers(const SessionLosses& now) const;
+};
 
 /// The session: all that is on screen, as one that can be saved to a file and
 /// opened again.
@@ -93,12 +107,17 @@ using SessionFileState = std::variant<Untitled, SavedIn, OpenedInPart>;
 ///   of it is ready nothing changes, and an error or a Cancel leaves the
 ///   session as it was. Then it takes the place of the session in one turn
 ///   (install_session).
-/// - **It asks nothing.** Whoever calls open() or start_new() has asked the user
-///   first if would_lose(), and tells of the answer by agree_to_lose()
-///   (SessionCommands). Work that the user did not agree to lose is never
-///   dropped: what they do while a file is read holds it back (openHeld).
+/// - **It asks nothing.** Whoever calls open() or start_new() has asked the
+///   user first when something is at_stake() (SessionCommands). Work that the
+///   user did not agree to lose is never dropped by an open: what they do while
+///   the file is read holds it back (openHeld).
 /// - **One at a time.** While a session is saved none is opened or started, and
-///   while one is opened none is saved. Another open() ends the one before.
+///   while one is opened none is saved. Another open() ends the one before, and
+///   reads its file once that one's read has ended: two large sessions are
+///   never in memory beside the open one.
+/// - **No save is refused for a network's answer**: one that has no room is
+///   left out, and the toast names its station. What no session can hold is
+///   told of when it is added (SessionRoom).
 /// - **While a session has a file, the map's place and the station types shown
 ///   are the session's**, and the user's settings keep theirs. start_new()
 ///   brings these back.
@@ -113,6 +132,9 @@ class Sessions : public ToastSource {
   Q_OBJECT
 
  public:
+  /// Of the layers of a file, before it is known how many there are.
+  using LayerIds = std::array<view::LayerId, io::session_limits::layers>;
+
   /// How long one runs before its toast shows.
   static constexpr std::chrono::milliseconds progress_delay{1000};
   static constexpr ActionId cancel_action{1};
@@ -150,17 +172,15 @@ class Sessions : public ToastSource {
   /// The user would lose something without a save: the work is not the file's,
   /// or, without a file, is_worth_keeping.
   [[nodiscard]] bool changed() const;
-  /// The same, and the user has not agreed to it.
-  [[nodiscard]] bool would_lose() const;
-  /// The user agrees to lose the session's work as it is now. That ends when
-  /// the work changes, and when what they agreed to it for does not happen: an
-  /// open that fails or is cancelled.
-  void agree_to_lose();
+  /// What another session would cost now; nullopt for nothing.
+  [[nodiscard]] std::optional<SessionLosses> at_stake() const;
   [[nodiscard]] bool opening() const noexcept;
   [[nodiscard]] bool saving() const noexcept;
 
-  /// Whether it is being opened: not while another one is saved.
-  [[nodiscard]] bool open(std::filesystem::path path);
+  /// Opens `path`; the user has agreed to lose `agreed`. Whether it is being
+  /// opened: not while another one is saved.
+  [[nodiscard]] bool open(std::filesystem::path path,
+                          std::optional<SessionLosses> agreed = std::nullopt);
   [[nodiscard]] SaveStart save();
   /// Writes the session to `path`, which is its file from then on. Whoever
   /// asked for the path has asked whether a file there may be replaced.
@@ -177,10 +197,11 @@ class Sessions : public ToastSource {
   void fileChanged();
   /// changed() is other than it was told last; at most once a turn.
   void changedChanged();
-  /// opening() or saving() changed. What was opened or saved is in place.
+  /// opening() or saving() changed. What was opened or saved is in place, and a
+  /// slot may start the next.
   void busyChanged();
-  /// The file could be read, but is not opened: would_lose(), by what the user
-  /// did meanwhile.
+  /// The file could be read, but is not opened: more is at_stake() than the
+  /// user agreed to.
   void openHeld(const std::filesystem::path& path);
   /// A save has ended, for whoever waits for it to go on.
   void saveEnded(mov::app::Sessions::End end);
@@ -203,64 +224,84 @@ class Sessions : public ToastSource {
     std::unique_ptr<PreparedSession> session;
     /// From before it was read, so that a change meanwhile is seen.
     std::optional<FileStamp> stamp;
-    /// Empty for a file that was read whole.
-    QString lost;
+    /// What of the file is not in the session.
+    std::vector<io::Warning> lost;
   };
   struct Saved {
     io::FileWritten file;
     std::optional<FileStamp> stamp;
+    /// The names of the stations whose answers had no room.
+    QStringList left_out;
   };
   struct ChangedOnDisk {};
   using SaveResult =
       std::expected<std::variant<Saved, ChangedOnDisk>, WriteError>;
 
-  /// What runs.
-  struct Opening {};
-  struct Saving {
-    /// What is written.
-    WorkNow work;
-  };
+  enum class Kind : std::uint8_t { opening, saving };
+  /// What runs. The generation is its name, and that of its toasts.
   struct Running {
+    std::uint64_t generation;
+    Kind kind;
     std::filesystem::path path;
-    std::variant<Opening, Saving> what;
     StopFlag stop;
+  };
+  struct Busy {
+    bool opening = false;
+    bool saving = false;
+    friend bool operator==(const Busy&, const Busy&) = default;
   };
 
   [[nodiscard]] WorkNow work() const;
   /// Follows whatever a session holds.
   void follow_parts();
+  /// Has the pool read the file of the open that runs.
+  void post_read(const Running& run, std::optional<SessionLosses> agreed);
   [[nodiscard]] static QueuedRead<Opened> read_file(
-      const std::filesystem::path& path, const std::vector<view::LayerId>& ids,
+      const std::filesystem::path& path, const LayerIds& ids,
       const core::StopToken& stop,
       const std::function<void(const char*)>& on_step);
-  void on_read(std::uint64_t generation, QueuedRead<Opened> read);
-  /// Puts what `run` read in place of the session, or tells why not.
-  void end_open(Running run, QueuedRead<Opened> read);
+  void on_read(std::uint64_t generation,
+               const std::optional<SessionLosses>& agreed,
+               QueuedRead<Opened> read);
+  /// Puts what was read of `path` in place of the session, or tells why not.
+  /// Gives `path` back when more is at_stake() than was `agreed`: nothing is
+  /// done then.
+  [[nodiscard]] std::optional<std::filesystem::path> end_open(
+      std::filesystem::path path, const std::optional<SessionLosses>& agreed,
+      QueuedRead<Opened> read);
   /// Writes to `path`, but not over a file that is other than `expected`.
   void write(std::filesystem::path path, std::optional<FileStamp> expected);
-  void on_written(std::uint64_t generation, const SaveResult& result);
-  [[nodiscard]] End end_save(Running run, const SaveResult& result);
+  void on_written(std::uint64_t generation, WorkNow written,
+                  const SaveResult& result);
+  [[nodiscard]] End end_save(std::filesystem::path path, WorkNow written,
+                             const SaveResult& result);
 
-  /// Starts a run, which the returned generation names.
-  std::uint64_t start(std::filesystem::path path,
-                      std::variant<Opening, Saving> what, StopFlag stop);
-  /// Ends what runs: its result is dropped, and no toast of it can act any more.
+  // None of these tells: whoever calls them does, once all is in place.
+  /// Starts a run, in place of what there was.
+  const Running& start(Kind kind, std::filesystem::path path);
+  /// Ends what runs: its result is dropped, and no toast of it can act any
+  /// more.
   void abandon();
-  /// The run of `generation` has ended; nullopt when it is no longer the one.
-  /// The caller emits busyChanged() once what the run brought is in place: its
-  /// slots may start the next.
-  [[nodiscard]] std::optional<Running> take(std::uint64_t generation);
-  void set_file(SessionFileState file, std::optional<FileStamp> stamp,
-                view::TypeStates types);
-  void install(PreparedSession session);
+  /// What runs, when it is the run of `generation`; else null.
+  [[nodiscard]] const Running* run_of(std::uint64_t generation) const noexcept;
+  /// The run of `generation` has ended, unless another took its place.
+  void finish(std::uint64_t generation);
+  /// Emits busyChanged() if it is due: the last thing that a call does.
+  void tell_busy();
+
+  /// The session is `file`'s from now on; whether that is another one, which
+  /// the caller tells once the rest is in place.
+  [[nodiscard]] bool set_file(SessionFileState file,
+                              std::optional<FileStamp> stamp,
+                              view::TypeStates types);
+  /// Puts `session` in place of this one, as `file`'s. What can fail has been
+  /// done (install_session).
+  void install(PreparedSession session, SessionFileState file,
+               std::optional<FileStamp> stamp) noexcept;
   /// Gives Details' chart window_, once it has data to show.
   void show_window();
   /// Tells changedChanged() when it is due.
   void check();
-  /// Finds out what each new layer takes in a file.
-  void weigh();
-  /// Tells, once, when the layers have become too large for one.
-  void check_size();
   void show_progress();
   /// Shows a toast of the current generation, in place of the one there.
   void show(Toast::Kind kind, Message message,
@@ -279,15 +320,17 @@ class Sessions : public ToastSource {
   std::optional<core::TimeRange> window_;
   bool told_changed_ = false;
   std::optional<Running> running_;
-  /// What the user agreed to lose.
-  std::optional<WorkNow> agreed_;
+  Busy told_busy_;
+  /// A task reads a file, perhaps of an open that was given up.
+  bool reading_ = false;
+  /// Posts the read of the open that runs, which waits for that task; else
+  /// empty.
+  std::function<void()> next_read_;
+  /// Of the last run.
   std::uint64_t generation_ = 0;
   std::unique_ptr<Timer> progress_timer_;
   OncePerTurn check_{*this, [this] { check(); }};
-  /// What each layer takes in a file (io::session_load); nullopt while that is
-  /// found out.
-  std::map<view::LayerId, std::optional<std::uint64_t>> loads_;
-  bool told_too_large_ = false;
+  SessionRoom room_;
 };
 
 }  // namespace mov::app

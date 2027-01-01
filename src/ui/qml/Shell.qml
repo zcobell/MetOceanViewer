@@ -48,7 +48,8 @@ import MetOceanViewer.Design
 // - Export (chart-design §7.4): the dialog (ExportDialog), opened by the button
 //   in Details, by the expanded chart's, over which it opens, and by the Export
 //   command; it asks Main.qml for the save dialog
-//   (saveFileRequested).
+//   (saveFileRequested). The scatter plot and a layer's marks have no such
+//   dialog, only the save dialog (savePlot, saveMarks).
 // - A project layer's dialogs, which its menu in the Data panel asks for
 //   (RenameDialog, UnitsDialog, ShiftDialog), and that of a layer of high-water
 //   marks (ClassesDialog).
@@ -88,16 +89,14 @@ Item {
     readonly property ShellActions actions: ShellActions {
         // Not the chart of what waits behind a mark's card or a scatter plot; but
         // the export under way, whose Cancel is in the dialog.
-        canOpenExport: shell.exportOffered && !shell.choosingExportFile && (details.hasSeries || shell.appState.exporter.busy)
+        canOpenExport: shell.exportOffered && !shell.appState.fileSaver.pending && (details.hasSeries || shell.appState.fileSaver.busy)
         canCompare: shell.appState.comparePanel.count > 0
         canRefresh: details.visible && details.hasSeries && shell.cardShown.refreshNote === ""
         recentSessions: shell.appState.recentSessions
     }
-    // Main.qml's save dialog for an export is open: another cannot start.
-    property bool choosingExportFile: false
     // The export dialog has something to do: a chart to export, or an export
     // under way to cancel.
-    readonly property bool exportOffered: shell.appState.details.hasChart || shell.comparePanel.hasChart || shell.appState.exporter.busy
+    readonly property bool exportOffered: shell.appState.details.hasChart || shell.comparePanel.hasChart || shell.appState.fileSaver.busy
     readonly property ComparePanel comparePanel: shell.appState.comparePanel
     // What the card shows in either mode, and which of the two it does.
     readonly property StationShown stationShown: StationShown {
@@ -145,8 +144,9 @@ Item {
     // AppState.sessionCommands.
     signal openSessionRequested
     signal sessionFileRequested(file: url)
-    // The export's save dialog, on `file` and with `nameFilter`: Main.qml opens
-    // the platform's (ExportFileDialog).
+    // The save dialog of the FileSaver's proposal, on `file` and with
+    // `nameFilter`: Main.qml opens the platform's (ExportFileDialog), which ends
+    // the proposal.
     signal saveFileRequested(file: url, nameFilter: string)
     // A page of the project to open in the browser (Documentation, Settings,
     // the update toast), only ever from openLink: Main.qml opens it.
@@ -191,7 +191,27 @@ Item {
             return classesDialog.edit(layer);
         case ProjectMenu.ScatterPlot:
             return shell.appState.hwmPlot.open(layer);
+        case ProjectMenu.ExportMarks:
+            return shell.saveMarks(layer);
         }
+    }
+
+    // Save the scatter plot that is open, in one of HwmExport.PlotFormat.
+    function savePlot(format: int) {
+        shell.askWhere(shell.appState.hwmExport.proposePlot(format), format === HwmExport.Png ? qsTr("PNG image (%1)").arg("*.png") : qsTr("PDF (%1)").arg("*.pdf"));
+    }
+    // Save a layer's high-water marks.
+    function saveMarks(layer: layerKey) {
+        shell.askWhere(shell.appState.hwmExport.proposeMarks(layer), qsTr("CSV (%1)").arg("*.csv"));
+    }
+    // Opens the save dialog on what is proposed as `file`. It is empty while
+    // another file is being saved: the export dialog shows that one, with its
+    // Cancel.
+    function askWhere(file: url, nameFilter: string) {
+        if (file.toString() !== "")
+            shell.saveFileRequested(file, nameFilter);
+        else if (shell.appState.fileSaver.busy)
+            shell.openExport();
     }
 
     // Opens the export dialog, one at a time with its save dialog. Not every
@@ -199,7 +219,7 @@ Item {
     // and that is not disabled meanwhile, since it would lose the focus it gets
     // back.
     function openExport() {
-        if (!shell.choosingExportFile)
+        if (!shell.appState.fileSaver.pending)
             exportDialog.open();
     }
 
@@ -523,6 +543,8 @@ Item {
                 expandedChart.open();
         }
         onExportRequested: shell.openExport()
+        onSavePlotRequested: format => shell.savePlot(format)
+        onSaveMarksRequested: shell.saveMarks(shell.appState.hwmPlot.layer)
         onRefreshRequested: shell.cardShown.refresh()
         onClearCompareRequested: byKeyboard => compareContent.clear(byKeyboard)
         pinned: [
@@ -559,8 +581,12 @@ Item {
             lag: details.growth.plotsLag
             display: shell.appState.displaySetting
             chartExpanded: expandedChart.visible
+            comparison: shell.appState.comparisonCard
+            // Where the card is as high as it can be.
+            roomBelow: shell.mapLayout.heightOf(shell.height) - details.contentTop - Tokens.space2
             onSettingsRequested: section => shell.openSettings(section)
             onExpandRequested: expandedChart.open()
+            onMeasuresRequested: measuresDialog.open()
         }
 
         HwmPanel {
@@ -702,6 +728,8 @@ Item {
         focusFallback: shell.focusFallback
         exportOffered: shell.exportOffered
         onExportRequested: shell.openExport()
+        comparison: shell.comparePanel.comparing ? null : shell.appState.comparisonCard
+        onMeasuresRequested: measuresDialog.open()
         // After this signal's other slots: what opened it is hidden or disabled
         // by then, and closing sees that it cannot have the focus back.
         onReadyChanged: {
@@ -717,6 +745,8 @@ Item {
         panel: shell.appState.hwmPlot
         focusFallback: shell.focusFallback
         onClassesRequested: shell.actOnLayer(ProjectMenu.Classes, shell.appState.hwmPlot.layer)
+        onSavePlotRequested: format => shell.savePlot(format)
+        onSaveMarksRequested: shell.saveMarks(shell.appState.hwmPlot.layer)
     }
     // A mark was selected, or the layer has gone; after this signal's other
     // slots, as the expanded chart.
@@ -755,10 +785,30 @@ Item {
         focusFallback: shell.focusFallback
     }
 
+    MeasuresDialog {
+        id: measuresDialog
+
+        card: shell.appState.comparisonCard
+        focusFallback: shell.focusFallback
+    }
+    // What a button beside a run that has no numbers asks for. The event that
+    // pressed it is handled first: the dialog gives the focus back to it.
+    Connections {
+        target: shell.appState.comparisonCard
+
+        function onUnitsRequested(layer: layerKey) {
+            Qt.callLater(shell.actOnLayer, ProjectMenu.Units, layer);
+        }
+        function onShiftRequested(layer: layerKey) {
+            Qt.callLater(shell.actOnLayer, ProjectMenu.Shift, layer);
+        }
+    }
+
     ExportDialog {
         id: exportDialog
 
         exporter: shell.appState.exporter
+        saver: shell.appState.fileSaver
         details: shell.appState.details
         // Its stations may still load: the dialog says of each what it lacks.
         compareChart: shell.comparePanel.count > 0 ? shell.comparePanel.chart : null

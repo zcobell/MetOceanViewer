@@ -11,6 +11,7 @@
 #include <QVariant>
 #include <QVariantMap>
 #include <algorithm>
+#include <array>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <memory>
@@ -52,8 +53,8 @@ using mov::test::app::add_project;
 
 /// Adds `fixture` (an IMEDS file) to `projects` as a layer; its id.
 view::LayerId add(ProjectLayerListModel& projects, std::string_view fixture,
-                  QString name) {
-  return add_project(projects, fixture, std::move(name));
+                  const QString& name) {
+  return add_project(projects, fixture, name);
 }
 
 /// Counts `signal`'s emissions.
@@ -218,7 +219,7 @@ TEST_CASE("layers prepared elsewhere are as if they had been added",
 
   ProjectLayerListModel other;
   // The two models count alike: this one is past the ids of the first.
-  static_cast<void>(other.reserve_ids(10));
+  static_cast<void>(other.reserve_ids<10>());
   const view::LayerId old =
       add(other, "io/imeds/mllw_small.imeds", QStringLiteral("old"));
   const auto resets = count(other, &ProjectLayerListModel::modelReset);
@@ -242,8 +243,7 @@ TEST_CASE("layers prepared elsewhere are as if they had been added",
 
 TEST_CASE("ids reserved for later are nobody else's", "[app][project_layers]") {
   ProjectLayerListModel projects;
-  const std::vector<view::LayerId> ids = projects.reserve_ids(3);
-  REQUIRE(ids.size() == 3);
+  const std::array<view::LayerId, 3> ids = projects.reserve_ids<3>();
   const view::LayerId next =
       add(projects, "io/imeds/msl_small.imeds", QStringLiteral("a"));
   CHECK(ids[0] != ids[1]);

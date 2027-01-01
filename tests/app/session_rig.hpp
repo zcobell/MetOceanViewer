@@ -4,7 +4,7 @@
 #pragma once
 
 // The application's view-models with a session in them, for the tests of what
-// saves, opens and starts one (test_sessions.cpp, test_session_commands.cpp).
+// saves, opens and starts one.
 
 #include <QtCore/qnamespace.h>
 
@@ -22,6 +22,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -39,10 +40,13 @@
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/project_layer.hpp"
 #include "mov/app/project_layer_list_model.hpp"
+#include "mov/app/run_pairs.hpp"
 #include "mov/app/selection.hpp"
+#include "mov/app/session_parts.hpp"
 #include "mov/app/sessions.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/app/usgs_key.hpp"
+#include "mov/core/hwm.hpp"
 #include "mov/core/hwm_stats.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/series_settings.hpp"
@@ -53,6 +57,7 @@
 #include "mov/test/scratch_dir.hpp"
 #include "mov/view/hwm_plot.hpp"
 #include "mov/view/layer_id.hpp"
+#include "mov/view/pairing_tolerance.hpp"
 #include "mov/view/station_ref.hpp"
 #include "project_layer_fixtures.hpp"
 
@@ -64,7 +69,8 @@ namespace mov::test::app {
 [[nodiscard]] inline view::StationRef buoy() { return ref<Ndbc>("41002"); }
 
 struct SessionRig : AppStateRig {
-  explicit SessionRig(providers::FakeTransport::Script script = mov::test::providers::answer)
+  explicit SessionRig(
+      providers::FakeTransport::Script script = mov::test::providers::answer)
       : AppStateRig{std::move(script), mov::app::no_usgs_key, test_now()} {
     state->stationLayers()->install<Coops>(layer_of<Coops>(coops_stations()));
     state->stationLayers()->install<Ndbc>(layer_of<Ndbc>(two_ndbc_stations()));
@@ -77,7 +83,8 @@ struct SessionRig : AppStateRig {
     bool done = false;
     QMetaObject::invokeMethod(
         sessions, [&done] { done = true; }, Qt::QueuedConnection);
-    return mov::test::drive_until([&done] { return done; }, std::chrono::seconds{30});
+    return mov::test::drive_until([&done] { return done; },
+                                  std::chrono::seconds{30});
   }
   /// Runs the loop until no data are on their way and no session is.
   [[nodiscard]] bool settle() {
@@ -99,10 +106,16 @@ struct SessionRig : AppStateRig {
                std::chrono::seconds{30});
   }
   [[nodiscard]] bool save(const std::filesystem::path& path) {
-    return sessions->save_as(path) == mov::app::Sessions::SaveStart::started and settle();
+    return sessions->save_as(path) == mov::app::Sessions::SaveStart::started and
+           settle();
   }
   void open(const std::filesystem::path& path) {
     REQUIRE(sessions->open(path));
+    REQUIRE(settle());
+  }
+  /// As open(), with the user's agreement to lose what there is now.
+  void open_anyway(const std::filesystem::path& path) {
+    REQUIRE(sessions->open(path, sessions->at_stake()));
     REQUIRE(settle());
   }
 
@@ -126,8 +139,9 @@ struct SessionRig : AppStateRig {
       const auto cell = [&](int role) {
         return model.data(model.index(row), role);
       };
-      std::string line =
-          cell(mov::app::NotificationListModel::TitleRole).toString().toStdString();
+      std::string line = cell(mov::app::NotificationListModel::TitleRole)
+                             .toString()
+                             .toStdString();
       for (const QString& action :
            cell(mov::app::NotificationListModel::ActionsRole).toStringList()) {
         line += " [" + action.toStdString() + "]";
@@ -139,7 +153,9 @@ struct SessionRig : AppStateRig {
   [[nodiscard]] bool told(const std::string& line) const {
     return std::ranges::contains(toasts(), line);
   }
-  /// Every kind of work, and somewhere to look.
+  /// Every kind of work, and somewhere to look. No setting of it is the one
+  /// that a new layer or session has, so that one that is lost on the way is
+  /// missed.
   void fill() {
     mov::app::ProjectLayerListModel& layers = *state->projectLayers();
     const view::LayerId run =
@@ -156,7 +172,12 @@ struct SessionRig : AppStateRig {
         add_marks(layers, QStringLiteral("ivan_marks.csv"), spread_marks());
     layers.set_plot_settings(
         marks, {.intercept = core::Intercept::free, .band = std::nullopt});
+    layers.set_classes(marks, core::ErrorClasses::feet_default());
     layers.setShown(1, false);
+    mov::app::RunPairs& pairs = state->session_parts().pairs;
+    pairs.set_tolerance(must(view::PairingTolerance::make(5000)));
+    pairs.pair_with({.layer = run, .station = 0}, pensacola());
+    pairs.compare_with(run, mov::app::Against::predicted_tide);
     state->stationLayers()->set_shown(
         core::TypeSet{core::StationType::ndbc_buoy});
     mov::app::CompareSet& set = state->compare().set();
@@ -178,6 +199,7 @@ struct SessionRig : AppStateRig {
 };
 
 /// Holds what a Sessions does on the pool until it is let go, or this ends.
+/// It yields, as GlobalPool does: no test may wait on another thread.
 class Gate {
  public:
   Gate() = default;
@@ -187,18 +209,28 @@ class Gate {
   Gate& operator=(Gate&&) = delete;
   ~Gate() { let_go(); }
 
-  void let_go() { open_->store(true); }
-  [[nodiscard]] std::function<void(const char*)> on_step() const {
-    return [open = open_](const char*) {
-      while (not open->load()) {
-        std::this_thread::yield();
+  void let_go() { state_->open.store(true); }
+  /// Waits at the step called `at`, or at each when that is empty.
+  [[nodiscard]] std::function<void(const char*)> on_step(
+      std::string at = {}) const {
+    return [state = state_, at = std::move(at)](const char* step) {
+      if (at.empty() or at == step) {
+        ++state->reached;
+        while (not state->open.load()) {
+          std::this_thread::yield();
+        }
       }
     };
   }
+  /// How many steps have come to it.
+  [[nodiscard]] int reached() const { return state_->reached.load(); }
 
  private:
-  std::shared_ptr<std::atomic<bool>> open_ =
-      std::make_shared<std::atomic<bool>>(false);
+  struct State {
+    std::atomic<bool> open = false;
+    std::atomic<int> reached = 0;
+  };
+  std::shared_ptr<State> state_ = std::make_shared<State>();
 };
 
 }  // namespace mov::test::app

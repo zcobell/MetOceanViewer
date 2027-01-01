@@ -478,14 +478,15 @@
         "pairing": {
           "type": "object",
           "required": [
-            "tolerance_m",
             "manual"
           ],
           "additionalProperties": false,
           "properties": {
             "tolerance_m": {
-              "type": "number",
-              "minimum": 0
+              "description": "Absent while the session follows the application's setting.",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000
             },
             "manual": {
               "type": "array",
@@ -895,9 +896,6 @@
         "range": {
           "$ref": "#/$defs/range"
         },
-        "at": {
-          "$ref": "#/$defs/bounds"
-        },
         "measure": {
           "oneOf": [
             {
@@ -970,8 +968,7 @@
     "view": {
       "type": "object",
       "required": [
-        "camera",
-        "comparing"
+        "camera"
       ],
       "additionalProperties": false,
       "properties": {
@@ -1020,17 +1017,30 @@
         "window": {
           "$ref": "#/$defs/bounds"
         },
-        "highlighted": {
-          "description": "The place of a compared station.",
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 5
+        "compare": {
+          "description": "There exactly when work.compare is.",
+          "type": "object",
+          "required": [
+            "comparing"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "at": {
+              "$ref": "#/$defs/bounds"
+            },
+            "highlighted": {
+              "description": "The place of a compared station.",
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 5
+            },
+            "comparing": {
+              "type": "boolean"
+            }
+          }
         },
         "picked_datum": {
           "$ref": "station-catalog-v1.schema.json#/$defs/coops_datum"
-        },
-        "comparing": {
-          "type": "boolean"
         }
       }
     },

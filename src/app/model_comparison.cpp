@@ -20,12 +20,12 @@
 #include "mov/app/display_task.hpp"
 #include "mov/app/displayed.hpp"
 #include "mov/app/pair_fetch.hpp"
+#include "mov/app/plain_line.hpp"
 #include "mov/app/project_layer.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/query.hpp"
 #include "mov/app/run_pairs.hpp"
 #include "mov/app/station_fetch.hpp"
-#include "mov/app/to_qstring.hpp"
 #include "mov/core/filter_map.hpp"
 #include "mov/core/meta.hpp"
 #include "mov/core/overloaded.hpp"
@@ -168,6 +168,7 @@ ModelComparison::ModelComparison(Sources sources, FetchProviders providers,
       pairs_{&sources.pairs},
       layers_{&sources.layers},
       query_{&sources.query},
+      saved_{&sources.saved},
       pair_{providers, sources.saved, clock, timers} {
   QObject::connect(pairs_, &RunPairs::changed, this, &ModelComparison::update);
   QObject::connect(&pair_, &PairFetch::changed, this, [this] {
@@ -178,6 +179,7 @@ ModelComparison::ModelComparison(Sources sources, FetchProviders providers,
     end_renewal();
     Q_EMIT stateChanged();
   });
+  QObject::connect(query_, &Query::datumPicked, this, &ModelComparison::update);
   // Another session: its gauges are asked by its own answers first.
   QObject::connect(&sources.saved, &SavedAnswers::replaced, pairs_,
                    &RunPairs::forget_without);
@@ -265,7 +267,12 @@ std::optional<PairQuestion> ModelComparison::question_of(
 void ModelComparison::ask_gauge() {
   const auto* const paired =
       pairing_ ? std::get_if<view::Paired>(&*pairing_) : nullptr;
-  pair_.ask(paired != nullptr ? question_of(*paired) : std::nullopt, cache_);
+  RequestBudget* const budget =
+      paired != nullptr and cache_ == providers::CacheUse::read
+          ? saved_->budget_for(*paired_run())
+          : nullptr;
+  pair_.ask(paired != nullptr ? question_of(*paired) : std::nullopt, cache_,
+            budget);
   if (const auto* const none = std::get_if<HasNone>(&pair_.state())) {
     pairs_->note_without(HasNone{*none});  // whose slots can ask another
   }
@@ -464,7 +471,7 @@ std::vector<ChartSeries> ModelComparison::lines_of(const Beside& beside) const {
                                                                &series},
             .owner = owner,
             .color = series.color(),
-            .label = to_qstring(view::series_label(series)),
+            .label = plain_line(view::series_label(series)),
             .starts_visible = series.visible(),
             .debut = std::nullopt,
             .line = layers_->line_style(owner)};
@@ -489,6 +496,12 @@ std::optional<std::vector<ChartSeries>> ModelComparison::lines() const {
 }
 
 // ---- The gauge --------------------------------------------------------------
+
+bool ModelComparison::gauge_stands() const noexcept {
+  return std::holds_alternative<GaugeShown>(gauge_) or
+         std::holds_alternative<GaugeAwaited>(gauge_) or
+         std::holds_alternative<GaugeInMemory>(gauge_);
+}
 
 GaugeStatus ModelComparison::status_now() const {
   if (not pairing_) {

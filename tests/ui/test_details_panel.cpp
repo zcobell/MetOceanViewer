@@ -301,7 +301,7 @@ TEST_CASE("Details shows a station's data", "[ui][details]") {
           .toBool());
 }
 
-TEST_CASE("Details says why no gauge is beside a run", "[ui][details]") {
+TEST_CASE("The footer has the age of a run's gauge", "[ui][details]") {
   Rig rig{[](const HttpRequest& r) {
     FakeResponse response = mov::test::providers::answer(r);
     response.when = Hang{};
@@ -318,14 +318,9 @@ TEST_CASE("Details says why no gauge is beside a run", "[ui][details]") {
   rig.time.advance(0ms);
   REQUIRE(mov::test::drive_until(
       [&] { return rig.details.kind() == Details::Kind::Ready; }, 30s));
-  CHECK(text_of(harness, "detailsComparisonNote") ==
-        QStringLiteral("Waiting for the station lists."));
-  CHECK(shown(harness, "detailsComparisonNote"));
 
   rig.layers.set_unavailable<mov::core::provider::Usgs>();
   rig.layers.set_unavailable<mov::core::provider::Ndbc>();
-  CHECK(text_of(harness, "detailsComparisonNote") ==
-        QStringLiteral("Fetching Pensacola from NOAA CO-OPS."));
   rig.time.advance(0ms);
   CHECK(text_of(harness, "detailsSummary")
             .startsWith(QStringLiteral("Fetching · ")));
@@ -340,7 +335,6 @@ TEST_CASE("Details says why no gauge is beside a run", "[ui][details]") {
                rig.details.chart()->content().series().size() > 1;
       },
       30s));
-  CHECK_FALSE(shown(harness, "detailsComparisonNote"));
   CHECK(text_of(harness, "detailsFetchAge") ==
         QStringLiteral("From Fine mesh · Pensacola (NOAA CO-OPS) updated "
                        "just now"));
@@ -530,6 +524,27 @@ TEST_CASE("Details while loading: progress and Cancel, then Retry",
   harness.click(*mov::test::item_named(harness, "detailsRetryButton"));
   CHECK(rig.details.kind() == Details::Kind::Loading);
   CHECK(shown(harness, "detailsLoading"));
+}
+
+TEST_CASE("Details of data that a session asks for and nobody has loaded",
+          "[ui][details]") {
+  Rig rig{[](const HttpRequest&) { return FakeResponse{.when = Hang{}}; }};
+  QuickHarness harness;
+  load(harness, rig);
+  const mov::view::StationRef pensacola = mov::view::CatalogRef<Coops>{
+      .id = mov::test::providers::station<Coops>("8729840")};
+  // The ten years of 2010 to 2019.
+  rig.query.setCustomRange(1'262'304'000'000, 1'577'836'800'000);
+  rig.selection.restore(pensacola);
+  rig.saved.limit({{.station = pensacola, .range = rig.query.request().range}});
+  rig.time.advance(0ms);
+  REQUIRE(rig.details.kind() == Details::Kind::HeldBack);
+  CHECK(text_of(harness, "detailsMessageTitle") ==
+        QStringLiteral("Not loaded yet."));
+  REQUIRE(shown(harness, "detailsRetryButton"));
+  CHECK(text_of(harness, "detailsRetryButton") == QStringLiteral("Load"));
+  harness.click(*mov::test::item_named(harness, "detailsRetryButton"));
+  CHECK(rig.details.kind() == Details::Kind::Loading);
 }
 
 TEST_CASE("The focus goes with the parts of Details", "[ui][details]") {

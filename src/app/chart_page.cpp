@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
-#include "mov/app/image_page.hpp"
+#include "mov/app/chart_page.hpp"
 
-#include <QCoreApplication>
 #include <QLocale>
 #include <QString>
 #include <QStringList>
@@ -16,10 +15,11 @@
 #include "mov/app/chart_panes.hpp"
 #include "mov/app/chart_picture.hpp"
 #include "mov/app/chart_words.hpp"
+#include "mov/app/image_job.hpp"
 #include "mov/app/station_facts.hpp"
 #include "mov/core/time.hpp"
 #include "mov/fetch/describe.hpp"
-#include "mov/view/zone_offsets.hpp"
+#include "mov/view/viewport.hpp"
 
 namespace mov::app {
 
@@ -30,21 +30,7 @@ namespace {
   return QString::fromStdString(fetch::printable(text.toStdString()));
 }
 
-/// "MetOceanViewer 5.0.0 · made Dec 25, 2026, 09:12 UTC". In UTC, since the
-/// chart's zone table need not reach as far as now.
-[[nodiscard]] QString made_line(const QLocale& locale, core::Time made) {
-  return QStringLiteral("%1 · made %2")
-      .arg(made_by(),
-           chart_words::moment(locale, made, view::ZoneOffsets::utc(),
-                               chart_words::Year::named));
-}
-
 }  // namespace
-
-QString made_by() {
-  return QStringLiteral("MetOceanViewer %1")
-      .arg(QCoreApplication::applicationVersion());
-}
 
 QString source_line(const StationFacts& station) {
   return station.id == station.name or station.id.isEmpty()
@@ -68,7 +54,7 @@ std::size_t picture_panes(const Chart& chart) {
 }
 
 PictureInputs picture_inputs(const Chart& chart, const view::Viewport& viewport,
-                             PictureWords words, const ImagePage& page,
+                             PictureWords words, const ChartPage& page,
                              core::Time made) {
   const QLocale locale;
   return {.content = chart.content(),
@@ -88,6 +74,16 @@ PictureInputs picture_inputs(const Chart& chart, const view::Viewport& viewport,
           .legend_notes = std::move(words.legend_notes),
           .text_size = page.text_size,
           .locale = locale};
+}
+
+ImageJob chart_job(PictureInputs inputs, const ChartPage& page) {
+  return image_job<ChartPicture>(
+      [inputs = std::move(inputs)]() -> std::optional<ChartPicture> {
+        ChartPicture picture = chart_picture(inputs);
+        return picture.panes.empty() ? std::nullopt
+                                     : std::optional{std::move(picture)};
+      },
+      page);
 }
 
 }  // namespace mov::app

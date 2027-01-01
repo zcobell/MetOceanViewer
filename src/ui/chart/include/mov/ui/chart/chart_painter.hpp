@@ -61,6 +61,14 @@ struct PictureStyle {
   PictureFaces faces;
 };
 
+/// What every picture has, a chart's or a plot's, in `style` at `scale` device
+/// units per logical pixel.
+[[nodiscard]] QColor ink_color(const PictureStyle& style, app::PictureInk ink);
+void paint_rule(QPainter& painter, const app::PictureRule& rule,
+                const PictureStyle& style, double scale);
+void paint_text(QPainter& painter, const app::PictureText& text,
+                const PictureStyle& style, double scale);
+
 /// What a picture is painted on. The curves are the same to the eye; how they
 /// are stroked differs (chart_painter.cpp).
 enum class PictureMedium : std::uint8_t {
@@ -81,8 +89,6 @@ class ChartPainter {
                            const core::StopToken& stop) const;
 
  private:
-  void rule(QPainter& painter, const app::PictureRule& rule,
-            double scale) const;
   void letter(QPainter& painter, const app::PictureLetter& letter,
               double scale) const;
   void swatch(QPainter& painter, const app::PictureSwatch& swatch,
@@ -91,9 +97,6 @@ class ChartPainter {
                               view::LinePattern pattern, double scale) const;
   [[nodiscard]] bool curves(QPainter& painter, const app::PictureCurves& curves,
                             double scale, const core::StopToken& stop) const;
-  void text(QPainter& painter, const app::PictureText& text,
-            double scale) const;
-  [[nodiscard]] QColor color_of(app::PictureInk ink) const;
   [[nodiscard]] QColor color_of(const app::ChartColor& color) const;
 
   PictureStyle style_;

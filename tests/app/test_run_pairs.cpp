@@ -16,8 +16,10 @@
 #include "mov/core/quantity.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/units.hpp"
+#include "mov/test/must.hpp"
 #include "mov/view/layer_id.hpp"
 #include "mov/view/pairing.hpp"
+#include "mov/view/settings.hpp"
 #include "mov/view/station_ref.hpp"
 #include "mov/view/station_settings.hpp"
 #include "project_layer_fixtures.hpp"
@@ -30,6 +32,7 @@ namespace view = mov::view;
 using mov::app::Against;
 using mov::app::PairChoices;
 using mov::app::RunPairs;
+using mov::test::must;
 using mov::test::app::add_run;
 using mov::test::app::Coops;
 using mov::test::app::five_days;
@@ -140,7 +143,7 @@ TEST_CASE("a session's choices take the place of all of the user's at once",
   rig.pairs.compare_with(view::LayerId{3}, Against::predicted_tide);
   rig.pairs.note_without({.series = pensacola_level(), .range = five_days()});
   const PairChoices saved{
-      .tolerance = core::Length::in(250.0, core::LengthUnit::meter),
+      .tolerance = view::PairingTolerance::make(250),
       .manual = {{{.layer = view::LayerId{7}, .station = 0}, std::nullopt}},
       .against_tide = {view::LayerId{7}}};
   rig.changes = 0;
@@ -151,4 +154,55 @@ TEST_CASE("a session's choices take the place of all of the user's at once",
   CHECK(rig.pairs.inputs().without.empty());
   rig.pairs.replace_choices(saved);
   CHECK(rig.changes == 1);
+}
+
+TEST_CASE("the user's own partner of a run, or none", "[app][run_pairs]") {
+  Rig rig;
+  const view::ProjectStationRef run{.layer = view::LayerId{7}, .station = 0};
+  rig.pairs.pair_with(run, mov::test::app::pensacola());
+  CHECK((rig.pairs.inputs().manual ==
+         view::ManualPairs{{run, mov::test::app::pensacola()}}));
+  rig.pairs.pair_with(run, std::nullopt);
+  CHECK((rig.pairs.inputs().manual == view::ManualPairs{{run, std::nullopt}}));
+  CHECK(rig.changes == 2);
+  rig.pairs.pair_with(run, std::nullopt);
+  CHECK(rig.changes == 2);
+  rig.pairs.pair_by_rule(run);
+  CHECK(rig.changes == 3);
+  CHECK(rig.pairs.inputs().manual.empty());
+}
+
+TEST_CASE("the tolerance is the default's until the user has their own",
+          "[app][run_pairs]") {
+  Rig rig;
+  const auto of = [](int meters) {
+    return must(view::PairingTolerance::make(meters));
+  };
+  rig.pairs.set_default_tolerance(of(200));
+  CHECK(rig.pairs.inputs().tolerance == of(200).length());
+  rig.pairs.set_tolerance(of(300));
+  CHECK(rig.changes == 2);
+  rig.pairs.set_default_tolerance(of(500));
+  CHECK(rig.pairs.inputs().tolerance == of(300).length());
+  CHECK(rig.changes == 2);
+}
+
+TEST_CASE(
+    "a tolerance that the user typed is theirs, also the default's number",
+    "[app][run_pairs]") {
+  Rig rig;
+  const auto of = [](int meters) {
+    return must(view::PairingTolerance::make(meters));
+  };
+  rig.pairs.set_tolerance(of(100));
+  rig.pairs.set_default_tolerance(of(500));
+  CHECK(rig.pairs.inputs().tolerance == of(100).length());
+  CHECK(rig.pairs.choices().tolerance == of(100));
+
+  // A session without its own follows the settings.
+  rig.pairs.replace_choices({});
+  CHECK(rig.pairs.choices().tolerance == std::nullopt);
+  CHECK(rig.pairs.inputs().tolerance == of(500).length());
+  rig.pairs.set_default_tolerance(of(300));
+  CHECK(rig.pairs.inputs().tolerance == of(300).length());
 }

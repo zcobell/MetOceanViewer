@@ -36,8 +36,8 @@ RecentSessions::RecentSessions(SettingsStore& settings,
   });
   QObject::connect(&sessions, &Sessions::fileChanged, this, [this, &sessions] {
     if (const auto file = path_of(sessions.file())) {
-      settings_.update([&file](view::UserSettings& settings) {
-        view::put_first(settings.remembered.recent_sessions, *file,
+      settings_.update([&file](view::UserSettings& user) {
+        view::put_first(user.remembered.recent_sessions, *file,
                         view::recent_sessions_cap);
       });
     }
@@ -49,10 +49,9 @@ RecentSessions::~RecentSessions() = default;
 QList<RecentSession> RecentSessions::rows() const {
   return to_list(
       files_ | std::views::transform([](const std::filesystem::path& file) {
-        return RecentSession{
-            .name = session_words::name_of(file),
-            .folder = QDir::toNativeSeparators(
-                to_qstring(fetch::printable_path(file.parent_path())))};
+        return RecentSession{.name = session_words::name_of(file),
+                             .folder = QDir::toNativeSeparators(to_qstring(
+                                 fetch::printable_path(file.parent_path())))};
       }));
 }
 

@@ -27,6 +27,7 @@ mov_add_module(
         class_limits.cpp
         compare.cpp
         compare_mark.cpp
+        comparison.cpp
         coops_choice.cpp
         cursor_path.cpp
         dash.cpp

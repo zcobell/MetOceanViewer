@@ -1416,7 +1416,7 @@ left, 52 px a row, and the pane of the selected file at the right.
   file that ends during the exit transition is the silent batch's; the files that ended
   go.
 - **A session** (`.movs`) that is the only file added is opened in place of the one there
-  (`AddData::sessionFound`, `Sessions::open`) and is in no list. With other files it is refused in its
+  (`AddData::sessionFound`, `SessionCommands::open`) and is in no list. With other files it is refused in its
   row (`NotAlone`).
 - `app::ProjectLayerListModel` holds the layers. A `ProjectLayer` has an id, a name, the shown
   flag and its content: a `StationLayer` or a `HwmLayer` (P4 of `phase6-design.md`). A station
@@ -1558,10 +1558,12 @@ members of `UserSettings`. Each key below is added by the work package that firs
 | `map/tileCacheMiB` | 64–2047 (D98) | 1024 | preference | user | G7a (G12 shows it) |
 | `defaults/units` | metric, english | metric | preference | user, applied at once (D120) | G10a, G18 |
 | `defaults/hwmBreaksMeters`, `defaults/hwmBreaksFeet` | the 7 limits of the error classes of new layers of high-water marks, by the unit of their file, in meters or in feet; seven rising numbers | empty: `core::ErrorClasses`' own | preference | user | P12 of Phase 6 |
+| `defaults/pairingToleranceMeters` | how far a gauge can be from a run's station to be compared with it, 1 to 10,000 m | 100 | preference | user; a session can have its own | P11 of Phase 6 |
 | `defaults/displayZone` | `System`, or a zone id (IANA, or a Qt offset id such as `UTC-05:00`) | the system zone | preference | user, applied at once (D120) | G10a, G18 |
 | `updates/enabled` | bool | true (D76) | preference | user | G5 (G12 shows it) |
 | `state/camera` | center, zoom | (34.0, −83.5), 5.1 | remembered | user | G7c |
 | `state/favorites`, `state/recents` | lists | empty | remembered | user | G11 |
+| `state/recentSessions` | list of paths, the last opened or saved first, at most 10 | empty | remembered | user | P15 of Phase 6 |
 | `state/updates/checked`, `…/etag`, `…/latest`, `…/url` | the last answer's time (RFC 3339), ETag, release version and page; each empty for none | none | remembered | user | G12 |
 | `state/sidePanelOpen` | bool: the drawer open, the Data panel (D104) | false | remembered | user | G13a |
 | `state/networkGroups` | list: the Data panel's groups the user opened or closed (D113), `+country:US,-network:ndbc`; a group not in it takes its default, an unknown key is kept; at most 1000 keys, each of at most 80 characters | empty | remembered | user | G17 |
@@ -1580,8 +1582,6 @@ exists:
   compared with the tide;
 - the compared stations, their range and measure;
 - the HWM breaks of each HWM layer (`defaults/hwmBreaksMeters`, `…Feet`; `core::ErrorClasses` defaults).
-
-The pairing-tolerance key comes with Phase 6, the first code that reads it.
 
 Values that stay with the user: theme, translucency, basemap, units and display zone
 (decision 120: one setting, applied at once; a `.movs` names them for information only), favorites, recents, update and cache settings, secrets, and the harmonics file
@@ -3236,9 +3236,10 @@ The approved mockup, described:
 - **Top row:**
   - **Brand card:** the app name, plus a menu button with New, Open, Open recent, Save,
     Save as, Add data, Export, Settings, Check for updates, About and
-    Quit. The session items are disabled until Phase 6, and Export while there is
-    no chart to export and no export to cancel. Quit asks first while an export is
-    being saved (decision 129). D78 removes the unsaved-changes dot.
+    Quit. Open recent is a submenu, disabled while it is empty, and Export is while there is
+    no chart to export and no export to cancel. New, Open and Quit ask first while the session
+    has unsaved work, and Quit while an export is being saved (decision 129). The window's title
+    names the session, with an asterisk while it has changes (`phase6-design.md` §6.8).
   - **Station search field** in the middle, showing its Ctrl K hint.
   - **Global actions** at the right edge: theme, help, settings.
 - **macOS** also gets a native menu bar with the same items (D75): a Controls `MenuBar`
@@ -3279,11 +3280,10 @@ The approved mockup, described:
 - **Shortcuts** (D63; Ctrl is Command on macOS):
   - Ctrl K: search;
   - Ctrl ⇧ O: Add data;
+  - Ctrl N, Ctrl O, Ctrl S, Ctrl ⇧ S: New, Open, Save and Save as, of the session;
   - Ctrl ,: Settings;
   - Ctrl Q: Quit;
   - Esc: close the topmost popup.
-
-  Ctrl O, Ctrl N, Ctrl S and Ctrl ⇧ S exist, disabled, until Phase 6.
 
 As built (G9; `src/ui/qml/Shell.qml` and its parts, `src/app/include/mov/app/first_run.hpp`;
 tests `tests/ui/test_shell.cpp`, `test_shell_commands.cpp`, `test_toast_area.cpp`,

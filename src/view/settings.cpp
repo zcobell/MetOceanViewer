@@ -161,6 +161,11 @@ struct BreaksCodec {
   }
 };
 static_assert(SettingCodec<BreaksCodec, core::ErrorClasses>);
+static_assert(SettingCodec<PairingToleranceSize, PairingTolerance>);
+constexpr SettingKey<PairingTolerance, PairingToleranceSize>
+    pairing_tolerance_key{.name = "defaults/pairingToleranceMeters",
+                          .codec = {}};
+
 using BreaksKey = SettingKey<std::optional<core::ErrorClasses>,
                              OrEmpty<core::ErrorClasses, BreaksCodec>>;
 constexpr BreaksKey breaks_meters_key{
@@ -188,8 +193,8 @@ constexpr SettingKey<std::vector<std::filesystem::path>, RecentFileList>
 }
 
 /// The path that RecentFileList wrote as `text`; nullopt for an escape that is
-/// none, for one of a zero, which no path holds, and on Windows, whose paths are
-/// text, for bytes that are no UTF-8: the path's constructor would throw.
+/// none, for one of a zero, which no path holds, and on Windows, whose paths
+/// are text, for bytes that are no UTF-8: the path's constructor would throw.
 [[nodiscard]] std::optional<std::filesystem::path> unescaped(
     std::string_view text) {
   std::u8string bytes;
@@ -487,7 +492,9 @@ ParsedSettings parse_user_settings(const SettingsEntries& entries) {
                {.meters = reader.read(breaks_meters_key,
                                       defaults.preferences.hwm_classes.meters),
                 .feet = reader.read(
-                    breaks_feet_key, defaults.preferences.hwm_classes.feet)}},
+                    breaks_feet_key, defaults.preferences.hwm_classes.feet)},
+           .pairing_tolerance = reader.read(
+               pairing_tolerance_key, defaults.preferences.pairing_tolerance)},
       .remembered = {
           .first_run_dismissed = reader.read(
               first_run_dismissed_key, defaults.remembered.first_run_dismissed),
@@ -525,6 +532,7 @@ SettingsEntries serialize_user_settings(const UserSettings& settings) {
       tile_cache_key.entry(settings.preferences.tile_cache),
       breaks_meters_key.entry(settings.preferences.hwm_classes.meters),
       breaks_feet_key.entry(settings.preferences.hwm_classes.feet),
+      pairing_tolerance_key.entry(settings.preferences.pairing_tolerance),
       first_run_dismissed_key.entry(settings.remembered.first_run_dismissed),
       side_panel_open_key.entry(settings.remembered.side_panel_open),
       network_groups_key.entry(settings.remembered.network_groups),

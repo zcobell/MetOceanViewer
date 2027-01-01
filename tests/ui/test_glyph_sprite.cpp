@@ -35,6 +35,7 @@
 #include <exception>
 #include <limits>
 #include <memory>
+#include <ranges>
 #include <thread>
 #include <utility>
 
@@ -413,6 +414,37 @@ TEST_CASE("store_sprite deletes older renderings of its stem", "[sprite]") {
   CHECK_FALSE(QFile::exists(stray));
   CHECK(QFile::exists(*other_stem));
   CHECK(QFile::exists(unrelated));
+}
+
+TEST_CASE("store_sprite makes a missing directory from many threads at once",
+          "[sprite]") {
+  // As at a first start, which stores every sprite of the map. On Windows
+  // QDir::mkpath fails here for the threads that come second.
+  constexpr int threads = 8;
+  constexpr int rounds = 40;
+  const QImage image = mov::ui::render_glyph(spec(1.0));
+  std::atomic<int> failed = 0;
+  for (int round = 0; round < rounds; ++round) {
+    const QTemporaryDir scratch;
+    REQUIRE(scratch.isValid());
+    const QString directory = scratch.filePath(QStringLiteral("a/b/c/sprites"));
+    std::atomic<int> answered = 0;
+    // Last, so that its end waits for what uses the others.
+    QThreadPool pool;
+    pool.setMaxThreadCount(threads);
+    std::ranges::for_each(std::views::iota(0, threads), [&](int i) {
+      pool.start([&, i] {
+        failed += static_cast<int>(
+            not mov::ui::store_sprite(image, directory,
+                                      QStringLiteral("letter%1").arg(i))
+                    .has_value());
+        ++answered;
+      });
+    });
+    REQUIRE(
+        mov::test::drive_until([&] { return answered == threads; }, patience));
+  }
+  CHECK(failed == 0);
 }
 
 TEST_CASE("store_sprite reports what it cannot write", "[sprite]") {

@@ -25,6 +25,7 @@
 #include "mov/app/chart_panes.hpp"
 #include "mov/app/chart_values.hpp"
 #include "mov/app/chart_words.hpp"
+#include "mov/app/fitted_text.hpp"
 #include "mov/app/to_list.hpp"
 #include "mov/core/to_vector.hpp"
 #include "mov/view/decimate.hpp"
@@ -83,29 +84,10 @@ class Layout {
     return size_of(QStringLiteral("0"), font).height();
   }
 
-  /// `text` and `end`, or as much of the text's start as fits in `room` with
-  /// "…" and `end` after it. A file can name its stations at any length, and
-  /// its units: an end without room is cut as the text is.
+  /// fitted_text in this picture's fonts.
   [[nodiscard]] QString fitted(const QString& text, PictureFont font,
                                double room, const QString& end = {}) const {
-    QString whole = text + end;
-    if (whole.isEmpty() or size_of(whole, font).width() <= room) {
-      return whole;
-    }
-    if (not end.isEmpty() and size_of(u'…' + end, font).width() > room) {
-      return fitted(whole, font, room);
-    }
-    const auto cut = [&text, &end](qsizetype length) {
-      // Not between the halves of a surrogate pair.
-      const bool split = length > 0 and text[length - 1].isHighSurrogate();
-      return text.first(split ? length - 1 : length).trimmed() + u'…' + end;
-    };
-    const auto lengths = std::views::iota(qsizetype{0}, text.size());
-    const auto too_long =
-        std::ranges::partition_point(lengths, [&](qsizetype length) {
-          return size_of(cut(length), font).width() <= room;
-        });
-    return cut(std::max(qsizetype{0}, *too_long - 1));
+    return fitted_text(in_.text_size, text, font, room, end);
   }
 
   /// A line of text at the left margin, cut before its `end` (fitted).

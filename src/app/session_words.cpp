@@ -19,7 +19,9 @@
 #include <variant>
 
 #include "mov/app/message.hpp"
+#include "mov/app/plain_line.hpp"
 #include "mov/app/read_error.hpp"
+#include "mov/app/to_list.hpp"
 #include "mov/app/to_message.hpp"
 #include "mov/app/to_qstring.hpp"
 #include "mov/app/write_error.hpp"
@@ -90,18 +92,32 @@ Message saving(const std::filesystem::path& file) {
           .details = {}};
 }
 
-Message saved(const std::filesystem::path& file,
-              std::optional<std::uint64_t> bytes, bool durable) {
-  QString body = bytes
-                     ? QStringLiteral("The file has %1.").arg(size_text(*bytes))
-                     : QString{};
-  if (not durable) {
-    body += QStringLiteral(
-        " The system could not confirm that it reached the disk.");
+Message saved(const std::filesystem::path& file, const SavedFile& how) {
+  QStringList body;
+  if (how.bytes) {
+    body << QStringLiteral("The file has %1.").arg(size_text(*how.bytes));
+  }
+  if (not how.durable) {
+    body << QStringLiteral(
+        "The system could not confirm that it reached the disk.");
+  }
+  if (not how.left_out.isEmpty()) {
+    body << QStringLiteral(
+        "It has no room for some data of the networks. They are asked for "
+        "again when the session is opened.");
   }
   return {.title = QStringLiteral("Saved %1").arg(name_of(file)),
-          .body = body.trimmed(),
-          .details = {}};
+          .body = body.join(u' '),
+          .details = how.left_out.join(u'\n')};
+}
+
+QStringList names_of(std::span<const io::SessionAnswer> answers) {
+  QStringList names = to_list(
+      answers | std::views::transform([](const io::SessionAnswer& answer) {
+        return plain_line(answer.name.view());
+      }));
+  names.removeDuplicates();
+  return names;
 }
 
 Message not_saved(const std::filesystem::path& file, const WriteError& why) {
@@ -136,12 +152,17 @@ Message no_file_to_save() {
           .details = {}};
 }
 
+Message no_session_holds(const QString& name, const io::FormatError& why) {
+  return {.title = QStringLiteral("%1 cannot be saved in a session").arg(name),
+          .body = QStringLiteral("Remove it before you save this session."),
+          .details = to_qstring(fetch::describe(io::Error{why}))};
+}
+
 Message too_large() {
   return {.title = QStringLiteral("This session is too large to be saved"),
           .body = QStringLiteral(
-                      "Its layers take more than %1. Remove some of them "
-                      "before you save it.")
-                      .arg(size_text(io::session_limits::memory_bytes)),
+              "Its layers are too large together. Remove some of them before "
+              "you save it."),
           .details = {}};
 }
 

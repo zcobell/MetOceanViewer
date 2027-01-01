@@ -232,6 +232,46 @@ TEST_CASE("a direction has no highest, lowest or mean",
             .size() == 3);
 }
 
+TEST_CASE("the tiles of a part of the time", "[view][series_display]") {
+  const auto within = [](int first, int end) {
+    return mov::test::must(
+        core::TimeRange::make(t0 + 6min * first, t0 + 6min * end));
+  };
+  SECTION("of a pair") {
+    const view::DisplayedSeries shown = view::display_series(
+        {{.series = at_mllw(
+              series(core::Quantity::water_level, {9.0, 1.0, 2.0, 9.0})),
+          .role = InputRole::observed},
+         {.series = at_mllw(series(core::Quantity::water_level_prediction,
+                                   {0.0, 1.5, 1.0, 0.0})),
+          .role = InputRole::predicted}},
+        core::UnitSystem::metric);
+    CHECK(view::tiles_of(shown.series, std::nullopt) == shown.tiles);
+    const auto tiles = view::tiles_of(shown.series, within(1, 3));
+    REQUIRE(tiles.size() == 3);
+    CHECK(tiles[0].value == 2.0);
+    CHECK(tiles[0].at == t0 + 12min);
+    CHECK(tiles[1].value == 1.5);
+    CHECK(tiles[2].value == 1.0);
+    // Written as those of the whole time are.
+    CHECK(tiles[0].notation == shown.tiles[0].notation);
+  }
+  SECTION("of one series") {
+    const view::DisplayedSeries shown = view::display_series(
+        {{.series = series(core::Quantity::water_level, {9.0, 1.0, 2.0, 9.0}),
+          .role = InputRole::other}},
+        core::UnitSystem::metric);
+    CHECK(view::tiles_of(shown.series, std::nullopt) == shown.tiles);
+    const auto tiles = view::tiles_of(shown.series, within(1, 3));
+    REQUIRE(tiles.size() == 3);
+    CHECK(tiles[0].value == 2.0);
+    CHECK(tiles[1].value == 1.0);
+    CHECK(tiles[2].value == 1.5);
+    CHECK(view::tiles_of(shown.series, within(10, 20)).empty());
+  }
+  CHECK(view::tiles_of({}, std::nullopt).empty());
+}
+
 TEST_CASE("a value too large in feet is no value there",
           "[view][series_display][chart]") {
   // 1e308 m overflows a double in feet and converts to Missing, so a unit

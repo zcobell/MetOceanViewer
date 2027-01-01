@@ -34,10 +34,12 @@
 #include "mov/ui/app_identity.hpp"
 #include "mov/ui/chart/chart_image.hpp"
 #include "mov/ui/color_scheme.hpp"
+#include "mov/ui/crash_stack.hpp"
 #include "mov/ui/files_to_open.hpp"
 #include "mov/ui/fonts.hpp"
 #include "mov/ui/map_graphics.hpp"
 #include "mov/ui/mapbox_probe.hpp"
+#include "mov/ui/offscreen_surfaces.hpp"
 #include "mov/ui/renderer.hpp"
 #include "mov/ui/self_test.hpp"
 #include "mov/ui/session_end.hpp"
@@ -72,9 +74,13 @@ CompositionRoot::CompositionRoot(app::AppServicesOptions options,
           .mapbox_check = *mapbox_check_,
           .netcdf = services_.netcdf(),
           // The engine is made after the state, and before anyone exports.
-          .image_page =
+          .chart_page =
               [this](view::ImageFormat format, std::size_t panes) {
-                return image_page(engine_, format, panes, QLocale{});
+                return chart_page(engine_, format, panes, QLocale{});
+              },
+          .plot_page =
+              [this](view::ImageFormat format) {
+                return plot_page(engine_, format, QLocale{});
               },
           .image_pool = image_pool_,
           .home_country = services_.home_country(),
@@ -140,6 +146,7 @@ namespace {
 [[nodiscard]] int run_requested_self_test(SelfTestMode mode,
                                           const FontRegistration& fonts) {
   attach_parent_console();
+  print_stack_of_crash();
   if (not run_self_test(std::cout, fonts)) {
     return EXIT_FAILURE;
   }
@@ -207,6 +214,7 @@ int run_application(int& argc, char** argv) {
   select_graphics_api();
   QGuiApplication application(argc, argv);
   prepare_process();
+  const OffscreenSurfaceKeeper offscreen_surfaces{application};
   const FontRegistration fonts = register_fonts();
   // The application runs without them (Qt's fallback fonts), so a warning;
   // the self-test fails on it.

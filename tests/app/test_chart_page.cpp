@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
-// What stands on an exported image (mov/app/image_page.hpp;
+// What stands on an exported image (mov/app/chart_page.hpp;
 // docs/chart-design.md §6.4): the station, its source, the window in the zone
 // shown, who made it and when, and the chart as it is.
 
@@ -17,8 +17,8 @@
 #include "chart_test_support.hpp"
 #include "mov/app/chart.hpp"
 #include "mov/app/chart_content.hpp"
+#include "mov/app/chart_page.hpp"
 #include "mov/app/chart_picture.hpp"
-#include "mov/app/image_page.hpp"
 #include "mov/app/station_facts.hpp"
 #include "mov/core/station.hpp"
 #include "mov/test/manual_time.hpp"
@@ -42,15 +42,15 @@ namespace {
           .at = std::nullopt};
 }
 
-[[nodiscard]] app::ImagePage page() {
-  return {.size = QSizeF{1920.0, 1080.0},
-          .max_height = 2000.0,
-          .dpi = 192.0,
-          .line_widths = {.observed = 3.0, .other = 2.5},
-          .text_size = [](const QString&,
-                          app::PictureFont) { return QSizeF{10.0, 10.0}; },
-          .paint = {},
-          .paint_on = app::PaintThread::pool};
+[[nodiscard]] app::ChartPage page() {
+  return {{.size = QSizeF{1920.0, 1080.0},
+           .dpi = 192.0,
+           .text_size = [](const QString&,
+                           app::PictureFont) { return QSizeF{10.0, 10.0}; },
+           .paint = {},
+           .paint_on = app::PaintThread::pool},
+          2000.0,
+          {.observed = 3.0, .other = 2.5}};
 }
 
 struct ChartRig {

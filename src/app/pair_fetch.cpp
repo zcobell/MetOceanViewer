@@ -130,6 +130,7 @@ PairFetch::PairFetch(FetchProviders providers, SavedAnswers& saved,
   QObject::connect(saved_, &SavedAnswers::replaced, this, [this] {
     auto question = std::exchange(question_, std::nullopt);
     drop_on_pool(std::exchange(state_, NotAsked{}));
+    // The budget was the last session's.
     ask(std::move(question));
   });
 }
@@ -137,7 +138,7 @@ PairFetch::PairFetch(FetchProviders providers, SavedAnswers& saved,
 PairFetch::~PairFetch() = default;
 
 void PairFetch::ask(std::optional<PairQuestion> question,
-                    providers::CacheUse cache) {
+                    providers::CacheUse cache, RequestBudget* budget) {
   if (question == question_) {
     return;
   }
@@ -145,6 +146,7 @@ void PairFetch::ask(std::optional<PairQuestion> question,
       question and question_ and same_series(*question, *question_);
   question_ = std::move(question);
   cache_ = cache;
+  budget_ = budget;
   stop();
   if (not question_) {
     set(NotAsked{});
@@ -167,6 +169,7 @@ void PairFetch::refresh() {
     return;
   }
   cache_ = providers::CacheUse::renew;
+  budget_ = nullptr;
   fetch(*question_,
         std::holds_alternative<PairHere>(state_) ? part_ : Part::first);
 }
@@ -275,7 +278,7 @@ void PairFetch::fetch(const PairQuestion& question, Part part) {
   part_ = part;
   request_ = *request;
   const core::Time now = clock_->now();
-  fetch_.start(view::edited_request(request_, now), now, cache_);
+  fetch_.start(view::edited_request(request_, now), now, cache_, budget_);
 }
 
 void PairFetch::on_progress(const FetchProgress& progress) {

@@ -80,11 +80,11 @@ namespace mov::test::app {
 
 /// Adds `marks` to `projects` as a layer named `name`; its id.
 inline view::LayerId add_marks(mov::app::ProjectLayerListModel& projects,
-                               QString name,
+                               const QString& name,
                                std::vector<core::HighWaterMark> marks,
                                core::MarkUnit unit = core::MarkUnit::meter) {
   const view::LayerId id = projects.reserve_id();
-  projects.add(std::move(name), hwm_layer(id, std::move(marks), unit));
+  projects.add(name, hwm_layer(id, std::move(marks), unit));
   return id;
 }
 

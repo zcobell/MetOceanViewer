@@ -323,7 +323,6 @@ Basic.ApplicationWindow {
         onStationFileRequested: stationFileChooser.open()
         onOpenSessionRequested: sessionChooser.open()
         onSessionFileRequested: file => sessionFileDialog.choose(file)
-        choosingExportFile: exportFileDialog.visible
         onSaveFileRequested: (file, nameFilter) => exportFileDialog.choose(file, nameFilter)
         // Shell.openLink checked it: a page of the project.
         onLinkRequested: link => Qt.openUrlExternally(link)
@@ -431,6 +430,6 @@ Basic.ApplicationWindow {
         id: exportFileDialog
 
         objectName: "exportFileDialog"
-        exporter: window.appState.exporter
+        saver: window.appState.fileSaver
     }
 }

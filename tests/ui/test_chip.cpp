@@ -5,6 +5,7 @@
 // the checklist; a check box to screen readers when checkable, a button
 // when not.
 
+#include <QColor>
 #include <QObject>
 #include <QQuickItem>
 #include <QString>
@@ -123,6 +124,30 @@ TEST_CASE("A disabled Chip is skipped and ignores clicks", "[ui][controls]") {
         "Window \"\"\n"
         "  CheckBox \"CO-OPS\" checked disabled\n"
         "  Button \"Clear filters\" focused\n");
+}
+
+TEST_CASE("Chip stands out from a sunken surface where it is on one",
+          "[ui][controls]") {
+  QuickHarness harness;
+  static_cast<void>(load_controls(harness, R"(
+  Chip {
+    objectName: "onCard"
+    text: "CO-OPS"
+  }
+  Chip {
+    objectName: "onSunken"
+    x: 200
+    text: "Fine mesh"
+    onSunken: true
+  }
+)"));
+  const auto fill = [&harness](const char* name) {
+    return part(*item_named(harness, name), "background")
+        ->property("color")
+        .value<QColor>();
+  };
+  CHECK(fill("onCard") == token(harness, "surfaceSunken").value<QColor>());
+  CHECK(fill("onSunken") == token(harness, "surfaceSolid").value<QColor>());
 }
 
 TEST_CASE("Chip is a chip's height and a large enough target",

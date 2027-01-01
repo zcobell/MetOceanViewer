@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <initializer_list>
 #include <iterator>
 #include <memory>
@@ -158,23 +159,25 @@ struct RunPlace {
   double lon = -87.2112;
 };
 
+/// The level in meters `hours` after the start of a storm that is highest on
+/// its third day, to a millimeter, as files have it.
+[[nodiscard]] inline double storm_level(double hours, double higher = 0.0) {
+  const double surge = 1.6 * std::exp(-std::pow((hours - 54.0) / 16.0, 2));
+  const double tide = 0.35 * std::sin(2.0 * std::numbers::pi * hours / 12.42);
+  return std::round((higher + surge + tide) * 1000.0) / 1000.0;
+}
+
 /// A run's water level at `place`, above NAVD88: five days of September 2020,
 /// hourly, of a surge on a tide, `later` than the first run's by so many hours
 /// and `higher` than it, in metres.
-[[nodiscard]] inline std::shared_ptr<const core::StationTable> run_of_five_days(
-    double later = 0.0, double higher = 0.0, const RunPlace& place = {}) {
+[[nodiscard]] inline std::shared_ptr<const core::StationTable> run_of_level(
+    const std::function<double(double)>& level, const RunPlace& place = {}) {
   using namespace std::chrono_literals;
   constexpr std::int64_t samples = 121;
-  constexpr double pi = std::numbers::pi;
   const core::Time start{
       std::chrono::sys_days{std::chrono::year{2020} / 9 / 14}};
-  const auto level = [later, higher](std::int64_t hour) {
-    const double t = static_cast<double>(hour) - later;
-    const double surge = 1.6 * std::exp(-std::pow((t - 54.0) / 16.0, 2));
-    const double tide = 0.35 * std::sin(2.0 * pi * t / 12.42);
-    // To a millimetre, as such files have it.
-    return core::finite_or_missing(
-        std::round((higher + surge + tide) * 1000.0) / 1000.0);
+  const auto sample = [&level](std::int64_t hour) {
+    return core::finite_or_missing(level(static_cast<double>(hour)));
   };
   const auto hours = std::views::iota(std::int64_t{0}, samples);
   auto table = core::StationTable::make(
@@ -183,7 +186,7 @@ struct RunPlace {
                     .assume_datum(core::VerticalDatum::navd88)
                     .value(),
         .per_station = {core::to_vector(hours |
-                                        std::views::transform(level))}}},
+                                        std::views::transform(sample))}}},
       {core::to_vector(hours |
                        std::views::transform([start](std::int64_t hour) {
                          return start + (hour * 1h);
@@ -198,6 +201,16 @@ struct RunPlace {
         .axis = 0}});
   REQUIRE(table);
   return std::make_shared<const core::StationTable>(*std::move(table));
+}
+
+/// The storm's level, `later` hours later and `higher` meters higher.
+[[nodiscard]] inline std::shared_ptr<const core::StationTable> run_of_five_days(
+    double later = 0.0, double higher = 0.0, const RunPlace& place = {}) {
+  return run_of_level(
+      [later, higher](double hours) {
+        return storm_level(hours - later, higher);
+      },
+      place);
 }
 
 /// A run of `series` at `place`, hourly over `range`. Each series is one
@@ -240,12 +253,12 @@ struct RunPlace {
 /// Adds `table` to `projects` as a layer named `name`; its id.
 inline view::LayerId add_table(mov::app::ProjectLayerListModel& projects,
                                std::shared_ptr<const core::StationTable> table,
-                               QString name) {
+                               const QString& name) {
   const view::LayerId id = projects.reserve_id();
   auto built = mov::app::build_station_content(id, io::FileType::station_netcdf,
                                                std::move(table));
   REQUIRE(built);
-  projects.add(std::move(name), *std::move(built));
+  projects.add(name, *std::move(built));
   return id;
 }
 
@@ -298,12 +311,13 @@ inline view::LayerId add_table(mov::app::ProjectLayerListModel& projects,
 /// Adds IMEDS fixture `fixture` to `projects` as a layer named `name`;
 /// its id.
 inline view::LayerId add_project(mov::app::ProjectLayerListModel& projects,
-                                 std::string_view fixture, QString name) {
+                                 std::string_view fixture,
+                                 const QString& name) {
   const view::LayerId id = projects.reserve_id();
   auto built = mov::app::build_station_content(id, io::FileType::imeds,
                                                imeds_table(fixture));
   REQUIRE(built);
-  projects.add(std::move(name), *std::move(built));
+  projects.add(name, *std::move(built));
   return id;
 }
 

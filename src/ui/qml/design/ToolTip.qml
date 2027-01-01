@@ -15,7 +15,8 @@ T.ToolTip {
 
     x: control.parent ? (control.parent.width - control.implicitWidth) / 2 : 0
     y: -control.implicitHeight - Tokens.space1
-    implicitWidth: Math.max(control.implicitBackgroundWidth + control.leftInset + control.rightInset, control.implicitContentWidth + control.leftPadding + control.rightPadding)
+    // A long text takes more lines.
+    implicitWidth: Math.min(Tokens.toolTipMaxWidth, Math.max(control.implicitBackgroundWidth + control.leftInset + control.rightInset, Math.ceil(control.implicitContentWidth) + control.leftPadding + control.rightPadding))
     implicitHeight: Math.max(control.implicitBackgroundHeight + control.topInset + control.bottomInset, control.implicitContentHeight + control.topPadding + control.bottomPadding)
     margins: Tokens.space2
     horizontalPadding: Tokens.space2
@@ -37,6 +38,7 @@ T.ToolTip {
     contentItem: TextLabel {
         text: control.text
         font.pixelSize: Tokens.labelSize
+        wrapMode: Text.Wrap
         // The tooltip carries the name.
         Accessible.ignored: true
     }

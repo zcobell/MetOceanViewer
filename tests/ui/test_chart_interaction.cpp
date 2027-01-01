@@ -50,6 +50,7 @@ using Catch::Matchers::WithinAbs;
 using Catch::Matchers::WithinRel;
 using mov::test::Announcements;
 using mov::test::chart_view::ChartViewRig;
+using mov::test::chart_view::texts;
 using mov::test::chart_view::whole_gauge;
 using namespace std::chrono_literals;
 
@@ -1019,16 +1020,20 @@ TEST_CASE("While zoomed Now stands on the time axis, and no label under it",
 
 TEST_CASE("The minute moves Now into a tick's label, whose place it takes",
           "[ui][chart_view]") {
-  // Now is between two labels, and then two hours before a midnight's.
-  ChartViewRig rig{into_the_future(24h), chart::t0 + 66h};
+  // Now is eight hours before a midnight, and then at it. How many labels
+  // stand about them is up to the width of the system's text.
+  ChartViewRig rig{into_the_future(24h), chart::t0 + 64h};
   rig.chart().zoomAt(0.75, 0.5);
   rig.settle();
-  const auto labels = [&rig] { return rig.all("timeLabel").size(); };
-  const auto before = labels();
+  const auto midnight_named = [&rig] {
+    return texts(rig.all("timeLabel")).contains(QStringLiteral("Dec 22"));
+  };
+  CAPTURE(texts(rig.all("timeLabel")).join(u'|').toStdString());
+  CHECK(midnight_named());
   const double from = rig.surface().now().x;
-  rig.advance(4h);
+  rig.advance(8h);
   REQUIRE(rig.surface().now().x > from);
-  CHECK(labels() == before - 1);
+  CHECK_FALSE(midnight_named());
   const QRectF now = rig.place(only(rig, "nowAxisLabel"));
   for (const QQuickItem* const other : rig.all("timeLabel")) {
     CHECK_FALSE(rig.place(*other).intersects(now));

@@ -7,7 +7,7 @@
 #include <chrono>
 #include <memory>
 
-#include "mov/app/export.hpp"
+#include "mov/app/file_saver.hpp"
 #include "mov/app/timer.hpp"
 
 namespace mov::app {
@@ -30,8 +30,8 @@ class SessionCommands;
 /// - An export told to stop has nothing left to save: no question.
 /// - An export that ends while its question is open answers it. If the file was
 ///   saved with nothing to add, the application goes on to quit, as the user
-///   asked. If it was not saved, or was saved with a remark (Export::End), the
-///   application stays open, for the export's toast to be read.
+///   asked. If it was not saved, or was saved with a remark (FileSaver::End),
+///   the application stays open, for the export's toast to be read.
 /// - The end of the login session is not held up by a question: end_login().
 ///
 /// GUI thread. Registered for QML by ui as the uncreatable type `QuitGuard`.
@@ -50,7 +50,7 @@ class QuitGuard : public QObject {
   static constexpr std::chrono::minutes login_end_lasts{1};
 
   /// Each must outlive this.
-  QuitGuard(Export& exporter, SessionCommands& session, TimerSource& timers,
+  QuitGuard(FileSaver& saver, SessionCommands& session, TimerSource& timers,
             QObject* parent = nullptr);
   QuitGuard(const QuitGuard&) = delete;
   QuitGuard& operator=(const QuitGuard&) = delete;
@@ -59,7 +59,7 @@ class QuitGuard : public QObject {
   ~QuitGuard() override;
 
   [[nodiscard]] bool asking() const noexcept { return asking_; }
-  [[nodiscard]] bool exporting() const noexcept { return exporter_.saving(); }
+  [[nodiscard]] bool exporting() const noexcept { return saver_.saving(); }
 
   /// The application is about to quit: whether it may. If not, a question is
   /// open, or the session is being saved: quitAgreed() says when it may.
@@ -82,10 +82,10 @@ class QuitGuard : public QObject {
 
  private:
   void set_asking(bool asking);
-  void on_export_ended(Export::End end);
+  void on_save_ended(FileSaver::End end);
   void on_session_settled();
 
-  Export& exporter_;
+  FileSaver& saver_;
   SessionCommands& session_;
   bool asking_ = false;
   /// The user has read that the export under way will be cancelled, and has

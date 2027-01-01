@@ -378,8 +378,9 @@ Decoded<NetworkChoice> Reader::choice_in(core::provider::Usgs /*of*/,
               auto& [series, by] = parts;
               return NetworkChoice{UsgsStation{
                   .id = std::move(id),
-                  .pick =
-                      UsgsPick{.series = std::move(series), .datum_by = by}}};
+                  .pick = UsgsPick{
+                      .series = std::move(series),
+                      .datum_by = by.value_or(DatumPickedBy::by_default)}}};
             });
       });
 }

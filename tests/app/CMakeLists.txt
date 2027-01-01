@@ -25,7 +25,7 @@ mov_add_test(
         test_chart.cpp
         test_chart_content.cpp
         test_chart_drawing.cpp
-        test_image_page.cpp
+        test_chart_page.cpp
         test_chart_keys.cpp
         test_chart_letters.cpp
         test_chart_models.cpp
@@ -45,6 +45,9 @@ mov_add_test(
         test_compare_set.cpp
         test_compare_undo.cpp
         test_compare_words.cpp
+        test_comparison_card.cpp
+        test_comparison_reason.cpp
+        test_comparison_words.cpp
         test_content_policy.cpp
         test_details.cpp
         test_details_chart.cpp
@@ -52,9 +55,12 @@ mov_add_test(
         test_details_words.cpp
         test_display_setting.cpp
         test_export.cpp
+        test_file_saver.cpp
         test_export_words.cpp
         test_first_run.cpp
+        test_hwm_export.cpp
         test_hwm_plot.cpp
+        test_plot_picture.cpp
         test_geo_point.cpp
         test_layer_forms.cpp
         test_layer_settings.cpp
@@ -85,6 +91,7 @@ mov_add_test(
         test_selection_fetch.cpp
         test_session_answer.cpp
         test_session_commands.cpp
+        test_session_interleavings.cpp
         test_sessions.cpp
         test_settings.cpp
         test_settings_page.cpp
@@ -103,6 +110,14 @@ mov_add_test(
     PARTS compare_data compare_announcer compare_chart station_fetch selection_fetch export details
 )
 mov_enforce_layer(mov_app_tests app)
+# The high-water marks' coordinate systems are looked up. The listener points
+# mov::io at this build's proj.db: on Windows PROJ searches beside its DLL only,
+# where a build tree has none.
+target_sources(mov_app_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/io/support/proj_data_listener.cpp")
+if(MOV_PROJ_DB)
+    cmake_path(GET MOV_PROJ_DB PARENT_PATH app_tests_proj_dir)
+    target_compile_definitions(mov_app_tests PRIVATE MOV_TEST_PROJ_DATA_DIR="${app_tests_proj_dir}")
+endif()
 # In parts, side by side: as one test it took 260 s of a full run, some of it
 # waiting for the request gate's real spacing. An instrumented build takes
 # longer.

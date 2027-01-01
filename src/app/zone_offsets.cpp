@@ -3,6 +3,7 @@
 
 #include "mov/app/zone_offsets.hpp"
 
+#include <QChar>
 #include <QDateTime>
 #include <QString>
 #include <QTimeZone>
@@ -50,18 +51,21 @@ constexpr std::chrono::years longest_listed{view::max_zone_transitions / 2};
   return *core::TimeRange::make(begin, end);
 }
 
-/// A name a reader can tell from an offset: not empty, and not the number
-/// the tz database gives a zone without one ("-03").
-[[nodiscard]] bool is_name(const QString& abbreviation) {
-  return not abbreviation.isEmpty() and abbreviation.front().isLetter();
+/// Whether `text` is an abbreviation as the tz database has them: three to six
+/// letters. Not an offset in any spelling ("-03", "GMT+5:30"), and not a
+/// name written out ("Moscow Standard Time").
+[[nodiscard]] bool is_abbreviation(const QString& text) {
+  constexpr qsizetype shortest = 3;
+  constexpr qsizetype longest = 6;
+  return shortest <= text.size() and text.size() <= longest and
+         std::ranges::all_of(
+             text, [](QChar c) { return c.unicode() < 0x80 and c.isLetter(); });
 }
 
 [[nodiscard]] view::ClockSetting setting(const QTimeZone::OffsetData& data) {
   const std::chrono::seconds offset{data.offsetFromUtc};
   return {.offset = offset,
-          .abbreviation = is_name(data.abbreviation)
-                              ? data.abbreviation.toStdString()
-                              : offset_name(offset)};
+          .abbreviation = clock_name(data.abbreviation, offset)};
 }
 
 [[nodiscard]] std::vector<view::Transition> transitions(
@@ -100,6 +104,15 @@ view::ZoneOffsets zone_offsets(const QTimeZone& zone, core::TimeRange span) {
         return view::ZoneOffsets::make(covered, initial, {});
       })
       .value_or(view::ZoneOffsets::utc());
+}
+
+std::string clock_name(const QString& given, std::chrono::seconds offset) {
+  return is_abbreviation(given) ? given.toStdString() : offset_name(offset);
+}
+
+QString clock_name(const QDateTime& at) {
+  return QString::fromStdString(clock_name(
+      at.timeZoneAbbreviation(), std::chrono::seconds{at.offsetFromUtc()}));
 }
 
 std::string offset_name(std::chrono::seconds offset) {

@@ -382,13 +382,19 @@ metocean-data stations build --provider P -o FILE|- [--partial] [--timeout SECON
   the provider's type names. When `--type` rules out every station of a selection, a
   `no_data` warning says so (exit 3).
 - The types column lists a station's type tokens in the order of the table, separated by
-  commas: `noaa_coops.water_level,noaa_coops.met`. CSV quotes it when there are several
-  (RFC 4180). The JSON has no
-  types: they follow from each station's capabilities, and the catalog format has no
-  member for them. No catalog that v5 builds has a station of no type (decision 91). A
-  `--catalog` written elsewhere may hold one (say, a CO-OPS station whose only offer is
-  high and low tide predictions): `list` leaves it out, as it has none of the given types,
-  and `show` prints its types as `(none)`.
+  commas: `noaa_coops.water_level,noaa_coops.met`.
+- In the CSV a cell of text (id, name, types) that begins with `=`, `+`, `-`, `@`, a tab or a
+  carriage return has a `'` before it, so that no spreadsheet takes it for a formula. A script
+  that reads the CSV gets the `'` too. A cell with a comma, a semicolon, a quote or a line break is
+  quoted (RFC 4180), as is a types cell with several. Its rows end in LF, as the tables do, on
+  purpose: a pipe's tools read lines. The CSV of data (`fetch`, `convert`, the application's
+  exports) ends them in CRLF, on standard output too.
+- The JSON has no types: they follow from
+  each station's capabilities, and the catalog format has no member for them. No catalog
+  that v5 builds has a station of no type (decision 91). A `--catalog` written elsewhere
+  may hold one (say, a CO-OPS station whose only offer is high and low tide predictions):
+  `list` leaves it out, as it has none of the given types, and `show` prints its types as
+  `(none)`.
 - `show` prints one station: its name, location and record, its types, and what it offers (CO-OPS:
   the `fetch coops` products it serves at its default datum and the datums it serves, STND only at a
   station with an observed series; USGS: its series; NDBC: owner, program and platform).

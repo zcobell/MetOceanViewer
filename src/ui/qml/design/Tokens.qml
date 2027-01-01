@@ -132,12 +132,12 @@ QtObject {
     // Text and icons in the accent color: a secondary button's label on
     // accentSoft, a checked icon button's icon. Not `accent`, on which
     // white text must pass, so it cannot lighten in the dark theme.
-    readonly property color textAccent: tokens.dark ? "#4c9aff" : "#1567e3"
+    readonly property color textAccent: tokens._shown.textAccent
 
     // ---- accent and state --------------------------------------------------
 
     readonly property color accent: tokens.dark ? "#2676d8" : "#1f6feb"
-    readonly property color accentSoft: tokens.dark ? Qt.rgba(0.30, 0.60, 1.0, 0.16) : Qt.rgba(0.12, 0.44, 0.92, 0.10)
+    readonly property color accentSoft: tokens._shown.accentSoft
     readonly property color focusRing: tokens._shownMap.selectionRing
     readonly property color positive: tokens.dark ? "#3fb68b" : "#12805c"
     readonly property color warning: tokens.dark ? "#e0a33a" : "#b26b00"
@@ -267,6 +267,17 @@ QtObject {
     // the loading bar.
     readonly property int detailsBadgeSize: 40
     readonly property int statTileHeight: 76
+    // The comparison's table in Details: its columns n, Bias, RMSE, R², Peak.
+    readonly property list<int> comparisonColumns: [44, 66, 62, 42, 112]
+    // "All measures": the table and its column of names at least; the room that
+    // the runs' columns share, and one of them at least and at most.
+    readonly property int measuresMinWidth: 700
+    readonly property int measuresNameWidth: 260
+    readonly property int measuresRunsWidth: 440
+    readonly property int measuresRunMinWidth: 96
+    readonly property int measuresRunMaxWidth: 144
+    // The list of runs or tiles beside the expanded chart, before it scrolls.
+    readonly property int statisticsMaxHeight: 240
     readonly property int progressBarHeight: 6
     // A scroll indicator's thumb.
     readonly property int scrollIndicatorWidth: 4
@@ -326,15 +337,18 @@ QtObject {
     // pane's under a title row. The time axis is under the last.
     readonly property int chartHeight: 140
     readonly property int chartPaneHeight: 96
+    // The least of the first pane's, where a table over the chart leaves it no
+    // more.
+    readonly property int chartLowHeight: 64
     readonly property int chartPaneTitleHeight: 34
     readonly property int chartAxisHeight: 22
     // The least distance between two value labels, and between the labels left
     // of the plots and the plots.
     readonly property int chartValueSpacing: 24
     readonly property int chartLabelGap: tokens.space2
-    // The two names of a zone whose clocks change in the window: "AEDT/AEST"
-    // fits. A name alone has the room it needs.
-    readonly property int chartZoneMaxWidth: 64
+    // The names of a zone whose clocks change in the window: the widest two,
+    // "UTC+10:30/+11:00", fit. A name alone has the room it needs.
+    readonly property int chartZoneMaxWidth: 104
     readonly property int chartRuleWidth: 1 // a gridline, the axis line, a tick
     readonly property int chartTickLength: 4
     // The observed series' line, then the others'.
@@ -360,12 +374,13 @@ QtObject {
     // A series' label in the readout card elides past this width.
     readonly property int readoutLabelMaxWidth: 160
     // The scatter plot of high-water marks: the largest discs, the ring round a
-    // mark that stands out, the dashes of the band's limits, the least width of
+    // mark that stands out, the band's limits and their dashes, the least width of
     // the values in its card; a line of the statistics, and their column in the
     // Details card; the column of the classes in the expanded plot.
     readonly property real plotDiscRadius: 6.5
     readonly property int plotRingGap: 3
     readonly property int plotRingWidth: tokens.highContrast ? 3 : 2
+    readonly property int plotBandLineWidth: 1
     readonly property list<real> plotBandDashes: [3, 3]
     readonly property int plotReadoutWidth: 112
     readonly property int statisticRowHeight: 26
@@ -455,6 +470,7 @@ QtObject {
     readonly property int easing: Easing.OutCubic
     // Hovering this long shows a tooltip.
     readonly property int toolTipDelay: 600
+    readonly property int toolTipMaxWidth: 360
 
     // The color of a series, wherever it shows (line, chip, tile, readout,
     // legend): `series` is the app's chartColor, a value that says whose color

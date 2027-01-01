@@ -3,15 +3,18 @@
 
 #pragma once
 
-// How many samples a request can deliver, known before any exchange: for a
-// bound on memory checked before the network (docs/providers-design.md
-// section 9.2).
+// What a request takes, known before any exchange: the samples that it can
+// deliver, for a bound on memory checked before the network, and how much is
+// asked of the service.
 
+#include <cstddef>
 #include <cstdint>
 
 #include "mov/core/provider/coops.hpp"
 #include "mov/core/provider/ndbc.hpp"
+#include "mov/core/provider/query.hpp"
 #include "mov/core/provider/usgs.hpp"
+#include "mov/core/time.hpp"
 
 namespace mov::fetch {
 
@@ -27,6 +30,12 @@ namespace mov::fetch {
     const core::usgs::Request& request) noexcept;
 [[nodiscard]] std::uint64_t estimated_samples(
     const core::ndbc::StdMet& request) noexcept;
+
+/// The requests that a fetch of `request` made at `now` starts with: one for
+/// each window or file of its range. More can follow, of a further page or in
+/// place of a file that is not there. 0 for a request that sends nothing.
+[[nodiscard]] std::size_t first_requests(const core::ProviderRequest& request,
+                                         core::Time now);
 
 /// a * b, or the largest uint64 when that overflows.
 [[nodiscard]] constexpr std::uint64_t saturating_multiply(

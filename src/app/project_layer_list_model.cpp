@@ -31,6 +31,7 @@
 #include "mov/app/hwm_legend.hpp"
 #include "mov/app/layer_color.hpp"
 #include "mov/app/layer_key.hpp"
+#include "mov/app/layer_name.hpp"
 #include "mov/app/layer_words.hpp"
 #include "mov/app/list_row.hpp"
 #include "mov/app/project_layer.hpp"
@@ -231,15 +232,6 @@ view::LayerId ProjectLayerListModel::reserve_id() noexcept {
   return view::LayerId{next_id_++};
 }
 
-std::vector<view::LayerId> ProjectLayerListModel::reserve_ids(
-    std::size_t count) {
-  std::vector<view::LayerId> ids;
-  ids.reserve(count);
-  std::generate_n(std::back_inserter(ids), count,
-                  [this] { return reserve_id(); });
-  return ids;
-}
-
 PreparedLayers ProjectLayerListModel::replace(PreparedLayers next) {
   source_.withdraw();
   hwm_source_.withdraw();
@@ -286,35 +278,34 @@ void ProjectLayerListModel::append(ProjectLayer layer) {
   Q_EMIT layersChanged();
 }
 
-void ProjectLayerListModel::add(QString name, StationLayer layer) {
+void ProjectLayerListModel::add(const QString& name, StationLayer layer) {
   const view::LayerId id = layer.id();
   std::string source = name.toStdString();
   append(ProjectLayer{.id = id,
-                      .name = std::move(name),
+                      .name = layer_name(source),
                       .source = std::move(source),
                       .shown = true,
                       .content = std::move(layer)});
 }
 
-void ProjectLayerListModel::add(QString name, HwmLayer layer) {
+void ProjectLayerListModel::add(const QString& name, HwmLayer layer) {
   const view::LayerId id = layer.id();
   std::string source = name.toStdString();
   append(ProjectLayer{.id = id,
-                      .name = std::move(name),
+                      .name = layer_name(source),
                       .source = std::move(source),
                       .shown = true,
                       .content = std::move(layer)});
 }
 
-void ProjectLayerListModel::add(QString name,
+void ProjectLayerListModel::add(const QString& name,
                                 std::shared_ptr<const StationContent> data) {
   core::SeriesSettings::Fields as_read =
       core::SeriesSettings::as_read(data->table->schema()).fields();
-  add(std::move(name),
-      StationLayer::make(std::move(data), view::LayerRole::observations,
-                         next_color(), view::LineStyle::solid,
-                         std::move(as_read))
-          .value());
+  add(name, StationLayer::make(std::move(data), view::LayerRole::observations,
+                               next_color(), view::LineStyle::solid,
+                               std::move(as_read))
+                .value());
 }
 
 void ProjectLayerListModel::remove(int row) {
@@ -351,11 +342,11 @@ void ProjectLayerListModel::setShown(int row, bool shown) {
 void ProjectLayerListModel::rename(const LayerKey& layer, const QString& name) {
   const int row = row_of(layer);
   ProjectLayer* const named = at(row);
-  QString trimmed = name.trimmed();
-  if (named == nullptr or trimmed.isEmpty() or named->name == trimmed) {
+  QString given = layer_name(name.toStdString());
+  if (named == nullptr or given.isEmpty() or named->name == given) {
     return;
   }
-  named->name = std::move(trimmed);
+  named->name = std::move(given);
   tell_row(row, {NameRole});
   Q_EMIT layersChanged();
 }

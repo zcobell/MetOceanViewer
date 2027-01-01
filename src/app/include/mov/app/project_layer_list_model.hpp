@@ -156,17 +156,23 @@ class ProjectLayerListModel : public QAbstractListModel {
   /// A new layer's id, never handed out before: the build of its data
   /// (build_station_content) needs it before the layer is added.
   [[nodiscard]] view::LayerId reserve_id() noexcept;
-  /// `count` of them, for layers whose number is known only once they are read.
-  [[nodiscard]] std::vector<view::LayerId> reserve_ids(std::size_t count);
+  /// `Count` of them, for layers whose number is known only once they are read.
+  template <std::size_t Count>
+  [[nodiscard]] std::array<view::LayerId, Count> reserve_ids() {
+    return [this]<std::size_t... I>(std::index_sequence<I...>) {
+      // Its arguments named: Clang cannot deduce them of so many.
+      return std::array<view::LayerId, Count>{((void)I, reserve_id())...};
+    }(std::make_index_sequence<Count>{});
+  }
 
   /// Adds `layer` at the end, shown, from the file called `name`; reserve_id
   /// gave the id its data were built for, and no layer has it. Emits
   /// layersChanged(); the map's source follows on the next turn.
-  void add(QString name, StationLayer layer);
-  void add(QString name, HwmLayer layer);
+  void add(const QString& name, StationLayer layer);
+  void add(const QString& name, HwmLayer layer);
   /// The same of the stations of a file, as observations, in the next_color(),
   /// their series as they were read.
-  void add(QString name, std::shared_ptr<const StationContent> data);
+  void add(const QString& name, std::shared_ptr<const StationContent> data);
   /// The palette slot that the fewest layers have, the first of them.
   [[nodiscard]] view::PaletteSlot next_color() const;
 

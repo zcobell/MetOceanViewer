@@ -201,8 +201,8 @@ struct PickMembers {
       return;
     }
     operator()(s.pick->series);
-    if (s.pick->datum_by) {
-      append_datum_by(m, *s.pick->datum_by);
+    if (s.pick->datum_by != DatumPickedBy::by_default) {
+      append_datum_by(m, s.pick->datum_by);
     }
   }
   void operator()(const UsgsAnswer& s) const {
@@ -384,7 +384,10 @@ void append_layer(std::string& out, const SessionLayer& layer,
 void append_pairing(std::string& out, const SessionPairing& pairing,
                     const AfterItem& done) {
   Members m{out};
-  append_meters(m.member("tolerance_m"), pairing.tolerance);
+  if (pairing.tolerance) {
+    append_count(m.member("tolerance_m"),
+                 static_cast<std::size_t>(*pairing.tolerance));
+  }
   append_array(m.member("manual"), pairing.manual,
                [&done](std::string& o, const auto& pair) {
                  const auto& [station, partner] = pair;
@@ -431,11 +434,7 @@ void append_measure(std::string& out, const SessionMeasure& measure) {
 
 void append_compare(std::string& out, const SessionCompare& compare) {
   Members m{out};
-  append_range(m.member("range"), query_range(compare.range));
-  if (const auto* const resolved =
-          std::get_if<core::ResolvedRange>(&compare.range)) {
-    append_bounds(m.member("at"), resolved->at());
-  }
+  append_range(m.member("range"), compare.range);
   append_measure(m.member("measure"), compare.measure);
   const auto places = std::views::iota(std::size_t{0}, SessionCompare::slots);
   append_array(m.member("members"),
@@ -472,6 +471,18 @@ void append_work(std::string& out, const SessionWork& work,
   m.close();
 }
 
+void append_look(std::string& out, const CompareLook& look) {
+  Members m{out};
+  if (look.at) {
+    append_bounds(m.member("at"), *look.at);
+  }
+  if (look.highlighted) {
+    append_count(m.member("highlighted"), *look.highlighted);
+  }
+  append_bool(m.member("comparing"), look.comparing);
+  m.close();
+}
+
 void append_view(std::string& out, const SessionView& view) {
   Members m{out};
   Members camera{m.member("camera")};
@@ -499,14 +510,13 @@ void append_view(std::string& out, const SessionView& view) {
   if (view.window) {
     append_bounds(m.member("window"), *view.window);
   }
-  if (view.highlighted) {
-    append_count(m.member("highlighted"), *view.highlighted);
+  if (view.compare) {
+    append_look(m.member("compare"), *view.compare);
   }
   if (view.picked_datum) {
     jt::append_string(m.member("picked_datum"),
                       detail::catalog::datum_token(*view.picked_datum));
   }
-  append_bool(m.member("comparing"), view.comparing);
   m.close();
 }
 
@@ -777,6 +787,18 @@ void write_lines(LineWriter& to, const SessionFile& session) {
 }
 
 }  // namespace
+
+std::uint64_t detail::session::layer_size(const SessionLayer& layer) {
+  std::uint64_t size = 1;  // the comma
+  std::string text;
+  const auto count = [&size](std::string& piece) {
+    size += piece.size();
+    piece.clear();
+  };
+  append_layer(text, layer, count);
+  count(text);
+  return size;
+}
 
 std::uint64_t detail::session::header_line_size(const SessionFile& session) {
   std::uint64_t size = 1;  // the line end

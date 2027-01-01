@@ -15,6 +15,30 @@
 
 namespace mov::app {
 
+namespace {
+
+/// The project layer that has what is selected; nullopt for a catalog's
+/// station. Visits, so that another kind to select says whether a layer has it.
+[[nodiscard]] std::optional<view::LayerId> layer_of(
+    const view::Selected& selected) {
+  constexpr core::Overloaded of_station{
+      []<io::CatalogProvider P>(const view::CatalogRef<P>&) {
+        return std::optional<view::LayerId>{};
+      },
+      [](const view::ProjectStationRef& ref) {
+        return std::optional{ref.layer};
+      }};
+  return std::visit(
+      core::Overloaded{
+          [&of_station](const view::StationRef& station) {
+            return std::visit(of_station, station);
+          },
+          [](const view::HwmRef& mark) { return std::optional{mark.layer}; }},
+      selected);
+}
+
+}  // namespace
+
 Selection::~Selection() = default;
 
 void Selection::select(view::Selected ref, Reveal reveal) {
@@ -41,20 +65,13 @@ void Selection::clear() {
 }
 
 void Selection::forget_layer(view::LayerId layer) {
-  // Visits, so that another kind to select says whether a layer has it.
-  constexpr core::Overloaded layer_of_station{
-      []<io::CatalogProvider P>(const view::CatalogRef<P>&) {
-        return std::optional<view::LayerId>{};
-      },
-      [](const view::ProjectStationRef& ref) {
-        return std::optional{ref.layer};
-      }};
-  constexpr core::Overloaded layer_of{
-      [layer_of_station](const view::StationRef& station) {
-        return std::visit(layer_of_station, station);
-      },
-      [](const view::HwmRef& mark) { return std::optional{mark.layer}; }};
-  if (current_ and std::visit(layer_of, *current_) == layer) {
+  if (current_ and layer_of(*current_) == layer) {
+    clear();
+  }
+}
+
+void Selection::forget_layers() {
+  if (current_ and layer_of(*current_)) {
     clear();
   }
 }

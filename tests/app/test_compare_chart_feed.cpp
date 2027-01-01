@@ -694,7 +694,12 @@ TEST_CASE("the system's zone changes, and the next lines are read in it",
   CHECK(name() == "CDT");
   const mov::test::ScopedTimeZone tokyo{"Asia/Tokyo"};
   rig.landed(panama_city());
+  // In American English macOS has no abbreviation for this zone.
+#ifdef __APPLE__
+  CHECK(name() == "UTC+09:00");
+#else
   CHECK(name() == "JST");
+#endif
 }
 #endif
 

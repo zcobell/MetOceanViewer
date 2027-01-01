@@ -3,6 +3,8 @@
 
 #include "mov/app/compare.hpp"
 
+#include <QtCore/QtAssert>
+#include <algorithm>
 #include <optional>
 
 #include "mov/app/compare_set.hpp"
@@ -57,6 +59,9 @@ void Compare::forget() {
 }
 
 void Compare::restore(const RestoredCompare& session) {
+  // Else put_back() would do nothing.
+  Q_ASSERT(std::ranges::none_of(
+      set_.members(), [](const auto& member) { return member.has_value(); }));
   announcer_.in_silence([&] {
     set_.put_back(session.members);
     // The members' fetches start on the next turn, over this range then.

@@ -50,7 +50,7 @@ struct Empty {
 };
 
 using DetailsState = std::variant<Empty, Unlisted, NotOffered, Loading, Ready,
-                                  Failed, Stalled, Cancelled>;
+                                  Failed, Stalled, Cancelled, HeldBack>;
 
 /// Newer data than those shown are on their way: they stay until those come.
 struct Refreshing {
@@ -172,7 +172,8 @@ class Details : public QObject {
   Q_PROPERTY(QString messageBody READ messageBody NOTIFY stateChanged FINAL)
   Q_PROPERTY(
       QString messageDetails READ messageDetails NOTIFY stateChanged FINAL)
-  /// Failed, Stalled and Cancelled offer Retry (can_retry).
+  /// Failed, Stalled, Cancelled and HeldBack offer Retry (can_retry), the last
+  /// one as "Load".
   Q_PROPERTY(bool canRetry READ canRetry NOTIFY stateChanged FINAL)
   /// The message's, or notRefreshed's.
   Q_PROPERTY(mov::app::Severity::Level severity READ severity NOTIFY
@@ -205,12 +206,6 @@ class Details : public QObject {
   /// Why predictions are shown without the observations asked for: hourly
   /// ones are published only once verified. Empty otherwise.
   Q_PROPERTY(QString observedNote READ observedNote NOTIFY stateChanged FINAL)
-  /// Of a run's station, why no gauge's line is beside it, or not yet
-  /// (ModelComparison::gauge): "No gauge within 100 m to compare with.",
-  /// "Fetching Pensacola from NOAA CO-OPS.". Empty once the line is there, and
-  /// for any other station.
-  Q_PROPERTY(
-      QString comparisonNote READ comparisonNote NOTIFY stateChanged FINAL)
   /// "Updated 2 min ago", refreshed every age_refresh; of a session's answer
   /// when it was fetched, "Saved Dec 20, 14:05". Of a project station its
   /// layer, "From Fine mesh", and of a run's beside a network's gauge that one
@@ -234,6 +229,7 @@ class Details : public QObject {
     Failed,
     Stalled,
     Cancelled,
+    HeldBack,
   };
   Q_ENUM(Kind)
 
@@ -289,7 +285,6 @@ class Details : public QObject {
   [[nodiscard]] QString unitLine() const;
   [[nodiscard]] QString summary() const;
   [[nodiscard]] QString observedNote() const;
-  [[nodiscard]] QString comparisonNote() const;
   [[nodiscard]] QString fetchAge() const;
   /// How many displays derived their series rather than share them: for
   /// tests.
@@ -302,7 +297,14 @@ class Details : public QObject {
   [[nodiscard]] Chart* chart() noexcept { return &chart_; }
   [[nodiscard]] const Chart* chart() const noexcept { return &chart_; }
   [[nodiscard]] SeriesListModel* series() noexcept { return &series_; }
+  /// Of the chart's whole time; ComparisonCard::tiles are those to show.
   [[nodiscard]] StatListModel* stats() noexcept { return &stats_; }
+  /// Which of the shown station's tiles, of any time, are drawn in the color of
+  /// its layer; nullopt for none.
+  [[nodiscard]] std::optional<Recolored> stats_recolored() const {
+    const Ready* const shown = ready();
+    return shown != nullptr ? recolored(*shown) : std::nullopt;
+  }
 
  Q_SIGNALS:
   /// state() changed, and with it the models and the chart, which have

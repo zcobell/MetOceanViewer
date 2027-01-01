@@ -27,16 +27,20 @@ class RecentSessions;
 ///
 ///     startNew(), open...(), may_quit()
 ///        -> while a session is being saved, wait for its end
-///        -> would something be lost? Then ask: Question::SaveFirst
+///        -> would something be lost that the user has not agreed to lose?
+///           Then ask: Question::SaveFirst, or DropFiles without changes
 ///             saveFirst()  saves, and goes on once that is done
 ///             discard()    goes on
 ///             giveUp()     nothing comes next
 ///        -> do it
 ///
-/// - A save that fails, that is cancelled, or whose file dialog is dismissed
-///   ends what waited for it: New, Open and Quit are not done.
+/// - What the user agrees to is what the question named. What they do after
+///   that, while a file is saved or read, is asked about again.
+/// - A save that the question asked for and that fails, is cancelled, or whose
+///   file dialog is dismissed ends what waited for it: New, Open and Quit are
+///   not done. What only waited for a save under way goes on after it, however
+///   that ended, and asks if it must.
 /// - The last wish counts. Another one takes the place of one that waits.
-/// - What the user changes while it waits is asked about too.
 /// - A session without a file of its own to write needs one from the user:
 ///   saveFileRequested, which saveTo() or dropFile() answers.
 /// - A file that another program wrote since is not replaced before the user
@@ -57,6 +61,9 @@ class SessionCommands : public QObject {
   Q_PROPERTY(Question question READ question NOTIFY questionChanged FINAL)
   /// What waits for the answer to the question.
   Q_PROPERTY(Next next READ next NOTIFY questionChanged FINAL)
+  /// How many files are still being added to the session, which the question
+  /// is about too: they would not be in it.
+  Q_PROPERTY(int addingFiles READ addingFiles NOTIFY questionChanged FINAL)
   /// The file that Next::Open opens.
   Q_PROPERTY(
       QString nextFileName READ nextFileName NOTIFY questionChanged FINAL)
@@ -64,7 +71,16 @@ class SessionCommands : public QObject {
   Q_PROPERTY(QStringList nameFilters READ nameFilters CONSTANT FINAL)
 
  public:
-  enum class Question : quint8 { NoQuestion, SaveFirst, Replace };
+  enum class Question : quint8 {
+    NoQuestion,
+    /// The work is not saved.
+    SaveFirst,
+    /// It is, but files are still being added to it.
+    DropFiles,
+    /// Another program has changed the session's file, which a save would
+    /// replace.
+    Replace
+  };
   Q_ENUM(Question)
   enum class Next : quint8 { Nothing, StartNew, Open, Quit };
   Q_ENUM(Next)
@@ -84,6 +100,7 @@ class SessionCommands : public QObject {
   [[nodiscard]] Question question() const noexcept { return question_; }
   [[nodiscard]] Next next() const noexcept;
   [[nodiscard]] QString nextFileName() const;
+  [[nodiscard]] int addingFiles() const noexcept;
   [[nodiscard]] static QStringList nameFilters();
 
   // ---- The commands ----
@@ -129,14 +146,28 @@ class SessionCommands : public QObject {
   };
   struct QuitNext {};
   using NextStep = std::variant<StartNewNext, OpenNext, QuitNext>;
+  struct Wish {
+    NextStep what;
+    /// The user has agreed to lose this for it.
+    std::optional<SessionLosses> agreed;
+    /// It asked for the save that it waits for, and ends if that fails.
+    bool saves_first;
+  };
 
+  /// What would be lost now, but for what `agreed` covers.
+  [[nodiscard]] std::optional<SessionLosses> not_agreed(
+      const std::optional<SessionLosses>& agreed) const;
   void request(NextStep next);
   /// Does what comes next, if nothing has to be settled before.
   void go_on();
   void ask(Question question);
   /// Takes the open question away, if it is `question`. Whether it was.
   [[nodiscard]] bool answer(Question question);
-  void drop_next();
+  /// Takes away the question before unsaved work is lost, and agrees to what it
+  /// named. Whether it was open.
+  [[nodiscard]] bool agree();
+  /// The save that the wish asked for came to nothing.
+  void end_wish_that_saves();
   void on_save_started(Sessions::SaveStart start);
   void on_save_ended(Sessions::End end);
   [[nodiscard]] QUrl proposed_file() const;
@@ -144,8 +175,13 @@ class SessionCommands : public QObject {
   Sessions& sessions_;
   const RecentSessions& recent_;
   NotificationListModel& toasts_;
-  std::optional<NextStep> next_;
+  std::optional<Wish> wish_;
+  /// What may be lost at a quit that was agreed to, so that the question is not
+  /// asked once more when the window closes.
+  std::optional<SessionLosses> quit_agreed_;
   Question question_ = Question::NoQuestion;
+  /// What the question before unsaved work is lost named.
+  std::optional<SessionLosses> named_;
 };
 
 }  // namespace mov::app

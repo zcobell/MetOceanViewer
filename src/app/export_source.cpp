@@ -18,6 +18,7 @@
 
 #include "mov/app/chart.hpp"
 #include "mov/app/chart_content.hpp"
+#include "mov/app/chart_page.hpp"
 #include "mov/app/compare_chart_feed.hpp"
 #include "mov/app/compare_data.hpp"
 #include "mov/app/compare_set.hpp"
@@ -25,7 +26,6 @@
 #include "mov/app/data_state.hpp"
 #include "mov/app/details.hpp"
 #include "mov/app/displayed.hpp"
-#include "mov/app/image_page.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/provider_layer.hpp"
 #include "mov/app/saved_answers.hpp"
@@ -118,6 +118,7 @@ struct WhyNoData {
   Why operator()(const Cancelled& /*state*/) const { return cancelled; }
   Why operator()(const NotOffered& /*state*/) const { return not_offered; }
   Why operator()(const Unlisted& /*state*/) const { return unlisted; }
+  Why operator()(const HeldBack& /*state*/) const { return held_back; }
 
  private:
   using enum view::NotReady;

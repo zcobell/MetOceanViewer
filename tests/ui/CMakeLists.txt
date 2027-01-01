@@ -21,6 +21,7 @@ mov_add_test(
         test_map_graphics.cpp
         test_fonts.cpp
         test_mapbox_probe.cpp
+        test_offscreen_surfaces.cpp
         ${PROJECT_SOURCE_DIR}/tests/providers/local_http_server.cpp
     LIBRARIES mov::ui mov::core Qt6::Location Qt6::Network
 )
@@ -109,7 +110,7 @@ endif()
 mov_add_test(
     mov_ui_quick_tests
     QT
-    PARTS export compare_card shell expanded_chart chart_motion details chart_view controls
+    PARTS export compare_card session shell expanded_chart chart_motion details chart_view controls
     SOURCES
         quick_main.cpp
         test_quick_harness.cpp
@@ -143,6 +144,7 @@ mov_add_test(
         test_menu.cpp
         test_menu_field.cpp
         test_modal_host.cpp
+        test_model_comparison.cpp
         test_month_calendar.cpp
         test_motion.cpp
         test_picker_field.cpp
@@ -155,6 +157,7 @@ mov_add_test(
         test_query_bar.cpp
         test_rail.cpp
         test_segmented_control.cpp
+        test_session_menu.cpp
         test_swatch_menu.cpp
         test_text_field.cpp
         test_toast.cpp
@@ -247,6 +250,7 @@ mov_add_test(
         test_chart_motion_pixels.cpp
         test_chart_view_pixels.cpp
         test_expanded_chart_pixels.cpp
+        test_plot_image.cpp
         test_scatter_plot_pixels.cpp
         test_line_layer_pixels.cpp
         bench_catalog_refresh.cpp

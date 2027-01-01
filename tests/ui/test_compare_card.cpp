@@ -635,9 +635,12 @@ TEST_CASE("Refresh stands before Export in both modes and fetches once",
   }
   SECTION("by the platform's key") {
     QObject* const command = mov::test::command(rig.shell, "refresh");
-    CHECK(command->property("keys").toString() ==
-          QKeySequence{QKeySequence::Refresh}.toString(
-              QKeySequence::PortableText));
+    // Which keys, test_shell_commands.cpp has. The shortcut that hears them
+    // and the text shown for them are the same.
+    const QKeySequence keys{command->property("keys").toString()};
+    CHECK_FALSE(keys.isEmpty());
+    CHECK(command->property("keysText").toString() ==
+          keys.toString(QKeySequence::NativeText));
     CHECK(command->property("enabled").toBool());
     REQUIRE(QMetaObject::invokeMethod(command, "trigger"));
     CHECK(refreshing());

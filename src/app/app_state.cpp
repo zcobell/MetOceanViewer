@@ -68,8 +68,9 @@ void remember_open_groups(NetworkTreeListModel& tree, SettingsStore& settings) {
 /// from its default) keeps `layers`' own start, which knows the home
 /// country; a user from before the types were remembered gets every type's
 /// default. Either is saved at once, so the next start is neither. The types of
-/// a session with a file are the session's, not the user's.
-void remember_shown_types(StationLayers& layers, const Sessions& sessions,
+/// a session with a file are the session's, as the map's place is then: one
+/// flag, the camera's, stops both (Sessions::set_file).
+void remember_shown_types(StationLayers& layers, const MapCamera& camera,
                           SettingsStore& settings) {
   const view::UserSettings& user = settings.current();
   const bool first_run = user == view::UserSettings{};
@@ -77,8 +78,8 @@ void remember_shown_types(StationLayers& layers, const Sessions& sessions,
     layers.set_shown(view::saved_types(user.remembered.network_types,
                                        view::default_shown_types));
   }
-  const auto save = [&layers, &sessions, &settings] {
-    if (sessions.has_file()) {
+  const auto save = [&layers, &camera, &settings] {
+    if (not camera.remembering()) {
       return;
     }
     settings.update([&layers](view::UserSettings& s) {
@@ -87,7 +88,8 @@ void remember_shown_types(StationLayers& layers, const Sessions& sessions,
     });
   };
   save();
-  QObject::connect(&layers, &StationLayers::shownChanged, &layers, save);
+  // Of the camera, which goes before the layers do.
+  QObject::connect(&layers, &StationLayers::shownChanged, &camera, save);
 }
 
 /// The in-view counts follow the camera once it settles (§5.4).
@@ -114,6 +116,16 @@ void tell_time_charted(Details& details, Query& query) {
                    });
 }
 
+/// The tolerance chosen in the settings is what the open session's follows.
+void follow_tolerance(SettingsStore& settings, RunPairs& pairs) {
+  const auto tell = [&settings, &pairs] {
+    pairs.set_default_tolerance(
+        settings.current().preferences.pairing_tolerance);
+  };
+  tell();
+  QObject::connect(&settings, &SettingsStore::changed, &pairs, tell);
+}
+
 /// A removed project layer's stations can be neither selected nor compared.
 void forget_removed_layers(ProjectLayerListModel& layers, Selection& selection,
                            CompareSet& compared) {
@@ -121,6 +133,10 @@ void forget_removed_layers(ProjectLayerListModel& layers, Selection& selection,
                    &Selection::forget_layer);
   QObject::connect(&layers, &ProjectLayerListModel::removed, &compared,
                    &CompareSet::forget_layer);
+  QObject::connect(&layers, &ProjectLayerListModel::replaced, &selection,
+                   &Selection::forget_layers);
+  QObject::connect(&layers, &ProjectLayerListModel::replaced, &compared,
+                   &CompareSet::forget_layers);
 }
 
 /// Comparing and a scatter plot end each other: they show in one card
@@ -148,6 +164,15 @@ void take_turns(ComparePanel& compare, HwmPlotPanel& plot) {
           .clock = services.clock,
           .timers = services.timer_source,
           .running = core::running_version()};
+}
+
+[[nodiscard]] FileSaverServices services_of_file_saver(
+    const AppStateServices& services, NotificationListModel& toasts) {
+  return {.netcdf = services.netcdf,
+          .image_pool = services.image_pool,
+          .toasts = toasts,
+          .clock = services.clock,
+          .timers = services.timer_source};
 }
 
 }  // namespace
@@ -189,6 +214,7 @@ AppState::AppState(AppStateServices services)
                services.clock,
                services.timer_source,
                services.chart_timers},
+      comparison_card_{card_sources(), services.clock, services.timer_source},
       compare_{{.selection = selection_,
                 .query = query_,
                 .display = display_setting_,
@@ -209,14 +235,8 @@ AppState::AppState(AppStateServices services)
                     .here = stations_here_}},
       hover_{map_pointer_},
       map_marks_{selection_, hover_, compare_.set(), stations(), map_camera_},
-      export_{{.station = station_source(details_, stations()),
-               .compare = compare_.export_source(),
-               .netcdf = services.netcdf,
-               .image_page = std::move(services.image_page),
-               .image_pool = services.image_pool,
-               .toasts = notifications_,
-               .clock = services.clock,
-               .timers = services.timer_source}},
+      file_saver_{services_of_file_saver(services, notifications_)},
+      export_{export_services(services)},
       catalog_refresher_{services.catalogs, station_layers_, notifications_,
                          services.timer_source},
       catalog_startup_{CatalogStartupServices{
@@ -241,21 +261,31 @@ AppState::AppState(AppStateServices services)
       hwm_card_{project_layers_, selection_},
       hwm_walk_{project_layers_, selection_},
       hwm_plot_{project_layers_, selection_, hover_, services.timer_source},
-      add_data_{AddDataServices{.queue = services.netcdf,
-                                .projects = project_layers_,
-                                .toasts = notifications_,
-                                .timers = services.timer_source,
-                                .clock = services.clock,
-                                .display = display_setting_,
-                                .settings = services.settings_store}},
+      hwm_export_{{.layers = project_layers_,
+                   .plot = hwm_plot_,
+                   .clock = services.clock,
+                   .saver = file_saver_},
+                  std::move(services.plot_page)},
+      add_data_{add_data_services(services)},
       sessions_{sessions_services(services)},
       recent_sessions_{services.settings_store, sessions_},
       session_commands_{sessions_, recent_sessions_, notifications_},
-      quit_guard_{export_, session_commands_, services.timer_source} {
+      quit_guard_{file_saver_, session_commands_, services.timer_source} {
   connect_parts(services);
 }
 
 AppState::~AppState() = default;
+
+AddDataServices AppState::add_data_services(
+    const AppStateServices& services) noexcept {
+  return {.queue = services.netcdf,
+          .projects = project_layers_,
+          .toasts = notifications_,
+          .timers = services.timer_source,
+          .clock = services.clock,
+          .display = display_setting_,
+          .settings = services.settings_store};
+}
 
 SessionsServices AppState::sessions_services(
     const AppStateServices& services) noexcept {
@@ -267,15 +297,24 @@ SessionsServices AppState::sessions_services(
           .timers = services.timer_source};
 }
 
+ExportServices AppState::export_services(AppStateServices& services) {
+  return {.station = station_source(details_, stations()),
+          .compare = compare_.export_source(),
+          .chart_page = std::move(services.chart_page),
+          .clock = services.clock,
+          .saver = file_saver_};
+}
+
 void AppState::connect_parts(const AppStateServices& services) {
   tell_settings_faults(services.settings_report, services.settings_writer,
                        notifications_);
   remember_open_groups(*station_layers_.network_tree(),
                        services.settings_store);
-  remember_shown_types(station_layers_, sessions_, services.settings_store);
+  remember_shown_types(station_layers_, map_camera_, services.settings_store);
   forget_removed_layers(project_layers_, selection_, compare_.set());
   tell_units(display_setting_, project_layers_);
   tell_time_charted(details_, query_);
+  follow_tolerance(services.settings_store, run_pairs_);
   count_in_view(map_camera_, station_layers_);
   take_turns(*comparePanel(), hwm_plot_);
   QObject::connect(&add_data_, &AddData::sessionFound, &session_commands_,

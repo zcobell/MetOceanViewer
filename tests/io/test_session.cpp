@@ -80,6 +80,19 @@ using mov::test::session::with_first;
 using mov::test::session::written;
 
 // For a session that has it.
+template <class T>
+T& must_be(std::optional<T>& value) {
+  if (not value) {
+    throw std::logic_error{"nothing there"};
+  }
+  return *value;
+}
+io::CompareLook& look_in(SessionFile& session) {
+  if (not session.view.compare) {
+    throw std::logic_error{"no comparison"};
+  }
+  return *session.view.compare;
+}
 io::SessionCompare& compare_in(SessionFile& session) {
   auto& compare = session.work.compare;
   if (not compare) {
@@ -114,7 +127,7 @@ TEST_CASE("the smallest session, as it is in the file", "[io][session]") {
         R"("work":{"layers":[],"types":{},)"
         R"("pairing":{"tolerance_m":1000,"manual":[]}},)"
         R"("view":{"camera":{"lat":29.5,"lon":-90,"zoom":7.5},)"
-        R"("range":{"latest_ms":259200000},"comparing":false},"answers":0})"
+        R"("range":{"latest_ms":259200000}},"answers":0})"
         "\n");
   const auto read = parse(text);
   REQUIRE(read.has_value());
@@ -251,38 +264,40 @@ TEST_CASE("what Compare draws is read back", "[io][session]") {
 
 TEST_CASE("Compare's range need not have been anything yet", "[io][session]") {
   SessionFile session = make::full();
-  compare_in(session).range = make::latest(std::chrono::days{3});
+  look_in(session).at = std::nullopt;
   const auto read = parse(written(session));
   REQUIRE(read.has_value());
   CHECK(read->value == session);
-  CHECK(io::query_range(must(read->value.work.compare).range) ==
-        make::latest(std::chrono::days{3}));
 }
 
-TEST_CASE("what is a change of the work", "[io][session]") {
-  const io::SessionWork work = make::full().work;
-  CHECK(io::is_same_work(work, work));
-  SessionFile later = make::full();
-  SECTION("not that the range was asked again") {
-    compare_in(later).range =
-        make::resolved(make::latest(std::chrono::hours{1}), 6, 66);
-    CHECK_FALSE(later.work == work);
-    CHECK(io::is_same_work(work, later.work));
-  }
-  SECTION("another range") {
-    compare_in(later).range = make::latest(std::chrono::hours{2});
-    CHECK_FALSE(io::is_same_work(work, later.work));
-  }
-  SECTION("another station, layer, type or pair") {
-    using Change = void (*)(io::SessionWork&);
-    const Change change = GENERATE(
-        Change{[](io::SessionWork& w) { w.compare = std::nullopt; }},
-        Change{[](io::SessionWork& w) { w.layers.at(1).shown = true; }},
-        Change{[](io::SessionWork& w) { w.types["usgs"] = true; }},
-        Change{[](io::SessionWork& w) { w.pairing.manual.clear(); }});
-    change(later.work);
-    CHECK_FALSE(io::is_same_work(work, later.work));
-  }
+TEST_CASE("a site's own datum is not written, and may be", "[io][session]") {
+  SessionFile session = make::full();
+  auto& site = std::get<io::UsgsStation>(
+      must_be(compare_in(session).members.at(2)).station);
+  must_be(site.pick).datum_by = io::DatumPickedBy::by_default;
+  const std::string text = written(session);
+  constexpr std::string_view pick =
+      R"("parameter":"00065","sublocation":"Lock"})";
+  REQUIRE(text.contains(pick));
+  CHECK(must(parse(text)).value == session);
+  CHECK(must(parse(with_first(text, pick,
+                              R"("parameter":"00065","sublocation":"Lock",)"
+                              R"("datum_by":"default"})")))
+            .value == session);
+}
+
+TEST_CASE("the look at the comparison is there when that is", "[io][session]") {
+  const std::string text = written(make::full());
+  constexpr std::string_view look =
+      R"("compare":{"at":{"from":1790812800000,"to":1790816400000},)"
+      R"("highlighted":2,"comparing":true},)";
+  CHECK(must(damage_of(parse(with(text, look, "")))).code ==
+        ParseErrc::bad_member);
+  const std::string none = written(make::smallest());
+  CHECK(must(damage_of(parse(with(none, R"("latest_ms":259200000}})",
+                                  R"("latest_ms":259200000},)"
+                                  R"("compare":{"comparing":true}})"))))
+            .code == ParseErrc::bad_member);
 }
 
 TEST_CASE("dry samples are written as runs", "[io][session]") {
@@ -370,7 +385,6 @@ TEST_CASE("the runs that are compared with the predicted tide",
           "[io][session]") {
   SessionFile session = make::full();
   session.work.pairing.against_tide = {io::LayerIndex{0}};
-  CHECK_FALSE(io::is_same_work(session.work, make::full().work));
   const std::string text = written(session);
   CHECK(text.contains(R"(}],"against_tide":[0]})"));
   const auto read = parse(text);
@@ -509,8 +523,7 @@ TEST_CASE("a member that is not known", "[io][session]") {
       R"({"quantity":"water_level_prediction","unit":"ft")", R"({"rebase_m")",
       R"({"id":"8761724","name":"Gr)", R"({"x":500000.25)",
       R"({"unit":"ft","breaks_m")", R"({"intercept")", R"({"tolerance_m")",
-      R"({"layer":0,"station":0,"with")",
-      R"({"range":{"latest_ms":3600000},"at":)",
+      R"({"layer":0,"station":0,"with")", R"({"at":{"from")",
       R"({"of":"model_minus_observed")", R"({"slot":0,"shown":true)",
       R"({"camera")", R"({"lat":29.5,"lon":-90,"zoom")", R"({"answer":{)",
       R"({"role":"observed","quantity")", R"({"range":{"latest_ms":3600000})",
@@ -669,7 +682,7 @@ TEST_CASE("a station of a network that is not known", "[io][session]") {
               "USGS-07374000"));
     SessionFile expected = make::full();
     compare_in(expected).members.at(2) = std::nullopt;
-    expected.view.highlighted = std::nullopt;
+    look_in(expected).highlighted = std::nullopt;
     CHECK(read->value == expected);
   }
   SECTION("is not selected") {
@@ -962,8 +975,8 @@ TEST_CASE("a value that no session has", "[io][session]") {
           R"("station":{"network":"usgs","id":"USGS-07374000"}},{"slot":4)",
           bad_member},
       // Instants that the range was not.
-      Case{R"("at":{"from":1790812800000,"to":1790816400000},"measure")",
-           R"("at":{"from":1790812800000,"to":1790816400001},"measure")",
+      Case{R"("at":{"from":1790812800000,"to":1790816400000},"highlighted")",
+           R"("at":{"from":1790812800000,"to":1790816400001},"highlighted")",
            bad_member},
       Case{R"("at":{"from":1790812800000,"to":1790816400000},"fetched":)"
            R"(1790816460000,"name":"Grand Isle")",
@@ -995,7 +1008,9 @@ TEST_CASE("a value that no session has", "[io][session]") {
            bad_member},
       Case{R"("time_shift_ms":-21600000)",
            R"("time_shift_ms":9223372036854775807)", out_of_range},
-      Case{R"("tolerance_m":1000)", R"("tolerance_m":-1)", out_of_range},
+      Case{R"("tolerance_m":1000)", R"("tolerance_m":0)", out_of_range},
+      Case{R"("tolerance_m":1000)", R"("tolerance_m":10001)", out_of_range},
+      Case{R"("tolerance_m":1000)", R"("tolerance_m":12.5)", bad_member},
       Case{R"("epsg":26915},"network":"noaa_coops"},{"id":"b","name":"",)"
            R"("lon":-90.25,"lat":29.5}]}},{"name":"Gauges")",
            R"("epsg":0},"network":"noaa_coops"},{"id":"b","name":"",)"
@@ -1158,13 +1173,12 @@ TEST_CASE("two stations of one id", "[io][session]") {
 }
 
 TEST_CASE("a member that must be there", "[io][session]") {
-  const std::string_view member =
-      GENERATE(R"("application":"5.0.0",)", R"("zone":"America/Chicago")",
-               R"("types":{"noaa_coops":false,"some_later_one":true},)",
-               R"("role":"observations",)", R"("tolerance_m":1000,)",
-               R"("comparing":true)", R"("intercept":"through_zero",)",
-               R"(,"answers":3)", R"(,"onto":"MSL")", R"("from":"NAVD88",)",
-               R"("fetched":1790816460000,)");
+  const std::string_view member = GENERATE(
+      R"("application":"5.0.0",)", R"("zone":"America/Chicago")",
+      R"("types":{"noaa_coops":false,"some_later_one":true},)",
+      R"("role":"observations",)", R"("shown":true,)", R"("comparing":true)",
+      R"("intercept":"through_zero",)", R"(,"answers":3)", R"(,"onto":"MSL")",
+      R"("from":"NAVD88",)", R"("fetched":1790816460000,)");
   CAPTURE(member);
   // Without it, and without a comma that is left over.
   std::string text = with_first(written(make::full()), member, "");
@@ -1218,7 +1232,7 @@ TEST_CASE("what is read is what a session takes", "[io][session]") {
   SessionFile session = make::full();
   session.answers.clear();
   session.work.compare = std::nullopt;
-  session.view.highlighted = std::nullopt;
+  session.view.compare = std::nullopt;
   const auto load = std::ranges::fold_left(
       session.work.layers, std::uint64_t{0},
       [](std::uint64_t sum, const io::SessionLayer& layer) {
@@ -1378,10 +1392,11 @@ TEST_CASE("what no reader gives is not written", "[io][session]") {
   const Case c = GENERATE(
       Case{"zoom", [](SessionFile& s) { s.view.camera.zoom = nan; },
            bad_option},
-      Case{
-          "tolerance",
-          [](SessionFile& s) { s.work.pairing.tolerance = make::meters(-1.0); },
-          bad_option},
+      Case{"tolerance", [](SessionFile& s) { s.work.pairing.tolerance = 0; },
+           bad_option},
+      Case{"tolerance",
+           [](SessionFile& s) { s.work.pairing.tolerance = 10'001; },
+           bad_option},
       Case{"source",
            [](SessionFile& s) {
              s.work.layers.at(0).source = make::text("/data/run3/fort.61.nc");
@@ -1459,7 +1474,7 @@ TEST_CASE("what no reader gives is not written", "[io][session]") {
       Case{"members",
            [](SessionFile& s) {
              compare_in(s).members = {};
-             s.view.highlighted = std::nullopt;
+             look_in(s).highlighted = std::nullopt;
            },
            bad_option},
       Case{"members",
@@ -1478,9 +1493,16 @@ TEST_CASE("what no reader gives is not written", "[io][session]") {
                  io::ModelMeasure{.layer = io::LayerIndex{2}};
            },
            bad_option},
-      Case{"highlighted", [](SessionFile& s) { s.view.highlighted = 1; },
+      Case{"compare", [](SessionFile& s) { s.view.compare = std::nullopt; },
            bad_option},
-      Case{"highlighted", [](SessionFile& s) { s.view.highlighted = 6; },
+      Case{"compare", [](SessionFile& s) { s.work.compare = std::nullopt; },
+           bad_option},
+      Case{"compare range",
+           [](SessionFile& s) { look_in(s).at = make::minutes(0, 61); },
+           bad_option},
+      Case{"highlighted", [](SessionFile& s) { look_in(s).highlighted = 1; },
+           bad_option},
+      Case{"highlighted", [](SessionFile& s) { look_in(s).highlighted = 6; },
            bad_option},
       Case{"mark",
            [](SessionFile& s) {

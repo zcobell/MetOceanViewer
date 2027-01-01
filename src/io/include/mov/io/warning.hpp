@@ -235,9 +235,6 @@ enum class WarningCode : std::uint8_t {
   /// A datum that a quantity cannot have, dropped: a quantity that was a
   /// file's own and is one of the registry now. Subject: its token.
   session_datum_dropped,
-  /// A long range that no answer of the session is over: the usual one is
-  /// taken, since nobody asked for it. Subject: `view` or `compare`.
-  session_range_replaced,
 };
 /// A stable lower-case identifier, the same as the enumerator's name
 /// (for logs and tests; user-facing text belongs to the app).

@@ -87,6 +87,7 @@ class MapCamera : public QObject {
   void set_remembering(bool remembering) noexcept {
     remembering_ = remembering;
   }
+  [[nodiscard]] bool remembering() const noexcept { return remembering_; }
 
   /// Where a map made now opens: the position setPosition last took, else
   /// the start. A map made again (a switch to or from Mapbox, §5.1) opens
