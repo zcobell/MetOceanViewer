@@ -46,15 +46,7 @@ constexpr std::string_view daily_header_row{
     "sublocation\r\n"};
 constexpr std::size_t chunk_bytes = std::size_t{1} << 16;
 
-void append_time(std::string& out, core::Time t) {
-  const detail::CivilTime c = detail::civil_fields(t);
-  std::format_to(std::back_inserter(out),
-                 "{}{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:03}Z",
-                 c.year < 0 ? "-" : "", c.year < 0 ? -c.year : c.year, c.month,
-                 c.day, c.hour, c.minute, c.second, c.millisecond);
-}
-
-// YYYY-MM-DD, years as append_time's.
+// YYYY-MM-DD, years as append_csv_time's.
 void append_date(std::string& out, std::chrono::local_days day) {
   const detail::CivilDate c =
       detail::civil_from_days(day.time_since_epoch().count());
@@ -146,7 +138,8 @@ bool emit_table(Sink<Flush>& sink, const core::StationTable& table) {
          std::views::iota(std::size_t{0}, table.schema().size())) {
       const RowFrame frame = frame_of(table.station(i), table.schema()[k]);
       if (not emit_rows(sink, frame, times,
-                        table.column(i, core::ColumnIndex{k}), append_time)) {
+                        table.column(i, core::ColumnIndex{k}),
+                        append_csv_time)) {
         return false;
       }
     }

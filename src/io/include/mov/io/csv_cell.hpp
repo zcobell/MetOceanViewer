@@ -6,6 +6,8 @@
 #include <string>
 #include <string_view>
 
+#include "mov/core/time.hpp"
+
 namespace mov::io {
 
 /// Appends `text` as a cell of a CSV, by the one rule for every CSV that is
@@ -17,5 +19,10 @@ namespace mov::io {
 void append_csv_text(std::string& out, std::string_view text);
 /// The cell alone.
 [[nodiscard]] std::string csv_text(std::string_view text);
+
+/// Appends `time` as the one way a CSV has it, UTC to the millisecond:
+/// "2015-07-01T00:06:00.000Z". A year outside 0000-9999 has as many digits as
+/// it needs, and a minus sign where it is negative.
+void append_csv_time(std::string& out, core::Time time);
 
 }  // namespace mov::io

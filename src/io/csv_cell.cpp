@@ -3,8 +3,13 @@
 
 #include "mov/io/csv_cell.hpp"
 
+#include <format>
+#include <iterator>
 #include <string>
 #include <string_view>
+
+#include "mov/core/time.hpp"
+#include "mov/io/detail/civil_time.hpp"
 
 namespace mov::io {
 
@@ -41,6 +46,14 @@ std::string csv_text(std::string_view text) {
   std::string out;
   append_csv_text(out, text);
   return out;
+}
+
+void append_csv_time(std::string& out, core::Time time) {
+  const detail::CivilTime c = detail::civil_fields(time);
+  std::format_to(std::back_inserter(out),
+                 "{}{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:03}Z",
+                 c.year < 0 ? "-" : "", c.year < 0 ? -c.year : c.year, c.month,
+                 c.day, c.hour, c.minute, c.second, c.millisecond);
 }
 
 }  // namespace mov::io

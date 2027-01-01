@@ -117,8 +117,9 @@ struct ChartParts {
 };
 
 /// The chart's content: the station's own series, then the lines. A run's
-/// compared series stands for its run, in the look of its layer; the color it
-/// has no use for goes to the gauge's line, where that has none of its own
+/// compared series stands for its run, in the look of its layer, whose name it
+/// has only beside lines; alone it keeps its own. The color it has no use for
+/// goes to the gauge's line, where that has none of its own
 /// (SeriesRole::other). A line that was there `before` keeps its debut.
 [[nodiscard]] ChartContent composed(ChartParts parts);
 

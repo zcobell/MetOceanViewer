@@ -20,6 +20,17 @@ DialogFrame {
     glyph: Icons.compare_arrows
     bodyPadding: 0
 
+    // Save the numbers as a file.
+    signal exportRequested
+
+    leadingButtons: Button {
+        objectName: "exportStatisticsButton"
+        glyph: Icons.download
+        text: qsTr("Export CSV…")
+        // None while the first numbers are on their way.
+        enabled: dialog.card.measures.count > 0
+        onClicked: dialog.exportRequested()
+    }
     buttons: Button {
         objectName: "doneButton"
         variant: Button.Primary

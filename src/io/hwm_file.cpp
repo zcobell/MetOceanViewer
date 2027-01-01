@@ -26,9 +26,8 @@
 #include "mov/core/ascii.hpp"
 #include "mov/core/geo.hpp"
 #include "mov/core/hwm.hpp"
-#include "mov/core/joined.hpp"
 #include "mov/core/units.hpp"
-#include "mov/io/detail/atomic_file.hpp"
+#include "mov/io/detail/csv_rows.hpp"
 #include "mov/io/detail/line_cursor.hpp"
 #include "mov/io/detail/model_number.hpp"
 #include "mov/io/detail/parse_at.hpp"
@@ -311,7 +310,7 @@ std::expected<Read<std::vector<core::HighWaterMark>>, Error> read_hwm_csv(
 namespace {
 
 /// Some 50 KB of text.
-constexpr std::size_t rows_per_chunk = 1024;
+constexpr std::size_t rows_at_once = 1024;
 
 /// Nine decimals at most, so that 2.3 ft, which is no 2.3 once it was metres,
 /// is written as the file had it.
@@ -352,24 +351,16 @@ void append_row(std::string& out, const Mark& mark, core::LengthUnit unit) {
 std::expected<void, Error> write_hwm_csv(
     std::ostream& out, std::span<const core::HighWaterMark> marks,
     core::LengthUnit unit, const StopToken& stop) {
-  detail::ChunkSink sink{out, stop};
-  std::string text = std::format(
-      "longitude,latitude,ground ({0}),observed ({0}),"
-      "modeled ({0}),modeled - observed ({0})\r\n",
-      core::symbol(unit));
-  const auto write_chunk = [&](std::size_t chunk) {
-    const auto rest = marks.subspan(chunk * rows_per_chunk);
-    core::append_joined(text, rest.first(std::min(rest.size(), rows_per_chunk)),
-                        "", [unit](std::string& row, const Mark& mark) {
-                          append_row(row, mark, unit);
-                        });
-    return sink(text);
-  };
-  const std::size_t further = marks.size() / rows_per_chunk;
-  // Ends at the first chunk that is not written. The last may be empty.
-  std::ignore = std::ranges::all_of(
-      std::views::iota(std::size_t{0}, further + 1), write_chunk);
-  return sink.body_result();
+  return detail::write_rows(
+      out,
+      std::format("longitude,latitude,ground ({0}),observed ({0}),"
+                  "modeled ({0}),modeled - observed ({0})\r\n",
+                  core::symbol(unit)),
+      marks, rows_at_once,
+      [unit](std::string& text, const Mark& mark) {
+        append_row(text, mark, unit);
+      },
+      stop);
 }
 
 std::string format_hwm_csv(std::span<const core::HighWaterMark> marks,

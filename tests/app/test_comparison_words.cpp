@@ -12,6 +12,7 @@
 #include <initializer_list>
 #include <optional>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "mov/app/comparison_words.hpp"
@@ -258,6 +259,16 @@ TEST_CASE("a peak is told by its height and its time, or why it is not",
         QStringLiteral("highest at the end"));
   CHECK(why(core::NoPeakNearby{.observed = first, .modeled = last}) ==
         QStringLiteral("no peak within 6 h"));
+
+  // A file has the same words, and none for a peak with its numbers.
+  CHECK(words::peak_remark(run) == QStringLiteral("no peak within 6 h"));
+  CHECK(difference(1.79, 90min).has_value());
+  CHECK(words::peak_remark(run).isEmpty());
+  std::get<core::PeakDifference>(run.peak).beyond_reach =
+      core::Extreme{.value = 2.5, .time = sep16 + 20h};
+  CHECK(words::peak_remark(run) ==
+        QStringLiteral("The highest value of the run is more than 6 h from the "
+                       "observed peak."));
 
   // The line under the table has the time of the observed one.
   const auto noted = [](const core::PeakWithheld& withheld) {

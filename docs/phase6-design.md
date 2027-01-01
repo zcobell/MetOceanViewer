@@ -689,6 +689,8 @@ the measure is Observed again.
 - A gauge that is selected beside runs starts on their datum (`Query`, `DatumBy::follows_run`) unless
   the user picked one. Where the pair waits for a station list, the datum follows when that has come. A
   run that comes later does not change the datum of the gauge that is shown.
+- A run's compared series has its layer's color, and its layer's name while another line is beside it.
+  Alone on its chart it is named by its quantity ("Wind speed").
 - A run of wind or current components is compared, and named in its layer's color, by its speed, also
   where no network observes one (a current). Its components stay hidden and the gauge gives its speed
   alone. In a data export each station's speed brings that station's own components.
@@ -727,8 +729,6 @@ the measure is Observed again.
 - The short form of the block has its ⓘ in the heading, not beside a value: one for all runs. Where the
   table and the chart still do not fit, the first plot is as high as what is left, 64 px or more
   (`chartLowHeight`). Where not even that fits, it keeps its height and the card scrolls.
-- **For P17.** `ComparisonCard::measures` has the rows of "All measures" as texts; an export with full
-  numbers takes `StatisticsResult`. The dialog's footer has room for "Export CSV…" (`leadingButtons`).
 - **For P18.** `view::compare` and `observed_series` need no `Details`.
 - **For P19.** The same, and `statistics_of` is a plain function that a job can call. The tolerance and
   the user's pairs are in `RunPairs::inputs`.
@@ -1429,8 +1429,18 @@ register the type.
 - **Model series.** In a comparison, "Shown series" includes the runs, adjusted as shown, each
   under its own station and layer name: a table per station, which CSV can write and the compare plan
   makes already (CH §6.4).
-- **The statistics** of §3 as CSV: a row per run, or per pair for §3.6, with n, the datum, the
-  shifts, the time covered and why a peak is withheld, so that a number can be traced.
+- **The statistics** of §3 as CSV: `statistics-<gauge>.csv`, from "Export CSV…" in "All measures".
+  `app::ComparisonExport` takes them from `ComparisonCard::on_screen()`, so the file has the numbers that
+  the card shows: of the window or the whole time, each run at its own times or at those that all have.
+  `io::write_skill_csv` writes a row per run, and for §3.6 a row per pair. A row says what its numbers are
+  of: the run and the gauge, what was done to either (shifts, stated units), how far apart they are, the
+  quantity, the unit, the datum, the time asked for and the one covered, and how many times matched. The
+  numbers have all their digits, where the table has two or three decimals. The peaks are there with
+  their times and the step to which the delay is known, and so is a higher value of the run that is more
+  than 6 h from the observed peak. They are always those of the run's own times, also where the measures are
+  at the times that all runs have; the column `peak_times_used` says so beside `times_used`. `remark` says
+  why there is no peak, or why a run has no measures, in the card's words but with its days in UTC, as all
+  times of the file are. A ratio that core does not define for the values is an empty cell without a remark.
 - **Marks** as CSV: v4's six columns under a header that names the unit, so the file reads back
   as an HWM file. The class is left out: our own reader would refuse a seventh column.
 - **The scatter plot** as PNG and PDF, with a painter (`paint_plot`) and a page of its own
@@ -1442,7 +1452,7 @@ name, what the toast says of it, and one of
 - a `view::DataPlan`: the series of a chart, which `app::Export` plans;
 - a `TextWriter`, which writes a text into the file's stream on the pool, piece by piece, and asks
   the stop token before each: so a long one can be cancelled and never is in memory whole. The marks
-  are such a text, and the statistics will be;
+  are such a text, and the statistics;
 - an `ImageJob`: what lays a picture out, and the thread that may paint it. `image_job()` makes one of
   any kind of picture and its `PageFor<Picture>`, so `FileSaver` knows no picture.
 

@@ -48,8 +48,9 @@ import MetOceanViewer.Design
 // - Export (chart-design §7.4): the dialog (ExportDialog), opened by the button
 //   in Details, by the expanded chart's, over which it opens, and by the Export
 //   command; it asks Main.qml for the save dialog
-//   (saveFileRequested). The scatter plot and a layer's marks have no such
-//   dialog, only the save dialog (savePlot, saveMarks).
+//   (saveFileRequested). The scatter plot, a layer's marks and the statistics
+//   of model runs have no such dialog, only the save dialog (savePlot,
+//   saveMarks, saveStatistics).
 // - A project layer's dialogs, which its menu in the Data panel asks for
 //   (RenameDialog, UnitsDialog, ShiftDialog), and that of a layer of high-water
 //   marks (ClassesDialog).
@@ -203,6 +204,10 @@ Item {
     // Save a layer's high-water marks.
     function saveMarks(layer: layerKey) {
         shell.askWhere(shell.appState.hwmExport.proposeMarks(layer), qsTr("CSV (%1)").arg("*.csv"));
+    }
+    // Save the statistics of the runs beside the gauge that is shown.
+    function saveStatistics() {
+        shell.askWhere(shell.appState.comparisonExport.proposeStatistics(), qsTr("CSV (%1)").arg("*.csv"));
     }
     // Opens the save dialog on what is proposed as `file`. It is empty while
     // another file is being saved: the export dialog shows that one, with its
@@ -790,6 +795,7 @@ Item {
 
         card: shell.appState.comparisonCard
         focusFallback: shell.focusFallback
+        onExportRequested: shell.saveStatistics()
     }
     // What a button beside a run that has no numbers asks for. The event that
     // pressed it is handled first: the dialog gives the focus back to it.

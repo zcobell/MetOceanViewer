@@ -67,6 +67,11 @@ using PeakText = std::expected<PeakNumbers, QString>;
 [[nodiscard]] PeakText peak(const QLocale& locale, const view::Compared& run,
                             view::LabelNotation notation);
 
+/// What a file says of the run's peak beside its numbers: why there are none,
+/// or that the run has a higher value more than peak_reach away. Empty for
+/// nothing to say.
+[[nodiscard]] QString peak_remark(const view::Compared& run);
+
 /// A run's measures, wherever they are read.
 struct MeasureTexts {
   /// "1,017".
