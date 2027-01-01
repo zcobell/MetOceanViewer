@@ -226,7 +226,8 @@ TEST_CASE("a plot's colors are opaque, and those of the window",
 }
 
 TEST_CASE("a class without a color is not drawn", "[ui][plot_image]") {
-  PlotImageRig rig{{app::observed_mark(1.0, 2.0)}};
+  // On no line of the plot.
+  PlotImageRig rig{{app::observed_mark(1.13, 2.07)}};
   const PlotPicture picture = rig.picture(rig.page(ImageFormat::png));
   mov::ui::PlotStyle style = rig.style(PictureTheme::light);
   style.discs.fills.clear();
