@@ -75,18 +75,17 @@ Basic.MenuBar {
         CommandItem {
             command: bar.actions.openSession
         }
-        // RecentMenu's rows.
+        // RecentMenu's.
         Basic.Menu {
             id: recentMenu
 
             objectName: "macRecentMenu"
-            title: qsTr("Open recent")
-            enabled: (bar.actions.recentSessions?.rows.length ?? 0) > 0 && !OpenDialogs.anyOpen
+            title: bar.actions.openRecent.menuBarAction.text
+            enabled: bar.actions.openRecent.menuBarAction.enabled
 
             Basic.MenuSeparator {}
-            PlainItem {
-                text: qsTr("Clear this list")
-                onTriggered: bar.actions.recentSessions.clear()
+            CommandItem {
+                command: bar.actions.clearRecent
             }
 
             Instantiator {

@@ -83,6 +83,8 @@ TEST_CASE("Each command has its keys, and is enabled when it can do something",
   const auto cases = {
       Case{.name = "newSession", .keys = "Ctrl+N", .enabled = true},
       Case{.name = "openSession", .keys = "Ctrl+O", .enabled = true},
+      Case{.name = "openRecent", .keys = "", .enabled = false},
+      Case{.name = "clearRecent", .keys = "", .enabled = false},
       Case{.name = "saveSession", .keys = "Ctrl+S", .enabled = true},
       Case{.name = "saveSessionAs", .keys = "Ctrl+Shift+S", .enabled = true},
       Case{.name = "addData", .keys = "Ctrl+Shift+O", .enabled = true},
@@ -157,6 +159,8 @@ TEST_CASE("ShellActions.all holds every command, in the brand menu's order",
   CHECK(listed == QStringList{
                       QStringLiteral("newSession"),
                       QStringLiteral("openSession"),
+                      QStringLiteral("openRecent"),
+                      QStringLiteral("clearRecent"),
                       QStringLiteral("saveSession"),
                       QStringLiteral("saveSessionAs"),
                       QStringLiteral("addData"),
@@ -433,8 +437,9 @@ TEST_CASE("The macOS menu bar holds the brand menu's commands", "[ui][shell]") {
   in_bar.sort();
   in_brand_menu.sort();
   CHECK(in_bar == in_brand_menu);
-  // Every command but Search, which is the search field's.
-  CHECK(static_cast<std::size_t>(in_bar.size()) == commands.size() - 1);
+  // Every command but Search, which is the search field's, and the two of Open
+  // recent, a menu in either (test_session_menu.cpp).
+  CHECK(static_cast<std::size_t>(in_bar.size()) == commands.size() - 3);
   CHECK_FALSE(in_bar.contains(QStringLiteral("search")));
 }
 

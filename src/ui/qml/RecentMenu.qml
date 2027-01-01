@@ -7,26 +7,25 @@ import QtQml.Models
 import QtQuick
 import MetOceanViewer.Design
 
-// The brand menu's menu of the sessions opened or saved last, a row each with
-// its folder, and a last row that forgets them. MacMenuBar.qml has the same.
+// The brand menu's menu for ShellActions.openRecent: a row with its folder for
+// each of the sessions opened or saved last, and clearRecent's. MacMenuBar.qml
+// has the same.
 Menu {
     id: menu
 
     required property ShellActions actions
 
     objectName: "recentMenu"
-    title: qsTr("Open recent")
-    glyph: Icons.history
-    // Not by the Instantiator's count, which does not tell when it becomes 0.
-    enabled: (menu.actions.recentSessions?.rows.length ?? 0) > 0
+    title: menu.actions.openRecent.text
+    glyph: menu.actions.openRecent.glyph
+    enabled: menu.actions.openRecent.enabled
     // A folder's name may be long: it is elided.
     width: Math.min(menu.implicitWidth, Tokens.sidePanelWidth)
 
     MenuSeparator {}
     MenuRow {
         objectName: "clearRecent"
-        text: qsTr("Clear this list")
-        onTriggered: menu.actions.recentSessions.clear()
+        action: menu.actions.clearRecent
     }
 
     Instantiator {

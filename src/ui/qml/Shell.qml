@@ -231,7 +231,8 @@ Item {
     // A command's dialog opens once the event that triggered it is
     // handled: a menu row's command runs while the menu still holds the
     // focus, and the dialog must give the focus back to where it was
-    // before the menu opened.
+    // before the menu opened. Save and Save as open none of ours at once: the
+    // system's dialog, or a question after a look at the file.
     Connections {
         target: shell.actions.newSession
 
@@ -251,6 +252,13 @@ Item {
 
         function onRecentChosen(session: recentSession) {
             Qt.callLater(shell.appState.sessionCommands.openRecent, session);
+        }
+    }
+    Connections {
+        target: shell.actions.clearRecent
+
+        function onTriggered() {
+            shell.appState.recentSessions.clear();
         }
     }
     Connections {

@@ -218,7 +218,8 @@ TEST_CASE("The macOS menu bar has the recent sessions too", "[ui][session]") {
     CHECK_FALSE(recent->property("enabled").toBool());
   }
   SECTION("the last row forgets them") {
-    REQUIRE(QMetaObject::invokeMethod(row(3), "triggered"));
+    REQUIRE(QMetaObject::invokeMethod(
+        row(3)->property("action").value<QObject*>(), "trigger"));
     CHECK(rig.state().recentSessions()->rows().isEmpty());
     CHECK_FALSE(recent->property("enabled").toBool());
   }

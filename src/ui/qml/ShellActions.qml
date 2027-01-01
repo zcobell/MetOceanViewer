@@ -24,14 +24,13 @@ QtObject {
     property bool canCompare: false
     // What the card shows can be fetched again (Shell.qml).
     property bool canRefresh: false
-    // The rows of the menu Open recent (RecentMenu.qml, MacMenuBar.qml), which is
-    // no command: the Shell opens the session of the row chosen.
+    // The rows of the menu that openRecent opens (RecentMenu.qml, MacMenuBar.qml).
     property RecentSessions recentSessions: null
     signal recentChosen(session: recentSession)
 
     // Every command, in the brand menu's order: what the keyboard
     // shortcuts list shows (tests/ui/test_shell.cpp checks it is whole).
-    readonly property list<Command> all: [actions.newSession, actions.openSession, actions.saveSession, actions.saveSessionAs, actions.addData, actions.compareStations, actions.refresh, actions.exportData, actions.search, actions.settings, actions.showFirstRunCard, actions.keyboardShortcuts, actions.documentation, actions.checkForUpdates, actions.about, actions.quit]
+    readonly property list<Command> all: [actions.newSession, actions.openSession, actions.openRecent, actions.clearRecent, actions.saveSession, actions.saveSessionAs, actions.addData, actions.compareStations, actions.refresh, actions.exportData, actions.search, actions.settings, actions.showFirstRunCard, actions.keyboardShortcuts, actions.documentation, actions.checkForUpdates, actions.about, actions.quit]
 
     readonly property Command newSession: Command {
         text: qsTr("New session")
@@ -44,6 +43,20 @@ QtObject {
         glyph: Icons.folder_open
         keysInMenuBar: actions.keysInMenuBar
         keys: "Ctrl+O"
+    }
+    // No row triggers it: it is the menu of the recent sessions, which has their
+    // rows and clearRecent's.
+    readonly property Command openRecent: Command {
+        text: qsTr("Open recent")
+        glyph: Icons.history
+        keysInMenuBar: actions.keysInMenuBar
+        // Not by a model's count, which does not tell when it becomes 0.
+        enabled: (actions.recentSessions?.rows.length ?? 0) > 0
+    }
+    readonly property Command clearRecent: Command {
+        text: qsTr("Clear this list")
+        keysInMenuBar: actions.keysInMenuBar
+        enabled: actions.openRecent.enabled
     }
     readonly property Command saveSession: Command {
         text: qsTr("Save session")
