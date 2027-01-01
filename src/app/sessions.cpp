@@ -264,7 +264,7 @@ void Sessions::cancel() {
   if (opening()) {
     abandon();
     tell_busy();
-  } else if (saving()) {
+  } else if (running_ and not running_->stop->load()) {
     // It still runs, and may be past its last look at the flag: on_written.
     running_->stop->store(true);
     progress_timer_->stop();

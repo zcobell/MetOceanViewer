@@ -114,7 +114,7 @@ struct Rig : SessionRig {
                               : std::vector<Wish>{};
   }
   /// The command of `wish`: `other` is what Open opens.
-  void ask_for(Wish wish, const std::filesystem::path& other) {
+  void ask_for(Wish wish, const std::filesystem::path& other) const {
     switch (wish) {
       case Wish::StartNew:
         commands->startNew();
@@ -123,7 +123,7 @@ struct Rig : SessionRig {
         commands->open(other);
         break;
       case Wish::Quit:
-        CHECK_FALSE(guard->requestQuit());
+        CHECK(not guard->requestQuit());
         break;
       case Wish::Nothing:
         break;

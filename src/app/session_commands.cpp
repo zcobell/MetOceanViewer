@@ -175,7 +175,8 @@ void SessionCommands::go_on() {
     }
   }
   // Taken first: what is done may bring another.
-  const Wish wish = *std::exchange(wish_, std::nullopt);
+  const Wish wish = std::move(*wish_);
+  wish_.reset();
   close_question(asked_.question.kind);
   std::visit(core::Overloaded{
                  // Neither is refused: nothing is being saved.

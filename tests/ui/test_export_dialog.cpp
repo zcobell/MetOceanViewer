@@ -1374,17 +1374,21 @@ TEST_CASE("The user's next step ends the end of the session",
   CHECK(rig.guard().loginEnding());
   CHECK(rig.guard().requestQuit());
   QQuickWindow& window = rig.harness().window();
-  SECTION("a key") { rig.harness().press_key(Qt::Key_A); }
+  SECTION("a key") {
+    rig.harness().press_key(Qt::Key_A);
+    CHECK_FALSE(rig.guard().loginEnding());
+  }
   SECTION("the pointer, on its way to the close button") {
     QMouseEvent move{QEvent::MouseMove, QPointF{5, 5}, QPointF{5, 5},
                      Qt::NoButton,      Qt::NoButton,  Qt::NoModifier};
     QCoreApplication::sendEvent(&window, &move);
+    CHECK_FALSE(rig.guard().loginEnding());
   }
   SECTION("another window's place") {
     QFocusEvent focus{QEvent::FocusIn, Qt::ActiveWindowFocusReason};
     QCoreApplication::sendEvent(&window, &focus);
+    CHECK_FALSE(rig.guard().loginEnding());
   }
-  CHECK_FALSE(rig.guard().loginEnding());
   CHECK_FALSE(rig.guard().requestQuit());
   // And the next end of a session is one again.
   commit_data();
