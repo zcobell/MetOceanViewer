@@ -28,7 +28,6 @@ using mov::core::PeakResult;
 using mov::core::Skill;
 using mov::core::TimeSeries;
 using std::chrono::hours;
-using std::chrono::milliseconds;
 using std::chrono::minutes;
 
 namespace {
