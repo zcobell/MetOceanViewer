@@ -236,6 +236,7 @@ mov_add_module(
         include/mov/app/quit_guard.hpp
         include/mov/app/recent_sessions.hpp
         include/mov/app/session_commands.hpp
+        include/mov/app/session_question.hpp
         include/mov/app/session_room.hpp
         include/mov/app/release_check.hpp
         include/mov/app/run_options.hpp

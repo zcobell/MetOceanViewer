@@ -4,11 +4,16 @@
 // The commands New, Open, Save and Save as, what is asked before unsaved work
 // is lost, at a quit too, and the list of recent sessions.
 
+#include <QChar>
+#include <QMetaObject>
 #include <QObject>
+#include <QStandardPaths>
 #include <QString>
 #include <QStringList>
+#include <QThreadPool>
 #include <QUrl>
 #include <algorithm>
+#include <atomic>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <chrono>
@@ -17,6 +22,8 @@
 #include <fstream>
 #include <functional>
 #include <iterator>
+#include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -32,6 +39,7 @@
 #include "mov/app/recent_sessions.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/session_commands.hpp"
+#include "mov/app/session_question.hpp"
 #include "mov/app/sessions.hpp"
 #include "mov/app/settings_store.hpp"
 #include "mov/io/session.hpp"
@@ -49,8 +57,8 @@ namespace app = mov::app;
 namespace io = mov::io;
 using app::SessionCommands;
 using namespace mov::test::app;
-using Question = SessionCommands::Question;
-using Next = SessionCommands::Next;
+using Kind = app::SessionQuestion::Kind;
+using Wish = app::SessionQuestion::WishKind;
 
 [[nodiscard]] QString name_in(const QUrl& file) {
   return QString::fromStdU16String(path_of(file).filename().u16string());
@@ -96,10 +104,30 @@ struct Rig : SessionRig {
     REQUIRE(sessions->start_new());
     return path;
   }
-  [[nodiscard]] std::vector<Next> asked() const {
-    return commands->question() == Question::NoQuestion
-               ? std::vector<Next>{}
-               : std::vector{commands->next()};
+  /// The question that is open.
+  [[nodiscard]] std::optional<Kind> question() const {
+    return commands->asking() ? std::optional{commands->question().kind}
+                              : std::nullopt;
+  }
+  [[nodiscard]] std::vector<Wish> asked() const {
+    return commands->asking() ? std::vector{commands->question().wish}
+                              : std::vector<Wish>{};
+  }
+  /// The command of `wish`: `other` is what Open opens.
+  void ask_for(Wish wish, const std::filesystem::path& other) {
+    switch (wish) {
+      case Wish::StartNew:
+        commands->startNew();
+        break;
+      case Wish::Open:
+        commands->open(other);
+        break;
+      case Wish::Quit:
+        CHECK_FALSE(guard->requestQuit());
+        break;
+      case Wish::Nothing:
+        break;
+    }
   }
 
   SessionCommands* commands = state->sessionCommands();
@@ -129,16 +157,16 @@ TEST_CASE("nothing is asked while there is nothing to lose",
   REQUIRE(rig.settle());
   CHECK(rig.guard->requestQuit());
   rig.commands->startNew();
-  CHECK(rig.commands->question() == Question::NoQuestion);
+  CHECK_FALSE(rig.commands->asking());
   CHECK_FALSE(rig.state->selection()->active());
   rig.commands->open(other);
-  CHECK(rig.commands->question() == Question::NoQuestion);
+  CHECK_FALSE(rig.commands->asking());
   REQUIRE(rig.settle());
   CHECK(rig.layers().count() == 2);
   // As it is in its file.
   CHECK(rig.guard->requestQuit());
   rig.commands->startNew();
-  CHECK(rig.commands->question() == Question::NoQuestion);
+  CHECK_FALSE(rig.commands->asking());
   CHECK(rig.layers().count() == 0);
 }
 
@@ -150,36 +178,30 @@ TEST_CASE("New, Open and Quit ask before unsaved work is lost",
   int told = 0;
   QObject::connect(rig.commands, &SessionCommands::questionChanged,
                    rig.commands, [&] { ++told; });
-  const Next next = GENERATE(Next::StartNew, Next::Open, Next::Quit);
-  CAPTURE(next);
+  const Wish wish = GENERATE(Wish::StartNew, Wish::Open, Wish::Quit);
+  CAPTURE(wish);
   // What was asked for is done, and only that.
   const auto done = [&] {
-    return rig.quits == (next == Next::Quit ? 1 : 0) and rig.quits_freely and
+    return rig.quits == (wish == Wish::Quit ? 1 : 0) and rig.quits_freely and
            rig.layers().count() ==
-               (next == Next::StartNew ? 0 : (next == Next::Open ? 2 : 1));
+               (wish == Wish::StartNew ? 0 : (wish == Wish::Open ? 2 : 1));
   };
   const auto stayed = [&] {
     return rig.quits == 0 and rig.layers().count() == 1 and
            rig.layers().layers()[0].name == QStringLiteral("since");
   };
-  if (next == Next::StartNew) {
-    rig.commands->startNew();
-  } else if (next == Next::Open) {
-    rig.commands->open(other);
-  } else {
-    CHECK_FALSE(rig.guard->requestQuit());
-  }
-  REQUIRE(rig.commands->question() == Question::SaveFirst);
+  rig.ask_for(wish, other);
+  REQUIRE(rig.question() == Kind::SaveFirst);
   CHECK(told == 1);
-  CHECK(rig.commands->next() == next);
-  CHECK(rig.commands->fileName() == "ivan.movs");
-  CHECK(rig.commands->nextFileName() ==
-        (next == Next::Open ? QStringLiteral("other.movs") : QString{}));
-  CHECK_FALSE(rig.commands->needsFile());
+  CHECK(rig.commands->question().wish == wish);
+  CHECK(rig.commands->question().fileName == "ivan.movs");
+  CHECK(rig.commands->question().wishFileName ==
+        (wish == Wish::Open ? QStringLiteral("other.movs") : QString{}));
+  CHECK_FALSE(rig.commands->question().needsFile);
   CHECK(stayed());
 
   SECTION("Cancel") {
-    rig.commands->giveUp(Question::SaveFirst);
+    rig.commands->giveUp(Kind::SaveFirst);
     CHECK(rig.asked().empty());
     REQUIRE(rig.settle());
     CHECK(stayed());
@@ -210,7 +232,7 @@ TEST_CASE("New, Open and Quit ask before unsaved work is lost",
   rig.commands->saveFirst();
   rig.commands->discard();
   rig.commands->replace();
-  rig.commands->giveUp(Question::SaveFirst);
+  rig.commands->giveUp(Kind::SaveFirst);
   REQUIRE(rig.settle());
   CHECK(rig.quits == quits);
   CHECK(rig.layers().count() == layers);
@@ -220,12 +242,12 @@ TEST_CASE("a session without a file is asked where to go",
           "[app][session_commands]") {
   Rig rig;
   rig.add_layer();
-  CHECK(rig.commands->needsFile());
   rig.commands->startNew();
-  REQUIRE(rig.commands->question() == Question::SaveFirst);
-  CHECK(rig.commands->fileName().isEmpty());
+  REQUIRE(rig.question() == Kind::SaveFirst);
+  CHECK(rig.commands->question().needsFile);
+  CHECK(rig.commands->question().fileName.isEmpty());
   rig.commands->saveFirst();
-  CHECK(rig.commands->question() == Question::NoQuestion);
+  CHECK_FALSE(rig.commands->asking());
   REQUIRE(rig.proposed.size() == 1);
   CHECK(rig.proposed[0].isLocalFile());
   CHECK(name_in(rig.proposed[0]) == "Untitled.movs");
@@ -238,7 +260,7 @@ TEST_CASE("a session without a file is asked where to go",
     CHECK(first_layer(rig.files / "a.movs") == "run.nc");
   }
   SECTION("or dismissed, which ends what was asked for") {
-    rig.commands->dropFile();
+    rig.commands->saveDismissed();
     CHECK(rig.layers().count() == 1);
     rig.commands->saveAs();
     rig.commands->saveTo(url_of(rig.files / "a.movs"));
@@ -257,15 +279,9 @@ TEST_CASE("a save that fails ends what waited for it",
   Rig rig;
   const auto other = rig.other_file();
   rig.add_layer();
-  const Next next = GENERATE(Next::StartNew, Next::Open, Next::Quit);
-  CAPTURE(next);
-  if (next == Next::StartNew) {
-    rig.commands->startNew();
-  } else if (next == Next::Open) {
-    rig.commands->open(other);
-  } else {
-    REQUIRE_FALSE(rig.guard->requestQuit());
-  }
+  const Wish wish = GENERATE(Wish::StartNew, Wish::Open, Wish::Quit);
+  CAPTURE(wish);
+  rig.ask_for(wish, other);
   rig.commands->saveFirst();
   const bool cancelled = GENERATE(true, false);
   CAPTURE(cancelled);
@@ -281,8 +297,9 @@ TEST_CASE("a save that fails ends what waited for it",
     rig.commands->saveTo(url_of(rig.files / "gone/a.movs"));
     REQUIRE(rig.settle());
   }
-  CHECK(rig.told("a.movs was not saved"));
-  CHECK(rig.commands->question() == Question::NoQuestion);
+  CHECK(mov::test::drive_until([&] { return rig.told("a.movs was not saved"); },
+                               std::chrono::seconds{30}));
+  CHECK_FALSE(rig.commands->asking());
   // One that works later on is only a save.
   rig.commands->saveAs();
   rig.commands->saveTo(url_of(rig.files / "b.movs"));
@@ -303,7 +320,7 @@ TEST_CASE("a full disk at Quit keeps the application",
   })};
   rig.sessions = &sessions;
   SessionCommands commands{sessions, *rig.recent, *rig.state->notifications()};
-  app::QuitGuard guard{*rig.state->fileSaver(), commands, rig.time};
+  app::QuitGuard guard{*rig.state->fileSaver(), commands};
   rig.watch(commands, guard);
   CHECK_FALSE(guard.requestQuit());
   commands.saveFirst();
@@ -315,7 +332,7 @@ TEST_CASE("a full disk at Quit keeps the application",
   CHECK(rig.layers().count() == 1);
   // And it asks again.
   CHECK_FALSE(guard.requestQuit());
-  CHECK(commands.question() == Question::SaveFirst);
+  CHECK(commands.asking());
 }
 
 TEST_CASE("what is asked for while a session is saved waits for that",
@@ -347,7 +364,7 @@ TEST_CASE("what is asked for while a session is saved waits for that",
     rig.layers().setLineStyle(0, 2);
     finish();
     CHECK(rig.quits == 0);
-    CHECK(rig.asked() == std::vector{Next::Quit});
+    CHECK(rig.asked() == std::vector{Wish::Quit});
   }
   SECTION("and the last wish counts") {
     rig.commands->open(other);
@@ -364,27 +381,21 @@ TEST_CASE("what waited for a save that fails goes on, and asks",
   Rig rig;
   const auto other = rig.other_file();
   rig.changed_since();
-  const Next next = GENERATE(Next::StartNew, Next::Open, Next::Quit);
-  CAPTURE(next);
+  const Wish wish = GENERATE(Wish::StartNew, Wish::Open, Wish::Quit);
+  CAPTURE(wish);
   {
     mov::test::GlobalPool pool{1};
     pool.hold(1);
     rig.commands->save();
     REQUIRE(rig.sessions->saving());
-    if (next == Next::StartNew) {
-      rig.commands->startNew();
-    } else if (next == Next::Open) {
-      rig.commands->open(other);
-    } else {
-      CHECK_FALSE(rig.guard->requestQuit());
-    }
+    rig.ask_for(wish, other);
     // It did not ask for the save: only the save is given up.
     rig.sessions->cancel();
     pool.release();
     REQUIRE(rig.settle());
   }
-  CHECK(rig.commands->question() == Question::SaveFirst);
-  CHECK(rig.asked() == std::vector{next});
+  CHECK(rig.question() == Kind::SaveFirst);
+  CHECK(rig.asked() == std::vector{wish});
   CHECK(rig.quits == 0);
   CHECK(rig.layers().count() == 1);
 }
@@ -398,10 +409,91 @@ TEST_CASE("a save file that is dismissed does not end what it is not for",
   pool.hold(1);
   rig.commands->save();
   rig.commands->startNew();
-  rig.commands->dropFile();
+  rig.commands->saveDismissed();
   pool.release();
   REQUIRE(rig.settle());
   CHECK(rig.layers().count() == 0);
+}
+
+TEST_CASE("nor what has its save being written", "[app][session_commands]") {
+  Rig rig;
+  rig.changed_since();
+  const bool accepted = GENERATE(true, false);
+  CAPTURE(accepted);
+  CHECK_FALSE(rig.guard->requestQuit());
+  mov::test::GlobalPool pool{1};
+  pool.hold(1);
+  rig.commands->saveFirst();
+  REQUIRE(rig.sessions->saving());
+  rig.commands->saveAs();
+  if (accepted) {
+    rig.commands->saveTo(url_of(rig.files / "a.movs"));
+    CHECK(rig.told("A session is being saved"));
+  } else {
+    rig.commands->saveDismissed();
+  }
+  pool.release();
+  REQUIRE(rig.settle());
+  CHECK(rig.quits == 1);
+  CHECK_FALSE(rig.sessions->changed());
+}
+
+// As on a disk of the network that does not answer.
+TEST_CASE("a save that hangs and is cancelled holds nothing up",
+          "[app][session_commands]") {
+  Rig rig;
+  const auto other = rig.other_file();
+  const auto path = rig.changed_since();
+  Gate gate;
+  // Only the first save hangs.
+  app::Sessions sessions{rig.services(
+      [hang = gate.on_step("write"),
+       hangs = std::make_shared<std::atomic<bool>>(true)](const char* step) {
+        if (std::string_view{step} == "write" and hangs->exchange(false)) {
+          hang(step);
+        }
+      })};
+  rig.sessions = &sessions;
+  SessionCommands commands{sessions, *rig.recent, *rig.state->notifications()};
+  app::QuitGuard guard{*rig.state->fileSaver(), commands};
+  rig.watch(commands, guard);
+  rig.commands = &commands;
+  rig.guard = &guard;
+  rig.commands->saveTo(url_of(path));
+  REQUIRE(mov::test::drive_until([&] { return gate.reached() == 1; },
+                                 std::chrono::seconds{30}));
+
+  SECTION("what waited for it goes on") {
+    const Wish wish = GENERATE(Wish::StartNew, Wish::Open, Wish::Quit);
+    CAPTURE(wish);
+    rig.ask_for(wish, other);
+    CHECK_FALSE(rig.commands->asking());
+    sessions.cancel();
+    CHECK(rig.told("Cancelling…"));
+    REQUIRE(rig.asked() == std::vector{wish});
+    rig.commands->discard();
+    REQUIRE(rig.settle());
+    CHECK(rig.quits == (wish == Wish::Quit ? 1 : 0));
+    CHECK(rig.layers().count() ==
+          (wish == Wish::StartNew ? 0 : (wish == Wish::Open ? 2 : 1)));
+  }
+  SECTION("and it replaces nothing that was saved after it") {
+    sessions.cancel();
+    rig.layers().rename(app::LayerKey{rig.layers().layers()[0].id},
+                        QStringLiteral("later"));
+    rig.commands->saveTo(url_of(path));
+    REQUIRE(rig.settle());
+    CHECK(rig.told("Saved ivan.movs"));
+    CHECK(first_layer(path) == "later");
+    gate.let_go();
+    REQUIRE(mov::test::drive_until(
+        [] { return QThreadPool::globalInstance()->activeThreadCount() == 0; },
+        std::chrono::seconds{30}));
+    REQUIRE(rig.turn());
+    CHECK(first_layer(path) == "later");
+    CHECK_FALSE(sessions.changed());
+    CHECK(rig.told("Saved ivan.movs"));
+  }
 }
 
 TEST_CASE("files that are still being added are asked about",
@@ -429,14 +521,14 @@ TEST_CASE("files that are still being added are asked about",
 
   SECTION("alone: there is nothing to save") {
     rig.commands->open(other);
-    REQUIRE(rig.commands->question() == Question::DropFiles);
-    CHECK(rig.commands->addingFiles() == 1);
+    REQUIRE(rig.question() == Kind::DropFiles);
+    CHECK(rig.commands->question().addingFiles == 1);
     rig.commands->saveFirst();
-    rig.commands->giveUp(Question::SaveFirst);
-    REQUIRE(rig.commands->question() == Question::DropFiles);
+    rig.commands->giveUp(Kind::SaveFirst);
+    REQUIRE(rig.question() == Kind::DropFiles);
 
     SECTION("Cancel") {
-      rig.commands->giveUp(Question::DropFiles);
+      rig.commands->giveUp(Kind::DropFiles);
       CHECK(rig.asked().empty());
       CHECK(waiting() == 1);
       CHECK_FALSE(rig.sessions->opening());
@@ -450,16 +542,16 @@ TEST_CASE("files that are still being added are asked about",
     SECTION("Open anyway, with one more since") {
       add_one();
       rig.commands->discard();
-      CHECK(rig.commands->question() == Question::DropFiles);
-      CHECK(rig.commands->addingFiles() == 2);
+      CHECK(rig.question() == Kind::DropFiles);
+      CHECK(rig.commands->question().addingFiles == 2);
       CHECK(waiting() == 2);
     }
   }
   SECTION("with changes") {
     rig.add_layer();
     rig.commands->startNew();
-    REQUIRE(rig.commands->question() == Question::SaveFirst);
-    CHECK(rig.commands->addingFiles() == 1);
+    REQUIRE(rig.question() == Kind::SaveFirst);
+    CHECK(rig.commands->question().addingFiles == 1);
     // The save is without them, as the question said: none follows.
     rig.commands->saveFirst();
     rig.commands->saveTo(url_of(rig.files / "a.movs"));
@@ -470,7 +562,7 @@ TEST_CASE("files that are still being added are asked about",
   }
   SECTION("at a quit") {
     CHECK_FALSE(rig.guard->requestQuit());
-    CHECK(rig.commands->question() == Question::DropFiles);
+    CHECK(rig.question() == Kind::DropFiles);
     rig.commands->discard();
     CHECK(rig.quits == 1);
     CHECK(rig.quits_freely);
@@ -489,8 +581,8 @@ TEST_CASE("a quit that was agreed to is not one that comes later",
   // It did not: something else kept it, and the user went on.
   rig.layers().setLineStyle(0, 2);
   CHECK_FALSE(rig.guard->requestQuit());
-  CHECK(rig.asked() == std::vector{Next::Quit});
-  rig.commands->giveUp(Question::SaveFirst);
+  CHECK(rig.asked() == std::vector{Wish::Quit});
+  rig.commands->giveUp(Kind::SaveFirst);
   CHECK(rig.quits == 1);
 }
 
@@ -500,7 +592,7 @@ TEST_CASE("another wish takes the place of the one that is asked about",
   rig.add_layer();
   rig.commands->startNew();
   CHECK_FALSE(rig.guard->requestQuit());
-  CHECK(rig.asked() == std::vector{Next::Quit});
+  CHECK(rig.asked() == std::vector{Wish::Quit});
   rig.commands->discard();
   CHECK(rig.quits == 1);
   CHECK(rig.layers().count() == 1);
@@ -520,8 +612,8 @@ TEST_CASE("what is done while a session is read is asked about",
     REQUIRE(rig.settle());
   }
   CHECK(rig.layers().count() == 1);
-  CHECK(rig.asked() == std::vector{Next::Open});
-  CHECK(rig.commands->nextFileName() == "other.movs");
+  CHECK(rig.asked() == std::vector{Wish::Open});
+  CHECK(rig.commands->question().wishFileName == "other.movs");
   rig.commands->discard();
   REQUIRE(rig.settle());
   CHECK(rig.layers().count() == 2);
@@ -561,29 +653,53 @@ TEST_CASE("a file that another program wrote is asked about at Save",
     rig.commands->save();
   }
   REQUIRE(rig.settle());
-  REQUIRE(rig.commands->question() == Question::Replace);
-  CHECK(rig.commands->next() == (before_new ? Next::StartNew : Next::Nothing));
+  REQUIRE(rig.question() == Kind::Replace);
+  CHECK(rig.commands->question().wish ==
+        (before_new ? Wish::StartNew : Wish::Nothing));
   CHECK(mov::test::read_bytes(path) == "not ours");
   CHECK(rig.layers().count() == 1);
 
   SECTION("Replace") {
     rig.commands->replace();
-    CHECK(rig.commands->question() == Question::NoQuestion);
+    CHECK_FALSE(rig.commands->asking());
     REQUIRE(rig.settle());
     CHECK(first_layer(path) == "since");
     CHECK(rig.layers().count() == (before_new ? 0 : 1));
   }
   SECTION("Cancel") {
     // Of the question that closed before this one opened.
-    rig.commands->giveUp(Question::SaveFirst);
-    CHECK(rig.commands->question() == Question::Replace);
-    rig.commands->giveUp(Question::Replace);
-    CHECK(rig.commands->question() == Question::NoQuestion);
+    rig.commands->giveUp(Kind::SaveFirst);
+    CHECK(rig.question() == Kind::Replace);
+    rig.commands->giveUp(Kind::Replace);
+    CHECK_FALSE(rig.commands->asking());
     REQUIRE(rig.settle());
     CHECK(mov::test::read_bytes(path) == "not ours");
     CHECK(rig.layers().count() == 1);
     CHECK(rig.sessions->changed());
   }
+}
+
+TEST_CASE("what only waited for a save goes on when Replace is given up",
+          "[app][session_commands]") {
+  Rig rig;
+  const auto path = rig.changed_since();
+  std::ofstream{path} << "not ours";
+  {
+    mov::test::GlobalPool pool{1};
+    pool.hold(1);
+    rig.commands->save();
+    rig.commands->startNew();
+    pool.release();
+    REQUIRE(rig.settle());
+  }
+  REQUIRE(rig.question() == Kind::Replace);
+  CHECK(rig.asked() == std::vector{Wish::StartNew});
+  rig.commands->giveUp(Kind::Replace);
+  CHECK(rig.question() == Kind::SaveFirst);
+  CHECK(rig.asked() == std::vector{Wish::StartNew});
+  CHECK(mov::test::read_bytes(path) == "not ours");
+  rig.commands->discard();
+  CHECK(rig.layers().count() == 0);
 }
 
 TEST_CASE("a session that was opened in part is saved under another name",
@@ -603,8 +719,7 @@ TEST_CASE("a session that was opened in part is saved under another name",
   rig.commands->openFile(url_of(path));
   REQUIRE(rig.settle());
   REQUIRE(rig.sessions->has_file());
-  CHECK(rig.commands->needsFile());
-  CHECK(rig.commands->fileName() == "newer.movs");
+  CHECK(rig.commands->title() == "newer.movs");
   rig.commands->save();
   REQUIRE(rig.proposed.size() == 1);
   CHECK(path_of(rig.proposed[0]) == rig.files / "newer copy.movs");
@@ -613,6 +728,14 @@ TEST_CASE("a session that was opened in part is saved under another name",
 TEST_CASE("a session is proposed where the last one was",
           "[app][session_commands]") {
   Rig rig;
+  rig.commands->saveAs();
+  REQUIRE(rig.proposed.size() == 1);
+  CHECK(path_of(rig.proposed[0]) ==
+        std::filesystem::path{
+            QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)
+                .toStdU16String()} /
+            "Untitled.movs");
+  rig.proposed.clear();
   rig.changed_since();
   rig.commands->saveAs();
   REQUIRE(rig.proposed.size() == 1);
@@ -646,56 +769,103 @@ TEST_CASE("the title says which session it is and whether it is saved",
                               QStringLiteral("a\\u{202E}b.movs*"), QString{}});
 }
 
+namespace {
+
+[[nodiscard]] QStringList names_in(const app::RecentSessions& recent) {
+  QStringList out;
+  std::ranges::transform(recent.rows(), std::back_inserter(out),
+                         &app::RecentSession::name);
+  return out;
+}
+
+/// Two sessions in files, ivan.movs the last of them, and a count of what the
+/// list tells from then on.
+struct RecentRig : Rig {
+  std::filesystem::path other = other_file();
+  std::filesystem::path ivan = changed_since();
+  int told_rows = 0;
+  QMetaObject::Connection rows =
+      QObject::connect(recent, &app::RecentSessions::rowsChanged, recent,
+                       [this] { ++told_rows; });
+};
+
+}  // namespace
+
 TEST_CASE("the sessions opened and saved last are remembered",
           "[app][session_commands]") {
-  Rig rig;
-  int told = 0;
-  QObject::connect(rig.recent, &app::RecentSessions::rowsChanged, rig.recent,
-                   [&] { ++told; });
-  const auto names = [&rig] {
-    QStringList out;
-    std::ranges::transform(rig.recent->rows(), std::back_inserter(out),
-                           &app::RecentSession::name);
-    return out;
-  };
-  CHECK(names().isEmpty());
-  const auto other = rig.other_file();
-  rig.changed_since();
-  CHECK(told == 2);
-  REQUIRE(names() == QStringList{"ivan.movs", "other.movs"});
+  CHECK(names_in(*Rig{}.recent).isEmpty());
+  const RecentRig rig;
+  REQUIRE(names_in(*rig.recent) == QStringList{"ivan.movs", "other.movs"});
   CHECK(rig.settings.current().remembered.recent_sessions ==
-        std::vector{rig.files / "ivan.movs", other});
+        std::vector{rig.ivan, rig.other});
   CHECK(rig.recent->rows()[0].folder.endsWith(
       QString::fromStdU16String(rig.files.path().filename().u16string())));
+}
 
-  // One that does not open is not one of them.
-  rig.commands->open(rig.files / "none.movs");
-  rig.commands->discard();
-  REQUIRE(rig.settle());
-  CHECK(told == 2);
-
-  rig.commands->openRecent(1);
-  CHECK(rig.commands->nextFileName() == "other.movs");
+TEST_CASE("a recent session opens, and is the last one then",
+          "[app][session_commands]") {
+  RecentRig rig;
+  const app::RecentSession second = rig.recent->rows()[1];
+  // Whatever row it has by then.
+  REQUIRE(rig.save(rig.files / "third.movs"));
+  rig.layers().setLineStyle(0, 2);
+  rig.commands->openRecent(second);
+  CHECK(rig.commands->question().wishFileName == "other.movs");
   rig.commands->discard();
   REQUIRE(rig.settle());
   CHECK(rig.layers().count() == 2);
-  CHECK(names() == QStringList{"other.movs", "ivan.movs"});
-  // There is no such row.
-  rig.commands->openRecent(2);
-  rig.commands->openRecent(-1);
-  CHECK(rig.asked().empty());
-  CHECK_FALSE(rig.sessions->opening());
+  CHECK(names_in(*rig.recent) ==
+        QStringList{"other.movs", "third.movs", "ivan.movs"});
+}
 
-  // Another change of the settings is none of theirs.
-  told = 0;
+TEST_CASE("a session opened or saved again is the last one again",
+          "[app][session_commands]") {
+  RecentRig rig;
+  const bool saved = GENERATE(true, false);
+  CAPTURE(saved);
+  // As another window of the application may have left them.
+  rig.settings.update([&rig](mov::view::UserSettings& settings) {
+    settings.remembered.recent_sessions = {rig.other, rig.ivan};
+  });
+  if (saved) {
+    rig.commands->save();
+  } else {
+    rig.commands->open(rig.ivan);
+    rig.commands->discard();
+  }
+  REQUIRE(rig.settle());
+  CHECK(names_in(*rig.recent) == QStringList{"ivan.movs", "other.movs"});
+}
+
+TEST_CASE("a recent session whose file is gone says so and stays",
+          "[app][session_commands]") {
+  RecentRig rig;
+  REQUIRE(std::filesystem::remove(rig.other));
+  rig.commands->openRecent(rig.recent->rows()[1]);
+  rig.commands->discard();
+  REQUIRE(rig.settle());
+  CHECK(rig.told("other.movs could not be opened"));
+  CHECK(rig.layers().count() == 1);
+  CHECK(rig.told_rows == 0);
+  CHECK(names_in(*rig.recent) == QStringList{"ivan.movs", "other.movs"});
+}
+
+TEST_CASE("the list of recent sessions can be cleared",
+          "[app][session_commands]") {
+  const RecentRig rig;
+  rig.recent->clear();
+  CHECK(rig.told_rows == 1);
+  CHECK(names_in(*rig.recent).isEmpty());
+  CHECK(rig.settings.current().remembered.recent_sessions.empty());
+}
+
+TEST_CASE("another change of the settings is none of the recent sessions",
+          "[app][session_commands]") {
+  RecentRig rig;
   rig.settings.update([](mov::view::UserSettings& settings) {
     settings.remembered.first_run_dismissed = true;
   });
-  CHECK(told == 0);
-  rig.recent->clear();
-  CHECK(told == 1);
-  CHECK(names().isEmpty());
-  CHECK(rig.settings.current().remembered.recent_sessions.empty());
+  CHECK(rig.told_rows == 0);
 }
 
 TEST_CASE("a session that Add data finds is asked about",
@@ -704,11 +874,10 @@ TEST_CASE("a session that Add data finds is asked about",
   const auto other = rig.other_file();
   rig.add_layer();
   rig.state->addData()->addFiles({url_of(other)});
-  REQUIRE(mov::test::drive_until(
-      [&] { return rig.commands->question() != Question::NoQuestion; },
-      std::chrono::seconds{30}));
-  CHECK(rig.commands->next() == Next::Open);
-  CHECK(rig.commands->nextFileName() == "other.movs");
+  REQUIRE(mov::test::drive_until([&] { return rig.commands->asking(); },
+                                 std::chrono::seconds{30}));
+  CHECK(rig.commands->question().wish == Wish::Open);
+  CHECK(rig.commands->question().wishFileName == "other.movs");
   CHECK(rig.layers().count() == 1);
 }
 
@@ -719,16 +888,85 @@ TEST_CASE("only a file of this computer is opened", "[app][session_commands]") {
   CHECK(rig.told("The session could not be opened"));
 }
 
+TEST_CASE("a file whose name is no text is refused",
+          "[app][session_commands]") {
+  Rig rig;
+  rig.add_layer();
+  const QUrl file = QUrl::fromLocalFile(QStringLiteral("/") +
+                                        QChar{char16_t{0xD800}} + ".movs");
+  // Else this says nothing.
+  REQUIRE_FALSE(file.toLocalFile().isValidUtf16());
+  rig.commands->openFile(file);
+  CHECK(rig.told("The session could not be opened"));
+  CHECK_FALSE(rig.commands->asking());
+  rig.commands->startNew();
+  rig.commands->saveFirst();
+  rig.commands->saveTo(file);
+  CHECK(rig.told("The session was not saved"));
+  // New ended with it.
+  REQUIRE(rig.save(rig.files / "a.movs"));
+  CHECK(rig.layers().count() == 1);
+}
+
 TEST_CASE("the end of the login session asks nothing",
           "[app][session_commands]") {
   Rig rig;
   rig.add_layer();
-  rig.guard->end_login();
+  rig.guard->login_ending();
   CHECK(rig.guard->requestQuit());
   CHECK(rig.guard->requestQuit());
   CHECK(rig.asked().empty());
   // Another application refused to go, and the user goes on here.
-  rig.time.advance(app::QuitGuard::login_end_lasts);
+  rig.guard->login_goes_on();
   CHECK_FALSE(rig.guard->requestQuit());
-  CHECK(rig.asked() == std::vector{Next::Quit});
+  CHECK(rig.asked() == std::vector{Wish::Quit});
+}
+
+TEST_CASE("the end of the login session waits for a save",
+          "[app][session_commands]") {
+  Rig rig;
+  const auto path = rig.changed_since();
+  enum class Ends { saved, cancelled, changed_on_disk, login_goes_on };
+  const Ends ends = GENERATE(Ends::saved, Ends::cancelled,
+                             Ends::changed_on_disk, Ends::login_goes_on);
+  CAPTURE(ends);
+  // The save may be a wish's, which is over then.
+  const bool first = GENERATE(true, false);
+  CAPTURE(first);
+  if (ends == Ends::changed_on_disk) {
+    std::ofstream{path} << "not ours";
+  }
+  mov::test::GlobalPool pool{1};
+  pool.hold(1);
+  if (first) {
+    rig.commands->startNew();
+    rig.commands->saveFirst();
+  } else {
+    rig.commands->save();
+  }
+  REQUIRE(rig.sessions->saving());
+  rig.guard->login_ending();
+  CHECK_FALSE(rig.guard->requestQuit());
+  CHECK(rig.quits == 0);
+  if (ends == Ends::cancelled) {
+    rig.sessions->cancel();
+  } else if (ends == Ends::login_goes_on) {
+    rig.guard->login_goes_on();
+    rig.layers().setLineStyle(0, 2);
+  }
+  pool.release();
+  REQUIRE(rig.settle());
+  CHECK(rig.layers().count() == 1);
+  if (ends == Ends::login_goes_on) {
+    // The user is back, with more to lose.
+    CHECK(rig.quits == 0);
+    CHECK(rig.asked() == std::vector{Wish::Quit});
+  } else {
+    CHECK(rig.asked().empty());
+    CHECK(rig.quits == 1);
+    CHECK(rig.quits_freely);
+  }
+  if (ends == Ends::saved) {
+    CHECK(first_layer(path) == "since");
+  }
 }

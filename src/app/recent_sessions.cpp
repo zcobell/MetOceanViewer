@@ -6,7 +6,6 @@
 #include <QDir>
 #include <QList>
 #include <QObject>
-#include <cstddef>
 #include <filesystem>
 #include <optional>
 #include <ranges>
@@ -34,14 +33,13 @@ RecentSessions::RecentSessions(SettingsStore& settings,
       Q_EMIT rowsChanged();
     }
   });
-  QObject::connect(&sessions, &Sessions::fileChanged, this, [this, &sessions] {
-    if (const auto file = path_of(sessions.file())) {
-      settings_.update([&file](view::UserSettings& user) {
-        view::put_first(user.remembered.recent_sessions, *file,
-                        view::recent_sessions_cap);
-      });
-    }
-  });
+  QObject::connect(&sessions, &Sessions::fileUsed, this,
+                   [this](const std::filesystem::path& file) {
+                     settings_.update([&file](view::UserSettings& user) {
+                       view::put_first(user.remembered.recent_sessions, file,
+                                       view::recent_sessions_cap);
+                     });
+                   });
 }
 
 RecentSessions::~RecentSessions() = default;
@@ -51,13 +49,13 @@ QList<RecentSession> RecentSessions::rows() const {
       files_ | std::views::transform([](const std::filesystem::path& file) {
         return RecentSession{.name = session_words::name_of(file),
                              .folder = QDir::toNativeSeparators(to_qstring(
-                                 fetch::printable_path(file.parent_path())))};
+                                 fetch::printable_path(file.parent_path()))),
+                             .file = file};
       }));
 }
 
-std::optional<std::filesystem::path> RecentSessions::file(int row) const {
-  const auto at = static_cast<std::size_t>(row);  // a negative one is too large
-  return at < files_.size() ? std::optional{files_[at]} : std::nullopt;
+std::optional<std::filesystem::path> RecentSessions::last() const {
+  return files_.empty() ? std::nullopt : std::optional{files_.front()};
 }
 
 void RecentSessions::clear() {

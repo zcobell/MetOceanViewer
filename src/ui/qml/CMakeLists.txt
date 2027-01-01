@@ -51,6 +51,7 @@ qt_add_qml_module(
         DetailsPanel.qml
         DrawerMotion.qml
         ExpandedPlot.qml
+        ExportCancelled.qml
         ExportDialog.qml
         ExportFileDialog.qml
         FirstRunCard.qml

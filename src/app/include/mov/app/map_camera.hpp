@@ -82,12 +82,6 @@ class MapCamera : public QObject {
   [[nodiscard]] view::CameraPosition position() const noexcept {
     return position_.value_or(start_);
   }
-  /// Whether the settings are to have where the map is. Not while a session is
-  /// open, which keeps its own.
-  void set_remembering(bool remembering) noexcept {
-    remembering_ = remembering;
-  }
-  [[nodiscard]] bool remembering() const noexcept { return remembering_; }
 
   /// Where a map made now opens: the position setPosition last took, else
   /// the start. A map made again (a switch to or from Mapbox, §5.1) opens
@@ -140,7 +134,7 @@ class MapCamera : public QObject {
 
  private:
   void settle();
-  /// Stores position_, if any, in the settings.
+  /// Stores position_, if any, in the settings, while they remember the look.
   void remember();
 
   SettingsStore* settings_;
@@ -148,7 +142,6 @@ class MapCamera : public QObject {
   view::CameraPosition home_;
   /// The last position setPosition took, stored at the next settle.
   std::optional<view::CameraPosition> position_;
-  bool remembering_ = true;
   std::optional<view::CameraView> current_;
   std::optional<view::CameraView> settled_;
   std::unique_ptr<Timer> settle_timer_;

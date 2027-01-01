@@ -94,12 +94,11 @@ Basic.MenuBar {
 
                 delegate: PlainItem {
                     required property recentSession modelData
-                    required property int index
 
                     // One line is all there is, and two folders may each have a
                     // file of this name.
                     text: `${modelData.name} – ${modelData.folder}`
-                    onTriggered: bar.actions.recentChosen(index)
+                    onTriggered: bar.actions.recentChosen(modelData)
                 }
                 onObjectAdded: (index, item) => recentMenu.insertItem(index, item as PlainItem)
                 onObjectRemoved: (index, item) => recentMenu.removeItem(item as PlainItem)

@@ -38,6 +38,12 @@ namespace {
   return QLocale{}.formattedDataSize(static_cast<qint64>(bytes));
 }
 
+[[nodiscard]] QString rename_it() {
+  return QStringLiteral(
+      "The name of the file, or of a folder it is in, has a character that "
+      "cannot be shown. Rename it, and try again.");
+}
+
 }  // namespace
 
 QString name_of(const std::filesystem::path& file) {
@@ -92,6 +98,10 @@ Message saving(const std::filesystem::path& file) {
           .details = {}};
 }
 
+Message cancelling() {
+  return {.title = QStringLiteral("Cancelling…"), .body = {}, .details = {}};
+}
+
 Message saved(const std::filesystem::path& file, const SavedFile& how) {
   QStringList body;
   if (how.bytes) {
@@ -138,17 +148,21 @@ Message wait_for_open() {
           .details = {}};
 }
 
-Message no_file_to_open() {
+Message not_opened(NoFile why) {
   return {.title = QStringLiteral("The session could not be opened"),
-          .body = QStringLiteral(
-              "MetOceanViewer can open only files of this computer."),
+          .body = why == NoFile::elsewhere
+                      ? QStringLiteral("MetOceanViewer can open only files on "
+                                       "this computer.")
+                      : rename_it(),
           .details = {}};
 }
 
-Message no_file_to_save() {
+Message not_saved(NoFile why) {
   return {.title = QStringLiteral("The session was not saved"),
-          .body = QStringLiteral(
-              "MetOceanViewer can save only to a folder of this computer."),
+          .body = why == NoFile::elsewhere
+                      ? QStringLiteral("MetOceanViewer can save only to a "
+                                       "folder on this computer.")
+                      : rename_it(),
           .details = {}};
 }
 

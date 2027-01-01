@@ -27,7 +27,7 @@ QtObject {
     // The rows of the menu Open recent (RecentMenu.qml, MacMenuBar.qml), which is
     // no command: the Shell opens the session of the row chosen.
     property RecentSessions recentSessions: null
-    signal recentChosen(row: int)
+    signal recentChosen(session: recentSession)
 
     // Every command, in the brand menu's order: what the keyboard
     // shortcuts list shows (tests/ui/test_shell.cpp checks it is whole).

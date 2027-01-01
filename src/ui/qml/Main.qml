@@ -61,6 +61,10 @@ Basic.ApplicationWindow {
         close.accepted = window.appState.quitGuard.requestQuit();
         if (close.accepted)
             return;
+        // As the login ends there is no question, and it closes once the session is
+        // saved.
+        if (window.appState.quitGuard.loginEnding())
+            return;
         // The question, or the toast of the save it waits for, is in this window,
         // which may be out of sight.
         if (window.visibility === Window.Minimized)

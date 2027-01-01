@@ -25,6 +25,9 @@ struct RecentSession {
  public:
   QString name;
   QString folder;
+  /// For SessionCommands::openRecent. Not its place in the list, which may be
+  /// another by then.
+  std::filesystem::path file;
 
   friend bool operator==(const RecentSession&, const RecentSession&) = default;
 };
@@ -44,7 +47,8 @@ class RecentSessions : public QObject {
       QList<mov::app::RecentSession> rows READ rows NOTIFY rowsChanged FINAL)
 
  public:
-  /// Records each file that `sessions` has from now on. Both must outlive this.
+  /// Records each file that `sessions` opens or saves from now on. Both must
+  /// outlive this.
   RecentSessions(SettingsStore& settings, const Sessions& sessions,
                  QObject* parent = nullptr);
   RecentSessions(const RecentSessions&) = delete;
@@ -54,8 +58,8 @@ class RecentSessions : public QObject {
   ~RecentSessions() override;
 
   [[nodiscard]] QList<RecentSession> rows() const;
-  /// The file of a row; nullopt for a row that there is not.
-  [[nodiscard]] std::optional<std::filesystem::path> file(int row) const;
+  /// The file opened or saved last.
+  [[nodiscard]] std::optional<std::filesystem::path> last() const;
 
   Q_INVOKABLE void clear();
 

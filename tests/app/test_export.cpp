@@ -1231,7 +1231,7 @@ struct GuardRig : Rig {
   /// The session beside the export, with nothing to lose at first.
   mov::test::app::SessionRig session;
   app::SessionCommands& commands = *session.state->sessionCommands();
-  app::QuitGuard guard{*saver, commands, session.time};
+  app::QuitGuard guard{*saver, commands};
   int asked = 0;
   int agreed = 0;
   // Each time it agreed, it had nothing left to ask.
@@ -1378,7 +1378,6 @@ TEST_CASE("quitting asks nothing once the export was cancelled",
 
 TEST_CASE("quitting asks once about the session and the export",
           "[app][export][quit]") {
-  using Question = app::SessionCommands::Question;
   const GlobalPool pool{4};
   const ScratchDir dir;
   write_bytes(dir / "target", "old");
@@ -1393,7 +1392,7 @@ TEST_CASE("quitting asks once about the session and the export",
   CHECK(rig.guard.exporting());
   CHECK(told == 1);
   CHECK_FALSE(rig.guard.requestQuit());
-  CHECK(rig.commands.question() == Question::SaveFirst);
+  CHECK(rig.commands.asking());
   CHECK(rig.asked == 0);
 
   SECTION("without saving") {
@@ -1424,7 +1423,7 @@ TEST_CASE("quitting asks once about the session and the export",
     rig.finish();
     CHECK_FALSE(rig.guard.exporting());
     CHECK(told == 2);
-    CHECK(rig.commands.question() == Question::SaveFirst);
+    CHECK(rig.commands.asking());
     CHECK(rig.agreed == 0);
   }
   CHECK(rig.asked == 0);
@@ -1455,7 +1454,7 @@ TEST_CASE("the end of the login session cancels the export",
   write_bytes(dir / "target", "old");
   GuardRig rig{content_from(gauge_specs()), 0};
   rig.save(Format::Csv, dir / "target");
-  rig.guard.end_login();
+  rig.guard.login_ending();
   CHECK_FALSE(rig.saver->saving());
   CHECK(rig.guard.requestQuit());
   CHECK(rig.asked == 0);

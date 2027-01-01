@@ -18,6 +18,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <thread>
 #include <type_traits>
 #include <vector>
 
@@ -290,14 +291,42 @@ TEST_CASE("a save that is cancelled leaves the file and the changes",
   REQUIRE(held.save_as(rig.path) == Sessions::SaveStart::started);
   REQUIRE(mov::test::drive_until([&] { return gate.reached() == 1; }, 30s));
   held.cancel();
-  // It ends when the task does.
-  CHECK(held.saving());
+  // At once, whatever keeps the task.
+  CHECK_FALSE(held.saving());
+  CHECK(ends == std::vector{Sessions::End::failed});
+  CHECK(rig.toasts() == std::vector<std::string>{"Cancelling…"});
+  held.cancel();
   gate.let_go();
-  REQUIRE(rig.settle());
+  REQUIRE(mov::test::drive_until(
+      [&] { return rig.told("ivan.movs was not saved"); }, 30s));
   CHECK(ends == std::vector{Sessions::End::failed});
   CHECK(mov::test::read_bytes(rig.path) == before);
   CHECK(held.changed());
   CHECK_FALSE(held.has_file());
+}
+
+TEST_CASE("a save that is cancelled too late has saved", "[app][sessions]") {
+  SavedRig rig;
+  add_run(rig, "a.nc");
+  const auto path = rig.files / "one.movs";
+  Sessions& sessions = *rig.sessions;
+  std::vector<Sessions::End> ends;
+  QObject::connect(&sessions, &Sessions::saveEnded, &sessions,
+                   [&](Sessions::End end) { ends.push_back(end); });
+  REQUIRE(sessions.save_as(path) == Sessions::SaveStart::started);
+  // The loop does not run: the file is there, and nobody here knows.
+  const auto give_up = std::chrono::steady_clock::now() + 30s;
+  while (not std::filesystem::exists(path) and
+         std::chrono::steady_clock::now() < give_up) {
+    std::this_thread::yield();
+  }
+  sessions.cancel();
+  CHECK(ends == std::vector{Sessions::End::failed});
+  REQUIRE(
+      mov::test::drive_until([&] { return rig.told("Saved one.movs"); }, 30s));
+  CHECK(sessions.file() == app::SessionFileState{app::SavedIn{.path = path}});
+  CHECK_FALSE(sessions.changed());
+  CHECK(ends == std::vector{Sessions::End::failed});
 }
 
 TEST_CASE("a session that goes while the pool works for it",

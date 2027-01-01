@@ -6,9 +6,9 @@ import QtQuick.Layouts
 import MetOceanViewer.Design
 
 // Asks before New, Open or Quit loses what is not saved: shown while
-// SessionCommands asks Question.SaveFirst, whose default is Save, or
-// Question.DropFiles, which has nothing to save and is as well dismissed: its
-// default is Cancel. Escape and Close mean Cancel. At a quit it says too what
+// SessionCommands asks SessionQuestion.SaveFirst, whose default is Save, or
+// SessionQuestion.DropFiles, which has nothing to save and is as well dismissed:
+// its default is Cancel. Escape and Close mean Cancel. At a quit it says too what
 // becomes of an export that is still being saved.
 DialogFrame {
     id: dialog
@@ -16,74 +16,60 @@ DialogFrame {
     required property SessionCommands session
     required property QuitGuard guard
 
-    // As it was asked: the answer changes them, and the dialog takes a moment to
-    // go.
-    property int question: SessionCommands.NoQuestion
-    property int addingFiles: 0
-    property string fileName: ""
-    property bool needsFile: false
-    property int next: SessionCommands.Nothing
-    property string nextFileName: ""
-
-    readonly property bool canSave: dialog.question === SessionCommands.SaveFirst
-    readonly property string askNow: {
-        switch (dialog.next) {
-        case SessionCommands.Open:
-            return qsTr("Open another session now?");
-        case SessionCommands.Quit:
-            return qsTr("Quit now?");
+    // It stays as it was asked while the dialog goes. A save can then ask
+    // SessionQuestion.Replace about the same wish, and nothing here changes.
+    readonly property sessionQuestion asked: dialog.session.question
+    readonly property bool canSave: dialog.asked.kind !== SessionQuestion.DropFiles
+    // What each wish is called: in the title, when it is lost, on the button, and
+    // what becomes of the files still being added.
+    readonly property var words: {
+        switch (dialog.asked.wish) {
+        case SessionQuestion.Open:
+            return {
+                now: qsTr("Open another session now?"),
+                lost: qsTr("Changes you don't save are lost when %1 opens.").arg(dialog.asked.wishFileName),
+                anyway: qsTr("Open anyway")
+            };
+        case SessionQuestion.Quit:
+            return {
+                now: qsTr("Quit now?"),
+                lost: qsTr("Changes you don't save are lost when %1 quits.").arg(Application.displayName),
+                anyway: qsTr("Quit anyway")
+            };
         default:
-            return qsTr("Start a new session now?");
+            return {
+                now: qsTr("Start a new session now?"),
+                lost: qsTr("Changes you don't save are lost when the new session starts."),
+                anyway: qsTr("Start new session")
+            };
         }
     }
-    readonly property string goAnyway: {
-        switch (dialog.next) {
-        case SessionCommands.Open:
-            return qsTr("Open anyway");
-        case SessionCommands.Quit:
-            return qsTr("Quit anyway");
-        default:
-            return qsTr("Start anyway");
-        }
-    }
-    readonly property string lostWhen: {
-        switch (dialog.next) {
-        case SessionCommands.Open:
-            return qsTr("What you do not save is lost when %1 opens.").arg(dialog.nextFileName);
-        case SessionCommands.Quit:
-            return qsTr("What you do not save is lost when %1 quits.").arg(Application.displayName);
-        default:
-            return qsTr("What you do not save is lost when the new session starts.");
-        }
+    readonly property string filesDropped: {
+        const count = dialog.asked.addingFiles;
+        if (dialog.asked.wish === SessionQuestion.Quit)
+            return count === 1 ? qsTr("A file is still being added to this session. It will not be added.") : qsTr("%1 files are still being added to this session. They will not be added.").arg(count);
+        return count === 1 ? qsTr("A file is still being added to this session. It will be left out.") : qsTr("%1 files are still being added to this session. They will be left out.").arg(count);
     }
 
     objectName: "unsavedDialog"
     title: {
         if (!dialog.canSave)
-            return dialog.askNow;
-        return dialog.fileName === "" ? qsTr("Save this session?") : qsTr("Save the changes?");
+            return dialog.words.now;
+        return dialog.asked.fileName === "" ? qsTr("Save this session?") : qsTr("Save the changes?");
     }
     glyph: Icons.save
 
     onOpened: (dialog.canSave ? saveFirst : cancel).forceActiveFocus(Qt.PopupFocusReason)
-    onAboutToHide: dialog.session.giveUp(dialog.question)
+    onAboutToHide: dialog.session.giveUp(dialog.canSave ? SessionQuestion.SaveFirst : SessionQuestion.DropFiles)
 
     Connections {
         target: dialog.session
 
         function onQuestionChanged() {
-            const question = dialog.session.question;
-            if (question !== SessionCommands.SaveFirst && question !== SessionCommands.DropFiles) {
+            if (dialog.session.asking && dialog.session.question.kind !== SessionQuestion.Replace)
+                dialog.open();
+            else
                 dialog.close();
-                return;
-            }
-            dialog.question = question;
-            dialog.addingFiles = dialog.session.addingFiles;
-            dialog.fileName = dialog.session.fileName;
-            dialog.needsFile = dialog.session.needsFile;
-            dialog.next = dialog.session.next;
-            dialog.nextFileName = dialog.session.nextFileName;
-            dialog.open();
         }
     }
 
@@ -91,7 +77,7 @@ DialogFrame {
         Button {
             objectName: "discardButton"
             variant: Button.Danger
-            text: dialog.canSave ? qsTr("Don't save") : dialog.goAnyway
+            text: dialog.canSave ? qsTr("Don't save") : dialog.words.anyway
             onClicked: dialog.session.discard()
         },
         Button {
@@ -108,7 +94,7 @@ DialogFrame {
             visible: dialog.canSave
             variant: Button.Primary
             // The dots say that it asks where first.
-            text: dialog.needsFile ? qsTr("Save…") : qsTr("Save")
+            text: dialog.asked.needsFile ? qsTr("Save…") : qsTr("Save")
             onClicked: dialog.session.saveFirst()
         }
     ]
@@ -126,28 +112,27 @@ DialogFrame {
 
         Line {
             visible: dialog.canSave
-            text: dialog.fileName === "" ? qsTr("This session is in no file yet.") : qsTr("%1 has changes that are not saved.").arg(dialog.fileName)
+            text: dialog.asked.fileName === "" ? qsTr("This session has not been saved to a file yet.") : qsTr("%1 has changes that are not saved.").arg(dialog.asked.fileName)
             color: Tokens.textPrimary
         }
         Line {
             visible: dialog.canSave
-            text: dialog.lostWhen
+            text: dialog.words.lost
         }
         // Not in the title, which a long name would make wider than the window.
         Line {
-            visible: !dialog.canSave && dialog.nextFileName !== ""
-            text: qsTr("%1 takes the place of this session.").arg(dialog.nextFileName)
+            visible: !dialog.canSave && dialog.asked.wishFileName !== ""
+            text: qsTr("%1 takes the place of this session.").arg(dialog.asked.wishFileName)
             color: Tokens.textPrimary
         }
         Line {
             objectName: "filesDropped"
-            visible: dialog.addingFiles > 0
-            text: dialog.addingFiles === 1 ? qsTr("A file is still being added to this session. It will be left out.") : qsTr("%1 files are still being added to this session. They will be left out.").arg(dialog.addingFiles)
+            visible: dialog.asked.addingFiles > 0
+            text: dialog.filesDropped
         }
-        Line {
+        ExportCancelled {
             objectName: "exportLost"
-            visible: dialog.next === SessionCommands.Quit && dialog.guard.exporting
-            text: qsTr("An export is still being saved. Quitting cancels it: nothing is written, and a file it was to replace stays as it was.")
+            visible: dialog.asked.wish === SessionQuestion.Quit && dialog.guard.exporting
         }
     }
 }

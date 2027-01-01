@@ -67,19 +67,16 @@ void remember_open_groups(NetworkTreeListModel& tree, SettingsStore& settings) {
 /// (`state/networkTypes`, decision 122). A first run (no setting differs
 /// from its default) keeps `layers`' own start, which knows the home
 /// country; a user from before the types were remembered gets every type's
-/// default. Either is saved at once, so the next start is neither. The types of
-/// a session with a file are the session's, as the map's place is then: one
-/// flag, the camera's, stops both (Sessions::set_file).
-void remember_shown_types(StationLayers& layers, const MapCamera& camera,
-                          SettingsStore& settings) {
+/// default. Either is saved at once, so the next start is neither.
+void remember_shown_types(StationLayers& layers, SettingsStore& settings) {
   const view::UserSettings& user = settings.current();
   const bool first_run = user == view::UserSettings{};
   if (not first_run) {
     layers.set_shown(view::saved_types(user.remembered.network_types,
                                        view::default_shown_types));
   }
-  const auto save = [&layers, &camera, &settings] {
-    if (not camera.remembering()) {
+  const auto save = [&layers, &settings] {
+    if (not settings.remembers_look()) {
       return;
     }
     settings.update([&layers](view::UserSettings& s) {
@@ -88,8 +85,7 @@ void remember_shown_types(StationLayers& layers, const MapCamera& camera,
     });
   };
   save();
-  // Of the camera, which goes before the layers do.
-  QObject::connect(&layers, &StationLayers::shownChanged, &camera, save);
+  QObject::connect(&layers, &StationLayers::shownChanged, &layers, save);
 }
 
 /// The in-view counts follow the camera once it settles (§5.4).
@@ -270,7 +266,7 @@ AppState::AppState(AppStateServices services)
       sessions_{sessions_services(services)},
       recent_sessions_{services.settings_store, sessions_},
       session_commands_{sessions_, recent_sessions_, notifications_},
-      quit_guard_{file_saver_, session_commands_, services.timer_source} {
+      quit_guard_{file_saver_, session_commands_} {
   connect_parts(services);
 }
 
@@ -310,7 +306,7 @@ void AppState::connect_parts(const AppStateServices& services) {
                        notifications_);
   remember_open_groups(*station_layers_.network_tree(),
                        services.settings_store);
-  remember_shown_types(station_layers_, map_camera_, services.settings_store);
+  remember_shown_types(station_layers_, services.settings_store);
   forget_removed_layers(project_layers_, selection_, compare_.set());
   tell_units(display_setting_, project_layers_);
   tell_time_charted(details_, query_);

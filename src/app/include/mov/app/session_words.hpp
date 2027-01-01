@@ -42,6 +42,8 @@ inline constexpr std::size_t most_lines = 100;
                                  const ReadError& why);
 
 [[nodiscard]] Message saving(const std::filesystem::path& file);
+/// The save was told to stop, and has not yet.
+[[nodiscard]] Message cancelling();
 struct SavedFile {
   /// Its size, if that is known.
   std::optional<std::uint64_t> bytes;
@@ -60,9 +62,15 @@ struct SavedFile {
 [[nodiscard]] Message wait_for_save();
 [[nodiscard]] Message wait_for_open();
 
-/// The file is not one of this computer's.
-[[nodiscard]] Message no_file_to_open();
-[[nodiscard]] Message no_file_to_save();
+/// Why what the user chose is no file that a session can be in.
+enum class NoFile : std::uint8_t {
+  /// It is not on this computer.
+  elsewhere,
+  /// Its name is no text.
+  no_text
+};
+[[nodiscard]] Message not_opened(NoFile why);
+[[nodiscard]] Message not_saved(NoFile why);
 
 /// No session can hold the layer called `name`.
 [[nodiscard]] Message no_session_holds(const QString& name,

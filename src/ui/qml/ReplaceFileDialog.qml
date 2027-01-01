@@ -6,7 +6,7 @@ import QtQuick.Layouts
 import MetOceanViewer.Design
 
 // Asks before a save replaces a session's file that another program has changed:
-// shown while SessionCommands asks Question.Replace. Cancel is the default;
+// shown while SessionCommands asks SessionQuestion.Replace. Cancel is the default;
 // Escape and Close mean it too.
 DialogFrame {
     id: dialog
@@ -18,13 +18,13 @@ DialogFrame {
     glyph: Icons.save
 
     onOpened: cancel.forceActiveFocus(Qt.PopupFocusReason)
-    onAboutToHide: dialog.session.giveUp(SessionCommands.Replace)
+    onAboutToHide: dialog.session.giveUp(SessionQuestion.Replace)
 
     Connections {
         target: dialog.session
 
         function onQuestionChanged() {
-            if (dialog.session.question === SessionCommands.Replace)
+            if (dialog.session.asking && dialog.session.question.kind === SessionQuestion.Replace)
                 dialog.open();
             else
                 dialog.close();
@@ -54,7 +54,7 @@ DialogFrame {
             Layout.preferredWidth: 400
             // A file's name breaks anywhere: it may have no space.
             wrapMode: Text.Wrap
-            text: qsTr("Another program has changed %1 since you opened or saved it. Replacing it loses what that program wrote.").arg(dialog.session.fileName)
+            text: qsTr("Another program has changed %1 since you opened or saved it. Replacing it loses what that program wrote.").arg(dialog.session.question.fileName)
             color: Tokens.textSecondary
         }
     }

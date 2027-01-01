@@ -16,6 +16,9 @@ Dialogs.FileDialog {
     function choose(file: url) {
         chooser.selectedFile = file;
         chooser.open();
+        // What waits for the save would wait for good.
+        if (!chooser.visible)
+            chooser.session.saveDismissed();
     }
 
     title: qsTr("Save session")
@@ -24,5 +27,5 @@ Dialogs.FileDialog {
     nameFilters: [chooser.session.nameFilters[0]]
 
     onAccepted: chooser.session.saveTo(chooser.selectedFile)
-    onRejected: chooser.session.dropFile()
+    onRejected: chooser.session.saveDismissed()
 }

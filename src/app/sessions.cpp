@@ -178,7 +178,8 @@ bool Sessions::opening() const noexcept {
 }
 
 bool Sessions::saving() const noexcept {
-  return running_ and running_->kind == Kind::saving;
+  return running_ and running_->kind == Kind::saving and
+         not running_->stop->load();
 }
 
 std::optional<SessionLosses> Sessions::at_stake() const {
@@ -201,7 +202,7 @@ bool Sessions::set_file(SessionFileState file, std::optional<FileStamp> stamp,
   stamp_ = stamp;
   types_ = std::move(types);
   const SessionFileState old = std::exchange(file_, std::move(file));
-  services_.parts.camera.set_remembering(not has_file());
+  services_.settings.set_remembers_look(not has_file());
   return file_ != old;
 }
 
@@ -262,11 +263,15 @@ void Sessions::tell_busy() {
 void Sessions::cancel() {
   if (opening()) {
     abandon();
-  } else if (running_) {
-    // It may be past its last look at the flag: its end tells.
+    tell_busy();
+  } else if (saving()) {
+    // It still runs, and may be past its last look at the flag: on_written.
     running_->stop->store(true);
+    progress_timer_->stop();
+    show(Toast::Kind::info, session_words::cancelling(), {}, true);
+    tell_busy();
+    Q_EMIT saveEnded(End::failed);
   }
-  tell_busy();
 }
 
 // ---- Open ----
@@ -408,6 +413,9 @@ void Sessions::install(PreparedSession session, SessionFileState file,
     Q_EMIT fileChanged();
   }
   check_.run();
+  if (const auto path = path_of(file_)) {
+    Q_EMIT fileUsed(*path);
+  }
 }
 
 void Sessions::show_window() {
@@ -440,15 +448,22 @@ bool Sessions::start_new() {
 
 // ---- Save ----
 
+bool Sessions::may_save() {
+  const bool may = not opening() and not saving();
+  if (not may) {
+    services_.toasts.post(
+        untied(Toast::Kind::info, saving() ? session_words::wait_for_save()
+                                           : session_words::wait_for_open()));
+  }
+  return may;
+}
+
 Sessions::SaveStart Sessions::save() {
   const auto* const saved = std::get_if<SavedIn>(&file_);
   if (saved == nullptr) {
     return SaveStart::needs_path;
   }
-  if (running_) {
-    services_.toasts.post(
-        untied(Toast::Kind::info, saving() ? session_words::wait_for_save()
-                                           : session_words::wait_for_open()));
+  if (not may_save()) {
     return SaveStart::refused;
   }
   write(saved->path, stamp_);
@@ -456,10 +471,7 @@ Sessions::SaveStart Sessions::save() {
 }
 
 Sessions::SaveStart Sessions::save_as(std::filesystem::path path) {
-  if (running_) {
-    services_.toasts.post(
-        untied(Toast::Kind::info, saving() ? session_words::wait_for_save()
-                                           : session_words::wait_for_open()));
+  if (not may_save()) {
     return SaveStart::refused;
   }
   write(std::move(path), std::nullopt);
@@ -518,11 +530,15 @@ void Sessions::on_written(std::uint64_t generation, WorkNow written,
   if (run == nullptr) {
     return;
   }
+  // Then its end was told when it was stopped.
+  const bool stopped = run->stop->load();
   progress_timer_->stop();
   const End end = end_save(run->path, std::move(written), result);
   finish(generation);
   tell_busy();
-  Q_EMIT saveEnded(end);
+  if (not stopped) {
+    Q_EMIT saveEnded(end);
+  }
 }
 
 Sessions::End Sessions::end_save(const std::filesystem::path& path,
@@ -552,6 +568,7 @@ Sessions::End Sessions::end_save(const std::filesystem::path& path,
     Q_EMIT fileChanged();
   }
   check_.run();
+  Q_EMIT fileUsed(path);
   return End::done;
 }
 

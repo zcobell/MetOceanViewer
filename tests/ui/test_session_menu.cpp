@@ -15,6 +15,7 @@
 #include <QString>
 #include <QStringList>
 #include <QUrl>
+#include <QVariant>
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
@@ -83,15 +84,19 @@ struct SessionShell {
     REQUIRE(settle());
     return path;
   }
+  void open_recent(int row) {
+    commands().openRecent(state().recentSessions()->rows()[row]);
+  }
   /// A file that is being added, for as long as its options are not chosen.
   void add_file() {
     mov::app::AddData& add = *state().addData();
+    const auto before = add.files()->files().size();
     add.addFiles({app::url_of(fixture("io/hwm/hwm_header.csv"))});
     REQUIRE(drive_until(
-        [&add] {
+        [&] {
           const auto& files = add.files()->files();
-          return files.size() == 1 and
-                 files[0].status == mov::view::AddStatus::needs_options;
+          return files.size() == before + 1 and
+                 files.back().status == mov::view::AddStatus::needs_options;
         },
         30s));
   }
@@ -168,7 +173,7 @@ TEST_CASE("Open recent lists the last sessions and opens one",
     harness.press_key(Qt::Key_Return);
     REQUIRE(drive_until([&rig] { return rig.layers() == 1; }, 30s));
     REQUIRE(rig.settle());
-    CHECK(rig.commands().fileName() == "one.movs");
+    CHECK(rig.commands().title() == "one.movs");
     CHECK_FALSE(rig.popup("brandMenu").property("visible").toBool());
   }
   SECTION("the last row forgets them") {
@@ -214,6 +219,7 @@ TEST_CASE("The macOS menu bar has the recent sessions too", "[ui][session]") {
   }
   SECTION("the last row forgets them") {
     REQUIRE(QMetaObject::invokeMethod(row(3), "triggered"));
+    CHECK(rig.state().recentSessions()->rows().isEmpty());
     CHECK_FALSE(recent->property("enabled").toBool());
   }
 }
@@ -231,8 +237,8 @@ TEST_CASE("The question about a session without a file", "[ui][session]") {
   CHECK(tree.contains(
       "  Dialog \"Save this session?\" focused\n"
       "    Button \"Close\"\n"
-      "    StaticText \"This session is in no file yet.\"\n"
-      "    StaticText \"What you do not save is lost when the new session "
+      "    StaticText \"This session has not been saved to a file yet.\"\n"
+      "    StaticText \"Changes you don't save are lost when the new session "
       "starts.\"\n"
       "    Button \"Don't save\"\n"
       "    Button \"Cancel\"\n"
@@ -265,8 +271,7 @@ TEST_CASE("The question about a session without a file", "[ui][session]") {
       CHECK(wait_until_closed(question));
     }
     CHECK(wait_until_closed(question));
-    CHECK(rig.commands().question() == SessionCommands::Question::NoQuestion);
-    CHECK(rig.commands().next() == SessionCommands::Next::Nothing);
+    CHECK_FALSE(rig.commands().asking());
     CHECK(rig.layers() == 1);
   }
 }
@@ -286,26 +291,26 @@ TEST_CASE("The question names the files, and what waits for it",
   };
 
   SECTION("an open") {
-    rig.commands().openRecent(1);
+    rig.open_recent(1);
     REQUIRE(wait_until_opened(question));
     const std::string shown = tree();
     CHECK(shown.contains("Dialog \"Save the changes?\""));
     CHECK(shown.contains("\"ivan.movs has changes that are not saved.\""));
     CHECK(shown.contains(
-        "\"What you do not save is lost when other.movs opens.\""));
+        "\"Changes you don't save are lost when other.movs opens.\""));
     // It has a file: no dots.
     CHECK(shown.contains("Button \"Save\" focused"));
     rig.harness().press_key(Qt::Key_Return);
     REQUIRE(drive_until([&rig] { return rig.layers() == 1; }, 30s));
     REQUIRE(rig.settle());
-    CHECK(rig.commands().fileName() == "other.movs");
+    CHECK(rig.commands().title() == "other.movs");
     REQUIRE(wait_until_closed(question));
   }
   SECTION("a quit") {
     CHECK_FALSE(rig.state().quitGuard()->requestQuit());
     REQUIRE(wait_until_opened(question));
     const std::string shown = tree();
-    CHECK(shown.contains("What you do not save is lost when "));
+    CHECK(shown.contains("Changes you don't save are lost when "));
     CHECK(shown.contains(" quits.\""));
     // No export is under way.
     CHECK_FALSE(shown.contains("export"));
@@ -332,12 +337,45 @@ TEST_CASE("The question about files that are still being added",
         "    Button \"Close\"\n"
         "    StaticText \"A file is still being added to this session. It "
         "will be left out.\"\n"
-        "    Button \"Start anyway\"\n"
+        "    Button \"Start new session\"\n"
         "    Button \"Cancel\" focused\n"));
     rig.press(question, "discardButton");
     CHECK(wait_until_closed(question));
     CHECK(rig.state().addData()->files()->files()[0].status ==
           mov::view::AddStatus::cancelled);
+  }
+  SECTION("at an open") {
+    rig.add_file();
+    rig.commands().open(rig.dir / "other.movs");
+    REQUIRE(wait_until_opened(question));
+    const std::string tree = rig.harness().accessibility_tree().toStdString();
+    INFO(tree);
+    CHECK(tree.contains(
+        "  Dialog \"Open another session now?\" focused\n"
+        "    Button \"Close\"\n"
+        "    StaticText \"other.movs takes the place of this session.\"\n"
+        "    StaticText \"2 files are still being added to this session. They "
+        "will be left out.\"\n"
+        "    Button \"Open anyway\"\n"
+        "    Button \"Cancel\" focused\n"));
+  }
+  SECTION("at a quit") {
+    const bool two = GENERATE(true, false);
+    CAPTURE(two);
+    if (two) {
+      rig.add_file();
+    }
+    CHECK_FALSE(rig.state().quitGuard()->requestQuit());
+    REQUIRE(wait_until_opened(question));
+    const std::string tree = rig.harness().accessibility_tree().toStdString();
+    INFO(tree);
+    CHECK(tree.contains("  Dialog \"Quit now?\" focused\n"));
+    CHECK(tree.contains(
+        two ? "\"2 files are still being added to this session. They will not "
+              "be added.\""
+            : "\"A file is still being added to this session. It will not be "
+              "added.\""));
+    CHECK(tree.contains("Button \"Quit anyway\""));
   }
   SECTION("beside changes") {
     rig.add_layer();
@@ -364,7 +402,7 @@ TEST_CASE("The question about a long file name fits the smallest window",
   } else {
     rig.add_file();
   }
-  rig.commands().openRecent(0);
+  rig.open_recent(0);
   const QObject& question = rig.popup("unsavedDialog");
   REQUIRE(wait_until_opened(question));
   const QQuickItem& body = *part(question, "contentItem");
@@ -386,12 +424,47 @@ TEST_CASE("The question opens again when there is more to lose",
   REQUIRE(wait_until_opened(question));
   rig.add_layer();
   rig.press(question, "discardButton");
-  REQUIRE(rig.commands().question() == SessionCommands::Question::SaveFirst);
+  REQUIRE(rig.commands().asking());
   CHECK(wait_until_opened(question));
   CHECK(rig.layers() == 2);
   rig.press(question, "discardButton");
   CHECK(wait_until_closed(question));
   CHECK(rig.layers() == 0);
+}
+
+// It has no window to open in.
+TEST_CASE("A save dialog that does not open ends what waits for it",
+          "[ui][session]") {
+  SessionShell rig;
+  rig.add_layer();
+  rig.commands().startNew();
+  rig.commands().saveFirst();
+  REQUIRE(rig.shell.counter("sessionFileRequests") == 1);
+  QuickHarness other;
+  static_cast<void>(require_loaded(other.load_source(
+      R"(
+import QtQuick
+import MetOceanViewer
+Item {
+    id: root
+    required property AppState appState
+    Component {
+        id: dialog
+        SessionFileDialog {
+            session: root.appState.sessionCommands
+        }
+    }
+    function choose() {
+        dialog.createObject(null).choose("file:///a.movs");
+    }
+}
+)",
+      {{QStringLiteral("appState"),
+        QVariant::fromValue(static_cast<QObject*>(&rig.state()))}})));
+  REQUIRE(QMetaObject::invokeMethod(&other.root(), "choose"));
+  // New is over: this is a save and no more.
+  rig.save("a.movs");
+  CHECK(rig.layers() == 1);
 }
 
 // ---- Another program's file -------------------------------------------------

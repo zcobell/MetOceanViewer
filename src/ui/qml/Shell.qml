@@ -249,8 +249,8 @@ Item {
     Connections {
         target: shell.actions
 
-        function onRecentChosen(row: int) {
-            Qt.callLater(shell.appState.sessionCommands.openRecent, row);
+        function onRecentChosen(session: recentSession) {
+            Qt.callLater(shell.appState.sessionCommands.openRecent, session);
         }
     }
     Connections {

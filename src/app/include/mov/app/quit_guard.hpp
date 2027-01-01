@@ -4,11 +4,8 @@
 #pragma once
 
 #include <QObject>
-#include <chrono>
-#include <memory>
 
 #include "mov/app/file_saver.hpp"
-#include "mov/app/timer.hpp"
 
 namespace mov::app {
 
@@ -32,7 +29,8 @@ class SessionCommands;
 ///   saved with nothing to add, the application goes on to quit, as the user
 ///   asked. If it was not saved, or was saved with a remark (FileSaver::End),
 ///   the application stays open, for the export's toast to be read.
-/// - The end of the login session is not held up by a question: end_login().
+/// - The end of the login session is not held up by a question: login_ending().
+///   Only a session that is being saved is waited for.
 ///
 /// GUI thread. Registered for QML by ui as the uncreatable type `QuitGuard`.
 /// Not final: QML's registration derives from it.
@@ -44,13 +42,8 @@ class QuitGuard : public QObject {
   Q_PROPERTY(bool exporting READ exporting NOTIFY exportingChanged FINAL)
 
  public:
-  /// How long after end_login() a quit is not asked about. Another application
-  /// may have refused to go: then the login session lasts, and so does what is
-  /// not saved here.
-  static constexpr std::chrono::minutes login_end_lasts{1};
-
   /// Each must outlive this.
-  QuitGuard(FileSaver& saver, SessionCommands& session, TimerSource& timers,
+  QuitGuard(FileSaver& saver, SessionCommands& session,
             QObject* parent = nullptr);
   QuitGuard(const QuitGuard&) = delete;
   QuitGuard& operator=(const QuitGuard&) = delete;
@@ -70,9 +63,17 @@ class QuitGuard : public QObject {
   /// Cancels the export: the file it was to replace stays as it was.
   Q_INVOKABLE void quitAnyway();
 
-  /// The user logs out or the computer shuts down: cancels the export, and for
-  /// login_end_lasts nothing is asked. What is not saved is lost.
-  void end_login();
+  /// The user logs out or the computer shuts down: cancels the export, and from
+  /// now on a quit is not asked about. What is not saved is lost.
+  void login_ending();
+  /// It did not end: another application refused, or it was only asked what
+  /// there is to save. The user is here, and a quit asks again.
+  void login_goes_on();
+  /// Between the two. The window then does not bring itself up when it may not
+  /// close.
+  [[nodiscard]] Q_INVOKABLE bool loginEnding() const noexcept {
+    return login_ending_;
+  }
 
  Q_SIGNALS:
   void askingChanged();
@@ -91,8 +92,7 @@ class QuitGuard : public QObject {
   /// The user has read that the export under way will be cancelled, and has
   /// said to quit.
   bool export_may_go_ = false;
-  /// Runs while the login session ends.
-  std::unique_ptr<Timer> login_ends_;
+  bool login_ending_ = false;
 };
 
 }  // namespace mov::app

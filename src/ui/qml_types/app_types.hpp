@@ -421,6 +421,19 @@ struct SessionCommandsForeign {
   QML_UNCREATABLE("Created by the composition")
 };
 
+/// Its question (SessionCommands::question), and the names of its enumerators:
+/// `SessionQuestion.SaveFirst`, `SessionQuestion.Quit`.
+struct SessionQuestionForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::SessionQuestion)
+  QML_VALUE_TYPE(sessionQuestion)
+};
+namespace session_question_foreign {
+Q_NAMESPACE
+QML_FOREIGN_NAMESPACE(mov::app::SessionQuestion)
+QML_NAMED_ELEMENT(SessionQuestion)
+}  // namespace session_question_foreign
+
 /// The sessions opened or saved last (AppState::recentSessions).
 struct RecentSessionsForeign {
   Q_GADGET

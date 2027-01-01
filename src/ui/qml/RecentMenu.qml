@@ -34,11 +34,10 @@ Menu {
 
         delegate: MenuRow {
             required property recentSession modelData
-            required property int index
 
             text: modelData.name
             detail: modelData.folder
-            onTriggered: menu.actions.recentChosen(index)
+            onTriggered: menu.actions.recentChosen(modelData)
         }
         onObjectAdded: (index, row) => menu.insertItem(index, row as MenuRow)
         onObjectRemoved: (index, row) => menu.removeItem(row as MenuRow)

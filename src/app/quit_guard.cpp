@@ -8,16 +8,12 @@
 
 #include "mov/app/file_saver.hpp"
 #include "mov/app/session_commands.hpp"
-#include "mov/app/timer.hpp"
 
 namespace mov::app {
 
 QuitGuard::QuitGuard(FileSaver& saver, SessionCommands& session,
-                     TimerSource& timers, QObject* parent)
-    : QObject{parent},
-      saver_{saver},
-      session_{session},
-      login_ends_{timers.make_timer([] {})} {
+                     QObject* parent)
+    : QObject{parent}, saver_{saver}, session_{session} {
   connect(&saver, &FileSaver::ended, this, &QuitGuard::on_save_ended);
   connect(&saver, &FileSaver::savingChanged, this,
           &QuitGuard::exportingChanged);
@@ -30,11 +26,11 @@ QuitGuard::QuitGuard(FileSaver& saver, SessionCommands& session,
 QuitGuard::~QuitGuard() = default;
 
 bool QuitGuard::requestQuit() {
-  if (login_ends_->active()) {
-    return true;
-  }
   export_may_go_ = false;  // of a quit before, which came to nothing
-  if (not session_.may_quit()) {
+  if (login_ending_) {
+    return session_.request_quit_unasked();
+  }
+  if (not session_.request_quit()) {
     set_asking(false);
     return false;
   }
@@ -62,10 +58,12 @@ void QuitGuard::quitAnyway() {
   Q_EMIT quitAgreed();
 }
 
-void QuitGuard::end_login() {
+void QuitGuard::login_ending() {
+  login_ending_ = true;
   saver_.cancel();
-  login_ends_->start(login_end_lasts);
 }
+
+void QuitGuard::login_goes_on() { login_ending_ = false; }
 
 void QuitGuard::on_save_ended(FileSaver::End end) {
   export_may_go_ = false;

@@ -49,7 +49,8 @@ struct SessionsServices {
   NotificationListModel& toasts;
   /// Where the map was and which station types were shown, as the user has
   /// them outside of any session.
-  const SettingsStore& settings;
+  /// It remembers them only while the session has no file.
+  SettingsStore& settings;
   const DisplaySetting& display;
   const Clock& clock;
   TimerSource& timers;
@@ -123,9 +124,17 @@ struct SessionLosses {
 ///   brings these back.
 /// - **A file that another program wrote** since it was read or saved is not
 ///   replaced by save() (End::changed_on_disk); save_as() replaces it.
+/// - **A save told to stop is over at once**, since a disk of the network may
+///   never answer: saveEnded(End::failed), and the next run may start. Its task
+///   asks the flag last thing before the new file takes the old one's place, so
+///   it does not replace what a later save wrote. Only one that hangs, or is
+///   stopped, within that last step (a rename) still does. If nothing else has
+///   run since, the session then is that file's all the same.
 /// - The destructor stops what runs, and waits for nothing: the tasks hold
 ///   values and a flag, never this object. A file being saved then stays as it
-///   was before.
+///   was before, but for that last step. The pool waits for its tasks when the
+///   application object goes: one that hangs keeps the process, without a
+///   window, until the system gives up.
 ///
 /// GUI thread.
 class Sessions : public ToastSource {
@@ -175,6 +184,7 @@ class Sessions : public ToastSource {
   /// What another session would cost now; nullopt for nothing.
   [[nodiscard]] std::optional<SessionLosses> at_stake() const;
   [[nodiscard]] bool opening() const noexcept;
+  /// One that was told to stop does not count.
   [[nodiscard]] bool saving() const noexcept;
 
   /// Opens `path`; the user has agreed to lose `agreed`. Whether it is being
@@ -187,7 +197,7 @@ class Sessions : public ToastSource {
   [[nodiscard]] SaveStart save_as(std::filesystem::path path);
   /// An empty session. Whether it was started: not while one is saved.
   [[nodiscard]] bool start_new();
-  /// Stops what runs.
+  /// Stops what runs; a save has ended then.
   void cancel();
 
   void act(ActionId id, RequestGeneration generation) override;
@@ -195,6 +205,8 @@ class Sessions : public ToastSource {
  Q_SIGNALS:
   /// file() is another.
   void fileChanged();
+  /// The session was opened from `path` or saved there, as often as it is.
+  void fileUsed(const std::filesystem::path& path);
   /// changed() is other than it was told last; at most once a turn.
   void changedChanged();
   /// opening() or saving() changed. What was opened or saved is in place, and a
@@ -203,7 +215,7 @@ class Sessions : public ToastSource {
   /// The file could be read, but is not opened: more is at_stake() than the
   /// user agreed to.
   void openHeld(const std::filesystem::path& path);
-  /// A save has ended, for whoever waits for it to go on.
+  /// A save has ended, once for each, for whoever waits for it to go on.
   void saveEnded(mov::app::Sessions::End end);
 
  private:
@@ -282,6 +294,8 @@ class Sessions : public ToastSource {
   /// Ends what runs: its result is dropped, and no toast of it can act any
   /// more.
   void abandon();
+  /// Whether a save may start; if not, a toast says what it waits for.
+  [[nodiscard]] bool may_save();
   /// What runs, when it is the run of `generation`; else null.
   [[nodiscard]] const Running* run_of(std::uint64_t generation) const noexcept;
   /// The run of `generation` has ended, unless another took its place.

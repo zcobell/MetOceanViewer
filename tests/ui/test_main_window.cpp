@@ -91,6 +91,7 @@
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/query.hpp"
 #include "mov/app/quit_guard.hpp"
+#include "mov/app/recent_sessions.hpp"
 #include "mov/app/refresh_outcome.hpp"
 #include "mov/app/refresh_toasts.hpp"
 #include "mov/app/saved_stations.hpp"
@@ -2215,12 +2216,12 @@ TEST_CASE("The main window's session choosers", "[session]") {
   // Dismissed, New is given up.
   REQUIRE(
       QMetaObject::invokeMethod(&rig.object("sessionFileDialog"), "reject"));
-  CHECK(mov::test::drive_until(
+  REQUIRE(mov::test::drive_until(
       [&] {
-        return rig.state().sessionCommands()->next() ==
-               mov::app::SessionCommands::Next::Nothing;
+        return not rig.object("sessionFileDialog").property("visible").toBool();
       },
       5s));
+  rig.save_session();
   CHECK(rig.state().projectLayers()->count() == 1);
 }
 
@@ -2317,15 +2318,20 @@ TEST_CASE("Screenshots of the session's menu and questions",
       [&] { toggle(false); });
   state.projectLayers()->setLineStyle(0, 2);
   mov::app::SessionCommands& commands = *state.sessionCommands();
-  const auto give_up = [&commands] { commands.giveUp(commands.question()); };
-  shoot_all("session-unsaved", [&] { commands.openRecent(1); }, give_up);
+  const auto open_recent = [&] {
+    commands.openRecent(state.recentSessions()->rows()[1]);
+  };
+  const auto give_up = [&commands] {
+    commands.giveUp(commands.question().kind);
+  };
+  shoot_all("session-unsaved", [&] { open_recent(); }, give_up);
   shoot_all("session-quit", [&] { CHECK_FALSE(window.close()); }, give_up);
   save("ivan.movs");
   state.addData()->addFiles({QUrl::fromLocalFile(QString::fromStdString(
       mov::test::fixture("io/hwm/hwm_header.csv").generic_string()))});
   REQUIRE(mov::test::drive_until(
       [&] { return state.sessions().at_stake().has_value(); }, 30s));
-  shoot_all("session-files", [&] { commands.openRecent(1); }, give_up);
+  shoot_all("session-files", [&] { open_recent(); }, give_up);
   state.addData()->cancel_all(QStringLiteral("Not added."));
   std::ofstream{dir / "ivan.movs"} << "not ours";
   state.projectLayers()->setLineStyle(0, 1);

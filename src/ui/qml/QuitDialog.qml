@@ -50,13 +50,8 @@ DialogFrame {
     ]
 
     ColumnLayout {
-        TextLabel {
+        ExportCancelled {
             objectName: "quitConsequence"
-            Layout.fillWidth: true
-            Layout.preferredWidth: 400
-            text: qsTr("Quitting cancels the export: nothing is written, and a file it was to replace stays as it was.")
-            color: Tokens.textSecondary
-            wrapMode: Text.Wrap
         }
     }
 }
