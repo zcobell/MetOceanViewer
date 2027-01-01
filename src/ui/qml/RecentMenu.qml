@@ -17,7 +17,8 @@ Menu {
     objectName: "recentMenu"
     title: qsTr("Open recent")
     glyph: Icons.history
-    enabled: rows.count > 0
+    // Not by the Instantiator's count, which does not tell when it becomes 0.
+    enabled: (menu.actions.recentSessions?.rows.length ?? 0) > 0
     // A folder's name may be long: it is elided.
     width: Math.min(menu.implicitWidth, Tokens.sidePanelWidth)
 
@@ -29,8 +30,6 @@ Menu {
     }
 
     Instantiator {
-        id: rows
-
         model: menu.actions.recentSessions?.rows ?? []
 
         delegate: MenuRow {

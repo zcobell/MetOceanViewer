@@ -1445,6 +1445,7 @@ TEST_CASE("a quit that waited for the session still asks about the export",
   CHECK_FALSE(rig.guard.asking());
   REQUIRE(rig.session.settle());
   CHECK(rig.guard.asking());
+  CHECK(rig.agreed == 0);
   CHECK(rig.saver->saving());
 }
 

@@ -11,6 +11,7 @@
 #include <QQmlListReference>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QRectF>
 #include <QString>
 #include <QStringList>
 #include <QUrl>
@@ -102,7 +103,25 @@ struct SessionShell {
   ShellRig shell;
 };
 
-/// Goes down `menu` to its row `name`, at most as far as it has rows.
+[[nodiscard]] QQuickItem* row_at(QObject& menu, int at) {
+  QQuickItem* item = nullptr;
+  REQUIRE(QMetaObject::invokeMethod(
+      &menu, "itemAt", Q_RETURN_ARG(QQuickItem*, item), Q_ARG(int, at)));
+  REQUIRE(item != nullptr);
+  return item;
+}
+
+/// The texts of `menu`'s rows from the top, empty for a separator.
+[[nodiscard]] QStringList row_texts(QObject& menu) {
+  QStringList texts;
+  const int count = menu.property("count").toInt();
+  for (int at = 0; at < count; ++at) {
+    texts << row_at(menu, at)->property("text").toString();
+  }
+  return texts;
+}
+
+/// Goes down the open menu to its row `name`, at most as far as it has rows.
 void go_down_to(QuickHarness& harness, const QString& name) {
   for (int row = 0; row < 20; ++row) {
     harness.press_key(Qt::Key_Down);
@@ -132,12 +151,16 @@ TEST_CASE("Open recent lists the last sessions and opens one",
   harness.press_key(Qt::Key_Right);
   QObject& recent = rig.popup("recentMenu");
   REQUIRE(wait_until_opened(recent));
-  const std::string tree = harness.accessibility_tree().toStdString();
-  INFO(tree);
-  const auto at = [&tree](const char* text) { return tree.find(text); };
-  CHECK(at("MenuItem \"two.movs\"") != std::string::npos);
-  CHECK(at("MenuItem \"two.movs\"") < at("MenuItem \"one.movs\""));
-  CHECK(at("MenuItem \"one.movs\"") < at("MenuItem \"Clear this list\""));
+  // The list makes its rows as it is laid out.
+  REQUIRE(drive_until(
+      [&harness] {
+        return harness.accessibility_tree().contains(
+            QStringLiteral("\"Clear this list\""));
+      },
+      5s));
+  CHECK(row_texts(recent) == QStringList{QStringLiteral("two.movs"),
+                                         QStringLiteral("one.movs"), QString{},
+                                         QStringLiteral("Clear this list")});
   check_drawn_in_window(harness, recent);
 
   SECTION("a row opens its session") {
@@ -171,17 +194,12 @@ TEST_CASE("The macOS menu bar has the recent sessions too", "[ui][session]") {
       menus.at(0)->findChild<QObject*>(QStringLiteral("macRecentMenu"));
   REQUIRE(recent != nullptr);
   CHECK(recent->property("enabled").toBool());
-  const auto row = [recent](int at) {
-    QQuickItem* item = nullptr;
-    REQUIRE(QMetaObject::invokeMethod(
-        recent, "itemAt", Q_RETURN_ARG(QQuickItem*, item), Q_ARG(int, at)));
-    REQUIRE(item != nullptr);
-    return item;
-  };
-  REQUIRE(recent->property("count").toInt() == 4);
-  CHECK(row(0)->property("text").toString().startsWith("two.movs – "));
-  CHECK(row(1)->property("text").toString().startsWith("one.movs – "));
-  CHECK(row(3)->property("text").toString() == "Clear this list");
+  const auto row = [recent](int at) { return row_at(*recent, at); };
+  const QStringList rows = row_texts(*recent);
+  REQUIRE(rows.size() == 4);
+  CHECK(rows[0].startsWith("two.movs – "));
+  CHECK(rows[1].startsWith("one.movs – "));
+  CHECK(rows[3] == "Clear this list");
 
   SECTION("a row opens its session") {
     REQUIRE(QMetaObject::invokeMethod(row(1), "triggered"));
@@ -310,7 +328,7 @@ TEST_CASE("The question about files that are still being added",
         "  Dialog \"Start a new session now?\" focused\n"
         "    Button \"Close\"\n"
         "    StaticText \"A file is still being added to this session. It "
-        "will not be.\"\n"
+        "will be left out.\"\n"
         "    Button \"Start anyway\"\n"
         "    Button \"Cancel\" focused\n"));
     rig.press(question, "discardButton");
@@ -328,6 +346,30 @@ TEST_CASE("The question about files that are still being added",
     CHECK(tree.contains("\"A file is still being added to this session."));
     CHECK(tree.contains("Button \"Save…\" focused"));
   }
+}
+
+// A name may have as many bytes as a file's name can.
+TEST_CASE("The question about a long file name fits the smallest window",
+          "[ui][session]") {
+  SessionShell rig{ShellWindow::narrowest};
+  rig.save((std::string(200, 'w') + ".movs").c_str());
+  REQUIRE(rig.state().sessions().start_new());
+  const bool changes = GENERATE(true, false);
+  CAPTURE(changes);
+  if (changes) {
+    rig.add_layer();
+  } else {
+    rig.add_file();
+  }
+  rig.commands().openRecent(0);
+  QObject& question = rig.popup("unsavedDialog");
+  REQUIRE(wait_until_opened(question));
+  const QQuickItem& body = *part(question, "contentItem");
+  const QRectF box =
+      body.mapRectToScene(QRectF{0, 0, body.width(), body.height()});
+  CHECK(QRectF{rig.harness().window().contentItem()->boundingRect()}.contains(
+      box));
+  CHECK(box.width() < 500);
 }
 
 // What was done since the question opened is asked about at once, while the

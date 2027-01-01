@@ -29,7 +29,7 @@ DialogFrame {
     readonly property string askNow: {
         switch (dialog.next) {
         case SessionCommands.Open:
-            return qsTr("Open %1 now?").arg(dialog.nextFileName);
+            return qsTr("Open another session now?");
         case SessionCommands.Quit:
             return qsTr("Quit now?");
         default:
@@ -133,10 +133,16 @@ DialogFrame {
             visible: dialog.canSave
             text: dialog.lostWhen
         }
+        // Not in the title, which a long name would make wider than the window.
+        Line {
+            visible: !dialog.canSave && dialog.nextFileName !== ""
+            text: qsTr("%1 takes the place of this session.").arg(dialog.nextFileName)
+            color: Tokens.textPrimary
+        }
         Line {
             objectName: "filesDropped"
             visible: dialog.addingFiles > 0
-            text: dialog.addingFiles === 1 ? qsTr("A file is still being added to this session. It will not be.") : qsTr("%1 files are still being added to this session. They will not be.").arg(dialog.addingFiles)
+            text: dialog.addingFiles === 1 ? qsTr("A file is still being added to this session. It will be left out.") : qsTr("%1 files are still being added to this session. They will be left out.").arg(dialog.addingFiles)
         }
         Line {
             objectName: "exportLost"

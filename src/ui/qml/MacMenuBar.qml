@@ -81,7 +81,7 @@ Basic.MenuBar {
 
             objectName: "macRecentMenu"
             title: qsTr("Open recent")
-            enabled: rows.count > 0 && !OpenDialogs.anyOpen
+            enabled: (bar.actions.recentSessions?.rows.length ?? 0) > 0 && !OpenDialogs.anyOpen
 
             Basic.MenuSeparator {}
             PlainItem {
@@ -90,8 +90,6 @@ Basic.MenuBar {
             }
 
             Instantiator {
-                id: rows
-
                 model: bar.actions.recentSessions?.rows ?? []
 
                 delegate: PlainItem {
