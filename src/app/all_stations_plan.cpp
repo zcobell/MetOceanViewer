@@ -42,6 +42,19 @@ namespace {
              : nullptr;
 }
 
+/// Whether the gauge of `question` answered that it has nothing of all of
+/// `time`.
+[[nodiscard]] bool is_without(const view::PairingInputs& inputs,
+                              const PairQuestion& question,
+                              const core::TimeRange& time) {
+  const auto found = inputs.without.find(question.series);
+  return found != inputs.without.end() and
+         std::ranges::any_of(found->second,
+                             [&time](const core::TimeRange& none) {
+                               return none.contains(time);
+                             });
+}
+
 /// Where the gauge's data of `pair` are.
 [[nodiscard]] GaugeData data_of(const AllStationsAsked& asked,
                                 const StationPair& pair,
@@ -58,6 +71,9 @@ namespace {
   if (not question) {
     return NotThatTime{};
   }
+  if (is_without(asked.inputs, *question, pair.covers)) {
+    return KnownToHaveNone{};
+  }
   // A row shows no prediction.
   question->choice = view::measured_alone(question->choice);
   question->range = *within;
@@ -67,7 +83,9 @@ namespace {
 [[nodiscard]] GaugeTask task_of(const AllStationsAsked& asked,
                                 const StationPair& pair) {
   const auto within = time_compared(asked.time, pair.covers);
-  GaugeTask task{.data = data_of(asked, pair, within),
+  GaugeTask task{.gauge = pair.gauge.station,
+                 .covers = pair.covers,
+                 .data = data_of(asked, pair, within),
                  .within = within.value_or(pair.covers),
                  .pairs = {},
                  .requests = 0};
@@ -75,6 +93,40 @@ namespace {
     task.requests = requests_of(*question, asked.now);
   }
   return task;
+}
+
+/// The tasks of `pairs`: those of one gauge over one time are one.
+[[nodiscard]] std::vector<GaugeTask> gauge_tasks(
+    const AllStationsAsked& asked, std::span<const StationPair> pairs) {
+  const auto key = [&pairs](std::size_t place) {
+    const StationPair& pair = pairs[place];
+    return std::tuple{pair.gauge.station, pair.covers.begin(),
+                      pair.covers.end()};
+  };
+  using Key = decltype(key(0));
+  std::map<Key, std::size_t> known;
+  std::vector<GaugeTask> tasks;
+  std::ranges::for_each(
+      std::views::iota(std::size_t{0}, pairs.size()), [&](std::size_t place) {
+        const auto [at, is_new] = known.try_emplace(key(place), tasks.size());
+        if (is_new) {
+          tasks.push_back(task_of(asked, pairs[place]));
+        }
+        tasks[at->second].pairs.push_back(place);
+      });
+  return tasks;
+}
+
+/// What is asked for each of the pairs of `plan`; null for nothing.
+[[nodiscard]] std::vector<const PairQuestion*> questions_of(
+    const AllStationsPlan& plan) {
+  std::vector<const PairQuestion*> questions(plan.pairs.size());
+  std::ranges::for_each(plan.tasks, [&questions](const GaugeTask& task) {
+    std::ranges::for_each(task.pairs, [&](std::size_t place) {
+      questions[place] = std::get_if<PairQuestion>(&task.data);
+    });
+  });
+  return questions;
 }
 
 /// From the first time of `so_far` and `pair` to the last.
@@ -119,42 +171,53 @@ std::optional<core::TimeRange> time_compared(const TimeToCompare& time,
   return within ? std::optional{*within} : std::nullopt;
 }
 
-std::optional<StationPair> station_pair(const view::PairingInputs& inputs,
-                                        const view::ProjectStationRef& run,
-                                        const core::QuantityId& quantity) {
-  const auto pairing = view::pairing_of(inputs, run, quantity);
-  const auto* const paired =
-      pairing ? std::get_if<view::Paired>(&*pairing) : nullptr;
-  return paired == nullptr
-             ? std::nullopt
-             : view::run_times(inputs, run)
-                   .transform([&](const core::TimeRange& covers) {
-                     return StationPair{
-                         .run = run, .gauge = *paired, .covers = covers};
-                   });
+StationPairs::StationPairs(const view::PairingInputs& inputs,
+                           core::QuantityId quantity)
+    : inputs_{&inputs}, quantity_{std::move(quantity)} {
+  if (not inputs.without.empty()) {
+    before_ = inputs;
+    before_->without.clear();
+  }
 }
 
-std::vector<GaugeTask> gauge_tasks(const AllStationsAsked& asked,
-                                   std::span<const StationPair> pairs,
-                                   std::span<const std::size_t> places) {
-  // What is asked depends on the gauge, and on the time that the station
-  // covers.
-  const auto key = [&pairs](std::size_t place) {
-    const StationPair& pair = pairs[place];
-    return std::tuple{pair.gauge.station, pair.covers.begin(),
-                      pair.covers.end()};
+std::optional<StationPair> StationPairs::of(
+    const view::ProjectStationRef& run) const {
+  const auto paired = [&](const view::PairingInputs& inputs) {
+    const auto pairing = view::pairing_of(inputs, run, quantity_);
+    const auto* const found =
+        pairing ? std::get_if<view::Paired>(&*pairing) : nullptr;
+    return found != nullptr ? std::optional{*found} : std::nullopt;
   };
-  using Key = decltype(key(0));
-  std::map<Key, std::size_t> known;
-  std::vector<GaugeTask> tasks;
-  std::ranges::for_each(places, [&](std::size_t place) {
-    const auto [at, is_new] = known.try_emplace(key(place), tasks.size());
-    if (is_new) {
-      tasks.push_back(task_of(asked, pairs[place]));
-    }
-    tasks[at->second].pairs.push_back(place);
-  });
-  return tasks;
+  return paired(*inputs_)
+      .or_else([&] { return before_.and_then(paired); })
+      .and_then([&](const view::Paired& gauge) {
+        return view::run_times(*inputs_, run)
+            .transform([&](const core::TimeRange& covers) {
+              return StationPair{.run = run, .gauge = gauge, .covers = covers};
+            });
+      });
+}
+
+std::size_t add_to_task(AllStationsPlan& plan, const AllStationsAsked& asked,
+                        std::size_t place) {
+  const StationPair& pair = plan.pairs[place];
+  const auto found =
+      std::ranges::find_if(plan.tasks, [&pair](const GaugeTask& task) {
+        return task.gauge == pair.gauge.station and task.covers == pair.covers;
+      });
+  const auto at =
+      static_cast<std::size_t>(std::distance(plan.tasks.begin(), found));
+  if (found == plan.tasks.end()) {
+    plan.tasks.push_back(task_of(asked, pair));
+  }
+  plan.tasks[at].pairs.push_back(place);
+  return at;
+}
+
+AllStationsPlan over_another_time(AllStationsPlan plan,
+                                  const AllStationsAsked& asked) {
+  plan.tasks = gauge_tasks(asked, plan.pairs);
+  return plan;
 }
 
 std::optional<AllStationsPlan> all_stations_plan(
@@ -182,11 +245,11 @@ std::optional<AllStationsPlan> all_stations_plan(
       .datum = series != nullptr ? series->meta().datum() : std::nullopt,
       .against = view::compared_with(asked.inputs, asked.run, quantity),
       .stations = run->stations().size(),
-      .pairs = core::filter_map(stations,
-                                [&](const view::ProjectStationRef& station) {
-                                  return station_pair(asked.inputs, station,
-                                                      quantity);
-                                }),
+      .pairs = core::filter_map(
+          stations, [pairs = StationPairs{asked.inputs, quantity}](
+                        const view::ProjectStationRef& station) {
+            return pairs.of(station);
+          }),
       .tasks = {},
       .covers = {},
       .lists_awaited = std::apply(
@@ -195,9 +258,7 @@ std::optional<AllStationsPlan> all_stations_plan(
           },
           asked.inputs.gauges),
       .layers = {}};
-  plan.tasks = gauge_tasks(
-      asked, plan.pairs,
-      core::to_vector(std::views::iota(std::size_t{0}, plan.pairs.size())));
+  plan.tasks = gauge_tasks(asked, plan.pairs);
   plan.covers = std::ranges::fold_left(
       plan.pairs, std::optional<core::TimeRange>{}, joined);
   plan.layers = layers_of(asked.inputs, asked.run, plan.pairs);
@@ -205,12 +266,12 @@ std::optional<AllStationsPlan> all_stations_plan(
 }
 
 bool same_pairs(const AllStationsPlan& a, const AllStationsPlan& b) {
+  // Only of two that ask can the questions differ.
   return a.quantity == b.quantity and a.pairs == b.pairs and
          a.layers == b.layers and
          std::ranges::equal(
-             a.tasks, b.tasks, [](const GaugeTask& x, const GaugeTask& y) {
-               const auto* const one = std::get_if<PairQuestion>(&x.data);
-               const auto* const other = std::get_if<PairQuestion>(&y.data);
+             questions_of(a), questions_of(b),
+             [](const PairQuestion* one, const PairQuestion* other) {
                return one == nullptr or other == nullptr or
                       same_series(*one, *other);
              });

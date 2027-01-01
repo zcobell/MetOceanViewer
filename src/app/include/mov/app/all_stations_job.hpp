@@ -8,7 +8,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
-#include <map>
 #include <memory>
 #include <optional>
 #include <span>
@@ -17,10 +16,10 @@
 
 #include "mov/app/all_stations_plan.hpp"
 #include "mov/app/clock.hpp"
-#include "mov/app/comparison_words.hpp"
 #include "mov/app/data_state.hpp"
 #include "mov/app/displayed.hpp"
-#include "mov/app/gauge_comparison.hpp"
+#include "mov/app/gauge_work.hpp"
+#include "mov/app/kept_answers.hpp"
 #include "mov/app/once_per_turn.hpp"
 #include "mov/app/pair_fetch.hpp"
 #include "mov/app/pair_question.hpp"
@@ -28,9 +27,8 @@
 #include "mov/app/station_fetch.hpp"
 #include "mov/app/timer.hpp"
 #include "mov/core/time.hpp"
-#include "mov/core/unit_system.hpp"
 #include "mov/fetch/error.hpp"
-#include "mov/view/pairing.hpp"
+#include "mov/fetch/estimate.hpp"
 
 namespace mov::app {
 
@@ -40,20 +38,25 @@ class ProjectLayerListModel;
 struct ToCompare {
   friend constexpr bool operator==(ToCompare, ToCompare) = default;
 };
-/// The gauge, or the run, has nothing in the time to compare.
-struct NoDataThen {
-  friend constexpr bool operator==(NoDataThen, NoDataThen) = default;
+/// The gauge answered that it has nothing in the time to compare.
+struct GaugeHasNone {
+  friend constexpr bool operator==(GaugeHasNone, GaugeHasNone) = default;
 };
-/// What came of a station. The gauge was not asked (NotThatTime), did not
-/// answer, or has nothing; or it was compared, which can end in a reason too;
-/// or the memory ran out.
-using StationOutcome = std::variant<ToCompare, StationComparison, NoDataThen,
-                                    NotThatTime, Unanswered, fetch::Thrown>;
+/// The layer of the run, or that of the gauge, was gone when its turn came.
+struct LayerGone {
+  friend constexpr bool operator==(LayerGone, LayerGone) = default;
+};
+/// What came of a station: it was compared, which can end in a reason too; or
+/// one cause each why it was not.
+using StationOutcome =
+    std::variant<ToCompare, StationComparisons, NothingModeled, NotThatTime,
+                 GaugeHasNone, LayerGone, Unanswered, fetch::Thrown>;
 /// Whether there are numbers.
 [[nodiscard]] bool has_numbers(const StationOutcome& outcome) noexcept;
+/// Whether another try can end otherwise, with nothing else changed.
+[[nodiscard]] bool has_failed(const StationOutcome& outcome) noexcept;
 
 struct StationResult {
-  StationPair pair;
   /// The time compared, or that would have been.
   core::TimeRange within;
   StationOutcome outcome;
@@ -64,12 +67,16 @@ struct StationResult {
 /// (fetch::Priority::background), and compares on the pool.
 ///
 /// - show() says what is to compare, start() starts, cancel() ends it. Another
-///   plan ends it, too.
-/// - What a gauge answered is kept until forget(): a start with a time that the
-///   answers cover sends nothing.
+///   plan ends it, too. From hold() until the next plan nothing is begun.
+/// - It owns what it compares: what a gauge turned out not to have goes into
+///   asked().inputs and into the plan, and nowhere else.
+/// - What a gauge answered is kept, as far as KeptAnswers has room, until
+///   forget(): a start with a time that the answers cover sends nothing.
 /// - A gauge that has nothing of a station's whole time is no partner any more:
 ///   the next one near takes its place, as in Details. Of a shorter time that
 ///   says nothing of the gauge.
+/// - A gauge is asked by one lane at a time. Of a network that asked for a
+///   pause only one lane waits: the others go on with the other networks.
 /// - A request that fails is that station's outcome, and the others go on.
 ///
 /// GUI thread.
@@ -85,10 +92,18 @@ class AllStationsJob : public QObject {
     const Clock& clock;
     TimerSource& timers;
   };
-  /// In what the numbers are told.
-  struct Display {
-    core::UnitSystem units;
-    comparison_words::Times times;
+  /// Which of the stations a start is for.
+  enum class Scope : std::uint8_t {
+    /// Those not compared over the plan's time, and those that failed.
+    due,
+    /// All whose gauge a network has: it is asked anew, whatever is known.
+    anew,
+  };
+  /// The stations that Scope::due is for.
+  struct Due {
+    std::size_t stations = 0;
+    /// Those of them that failed.
+    std::size_t failed = 0;
   };
   /// The gauges that are asked or compared at once.
   static constexpr std::size_t lanes = 6;
@@ -102,17 +117,20 @@ class AllStationsJob : public QObject {
   AllStationsJob& operator=(AllStationsJob&&) = delete;
   ~AllStationsJob() override;
 
+  /// Another plan is being made: nothing is begun until show() or go_on().
+  void hold() noexcept { held_ = true; }
+  /// It came to nothing, and the last one stands.
+  void go_on();
   /// `plan` was made of `asked`. Ends the job, unless it is of the same. The
   /// results stay as they are where the plan only has another time: each says
   /// which time it is of. Whether they are new, and then none has an outcome.
   [[nodiscard]] bool show(AllStationsAsked asked, AllStationsPlan plan);
-  /// Compares what has no numbers of the plan's time yet, in `display`.
-  void start(const Display& display);
+  void start(Scope scope);
   /// Ends the job: what is compared stays.
   void cancel();
-  /// The same, and every result is ToCompare again, without a word.
-  void clear();
-  /// The same without a plan, and no answer is kept.
+  /// Ends it without a plan, and without results. The answers stay.
+  void withdraw();
+  /// The same, and no answer is kept.
   void forget();
 
   [[nodiscard]] bool running() const noexcept { return running_; }
@@ -120,20 +138,20 @@ class AllStationsJob : public QObject {
   [[nodiscard]] const AllStationsAsked* asked() const noexcept {
     return shown_ ? &shown_->asked : nullptr;
   }
+  /// Its pairs are those that the gauges' answers made of them.
   [[nodiscard]] const AllStationsPlan* plan() const noexcept {
     return shown_ ? &shown_->plan : nullptr;
   }
-  /// One for each of the plan's pairs. The gauge can be another than the
-  /// plan's.
+  /// One for each of plan()'s pairs.
   [[nodiscard]] std::span<const StationResult> outcomes() const noexcept {
     return results_;
   }
   /// The places in outcomes() that are others since the last call.
   [[nodiscard]] std::vector<std::size_t> take_news();
-  /// The requests that start() would send at least.
-  [[nodiscard]] std::size_t requests() const;
-  /// Whether start() has something to do.
-  [[nodiscard]] bool has_work() const;
+  [[nodiscard]] Due due() const;
+  /// The requests that a start would send at least. O(n) in the stations, each
+  /// of which is looked for in the open session's answers.
+  [[nodiscard]] fetch::RequestsByHost requests(Scope scope) const;
   /// The stations that the running job started with, and those of them that are
   /// done.
   [[nodiscard]] std::size_t total() const noexcept { return total_; }
@@ -146,59 +164,70 @@ class AllStationsJob : public QObject {
   void runningChanged();
 
  private:
-  /// What a gauge said to a question: its series, or nullopt for HasNone.
-  struct Answer {
-    PairQuestion question;
-    std::optional<FetchedArrival> arrival;
-  };
   /// What is compared.
   struct Shown {
     AllStationsAsked asked;
     AllStationsPlan plan;
   };
-  /// A gauge that is asked or compared; a free lane has no task.
+  /// Does one task at a time.
   struct Lane {
+    enum class Doing : std::uint8_t { nothing, asking, comparing };
     std::unique_ptr<PairFetch> fetch;
-    std::unique_ptr<GaugeTask> task{};
+    Doing doing = Doing::nothing;
+    /// Its place in the plan's tasks, unless it does nothing.
+    std::size_t task = 0;
   };
 
+  [[nodiscard]] GaugeTask& task_at(std::size_t task) {
+    return shown_->plan.tasks[task];
+  }
+  /// Whether a start of `scope` compares the station at `place` of `task`.
+  [[nodiscard]] bool is_in(Scope scope, const GaugeTask& task,
+                           std::size_t place) const;
   [[nodiscard]] bool is_due(std::size_t place) const;
-  /// The tasks of the plan, as far as their stations are due.
-  [[nodiscard]] std::vector<GaugeTask> due_tasks() const;
-  /// The kept answer that covers `question`; null without one.
-  [[nodiscard]] const Answer* answer_to(const PairQuestion& question) const;
 
   /// Takes what has come, and gives the free lanes their next gauges.
   void advance();
   void take_answer(Lane& lane);
-  /// Starts tasks until one takes the lane's time, or none is left.
+  /// Starts tasks until one takes the lane's time, or none can begin.
   void fill(Lane& lane);
-  void begin(Lane& lane, GaugeTask task);
-  void use(Lane& lane, const Answer& answer);
+  /// Of several lanes that wait for one network's pause to end, all but one
+  /// take a gauge of another network, if there is one.
+  void make_way();
+  /// Takes the first task that can begin out of the queue; nullopt for none.
+  [[nodiscard]] std::optional<std::size_t> next_task();
+  [[nodiscard]] bool can_begin(std::size_t task) const;
+  /// What `lane` waits for an answer to; null for nothing.
+  [[nodiscard]] const PairQuestion* asked_by(const Lane& lane) const;
+  [[nodiscard]] bool waits_out_a_pause(const Lane& lane) const;
+  void begin(Lane& lane, std::size_t task);
+  void use(Lane& lane, const GaugeAnswer& answer);
   /// The gauge of `task` has nothing of what `none` asked.
-  void pass_over(const GaugeTask& task, const PairQuestion& none);
+  void pass_over(std::size_t task, const PairQuestion& none);
   void compare(Lane& lane, Derivation gauge);
-  void on_compared(std::size_t lane, const GaugeComparisonResult& result);
+  void on_compared(Lane& lane, GaugeWorkResult result);
   void set(std::size_t place, StationOutcome outcome);
+  /// Of all stations of `lane`'s task that are not compared yet; it is done.
+  void end_task(Lane& lane, const StationOutcome& outcome);
   void set_all(const GaugeTask& task, const StationOutcome& outcome);
   /// Stops what is under way, without a word.
   void stop();
   void tell_later();
   void tell_now();
-  [[nodiscard]] std::optional<Derivation> of_layer(
-      const view::ProjectStationRef& station) const;
 
   Services services_;
-  /// Null before the first show() and after forget().
+  /// Null before the first show() and after withdraw().
   std::unique_ptr<Shown> shown_;
-  /// Of the job that was started last.
-  Display display_{};
   std::vector<StationResult> results_;
   std::vector<std::size_t> news_;
-  std::map<view::SeriesOfGauge, std::vector<Answer>> answers_;
+  KeptAnswers answers_;
   std::vector<Lane> lanes_;
-  std::deque<GaugeTask> queue_;
+  /// Places in the plan's tasks.
+  std::deque<std::size_t> queue_;
+  bool held_ = false;
   bool running_ = false;
+  /// Of the job that was started last.
+  Scope scope_ = Scope::due;
   std::size_t total_ = 0;
   std::size_t done_ = 0;
   /// Counts the jobs, so that what one left on the pool is not taken for the

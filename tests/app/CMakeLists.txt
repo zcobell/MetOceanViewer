@@ -21,6 +21,7 @@ mov_add_test(
         test_run_options.cpp
         test_app_services.cpp
         test_all_stations.cpp
+        test_all_stations_job.cpp
         test_all_stations_plan.cpp
         test_all_stations_table.cpp
         test_appearance.cpp
@@ -67,6 +68,7 @@ mov_add_test(
         test_hwm_plot.cpp
         test_plot_picture.cpp
         test_geo_point.cpp
+        test_kept_answers.cpp
         test_layer_forms.cpp
         test_layer_settings.cpp
         test_layer_words.cpp

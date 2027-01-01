@@ -3,13 +3,16 @@
 
 #pragma once
 
+#include <QFuture>
 #include <QObject>
 #include <QString>
 #include <QUrl>
 #include <QVariant>
 #include <cstddef>
-#include <cstdint>
+#include <expected>
+#include <memory>
 #include <optional>
+#include <span>
 
 #include "mov/app/all_stations_job.hpp"
 #include "mov/app/all_stations_plan.hpp"
@@ -22,8 +25,9 @@
 #include "mov/app/station_fetch.hpp"
 #include "mov/app/timer.hpp"
 #include "mov/core/time.hpp"
+#include "mov/fetch/error.hpp"
+#include "mov/fetch/estimate.hpp"
 #include "mov/view/layer_id.hpp"
-#include "mov/view/pairing.hpp"
 
 namespace mov::app {
 
@@ -42,9 +46,10 @@ class Selection;
 /// the session.
 ///
 /// Whatever gives other pairs, other values or other questions ends the job and
-/// empties the table: the plan is made again on the pool whenever RunPairs or
-/// the picked datum change. A gauge that Details finds without data meanwhile
-/// does not: the table keeps its row, which says so.
+/// empties the table: the plan is made again on the pool, one at a time,
+/// whenever RunPairs or the picked datum change. What gauges turned out to lack
+/// is the job's own knowledge: a gauge that Details finds without data does not
+/// empty the table. Other units and another zone word it anew, with no work.
 ///
 /// Registered for QML by ui as the uncreatable type `AllStations`. GUI thread.
 /// Not final: QML's registration derives from it.
@@ -70,16 +75,23 @@ class AllStations : public QObject {
   /// The zone of the two: "UTC", "CST".
   Q_PROPERTY(QString zone READ zone NOTIFY changed FINAL)
 
-  /// "13 downloads": what start() would send at least. Empty while the job
-  /// runs, and where there is nothing to compare.
+  /// "1,200 downloads, about 4 min": what start() would send at least, and how
+  /// long that takes, from a minute on. Empty while the job runs, and where
+  /// there is nothing to compare.
   Q_PROPERTY(QString downloadsText READ downloadsText NOTIFY changed FINAL)
   Q_PROPERTY(bool canStart READ canStart NOTIFY changed FINAL)
-  /// Something was compared before: the button says "Compare again".
+  /// What start() does, for its button: "Compare"; "Try 2 again", of those that
+  /// failed, where all others are done; "Compare again"; or "Download again",
+  /// where nothing is left and the gauges would be asked anew.
+  Q_PROPERTY(QString startText READ startText NOTIFY changed FINAL)
+  /// There is something left to compare, or to try again.
+  Q_PROPERTY(bool hasWork READ hasWork NOTIFY changed FINAL)
+  /// Some stations have numbers.
   Q_PROPERTY(bool compared READ compared NOTIFY changed FINAL)
   Q_PROPERTY(bool running READ running NOTIFY changed FINAL)
   /// Of the running job, 0 to 1.
   Q_PROPERTY(double progress READ progress NOTIFY changed FINAL)
-  /// "10 of 13 gauges compared"; while it runs, how far it is.
+  /// "10 of 13 stations compared"; while it runs, how far it is.
   Q_PROPERTY(QString statusText READ statusText NOTIFY changed FINAL)
   /// The job has ended by itself, and some stations have numbers.
   Q_PROPERTY(bool finished READ finished NOTIFY changed FINAL)
@@ -127,10 +139,6 @@ class AllStations : public QObject {
   Q_INVOKABLE void select(int row);
   /// Does what the button beside the reason of `row` says.
   Q_INVOKABLE void takeWayOut(int row);
-  /// What is to say of the peak of `row`, with its gauge's name: "Pensacola:
-  /// Observations stop Sep 16, 05:36, before the run's highest value …". Empty
-  /// for nothing.
-  Q_INVOKABLE [[nodiscard]] QString noteOf(int row) const;
   /// Proposes the table as a CSV, in the order shown (io::write_skill_csv).
   /// Empty, with nothing taken, where canExport() is false, and unless the
   /// saver is idle.
@@ -150,6 +158,8 @@ class AllStations : public QObject {
   [[nodiscard]] QString zone() const;
   [[nodiscard]] QString downloadsText() const;
   [[nodiscard]] bool canStart() const;
+  [[nodiscard]] QString startText() const;
+  [[nodiscard]] bool hasWork() const noexcept { return due_.stations > 0; }
   [[nodiscard]] bool compared() const noexcept { return compared_ > 0; }
   [[nodiscard]] bool running() const noexcept { return job_.running(); }
   [[nodiscard]] double progress() const;
@@ -189,37 +199,58 @@ class AllStations : public QObject {
   void check_times();
   [[nodiscard]] bool has_problem() const;
 
-  /// Makes the plan again.
+
+  /// What is to compare now: of the run that is shown with what its gauges
+  /// turned out to lack.
+  [[nodiscard]] AllStationsAsked asked_now() const;
+  /// By pointer, since to move a plan can throw on Windows. Null where there is
+  /// no such run any more, or it has nothing to compare.
+  using Planned =
+      std::expected<std::unique_ptr<AllStationsPlan>, fetch::Thrown>;
+  /// The plan of `asked`; that of `same_pairs` over another time where that is
+  /// not null.
+  [[nodiscard]] static QFuture<Planned> plan_on_pool(
+      AllStationsAsked asked, std::unique_ptr<AllStationsPlan> same_pairs);
+  /// Has the plan made again; while one is being made, once it is done.
   void plan();
-  void on_planned(AllStationsAsked asked, std::optional<AllStationsPlan> plan);
+  void on_planned(AllStationsAsked asked, Planned planned);
   void on_inputs();
   void on_news();
-  /// Another zone or other units: the numbers are made again.
+  void show_rows(std::span<const std::size_t> places);
+  /// All rows in the words of the display as it is, each where it is.
+  void word_rows();
+  /// Another zone or other units.
   void on_display();
+  void on_name();
   void forget();
   void set_active(bool active);
   void show_all();
   /// Counts anew what is asked and what has numbers.
   void tell();
+  /// Of the plan that is shown.
   [[nodiscard]] RowContext context() const;
+  [[nodiscard]] PairRow row_at(std::size_t place, const RowContext& in) const;
   [[nodiscard]] QString run_name() const;
+  /// What start() is for.
+  [[nodiscard]] AllStationsJob::Scope scope() const noexcept {
+    return hasWork() ? AllStationsJob::Scope::due : AllStationsJob::Scope::anew;
+  }
 
   Services services_;
   AllStationsJob job_;
   AllStationsTable table_;
   bool active_ = false;
   std::optional<view::LayerId> run_;
-  /// RunPairs::inputs as of the last plan, without what gauges turned out to
-  /// lack since the dialog opened.
-  view::PairingInputs inputs_;
   Bound from_;
   Bound to_;
-  /// Counts the plans: an older one is not taken for the newest.
-  std::uint64_t plans_ = 0;
+  /// A plan is being made, and it is out of date already.
   bool planning_ = false;
-  std::size_t requests_ = 0;
+  bool plan_again_ = false;
+  /// The plan is made to ask all gauges anew, those without data too.
+  bool anew_ = false;
+  fetch::RequestsByHost requests_{};
+  AllStationsJob::Due due_;
   std::size_t compared_ = 0;
-  bool has_work_ = false;
   /// Of context(), which refers to it.
   QString name_;
 };

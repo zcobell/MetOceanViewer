@@ -17,9 +17,11 @@
 #include <optional>
 #include <ranges>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "mov/app/comparison_words.hpp"
+#include "mov/core/overloaded.hpp"
 #include "mov/core/to_vector.hpp"
 
 namespace mov::app {
@@ -64,18 +66,14 @@ template <class T>
   std::unreachable();  // the switch is total
 }
 
-/// Numbers, then no numbers yet, then a reason why there are none.
-[[nodiscard]] int rank(const PairRow& row) {
-  if (row.numbers) {
-    return 0;
-  }
-  return row.reason.isEmpty() ? 1 : 2;
+[[nodiscard]] const PairRow::Numbers* numbers_in(const PairRow& row) {
+  return std::get_if<PairRow::Numbers>(&row.state);
 }
 
 [[nodiscard]] bool stands_before(const PairRow& a, const PairRow& b,
                                  Column column, bool descending) {
-  if (rank(a) != rank(b)) {
-    return rank(a) < rank(b);
+  if (a.state.index() != b.state.index()) {
+    return a.state.index() < b.state.index();
   }
   switch (column) {
     case Column::Gauge: {
@@ -86,10 +84,13 @@ template <class T>
       return before(a.id, b.id, descending);
     case Column::Distance:
       return before(a.distance_m, b.distance_m, descending);
-    default:
-      return a.numbers and b.numbers and
-             measures_before(a.numbers->measures, b.numbers->measures, column,
+    default: {
+      const PairRow::Numbers* const one = numbers_in(a);
+      const PairRow::Numbers* const other = numbers_in(b);
+      return one != nullptr and other != nullptr and
+             measures_before(one->measures, other->measures, column,
                              descending);
+    }
   }
 }
 
@@ -98,17 +99,9 @@ template <class T>
          column == Column::Distance;
 }
 
-/// "Shell Beach, 31 m away: 1,677 matched times, bias −0.13 m, RMSE 0.21 m,
-/// R² 0.89, peak −0.24 m, within 30 min".
-[[nodiscard]] QString sentence(const PairRow& row) {
-  const QString who =
-      QStringLiteral("%1, %2 away").arg(row.gauge, row.distance);
-  if (not row.numbers) {
-    return QStringLiteral("%1: %2").arg(
-        who,
-        row.reason.isEmpty() ? QStringLiteral("not compared yet") : row.reason);
-  }
-  const comparison_words::MeasureTexts& texts = row.numbers->texts;
+/// "1,677 matched times, bias −0.13 m, RMSE 0.21 m, R² 0.89, peak −0.24 m,
+/// within 30 min".
+[[nodiscard]] QString in_words(const comparison_words::MeasureTexts& texts) {
   QStringList parts{QStringLiteral("%1 matched times").arg(texts.count),
                     QStringLiteral("bias %1").arg(texts.bias),
                     QStringLiteral("RMSE %1").arg(texts.rmse),
@@ -118,13 +111,41 @@ template <class T>
   if (texts.peak) {
     parts << texts.peak->timing;
   }
-  return QStringLiteral("%1: %2").arg(who, parts.join(QStringLiteral(", ")));
+  return parts.join(QStringLiteral(", "));
+}
+
+/// "Shell Beach, 31 m away: 1,677 matched times, …".
+[[nodiscard]] QString sentence(const PairRow& row) {
+  return QStringLiteral("%1, %2 away: %3")
+      .arg(row.gauge, row.distance,
+           std::visit(core::Overloaded{
+                          [](const PairRow::Numbers& numbers) {
+                            return in_words(numbers.texts);
+                          },
+                          [](PairRow::Waiting) { return waiting_words(); },
+                          [](const PairRow::Why& why) { return why.reason; }},
+                      row.state));
+}
+
+/// What stands in the place of the numbers; empty where there are some.
+[[nodiscard]] QString in_their_place(const PairRow& row) {
+  return std::visit(
+      core::Overloaded{
+          [](const PairRow::Numbers&) { return QString{}; },
+          [](PairRow::Waiting) { return QStringLiteral("…"); },
+          [](const PairRow::Why& why) { return why.reason; }},
+      row.state);
 }
 
 /// The roles of a row with numbers.
-[[nodiscard]] QVariant number(const comparison_words::MeasureTexts& texts,
-                              int role) {
+[[nodiscard]] QVariant number(const PairRow& row,
+                              const PairRow::Numbers& numbers, int role) {
+  const comparison_words::MeasureTexts& texts = numbers.texts;
   switch (role) {
+    case AllStationsTable::NoteRole:
+      return numbers.note.isEmpty()
+                 ? QString{}
+                 : QStringLiteral("%1: %2").arg(row.gauge, numbers.note);
     case AllStationsTable::MatchedRole:
       return texts.count;
     case AllStationsTable::BiasRole:
@@ -151,6 +172,8 @@ template <class T>
 }
 
 }  // namespace
+
+QString waiting_words() { return QStringLiteral("Not compared yet."); }
 
 AllStationsTable::AllStationsTable(QObject* parent)
     : QAbstractListModel{parent} {}
@@ -248,17 +271,22 @@ QVariant AllStationsTable::data(const QModelIndex& index, int role) const {
     case DistanceRole:
       return row->distance;
     case WaitingRole:
-      return not row->numbers and row->reason.isEmpty();
+      return std::holds_alternative<PairRow::Waiting>(row->state);
     case HasNumbersRole:
-      return row->numbers.has_value();
+      return numbers_in(*row) != nullptr;
     case ReasonRole:
-      return row->reason;
-    case WayOutRole:
-      return row->way_out_text;
+      return in_their_place(*row);
+    case WayOutRole: {
+      const auto* const why = std::get_if<PairRow::Why>(&row->state);
+      return why != nullptr ? why->way_out_text : QString{};
+    }
     case SentenceRole:
       return sentence(*row);
-    default:
-      return row->numbers ? number(row->numbers->texts, role) : no_number(role);
+    default: {
+      const PairRow::Numbers* const numbers = numbers_in(*row);
+      return numbers != nullptr ? number(*row, *numbers, role)
+                                : no_number(role);
+    }
   }
 }
 
@@ -277,6 +305,7 @@ QHash<int, QByteArray> AllStationsTable::roleNames() const {
           {PeakRole, "peak"},
           {PeakTimingRole, "peakTiming"},
           {PeakKnownRole, "peakKnown"},
+          {NoteRole, "note"},
           {ReasonRole, "reason"},
           {WayOutRole, "wayOut"},
           {SentenceRole, "sentence"}};

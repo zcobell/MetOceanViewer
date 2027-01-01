@@ -18,6 +18,7 @@
 #include "all_stations_rig.hpp"
 #include "mov/app/all_stations_plan.hpp"
 #include "mov/app/pair_question.hpp"
+#include "mov/app/run_pairs.hpp"
 #include "mov/core/datum.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/time.hpp"
@@ -25,6 +26,7 @@
 #include "mov/test/must.hpp"
 #include "mov/view/layer_id.hpp"
 #include "mov/view/pairing.hpp"
+#include "mov/view/pairing_tolerance.hpp"
 #include "mov/view/station_ref.hpp"
 #include "run_pair_support.hpp"
 
@@ -97,6 +99,10 @@ TEST_CASE("the stations that have a gauge, and what is asked of it",
     REQUIRE(asks != nullptr);
     CHECK((asks->range == part.tasks[0].within));
     CHECK(app::same_series(*asks, *question));
+    // No pair is looked for again.
+    CHECK(app::over_another_time(
+              plan, asked(rig, {.from = from, .to = from + 24h}))
+              .tasks == part.tasks);
   }
   SECTION("a time that the run does not have") {
     const core::Time from = five_days().end() + 24h;
@@ -106,6 +112,21 @@ TEST_CASE("the stations that have a gauge, and what is asked of it",
       return std::holds_alternative<app::NothingModeled>(task.data) and
              task.requests == 0;
     }));
+  }
+  SECTION("a gauge that is known to have none keeps its stations") {
+    auto later = asked(rig);
+    app::note_without(later.inputs, {.series = question->series,
+                                     .range = question->range});
+    const AllStationsPlan known = must(app::all_stations_plan(later));
+    CHECK(app::same_pairs(plan, known));
+    CHECK(known.tasks[0].data == app::GaugeData{app::KnownToHaveNone{}});
+    CHECK(known.tasks[0].requests == 0);
+    // Unless another one is near.
+    later.inputs.tolerance = must(view::PairingTolerance::make(2'000)).length();
+    const AllStationsPlan next = must(app::all_stations_plan(later));
+    REQUIRE(next.pairs.size() == 3);
+    CHECK(next.pairs[0].gauge.station == plan.pairs[1].gauge.station);
+    CHECK(next.tasks.size() == 1);
   }
   SECTION("another shift, or another datum picked, is another comparison") {
     auto picked = asked(rig);

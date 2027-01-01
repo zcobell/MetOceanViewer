@@ -6,10 +6,12 @@
 #include <QString>
 
 #include "mov/app/all_stations_job.hpp"
+#include "mov/app/all_stations_plan.hpp"
 #include "mov/app/all_stations_table.hpp"
 #include "mov/app/comparison_words.hpp"
 #include "mov/app/station_facts.hpp"
 #include "mov/core/quantity.hpp"
+#include "mov/core/unit_system.hpp"
 #include "mov/io/skill_csv.hpp"
 #include "mov/view/pairing.hpp"
 
@@ -23,15 +25,18 @@ struct RowContext {
   const view::PairingInputs& inputs;
   const core::QuantityId& quantity;
   const QString& run;
+  core::UnitSystem units;
   comparison_words::Times times;
 };
 
-/// As the table has it.
-[[nodiscard]] PairRow table_row(const StationResult& result,
+/// What came of `pair`, as the table has it.
+[[nodiscard]] PairRow table_row(const StationPair& pair,
+                                const StationResult& result,
                                 const RowContext& context);
 
 /// As the file has it: all digits, and its texts in UTC.
-[[nodiscard]] io::SkillRow file_row(const StationResult& result,
+[[nodiscard]] io::SkillRow file_row(const StationPair& pair,
+                                    const StationResult& result,
                                     const RowContext& context);
 
 }  // namespace mov::app

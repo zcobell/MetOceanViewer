@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <optional>
 #include <span>
+#include <variant>
 #include <vector>
 
 #include "mov/app/comparison_reason.hpp"
@@ -39,25 +40,33 @@ struct PairRow {
     std::optional<double> peak{};
     friend bool operator==(const Measures&, const Measures&) = default;
   };
-  /// Without numbers it has a reason, or is not compared yet.
   struct Numbers {
     Measures measures;
     comparison_words::MeasureTexts texts;
     /// What is to say of its peak; empty for nothing.
     QString note;
   };
-  std::optional<Numbers> numbers{};
-  QString reason{};
-  /// The button beside the reason; both are empty for none.
-  QString way_out_text{};
-  WayOut way_out{};
+  /// It is not compared yet.
+  struct Waiting {};
+  /// Why it has no numbers, as a sentence.
+  struct Why {
+    QString reason;
+    /// The button beside it; both are empty for none.
+    QString way_out_text{};
+    WayOut way_out{};
+  };
+  /// In the order that they stand in.
+  std::variant<Numbers, Waiting, Why> state = Waiting{};
 };
+
+/// What is said of a station that is not compared yet.
+[[nodiscard]] QString waiting_words();
 
 /// The table of all stations of a run: its rows, and the order that they are
 /// shown in. In every order the stations with numbers come first, then those
 /// that are not compared yet, then those with a reason.
 ///
-/// A row's *place* is where it was given (AllStationsJob::results) and stays;
+/// A row's *place* is where it was given (AllStationsJob::outcomes) and stays;
 /// its *row* is where it is shown. Another order is no reset: every row tells
 /// that it shows something else, so the view stays where it is.
 ///
@@ -88,6 +97,11 @@ class AllStationsTable : public QAbstractListModel {
     PeakRole,
     PeakTimingRole,
     PeakKnownRole,
+    /// What is to say of the peak, with the gauge's name: "Pensacola:
+    /// Observations stop Sep 16, 05:36, before the run's highest value …".
+    /// Empty for nothing.
+    NoteRole,
+    /// What stands in the place of the numbers: why there are none, or "…".
     ReasonRole,
     /// What the button beside the reason says; empty for none.
     WayOutRole,

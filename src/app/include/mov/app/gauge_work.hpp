@@ -4,7 +4,7 @@
 #pragma once
 
 #include <QFuture>
-#include <QString>
+#include <cstddef>
 #include <expected>
 #include <optional>
 #include <string>
@@ -15,25 +15,30 @@
 #include "mov/core/datum.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/time.hpp"
+#include "mov/core/unit_system.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/io/skill_csv.hpp"
 #include "mov/view/comparison.hpp"
 #include "mov/view/pairing.hpp"
+#include "mov/view/value_axis.hpp"
 
 /// The numbers of some stations at one gauge, for the table of all stations of
 /// a run: those of ComparisonCard, without the series they are of.
 namespace mov::app {
 
-struct GaugeComparison {
+/// What is to compare: some stations of a run with their gauge. The units that
+/// a Derivation names do not matter: each is derived in both systems.
+struct GaugeWork {
+  struct Station {
+    /// Whatever the caller knows it by.
+    std::size_t place;
+    Derivation run;
+  };
   Derivation gauge;
   view::ComparedWith against;
   core::QuantityId quantity;
   core::TimeRange within;
-  /// The stations of the run.
-  std::vector<Derivation> stations;
-  /// The run's name, for the texts.
-  QString run;
-  comparison_words::Times times;
+  std::vector<Station> stations;
 };
 
 /// The measures of a station. They hold no matched values: a run can have
@@ -42,8 +47,8 @@ struct StationNumbers {
   /// Their remark is in UTC, for a file.
   io::SkillMeasures measures;
   comparison_words::MeasureTexts texts;
-  /// comparison_words::note of the peak; empty for nothing to say.
-  QString note;
+  /// Of the observed values, for what is said of the peak.
+  view::LabelNotation notation;
 };
 
 struct StationComparison {
@@ -55,17 +60,34 @@ struct StationComparison {
   std::string gauge_changes;
 };
 
-/// Of each station, in their order. CPU work on every sample: run it on the
-/// pool.
-[[nodiscard]] std::vector<StationComparison> compare_at_gauge(
-    const GaugeComparison& work);
+/// The same in the units of both systems.
+template <class T>
+struct InBothSystems {
+  T metric;
+  T english;
+  [[nodiscard]] const T& in(core::UnitSystem units) const noexcept {
+    return units == core::UnitSystem::english ? english : metric;
+  }
+};
+/// So other units take no second look at the samples, which may be gone by
+/// then.
+using StationComparisons = InBothSystems<StationComparison>;
 
-using GaugeComparisonResult =
-    std::expected<std::vector<StationComparison>, fetch::Thrown>;
+struct ComparedStation {
+  /// GaugeWork::Station's.
+  std::size_t place;
+  StationComparisons comparisons;
+};
+
+/// Of each station of `work`. CPU work on every sample: run it on the pool.
+[[nodiscard]] std::vector<ComparedStation> compare_at_gauge(
+    const GaugeWork& work);
+
+using GaugeWorkResult =
+    std::expected<std::vector<ComparedStation>, fetch::Thrown>;
 /// compare_at_gauge on the global pool: never cancel it, drop a result no
 /// longer wanted. The pool may be done before the caller attaches its then(),
 /// which then runs inside that call.
-[[nodiscard]] QFuture<GaugeComparisonResult> compare_on_pool(
-    GaugeComparison work);
+[[nodiscard]] QFuture<GaugeWorkResult> compare_on_pool(GaugeWork work);
 
 }  // namespace mov::app

@@ -16,10 +16,12 @@
 #include <chrono>
 #include <cstddef>
 #include <expected>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <ostream>
 #include <ranges>
+#include <span>
 #include <string>
 #include <utility>
 #include <variant>
@@ -50,6 +52,8 @@
 #include "mov/core/time.hpp"
 #include "mov/core/to_vector.hpp"
 #include "mov/fetch/error.hpp"
+#include "mov/fetch/estimate.hpp"
+#include "mov/fetch/policy.hpp"
 #include "mov/io/skill_csv.hpp"
 #include "mov/providers/guarded.hpp"
 #include "mov/providers/take_finished.hpp"
@@ -60,25 +64,22 @@ namespace mov::app {
 
 namespace {
 
-struct Planned {
-  AllStationsAsked asked;
-  std::optional<AllStationsPlan> plan;
-};
-/// By pointer: moving a std::map can throw on Windows, and what comes from the
-/// pool has to be moved without.
-using PlannedResult = std::expected<std::unique_ptr<Planned>, fetch::Thrown>;
-
-[[nodiscard]] QFuture<PlannedResult> plan_on_pool(AllStationsAsked asked) {
-  return providers::run_guarded(
-      *QThreadPool::globalInstance(),
-      [asked = std::move(asked)]() mutable -> PlannedResult {
-        auto plan = all_stations_plan(asked);
-        return std::make_unique<Planned>(
-            Planned{.asked = std::move(asked), .plan = std::move(plan)});
-      },
-      [](fetch::Thrown thrown) noexcept -> PlannedResult {
-        return std::unexpected{thrown};
-      });
+/// The requests of `all` in words: "1,200 downloads, about 4 min".
+[[nodiscard]] QString downloads_words(const fetch::RequestsByHost& all) {
+  const std::size_t count = fetch::requests_in(all);
+  if (count == 0) {
+    return QStringLiteral("Nothing to download");
+  }
+  const QString downloads =
+      count == 1
+          ? QStringLiteral("1 download")
+          : QStringLiteral("%1 downloads").arg(QLocale{}.toString(count));
+  // With a key USGS is faster: then it is less.
+  const auto time = fetch::rough_duration(all, fetch::KeyPresence::none);
+  return time < std::chrono::minutes{1}
+             ? downloads
+             : QStringLiteral("%1, about %2")
+                   .arg(downloads, comparison_words::duration(time));
 }
 
 /// The last time in `range`, whose end is not in it.
@@ -122,9 +123,8 @@ AllStations::AllStations(const Services& services, QObject* parent)
                    });
   QObject::connect(&layers, &ProjectLayerListModel::replaced, this,
                    &AllStations::forget);
-  // Its name.
   QObject::connect(&layers, &ProjectLayerListModel::layersChanged, this,
-                   &AllStations::tell);
+                   &AllStations::on_name);
   // Another session, whose answers go first.
   QObject::connect(&services_.saved, &SavedAnswers::replaced, this,
                    &AllStations::forget);
@@ -148,13 +148,15 @@ void AllStations::open(const LayerKey& run) {
     run_ = run.id();
     from_ = {};
     to_ = {};
+    job_.withdraw();
+    show_all();
   }
-  inputs_ = services_.pairs.inputs();
   plan();
   set_active(true);
 }
 
 void AllStations::close() {
+  anew_ = false;
   job_.cancel();
   set_active(false);
 }
@@ -167,17 +169,23 @@ void AllStations::set_active(bool active) {
 
 void AllStations::forget() {
   run_.reset();
-  ++plans_;
-  planning_ = false;
+  plan_again_ = false;
+  anew_ = false;
   job_.forget();
   show_all();
   set_active(false);
 }
 
 void AllStations::start() {
-  if (canStart()) {
-    job_.start(
-        {.units = services_.display.choice().units, .times = context().times});
+  if (not canStart()) {
+    return;
+  }
+  if (scope() == AllStationsJob::Scope::due) {
+    job_.start(AllStationsJob::Scope::due);
+  } else {
+    // The pairs too: a gauge that had no data can have some by now.
+    anew_ = true;
+    plan();
   }
 }
 
@@ -185,14 +193,43 @@ void AllStations::cancel() { job_.cancel(); }
 
 // ---- The plan ---------------------------------------------------------------
 
-void AllStations::on_inputs() {
-  if (not active_) {
-    return;
+QFuture<AllStations::Planned> AllStations::plan_on_pool(
+    AllStationsAsked asked, std::unique_ptr<AllStationsPlan> same_pairs) {
+  return providers::run_guarded(
+      *QThreadPool::globalInstance(),
+      [asked = std::move(asked),
+       same = std::move(same_pairs)]() mutable -> Planned {
+        auto plan = same != nullptr
+                        ? std::optional{over_another_time(*std::move(same),
+                                                          asked)}
+                        : all_stations_plan(asked);
+        return plan ? std::make_unique<AllStationsPlan>(*std::move(plan))
+                    : nullptr;
+      },
+      [](fetch::Thrown thrown) noexcept -> Planned {
+        return std::unexpected{thrown};
+      });
+}
+
+AllStationsAsked AllStations::asked_now() const {
+  AllStationsAsked next{.inputs = services_.pairs.inputs(),
+                        .run = *run_,
+                        .time = time(),
+                        .picked = services_.query.picked_datum(),
+                        .now = services_.clock.now()};
+  if (anew_) {
+    next.inputs.without.clear();
+  } else if (const AllStationsAsked* const shown = job_.asked()) {
+    next.inputs.without = shown->inputs.without;
   }
-  view::PairingInputs next = services_.pairs.inputs();
-  next.without = inputs_.without;
-  if (next != inputs_) {
-    inputs_ = std::move(next);
+  return next;
+}
+
+void AllStations::on_inputs() {
+  // While a plan is made nobody knows what it will be of.
+  if (active_ and run_ and
+      (planning_ or job_.asked() == nullptr or
+       asked_now().inputs != job_.asked()->inputs)) {
     plan();
   }
 }
@@ -201,38 +238,53 @@ void AllStations::plan() {
   if (not run_) {
     return;
   }
+  job_.hold();
+  plan_again_ = planning_;
+  if (planning_) {
+    tell();
+    return;
+  }
   planning_ = true;
-  plan_on_pool({.inputs = inputs_,
-                .run = *run_,
-                .time = time(),
-                .picked = services_.query.picked_datum(),
-                .now = services_.clock.now()})
-      .then(this, [this, number = ++plans_](QFuture<PlannedResult> made) {
-        PlannedResult planned = providers::take_finished(made);
-        if (number != plans_) {
-          return;
-        }
+  AllStationsAsked asked = asked_now();
+  const AllStationsAsked* const shown = job_.asked();
+  const bool same_pairs = shown != nullptr and
+                          shown->picked == asked.picked and
+                          shown->inputs == asked.inputs;
+  auto known =
+      same_pairs ? std::make_unique<AllStationsPlan>(*job_.plan()) : nullptr;
+  plan_on_pool(asked, std::move(known))
+      .then(this, [this, asked = std::move(asked)](
+                      QFuture<Planned> made) mutable {
         planning_ = false;
-        if (planned) {
-          on_planned(std::move((*planned)->asked), std::move((*planned)->plan));
-        } else {
-          tell();
+        Planned planned = providers::take_finished(made);
+        if (std::exchange(plan_again_, false)) {
+          plan();
+        } else if (run_) {
+          on_planned(std::move(asked), std::move(planned));
         }
       });
   tell();
 }
 
-void AllStations::on_planned(AllStationsAsked asked,
-                             std::optional<AllStationsPlan> plan) {
-  if (not plan) {  // it is a run no more, or has nothing to compare
+void AllStations::on_planned(AllStationsAsked asked, Planned planned) {
+  const bool anew = std::exchange(anew_, false);
+  if (not planned) {  // the memory ran out
+    job_.go_on();
+    tell();
+    return;
+  }
+  if (*planned == nullptr) {
     forget();
     return;
   }
-  if (job_.show(std::move(asked), *std::move(plan))) {
+  if (job_.show(std::move(asked), *std::move(*planned))) {
     show_all();
   }
   word_times();
   check_times();
+  if (anew) {
+    job_.start(AllStationsJob::Scope::anew);
+  }
   tell();
 }
 
@@ -350,32 +402,51 @@ int AllStations::today() const {
 
 RowContext AllStations::context() const {
   return {.stations = services_.stations,
-          .inputs = inputs_,
+          .inputs = job_.asked()->inputs,
           .quantity = job_.plan()->quantity,
           .run = name_,
+          .units = services_.display.units(),
           .times = {.zone = services_.display.time_zone(),
                     .now = services_.clock.now()}};
+}
+
+PairRow AllStations::row_at(std::size_t place, const RowContext& in) const {
+  return table_row(job_.plan()->pairs[place], job_.outcomes()[place], in);
 }
 
 void AllStations::show_all() {
   static_cast<void>(job_.take_news());
   name_ = run_name();
+  if (job_.plan() == nullptr) {
+    table_.reset({});
+    return;
+  }
+  const RowContext in = context();
   table_.reset(core::to_vector(
-      job_.outcomes() | std::views::transform([this](const StationResult& r) {
-        return table_row(r, context());
+      std::views::iota(std::size_t{0}, job_.outcomes().size()) |
+      std::views::transform(
+          [&](std::size_t place) { return row_at(place, in); })));
+}
+
+void AllStations::show_rows(std::span<const std::size_t> places) {
+  if (places.empty() or job_.plan() == nullptr) {
+    return;
+  }
+  const RowContext in = context();
+  table_.update(core::to_vector(
+      places | std::views::transform([&](std::size_t place) {
+        return AllStationsTable::Change{.place = place,
+                                        .row = row_at(place, in)};
       })));
 }
 
+void AllStations::word_rows() {
+  show_rows(core::to_vector(
+      std::views::iota(std::size_t{0}, job_.outcomes().size())));
+}
+
 void AllStations::on_news() {
-  const std::vector<std::size_t> news = job_.take_news();
-  if (not news.empty()) {
-    const RowContext in = context();
-    table_.update(core::to_vector(
-        news | std::views::transform([&](std::size_t place) {
-          return AllStationsTable::Change{
-              .place = place, .row = table_row(job_.outcomes()[place], in)};
-        })));
-  }
+  show_rows(job_.take_news());
   tell();
 }
 
@@ -383,20 +454,27 @@ void AllStations::on_display() {
   if (not run_) {
     return;
   }
-  job_.clear();
   // The same times, in another zone.
   from_.is_typed = false;
   to_.is_typed = false;
   word_times();
   check_times();
-  show_all();
+  word_rows();
   tell();
+}
+
+void AllStations::on_name() {
+  if (QString name = run_name(); run_ and name != name_) {
+    name_ = std::move(name);
+    word_rows();
+    Q_EMIT changed();
+  }
 }
 
 void AllStations::tell() {
   name_ = run_name();
-  requests_ = job_.running() ? 0 : job_.requests();
-  has_work_ = job_.has_work();
+  due_ = job_.due();
+  requests_ = job_.running() ? fetch::RequestsByHost{} : job_.requests(scope());
   compared_ = static_cast<std::size_t>(std::ranges::count_if(
       job_.outcomes(), has_numbers, &StationResult::outcome));
   Q_EMIT changed();
@@ -407,14 +485,16 @@ void AllStations::select(int row) {
   if (place >= 0) {
     services_.selection.select(
         view::StationRef{
-            job_.outcomes()[static_cast<std::size_t>(place)].pair.run},
+            job_.plan()->pairs[static_cast<std::size_t>(place)].run},
         Selection::Reveal::fly_to);
   }
 }
 
 void AllStations::takeWayOut(int row) {
   const PairRow* const at = table_.at(row);
-  if (at == nullptr) {
+  const auto* const why =
+      at != nullptr ? std::get_if<PairRow::Why>(&at->state) : nullptr;
+  if (why == nullptr) {
     return;
   }
   // Each takes its own by value: what it does makes other rows.
@@ -425,7 +505,7 @@ void AllStations::takeWayOut(int row) {
           [this](ShowOnDatum on) { services_.query.show_on(on.datum); },
           // The others are of the station that Details shows.
           [](const auto&) {}},
-      at->way_out);
+      why->way_out);
 }
 
 // ---- What is said -----------------------------------------------------------
@@ -461,7 +541,7 @@ QString AllStations::subtitle() const {
                     .arg(to_qstring(plan->title))
               : to_qstring(plan->title),
       all_near
-          ? QStringLiteral("%1 within %2").arg(having, tolerance_text(inputs_))
+          ? QStringLiteral("%1 within %2").arg(having, tolerance_text(job_.asked()->inputs))
           : having};
   if (plan->datum) {
     parts << QStringLiteral("on %1").arg(
@@ -481,7 +561,7 @@ QString AllStations::emptyText() const {
   return plan->lists_awaited
              ? waiting_for_lists_words()
              : QStringLiteral("No station of this run has a gauge within %1.")
-                   .arg(tolerance_text(inputs_));
+                   .arg(tolerance_text(job_.asked()->inputs));
 }
 
 QString AllStations::zone() const {
@@ -492,18 +572,27 @@ QString AllStations::downloadsText() const {
   if (running() or not canStart()) {
     return {};
   }
-  if (requests_ == 0) {
-    return QStringLiteral("Nothing to download");
-  }
-  return requests_ == 1 ? QStringLiteral("1 download")
-                        : QStringLiteral("%1 downloads")
-                              .arg(QLocale{}.toString(requests_));
+  return downloads_words(requests_);
 }
 
 bool AllStations::canStart() const {
   const AllStationsPlan* const plan = job_.plan();
   return plan != nullptr and not planning_ and not plan->lists_awaited and
-         not running() and not has_problem() and has_work_;
+         not running() and not has_problem() and
+         // Anew only what a network has.
+         (hasWork() or fetch::requests_in(requests_) > 0);
+}
+
+QString AllStations::startText() const {
+  if (not hasWork()) {
+    return QStringLiteral("Download again");
+  }
+  if (due_.stations == due_.failed) {
+    return QStringLiteral("Try %1 again")
+        .arg(QLocale{}.toString(due_.failed));
+  }
+  return compared() ? QStringLiteral("Compare again")
+                    : QStringLiteral("Compare");
 }
 
 double AllStations::progress() const {
@@ -535,14 +624,15 @@ QString AllStations::statusText() const {
   if (is_new) {
     return {};
   }
-  const bool other_time =
-      std::ranges::any_of(job_.outcomes(), [this](const StationResult& result) {
+  const bool other_time = std::ranges::any_of(
+      std::views::zip(job_.outcomes(), plan->pairs), [this](const auto& at) {
+        const auto& [result, pair] = at;
         return has_numbers(result.outcome) and
-               result.within != time_compared(time(), result.pair.covers);
+               result.within != time_compared(time(), pair.covers);
       });
   return (other_time
-              ? QStringLiteral("%1 of %2 gauges compared, over another time")
-              : QStringLiteral("%1 of %2 gauges compared"))
+              ? QStringLiteral("%1 of %2 stations compared, over another time")
+              : QStringLiteral("%1 of %2 stations compared"))
       .arg(locale.toString(compared_), locale.toString(plan->pairs.size()));
 }
 
@@ -554,13 +644,6 @@ bool AllStations::finished() const {
                return std::holds_alternative<ToCompare>(outcome);
              },
              &StationResult::outcome);
-}
-
-QString AllStations::noteOf(int row) const {
-  const PairRow* const at = table_.at(row);
-  return at == nullptr or not at->numbers or at->numbers->note.isEmpty()
-             ? QString{}
-             : QStringLiteral("%1: %2").arg(at->gauge, at->numbers->note);
 }
 
 // ---- The file ---------------------------------------------------------------
@@ -579,7 +662,8 @@ QUrl AllStations::proposeStatistics() {
        .content = TextWriter{
            [rows = core::to_vector(
                 table_.order() | std::views::transform([&](std::size_t place) {
-                  return file_row(job_.outcomes()[place], in);
+                  return file_row(job_.plan()->pairs[place],
+                                  job_.outcomes()[place], in);
                 }))](std::ostream& out, const core::StopToken& stop) {
              return io::write_skill_csv(out, rows, stop);
            }}});

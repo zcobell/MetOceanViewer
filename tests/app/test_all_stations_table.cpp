@@ -29,7 +29,7 @@ using Column = AllStationsTable::Column;
   return {
       .gauge = QString::fromLatin1(gauge),
       .distance_m = distance,
-      .numbers = PairRow::Numbers{
+      .state = PairRow::Numbers{
           .measures = {.count = 7,
                        .bias = -rmse,
                        .rmse = rmse,
@@ -46,7 +46,8 @@ using Column = AllStationsTable::Column;
   return {.gauge = QString::fromLatin1(gauge),
           .distance_m = distance,
           .distance = QStringLiteral("9 m"),
-          .reason = QStringLiteral("No data in this time.")};
+          .state = PairRow::Why{
+              .reason = QStringLiteral("The run has nothing in this time.")}};
 }
 [[nodiscard]] PairRow waiting(const char* gauge, double distance) {
   return {.gauge = QString::fromLatin1(gauge), .distance_m = distance};
@@ -124,7 +125,7 @@ TEST_CASE("a row in one sentence", "[app][all_stations]") {
   CHECK(sentence(0).endsWith(
       QString::fromUtf8("7 matched times, bias −0.1 m, RMSE 0.1 m, "
                         "R² 0.50, peak not observed")));
-  CHECK(sentence(1).endsWith(QStringLiteral("not compared yet")));
+  CHECK(sentence(1).endsWith(QStringLiteral(" away: Not compared yet.")));
   CHECK(sentence(2) ==
-        QStringLiteral("Grand Isle, 9 m away: No data in this time."));
+        QStringLiteral("Grand Isle, 9 m away: The run has nothing in this time."));
 }

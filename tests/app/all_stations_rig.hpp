@@ -94,21 +94,39 @@ struct RunStationAt {
   double lon = gauge_lon;
   /// Its storm is so many hours later than the gauges'.
   double later = 0.0;
+  /// How many hours it has values of.
+  std::int64_t hours = 121;
 };
 
-/// Hourly water levels above NAVD88 over five_days at every one of `places`.
+/// Hourly water levels above NAVD88 from the begin of five_days at every one of
+/// `places`.
 [[nodiscard]] inline std::shared_ptr<const core::StationTable> run_at(
     const std::vector<RunStationAt>& places) {
-  const auto hours = std::views::iota(std::int64_t{0}, std::int64_t{121});
+  const auto hours_to = [](std::int64_t count) {
+    return std::views::iota(std::int64_t{0}, count);
+  };
   const core::Time start = five_days().begin();
-  const auto level = [&hours](const RunStationAt& place) -> core::Column {
+  const auto level = [&hours_to](const RunStationAt& place) -> core::Column {
     return core::to_vector(
-        hours | std::views::transform([&place](std::int64_t hour) {
+        hours_to(place.hours) |
+        std::views::transform([&place](std::int64_t hour) {
           return core::finite_or_missing(
               storm_level(static_cast<double>(hour) - place.later));
         }));
   };
-  const auto station = [](const RunStationAt& place) {
+  // Stations of one length share their times, as those of a model do.
+  auto lengths =
+      core::to_vector(places | std::views::transform(&RunStationAt::hours));
+  std::ranges::sort(lengths);
+  const auto again = std::ranges::unique(lengths);
+  lengths.erase(again.begin(), again.end());
+  const auto times = [&](std::int64_t count) {
+    return core::to_vector(
+        hours_to(count) | std::views::transform([start](std::int64_t hour) {
+          return start + (hour * std::chrono::hours{1});
+        }));
+  };
+  const auto station = [&lengths](const RunStationAt& place) {
     return core::StationRow{
         .station = {.id = core::StationKey::make(place.name).value(),
                     .name = core::StationText::make(place.name).value(),
@@ -117,7 +135,8 @@ struct RunStationAt {
                                     .value(),
                     .native = std::nullopt,
                     .source = std::nullopt},
-        .axis = 0};
+        .axis = static_cast<std::size_t>(std::distance(
+            lengths.begin(), std::ranges::find(lengths, place.hours)))};
   };
   auto table = core::StationTable::make(
       {{.meta = core::SeriesMeta::make({.quantity = core::Quantity::water_level,
@@ -125,10 +144,7 @@ struct RunStationAt {
                     .assume_datum(core::VerticalDatum::navd88)
                     .value(),
         .per_station = core::to_vector(places | std::views::transform(level))}},
-      {core::to_vector(hours |
-                       std::views::transform([start](std::int64_t hour) {
-                         return start + (hour * std::chrono::hours{1});
-                       }))},
+      core::to_vector(lengths | std::views::transform(times)),
       core::to_vector(places | std::views::transform(station)));
   REQUIRE(table);
   return std::make_shared<const core::StationTable>(*std::move(table));
@@ -211,6 +227,15 @@ struct AllStationsRig : CardRig {
              (all.canStart() or not all.emptyText().isEmpty() or
               all.table()->count() > 0);
     });
+  }
+  /// Until what the pool has to do, a plan too, is done and has been taken.
+  void wait_for_the_pool() {
+    QThreadPool::globalInstance()->waitForDone();
+    take_turns(2);
+  }
+  void take_turns(int count) {
+    int turns = 0;
+    REQUIRE(until([&] { return ++turns > count; }));
   }
   /// Starts, and waits for the end.
   void compare() {

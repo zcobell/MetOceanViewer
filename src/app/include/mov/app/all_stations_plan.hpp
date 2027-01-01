@@ -5,7 +5,6 @@
 
 #include <cstddef>
 #include <optional>
-#include <span>
 #include <string>
 #include <utility>
 #include <variant>
@@ -61,7 +60,13 @@ struct StationPair {
 struct InFile {
   friend constexpr bool operator==(InFile, InFile) = default;
 };
-/// The gauge has data, and none of the station's time.
+/// The gauge has nothing of the station's whole time: it said so, and so did
+/// every other one near.
+struct KnownToHaveNone {
+  friend constexpr bool operator==(KnownToHaveNone, KnownToHaveNone) = default;
+};
+/// The network does not offer what is compared at this gauge for the station's
+/// whole time, as its list of stations has it: nothing is asked.
 struct NotThatTime {
   friend constexpr bool operator==(NotThatTime, NotThatTime) = default;
 };
@@ -70,15 +75,19 @@ struct NothingModeled {
   friend constexpr bool operator==(NothingModeled, NothingModeled) = default;
 };
 /// How to get a gauge's data, or why there are none to get.
-using GaugeData =
-    std::variant<InFile, PairQuestion, NotThatTime, NothingModeled>;
+using GaugeData = std::variant<InFile, PairQuestion, KnownToHaveNone,
+                               NotThatTime, NothingModeled>;
 
 /// One gauge, and the stations that are compared with it over one time.
 struct GaugeTask {
+  view::StationRef gauge;
+  /// The time that each of the stations covers.
+  core::TimeRange covers;
   GaugeData data;
   /// The time compared; what the stations cover where that is NothingModeled.
   core::TimeRange within;
-  /// Places in AllStationsPlan::pairs; one at least.
+  /// Places in AllStationsPlan::pairs. None where its stations went to other
+  /// gauges.
   std::vector<std::size_t> pairs;
   /// The requests that the data take; 0 for those that are here.
   std::size_t requests;
@@ -117,14 +126,34 @@ struct AllStationsPlan {
 [[nodiscard]] bool same_pairs(const AllStationsPlan& a,
                               const AllStationsPlan& b);
 
-/// The pair of the station `run` for `quantity`; nullopt without a gauge.
-[[nodiscard]] std::optional<StationPair> station_pair(
-    const view::PairingInputs& inputs, const view::ProjectStationRef& run,
-    const core::QuantityId& quantity);
+/// `plan` over the time of `asked`, which differs from what `plan` was made of
+/// in that and in `now` only: the pairs are the same.
+[[nodiscard]] AllStationsPlan over_another_time(AllStationsPlan plan,
+                                                const AllStationsAsked& asked);
 
-/// The tasks of those of `pairs` at `places`: pairs that ask the same are one.
-[[nodiscard]] std::vector<GaugeTask> gauge_tasks(
-    const AllStationsAsked& asked, std::span<const StationPair> pairs,
-    std::span<const std::size_t> places);
+/// Which gauge the stations of a run are compared with for one quantity: as
+/// view::pairing_of has it, but a station whose near gauges all turned out to
+/// have no data keeps the nearest, as Details names it.
+class StationPairs {
+ public:
+  /// `inputs` must outlive the object.
+  StationPairs(const view::PairingInputs& inputs, core::QuantityId quantity);
+
+  /// nullopt for a station without a gauge.
+  [[nodiscard]] std::optional<StationPair> of(
+      const view::ProjectStationRef& run) const;
+
+ private:
+  const view::PairingInputs* inputs_;
+  core::QuantityId quantity_;
+  /// The same before any gauge was asked; nullopt where that is no other.
+  std::optional<view::PairingInputs> before_;
+};
+
+/// Adds the pair at `place` of `plan` to the task of its gauge, a new one if
+/// there is none, and gives that task's place in AllStationsPlan::tasks.
+[[nodiscard]] std::size_t add_to_task(AllStationsPlan& plan,
+                                      const AllStationsAsked& asked,
+                                      std::size_t place);
 
 }  // namespace mov::app

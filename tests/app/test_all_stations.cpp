@@ -13,6 +13,7 @@
 #include <functional>
 #include <iterator>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <vector>
 
@@ -23,6 +24,8 @@
 #include "mov/app/comparison_card.hpp"
 #include "mov/app/comparison_models.hpp"
 #include "mov/app/layer_key.hpp"
+#include "mov/core/to_vector.hpp"
+#include "mov/core/unit_system.hpp"
 #include "mov/core/units.hpp"
 #include "mov/test/must.hpp"
 #include "mov/test/providers/fake_transport.hpp"
@@ -91,12 +94,13 @@ TEST_CASE("opening the dialog asks nothing and says what it takes",
   CHECK(rig.all.canStart());
   CHECK(not rig.all.canExport());
   CHECK(not rig.all.compared());
+  CHECK(rig.all.startText() == QStringLiteral("Compare"));
   rig.time.advance(1s);
   CHECK(levels_asked(rig) == 0);
 
   rig.compare();
   CHECK(levels_asked(rig) == 2);
-  CHECK(rig.all.statusText() == QStringLiteral("3 of 3 gauges compared"));
+  CHECK(rig.all.statusText() == QStringLiteral("3 of 3 stations compared"));
   CHECK(rig.all.finished());
   CHECK(rig.all.compared());
   CHECK(rig.all.canExport());
@@ -156,13 +160,17 @@ TEST_CASE("a gauge that fails is a row with its reason, and the others go on",
                      all_but(1, mov::test::app::refusal)};
   rig.open();
   rig.compare();
-  CHECK(rig.all.statusText() == QStringLiteral("2 of 3 gauges compared"));
+  CHECK(rig.all.statusText() == QStringLiteral("2 of 3 stations compared"));
   CHECK(rig.gauges_shown().back() == gauge(1));
-  CHECK(rig.text(gauge(1), AllStationsTable::ReasonRole).contains(gauge(1)));
+  // Its name is beside the reason, and not in it.
+  const QString reason = rig.text(gauge(1), AllStationsTable::ReasonRole);
+  CHECK(reason.startsWith(QStringLiteral("NOAA CO-OPS ")));
+  CHECK(not reason.contains(gauge(1)));
   CHECK(rig.text(gauge(1), AllStationsTable::WayOutRole).isEmpty());
 
   // Only that one is asked again.
   const auto before = levels_asked(rig);
+  CHECK(rig.all.startText() == QStringLiteral("Try 1 again"));
   CHECK(rig.all.downloadsText() == QStringLiteral("1 download"));
   rig.compare();
   CHECK(levels_asked(rig) == before + 1);
@@ -173,13 +181,13 @@ TEST_CASE("what was fetched is not fetched again", "[app][all_stations]") {
   rig.open();
   rig.compare();
   const auto asked = levels_asked(rig);
-  CHECK(not rig.all.canStart());  // nothing is left to compare
+  CHECK(not rig.all.hasWork());  // nothing is left to compare
 
   rig.all.setFromText(QStringLiteral("Sep 16, 2020 00:00"));
   REQUIRE(rig.until([&rig] { return rig.all.canStart(); }));
   CHECK(rig.all.downloadsText() == QStringLiteral("Nothing to download"));
   CHECK(rig.all.statusText() ==
-        QStringLiteral("2 of 2 gauges compared, over another time"));
+        QStringLiteral("2 of 2 stations compared, over another time"));
   rig.compare();
   CHECK(levels_asked(rig) == asked);
   CHECK(rig.text(gauge(0), AllStationsTable::MatchedRole) ==
@@ -190,7 +198,7 @@ TEST_CASE("what was fetched is not fetched again", "[app][all_stations]") {
     CHECK(not rig.all.active());
     rig.open();
     CHECK(rig.all.fromText() == QStringLiteral("Sep 16, 2020 00:00"));
-    CHECK(rig.all.statusText() == QStringLiteral("2 of 2 gauges compared"));
+    CHECK(rig.all.statusText() == QStringLiteral("2 of 2 stations compared"));
     CHECK(levels_asked(rig) == asked);
   }
   SECTION("but what a shorter time left out is") {
@@ -205,6 +213,43 @@ TEST_CASE("what was fetched is not fetched again", "[app][all_stations]") {
   }
 }
 
+TEST_CASE("with nothing left the gauges can be asked anew",
+          "[app][all_stations]") {
+  // Gauge 0 has its data by the second time.
+  bool late = true;
+  AllStationsRig rig{{at_gauge(0), at_gauge(1)},
+                     2,
+                     [&late](const HttpRequest& r) {
+                       return asks_gauge(r, 0) and late
+                                  ? mov::test::app::no_data()
+                                  : storm_asked_for(r);
+                     }};
+  rig.open();
+  rig.compare();
+  CHECK(rig.all.statusText() == QStringLiteral("1 of 2 stations compared"));
+  CHECK(rig.all.startText() == QStringLiteral("Download again"));
+  CHECK(rig.all.canStart());
+  const auto before = levels_asked(rig);
+  late = false;
+  rig.all.start();
+  REQUIRE(rig.until([&rig] { return rig.all.running(); }));
+  REQUIRE(rig.until([&rig] { return not rig.all.running(); }));
+  CHECK(levels_asked(rig) == before + 2);
+  CHECK(rig.all.statusText() == QStringLiteral("2 of 2 stations compared"));
+}
+
+TEST_CASE("a long download says how long, roughly", "[app][all_stations]") {
+  constexpr std::size_t count = 400;
+  AllStationsRig rig{
+      core::to_vector(std::views::iota(std::size_t{0}, count) |
+                      std::views::transform(
+                          [](std::size_t i) { return at_gauge(i); })),
+      count};
+  rig.open();
+  CHECK(rig.all.downloadsText() ==
+        QStringLiteral("400 downloads, about 1 min"));
+}
+
 TEST_CASE("a gauge without data", "[app][all_stations]") {
   // The second gauge has the run's first station in reach too.
   const auto answers = [](const HttpRequest& r) {
@@ -217,7 +262,7 @@ TEST_CASE("a gauge without data", "[app][all_stations]") {
     REQUIRE(rig.gauges_shown() == QStringList{gauge(0)});
     rig.compare();
     CHECK(rig.gauges_shown() == QStringList{gauge(1)});
-    CHECK(rig.all.statusText() == QStringLiteral("1 of 1 gauges compared"));
+    CHECK(rig.all.statusText() == QStringLiteral("1 of 1 stations compared"));
 
     // The card says the same.
     rig.select(view::ProjectStationRef{.layer = rig.coast, .station = 0});
@@ -225,14 +270,14 @@ TEST_CASE("a gauge without data", "[app][all_stations]") {
     CHECK(rig.rows().front().bias ==
           rig.text(gauge(1), AllStationsTable::BiasRole));
     // What the card found out does not empty the table.
-    CHECK(rig.all.statusText() == QStringLiteral("1 of 1 gauges compared"));
+    CHECK(rig.all.statusText() == QStringLiteral("1 of 1 stations compared"));
   }
   SECTION("and there is no other") {
     AllStationsRig rig{{at_gauge(0), at_gauge(1)}, 2, answers};
     rig.open();
     rig.compare();
     CHECK(rig.text(gauge(0), AllStationsTable::ReasonRole) ==
-          QStringLiteral("No data in this time."));
+          QStringLiteral("This gauge has no data in this time."));
   }
   SECTION("in a part of the time says nothing of the rest") {
     AllStationsRig rig{{at_gauge(0)}, 2, answers};
@@ -242,7 +287,7 @@ TEST_CASE("a gauge without data", "[app][all_stations]") {
     rig.compare();
     CHECK(rig.gauges_shown() == QStringList{gauge(0)});
     CHECK(rig.text(gauge(0), AllStationsTable::ReasonRole) ==
-          QStringLiteral("No data in this time."));
+          QStringLiteral("This gauge has no data in this time."));
   }
 }
 
@@ -252,7 +297,7 @@ TEST_CASE("the run is shifted where a gauge is not on its datum",
   rig.open();
   rig.compare();
   CHECK(rig.text(gauge(1), AllStationsTable::ReasonRole) ==
-        QStringLiteral("Gauge 1 has no NAVD88."));
+        QStringLiteral("This gauge has no NAVD88."));
   CHECK(rig.text(gauge(1), AllStationsTable::WayOutRole) ==
         QStringLiteral("Shift the run…"));
   std::optional<app::LayerKey> wanted;
@@ -283,7 +328,7 @@ TEST_CASE("a gauge of the user's own file needs no download",
   rig.open();
   CHECK(rig.all.downloadsText() == QStringLiteral("1 download"));
   rig.compare();
-  CHECK(rig.all.statusText() == QStringLiteral("2 of 2 gauges compared"));
+  CHECK(rig.all.statusText() == QStringLiteral("2 of 2 stations compared"));
   rig.select(view::ProjectStationRef{.layer = rig.coast, .station = 1});
   REQUIRE(rig.has_rows(1));
   CHECK(rig.rows().front().rmse ==
@@ -319,7 +364,7 @@ TEST_CASE("the job ends cleanly", "[app][all_stations]") {
   SECTION("by Cancel, which keeps what came") {
     rig.all.cancel();
     CHECK(not rig.all.running());
-    CHECK(rig.all.statusText() == QStringLiteral("2 of 4 gauges compared"));
+    CHECK(rig.all.statusText() == QStringLiteral("2 of 4 stations compared"));
     CHECK(not rig.all.finished());
     CHECK(rig.all.canExport());
     CHECK(rig.all.downloadsText() == QStringLiteral("2 downloads"));
@@ -364,9 +409,100 @@ TEST_CASE("the job ends cleanly", "[app][all_stations]") {
     rig.layers.install<mov::test::app::Coops>(
         mov::test::app::layer_of<mov::test::app::Coops>(
             mov::test::app::many_gauges(4)));
-    CHECK(rig.until([] { return false; }) == false);
+    rig.wait_for_the_pool();
     CHECK(rig.all.running());
   }
+}
+
+// An answer is in the table a quarter of a second after it came at the latest:
+// between the two its run can go.
+TEST_CASE("the run goes while the table has not been told all",
+          "[app][all_stations]") {
+  AllStationsRig rig{{at_gauge(0), at_gauge(1)}, 2, [](const HttpRequest& r) {
+                       FakeResponse response = storm_asked_for(r);
+                       if (asks_gauge(r, 1)) {
+                         response.when = Hang{};
+                       }
+                       return response;
+                     }};
+  rig.open();
+  rig.all.start();
+  REQUIRE(rig.until([&rig] {
+    return rig.all.statusText() == QStringLiteral("Comparing: 1 of 2 done");
+  }));
+  REQUIRE(rig.text(gauge(0), AllStationsTable::RmseRole).isEmpty());
+  const auto is_closed = [&rig] {
+    return not rig.all.active() and rig.all.table()->count() == 0;
+  };
+  SECTION("removed") {
+    rig.projects.remove(rig.projects.count() - 1);
+    CHECK(is_closed());
+  }
+  SECTION("with its session") {
+    rig.saved.replace({});
+    CHECK(is_closed());
+  }
+}
+
+TEST_CASE("the table is there again after a look at a station",
+          "[app][all_stations]") {
+  AllStationsRig rig{{at_gauge(0), at_gauge(1)},
+                     2,
+                     all_but(0, mov::test::app::no_data)};
+  rig.open();
+  rig.compare();
+  const QStringList shown = rig.gauges_shown();
+  const QString status = rig.all.statusText();
+  rig.all.close();
+  // Whose gauge has no data, as Details finds out too.
+  rig.select(view::ProjectStationRef{.layer = rig.coast, .station = 0});
+  REQUIRE(rig.until([&rig] { return not rig.pairs.inputs().without.empty(); }));
+  rig.open();
+  rig.wait_for_the_pool();
+  CHECK(rig.gauges_shown() == shown);
+  CHECK(rig.all.statusText() == status);
+  CHECK(not rig.text(gauge(1), AllStationsTable::RmseRole).isEmpty());
+}
+
+TEST_CASE("other units and another zone need no new start",
+          "[app][all_stations]") {
+  AllStationsRig rig{{at_gauge(0, 1.0)}, 1};
+  rig.open();
+  rig.compare();
+  const auto asked = levels_asked(rig);
+  CHECK(rig.text(gauge(0), AllStationsTable::RmseRole).endsWith(u" m"));
+  rig.settings.update([](auto& s) {
+    s.preferences.display.units = core::UnitSystem::english;
+  });
+  rig.set_zone("America/Chicago");
+  CHECK(rig.all.compared());
+  CHECK(rig.text(gauge(0), AllStationsTable::RmseRole).endsWith(u" ft"));
+  rig.select(view::ProjectStationRef{.layer = rig.coast, .station = 0});
+  REQUIRE(rig.has_rows(1));
+  CHECK(rig.rows().front().rmse ==
+        rig.text(gauge(0), AllStationsTable::RmseRole));
+  CHECK(rig.rows().front().peak ==
+        rig.text(gauge(0), AllStationsTable::PeakRole));
+  CHECK(levels_asked(rig) >= asked);
+}
+
+TEST_CASE("a gauge that another station waits for is asked once",
+          "[app][all_stations]") {
+  // Gauge 0 has nothing, and hands its station to gauge 1, which was asked
+  // with it.
+  AllStationsRig rig{{at_gauge(0), at_gauge(1)}, 2, [](const HttpRequest& r) {
+                       if (asks_gauge(r, 0)) {
+                         return mov::test::app::no_data();
+                       }
+                       FakeResponse response = storm_asked_for(r);
+                       response.when = 400ms;
+                       return response;
+                     }};
+  rig.pairs.set_tolerance(must(view::PairingTolerance::make(2'000)));
+  rig.open();
+  rig.compare();
+  CHECK(rig.gauges_shown() == QStringList{gauge(1), gauge(1)});
+  CHECK(levels_asked(rig) == 2);
 }
 
 TEST_CASE("the time to compare", "[app][all_stations]") {
@@ -426,7 +562,7 @@ TEST_CASE("the table is saved in its order, with the reasons",
   CHECK(cell(lines, 0, "run") == QStringLiteral("Coast"));
   CHECK(cell(lines, 1, "gauge_id") == QString::fromStdString(gauge_id(0)));
   CHECK(cell(lines, 2, "rmse").isEmpty());
-  CHECK(cell(lines, 2, "remark") == QStringLiteral("No data in this time."));
+  CHECK(cell(lines, 2, "remark") == QStringLiteral("This gauge has no data in this time."));
 }
 
 TEST_CASE("a click on a row selects its station", "[app][all_stations]") {

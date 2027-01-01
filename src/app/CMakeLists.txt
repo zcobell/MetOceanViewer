@@ -43,7 +43,8 @@ mov_add_module(
         hover.cpp
         fitted_text.cpp
         hwm_breaks.cpp
-        gauge_comparison.cpp
+        gauge_work.cpp
+        kept_answers.cpp
         hwm_card.cpp
         hwm_classes_form.cpp
         hwm_export.cpp
