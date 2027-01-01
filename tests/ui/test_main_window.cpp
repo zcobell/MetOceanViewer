@@ -1691,7 +1691,7 @@ TEST_CASE("Screenshots of the runs in Compare",
   REQUIRE(lines(1, 4));
   both_sizes("compare-run-minus");
 
-  QObject* const menu =
+  auto* const menu =
       named(rig.window(), "measureMenu")->findChild<QObject*>("menuFieldPopup");
   REQUIRE(menu != nullptr);
   REQUIRE(QMetaObject::invokeMethod(menu, "open"));

@@ -945,8 +945,8 @@ TEST_CASE("with a run in the project the measure is chosen in a menu",
 
   rig.item("measureMenu").forceActiveFocus(Qt::TabFocusReason);
   rig.press(Qt::Key_Space);
-  QObject* const popup = item_named(rig.harness(), "measureMenu")
-                             ->findChild<QObject*>("menuFieldPopup");
+  auto* const popup = item_named(rig.harness(), "measureMenu")
+                          ->findChild<QObject*>("menuFieldPopup");
   REQUIRE(popup != nullptr);
   REQUIRE(mov::test::wait_until_opened(*popup));
   for (int i = 0; i < 3; ++i) {

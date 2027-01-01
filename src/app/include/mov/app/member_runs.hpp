@@ -104,8 +104,8 @@ class MemberRuns : public QObject {
   struct Entry {
     MemberId id;
     MemberRun run;
-    /// Of the lines, or of those on their way; nullopt where none are made.
-    std::optional<Recipe> recipe{};
+    /// Of the lines, or of those on their way; null where none are made.
+    std::shared_ptr<const Recipe> recipe{};
     /// `run` is of an earlier recipe, or Displaying.
     bool on_its_way = false;
     /// The units that `run`'s lines are in.
@@ -118,8 +118,10 @@ class MemberRuns : public QObject {
   [[nodiscard]] Entry beside(MemberId id, const Ready& ready,
                              const view::RunBeside& at,
                              const core::QuantityId& quantity) const;
-  void make(const Entry& entry);
-  void on_made(MemberId id, const Recipe& recipe, MemberRun run);
+  void make(MemberId id, std::shared_ptr<const Recipe> recipe);
+  /// `run` was made of `recipe`; dropped when the member has another by now.
+  void on_made(MemberId id, const std::shared_ptr<const Recipe>& recipe,
+               MemberRun run);
 
   const CompareSet* set_;
   const CompareData* data_;

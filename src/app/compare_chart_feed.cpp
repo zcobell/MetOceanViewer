@@ -156,7 +156,7 @@ void CompareChartFeed::set_measure(view::Measure measure) {
 }
 
 void CompareChartFeed::follow_runs() {
-  std::vector<view::Measure> now = measures();
+  const std::vector<view::Measure> now = measures();
   if (std::exchange(told_measures_, now) != now) {
     // The run of the measure can be among those that went.
     set_measure(measure_);

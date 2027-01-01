@@ -112,7 +112,7 @@ bool is_stand_in(const Measure& measure, const ShownSeries& series) {
          series.role() == SeriesRole::predicted;
 }
 
-// ---- The runs' measures ------------------------------------------------------
+// ---- The runs' measures ----
 
 std::optional<LayerId> run_of(const Measure& measure) noexcept {
   if (const auto* const model = std::get_if<ModelMeasure>(&measure)) {
@@ -176,11 +176,11 @@ misfit_line(const ShownSeries& observed, const ShownSeries& modeled) {
   }
   const std::span<const core::Time> times = observed.series().times();
   // Half open: the last one is in it by a millisecond.
-  const auto all = times.empty()
-                       ? std::nullopt
-                       : std::optional{core::TimeRange::make(
-                             times.front(),
-                             times.back() + core::Time::duration{1})};
+  const auto all =
+      times.empty()
+          ? std::nullopt
+          : std::optional{core::TimeRange::make(
+                times.front(), times.back() + core::Time::duration{1})};
   if (not all or not *all) {
     return out(NoSeries{.of = NoSeries::Of::gauge});
   }
@@ -209,11 +209,10 @@ RunAnswer run_lines(const std::shared_ptr<const DisplayedSeries>& member,
   return RunLines{
       .run = run,
       .model = std::shared_ptr<const ShownSeries>{run, modeled},
-      .minus_observed =
-          observed != nullptr ? misfit_line(*observed, *modeled)
-          : std::holds_alternative<PredictedTide>(against)
-              ? std::unexpected{SitsOut{NoPredictions{}}}
-              : std::unexpected{SitsOut{NoObservations{}}}};
+      .minus_observed = observed != nullptr ? misfit_line(*observed, *modeled)
+                        : std::holds_alternative<PredictedTide>(against)
+                            ? std::unexpected{SitsOut{NoPredictions{}}}
+                            : std::unexpected{SitsOut{NoObservations{}}}};
 }
 
 RunAnswer own_run_lines(const std::shared_ptr<const DisplayedSeries>& member) {

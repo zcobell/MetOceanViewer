@@ -290,6 +290,11 @@ class AppState : public QObject {
             .favorites = favorites_};
   }
 
+  [[nodiscard]] Query::Sources query_sources() noexcept {
+    return {.layers = station_layers_,
+            .pairs = run_pairs_,
+            .saved = saved_answers_};
+  }
   [[nodiscard]] ModelComparison::Sources comparison_sources() noexcept {
     return {.pairs = run_pairs_,
             .layers = project_layers_,

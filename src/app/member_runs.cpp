@@ -89,9 +89,7 @@ const MemberRun* MemberRuns::of(MemberId id) const {
 bool MemberRuns::units_are_changing() const {
   return std::ranges::any_of(entries_, [](const Entry& entry) {
     return entry.on_its_way and entry.units and
-           entry.units != entry.recipe.transform([](const Recipe& recipe) {
-             return recipe.run.inputs.units;
-           });
+           entry.units != entry.recipe->run.inputs.units;
   });
 }
 
@@ -148,22 +146,24 @@ MemberRuns::Entry MemberRuns::beside(MemberId id, const Ready& ready,
   if (not series) {  // its layer has just gone
     return {.id = id, .run = view::SitsOut{view::NoStationOfRun{}}};
   }
-  return {
-      .id = id,
-      .run = Displaying{},
-      .recipe = Recipe{.member = ready.shown->shared(),
-                       .station = station,
-                       .run = {.source = *std::move(series),
-                               .inputs = {.units = ready.inputs.choice.units,
-                                          .column = std::nullopt}},
-                       .against = at.against,
-                       .quantity = quantity},
-      .on_its_way = true};
+  return {.id = id,
+          .run = Displaying{},
+          .recipe = std::make_shared<const Recipe>(
+              Recipe{.member = ready.shown->shared(),
+                     .station = station,
+                     .run = {.source = *std::move(series),
+                             .inputs = {.units = ready.inputs.choice.units,
+                                        .column = std::nullopt}},
+                     .against = at.against,
+                     .quantity = quantity}),
+          .on_its_way = true};
 }
 
 bool MemberRuns::follow() {
   std::vector<Entry> before = std::exchange(entries_, {});
-  std::vector<MemberId> to_make;
+  // What is to be made: apart from the entries, which change when it is made at
+  // once.
+  std::vector<std::pair<MemberId, std::shared_ptr<const Recipe>>> to_make;
   bool changed = false;
   entries_ = core::filter_map(
       set_->members(),
@@ -174,15 +174,16 @@ bool MemberRuns::follow() {
           return std::nullopt;
         }
         const auto was = std::ranges::find(before, next->id, &Entry::id);
-        if (not next->recipe) {
+        if (next->recipe == nullptr) {
           changed = true;
           return next;
         }
-        if (was != before.end() and was->recipe == next->recipe) {
+        if (was != before.end() and was->recipe != nullptr and
+            *was->recipe == *next->recipe) {
           return std::move(*was);
         }
         changed = true;
-        to_make.push_back(next->id);
+        to_make.emplace_back(next->id, next->recipe);
         if (was != before.end() and
             same_station(was->run, next->recipe->station)) {
           next->run = std::move(was->run);
@@ -192,49 +193,42 @@ bool MemberRuns::follow() {
       });
   changed = changed or entries_.size() != before.size();
   drop_on_pool(std::move(before));
-  // By value: what is made at once changes the entries.
-  const auto entries = core::filter_map(entries_, [&](const Entry& entry) {
-    return std::ranges::contains(to_make, entry.id) ? std::optional{entry}
-                                                    : std::nullopt;
-  });
-  std::ranges::for_each(entries, [this](const Entry& entry) { make(entry); });
+  std::ranges::for_each(
+      to_make, [this](const auto& one) { make(one.first, one.second); });
   return changed;
 }
 
-void MemberRuns::make(const Entry& entry) {
-  if (not entry.recipe) {
-    return;
-  }
+void MemberRuns::make(MemberId id, std::shared_ptr<const Recipe> recipe) {
   providers::run_guarded(
       *QThreadPool::globalInstance(),
-      [recipe = *entry.recipe]() -> MemberRun {
-        const auto run = derive_series(recipe.run);
-        view::RunAnswer lines = view::run_lines(
-            recipe.member, run, recipe.against, recipe.quantity);
+      [recipe]() -> MemberRun {
+        view::RunAnswer lines =
+            view::run_lines(recipe->member, derive_series(recipe->run),
+                            recipe->against, recipe->quantity);
         if (not lines) {
           return std::move(lines).error();
         }
-        return RunAtMember{.station = recipe.station,
-                           .against = recipe.against,
+        return RunAtMember{.station = recipe->station,
+                           .against = recipe->against,
                            .lines = *std::move(lines)};
       },
       [](fetch::Thrown thrown) noexcept -> MemberRun { return thrown; })
-      .then(this, [this, id = entry.id,
-                   recipe = *entry.recipe](QFuture<MemberRun> made) {
+      .then(this, [this, id, recipe](QFuture<MemberRun> made) {
         on_made(id, recipe, providers::take_finished(made));
       });
 }
 
-void MemberRuns::on_made(MemberId id, const Recipe& recipe, MemberRun run) {
+void MemberRuns::on_made(MemberId id,
+                         const std::shared_ptr<const Recipe>& recipe,
+                         MemberRun run) {
   const auto entry = std::ranges::find(entries_, id, &Entry::id);
-  if (entry == entries_.end() or not entry->on_its_way or
-      entry->recipe != recipe) {
+  if (entry == entries_.end() or entry->recipe != recipe) {
     drop_on_pool(std::move(run));  // another one is wanted by now
     return;
   }
   drop_on_pool(std::exchange(entry->run, std::move(run)));
   entry->on_its_way = false;
-  entry->units = recipe.run.inputs.units;
+  entry->units = recipe->run.inputs.units;
   Q_EMIT landed();
 }
 

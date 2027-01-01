@@ -648,11 +648,11 @@ namespace {
   }
   std::vector<RunStation> stations =
       stations_beside(inputs, run, observed, *at, quantity);
-  return stations.empty() ? std::nullopt
-                          : std::optional{RunBeside{
-                                .layer = run.id,
-                                .against = against,
-                                .stations = std::move(stations)}};
+  return stations.empty()
+             ? std::nullopt
+             : std::optional{RunBeside{.layer = run.id,
+                                       .against = against,
+                                       .stations = std::move(stations)}};
 }
 
 }  // namespace
