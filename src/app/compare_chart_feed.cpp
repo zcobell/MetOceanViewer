@@ -151,6 +151,7 @@ void CompareChartFeed::set_measure(view::Measure measure) {
     return;
   }
   runs_.show(view::run_of(next));
+  sources_.set.lead_by(view::run_of(next));
   follow();
   Q_EMIT measureChanged();
 }

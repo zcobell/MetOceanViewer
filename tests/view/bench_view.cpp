@@ -492,7 +492,7 @@ TEST_CASE("a run of 3000 stations beside every gauge", "[.][benchmark][view]") {
     return beyond(far);
   };
   BENCHMARK("runs_beside, one gauge of the file") {
-    return view::runs_beside(inputs, t::station(2), t::water_level);
+    return view::shown_runs_beside(inputs, t::station(2), t::water_level);
   };
   const view::PairingInputs again = inputs;
   BENCHMARK("the inputs are the same") { return inputs == again; };

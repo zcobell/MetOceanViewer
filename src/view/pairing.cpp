@@ -657,9 +657,9 @@ namespace {
 
 }  // namespace
 
-std::vector<RunBeside> runs_beside(const PairingInputs& inputs,
-                                   const StationRef& observed,
-                                   const core::QuantityId& quantity) {
+std::vector<RunBeside> shown_runs_beside(const PairingInputs& inputs,
+                                         const StationRef& observed,
+                                         const core::QuantityId& quantity) {
   if (not says_what(quantity)) {
     return {};
   }
@@ -668,6 +668,13 @@ std::vector<RunBeside> runs_beside(const PairingInputs& inputs,
         return run.shown ? beside_in(inputs, run, observed, quantity)
                          : std::nullopt;
       });
+}
+
+PairingInputs led_by(PairingInputs inputs, LayerId run) {
+  std::ranges::for_each(inputs.layers, [run](PairingLayer& layer) {
+    layer.shown = layer.id == run;
+  });
+  return inputs;
 }
 
 BesideInRun run_beside(const PairingInputs& inputs, LayerId run,
@@ -744,7 +751,7 @@ std::vector<core::QuantityId> quantities_beside(const PairingInputs& inputs,
     }
   }
   std::erase_if(quantities, [&](const core::QuantityId& quantity) {
-    return runs_beside(inputs, observed, quantity).empty();
+    return shown_runs_beside(inputs, observed, quantity).empty();
   });
   return quantities;
 }
@@ -760,7 +767,7 @@ namespace {
   const core::QuantityId quantity =
       same != nullptr ? *same : core::QuantityId{core::Quantity::water_level};
   return core::filter_map(
-      runs_beside(inputs, observed, quantity), [&](const RunBeside& run) {
+      shown_runs_beside(inputs, observed, quantity), [&](const RunBeside& run) {
         const PairingLayer* const layer = layer_of(inputs, run.layer);
         const AdjustedSeries* const series =
             layer != nullptr ? layer->stations().find(quantity) : nullptr;
@@ -806,7 +813,8 @@ std::optional<ObservedChoice> observed_choice(
 DatumBeside datum_beside(const PairingInputs& inputs, const StationRef& gauge,
                          const core::TimeRange& range) {
   const core::QuantityId water_level{core::Quantity::water_level};
-  const std::vector<RunBeside> runs = runs_beside(inputs, gauge, water_level);
+  const std::vector<RunBeside> runs =
+      shown_runs_beside(inputs, gauge, water_level);
   const std::optional<ObservedChoice> asked =
       runs.empty() ? std::nullopt
                    : observed_choice(inputs, gauge, runs.front().against, range,

@@ -12,6 +12,7 @@
 #include <QStringList>
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <chrono>
 #include <cstddef>
 #include <functional>
@@ -173,6 +174,48 @@ TEST_CASE("a gauge joins on the datum of the run beside it",
   // As it would be, were it selected.
   rig.select(pensacola());
   CHECK(view::station_choice(rig.choice(id)) == rig.query.request().station);
+}
+
+TEST_CASE("a gauge joins on the datum of the run that is compared",
+          "[app][compare_runs]") {
+  Rig rig;
+  const LayerId other = add_run(
+      rig.projects,
+      mov::test::app::run_of(
+          {must(core::SeriesMeta::make({.quantity = core::Quantity::water_level,
+                                        .unit = core::LengthUnit::meter})
+                    .assume_datum(core::VerticalDatum::msl))},
+          {}, five_days()),
+      QStringLiteral("On MSL"));
+  const auto joined_on = [&rig] {
+    const MemberId id = rig.add(pensacola());
+    return view::chosen_datum(view::station_choice(rig.choice(id)));
+  };
+  // Hidden on the map, as the others are that are compared from the menu.
+  rig.projects.setShown(1, GENERATE(true, false));
+  SECTION("without a run it is the first shown one's") {
+    CHECK(joined_on() == core::coops::Datum::navd88);
+  }
+  SECTION("under a run's measure it is that run's") {
+    rig.feed.set_measure(ModelMinusObserved{other});
+    CHECK(joined_on() == core::coops::Datum::msl);
+  }
+  SECTION("and so for the station that is selected") {
+    rig.select(pensacola());
+    rig.feed.set_measure(ModelMinusObserved{other});
+    CHECK(joined_on() == core::coops::Datum::msl);
+  }
+  SECTION("but a datum that the user picked stays") {
+    rig.select(pensacola());
+    rig.query.show_on(core::coops::Datum::mllw);
+    rig.feed.set_measure(ModelMinusObserved{other});
+    CHECK(joined_on() == core::coops::Datum::mllw);
+  }
+  SECTION("and no longer once Observed is shown") {
+    rig.feed.set_measure(ModelMinusObserved{other});
+    rig.feed.set_measure(SeriesMeasure::observed);
+    CHECK(joined_on() == core::coops::Datum::navd88);
+  }
 }
 
 TEST_CASE("the measures of a run are there as long as it is one",

@@ -104,6 +104,15 @@ void warn_no_such_row(const char* what) {
   std::unreachable();  // the switch is total
 }
 
+/// What `coops` shows, on `datum`; nullopt where the station does not have it.
+[[nodiscard]] std::optional<view::CoopsChoice> on_datum(
+    const view::CoopsChoice& coops, core::coops::Datum datum,
+    view::DatumBy by) {
+  return view::CoopsChoice::wished(
+      coops.station(), coops.caps(),
+      {.product = coops.product().choice, .datum = datum, .datum_by = by});
+}
+
 }  // namespace
 
 Query::Query(const Selection& selection, Sources sources, const Clock& clock,
@@ -163,51 +172,81 @@ view::Relisted<view::StationChoice> Query::start_of(
   if (saved) {
     return {.choice = view::station_choice(saved->choice), .gone = saved->gone};
   }
-  return {.choice = start_beside_run(with_run_quantity(view::start_choice(
-              selected, choice_catalog(*layers_), picked_datum_))),
-          .gone = std::nullopt};
+  return {
+      .choice = start_beside_run(with_run_quantity(
+          view::start_choice(selected, choice_catalog(*layers_), picked_datum_),
+          pairs_->inputs())),
+      .gone = std::nullopt};
 }
 
 view::MemberChoice Query::first_choice_of(
-    const view::StationRef& station) const {
+    const view::StationRef& station, std::optional<view::LayerId> run) const {
   const io::CoopsCatalog* const catalog = choice_catalog(*layers_);
-  return view::as_member(beside_run(with_run_quantity(view::start_choice(
-                                        station, catalog, picked_datum_)))
-                             .choice)
-      .value_or(view::start_member(station, catalog, picked_datum_));
+  const auto start_beside = [&](const view::PairingInputs& inputs) {
+    const view::StationChoice start = with_run_quantity(
+        view::start_choice(station, catalog, picked_datum_), inputs);
+    return view::as_member(beside_run(start, inputs).choice)
+        .value_or(view::start_member(station, catalog, picked_datum_));
+  };
+  const auto led = run.transform([this](view::LayerId one) {
+    return view::led_by(pairs_->inputs(), one);
+  });
+  return led and not view::quantities_beside(*led, station).empty()
+             ? start_beside(*led)
+             : start_beside(pairs_->inputs());
+}
+
+view::MemberChoice Query::on_datum_of(view::LayerId run,
+                                      const view::MemberChoice& choice) const {
+  const auto* const coops = std::get_if<view::CoopsChoice>(&choice);
+  const auto range = core::range_at(request_.range, clock().now());
+  if (coops == nullptr or coops->datum_by() == view::DatumBy::user or
+      not range) {
+    return choice;
+  }
+  const view::DatumBeside beside = view::datum_beside(
+      view::led_by(pairs_->inputs(), run), view::station_of(choice), *range);
+  const auto* const datum = std::get_if<core::coops::Datum>(&beside);
+  const auto on_it = datum != nullptr
+                         ? on_datum(*coops, *datum, view::DatumBy::follows_run)
+                         : std::nullopt;
+  return on_it ? view::MemberChoice{*on_it} : choice;
 }
 
 std::optional<view::MemberChoice> Query::choice_for(
-    const view::StationRef& station, const view::ComparedWith& what) const {
+    const view::StationRef& station, const view::ComparedWith& what,
+    const view::PairingInputs& inputs) const {
   const auto range = core::range_at(request_.range, clock().now());
-  const auto choice = range ? view::observed_choice(pairs_->inputs(), station,
-                                                    what, *range, picked_datum_)
+  const auto choice = range ? view::observed_choice(inputs, station, what,
+                                                    *range, picked_datum_)
                             : std::nullopt;
   return choice ? std::optional{choice->first} : std::nullopt;
 }
 
-view::StationChoice Query::with_run_quantity(view::StationChoice start) const {
+view::StationChoice Query::with_run_quantity(
+    view::StationChoice start, const view::PairingInputs& inputs) const {
   const std::optional<view::MemberChoice> of_station = view::as_member(start);
   if (not of_station or is_of_file(start)) {
     return start;
   }
   const view::StationRef station = view::station_of(*of_station);
   const std::vector<core::QuantityId> quantities =
-      view::quantities_beside(pairs_->inputs(), station);
+      view::quantities_beside(inputs, station);
   const auto* const coops = std::get_if<view::CoopsChoice>(&start);
   const bool has_it =
       coops != nullptr and std::ranges::contains(quantities, shown_by(*coops));
   if (quantities.empty() or has_it) {
     return start;
   }
-  const auto with_it = choice_for(station, quantities.front());
+  const auto with_it = choice_for(station, quantities.front(), inputs);
   return with_it ? view::station_choice(*with_it) : start;
 }
 
 void Query::show_compared(const view::ComparedWith& what) {
   const std::optional<view::StationRef> station = selection_->station();
-  if (const auto choice = station.and_then(
-          [&](const view::StationRef& ref) { return choice_for(ref, what); })) {
+  if (const auto choice = station.and_then([&](const view::StationRef& ref) {
+        return choice_for(ref, what, pairs_->inputs());
+      })) {
     start_with(*choice);
   }
 }
@@ -218,11 +257,7 @@ void Query::show_on(core::coops::Datum datum) {
   if (coops == nullptr) {
     return;
   }
-  if (const auto on_it =
-          view::CoopsChoice::wished(coops->station(), coops->caps(),
-                                    {.product = coops->product().choice,
-                                     .datum = datum,
-                                     .datum_by = view::DatumBy::user})) {
+  if (const auto on_it = on_datum(*coops, datum, view::DatumBy::user)) {
     start_with(*on_it);
   }
 }
@@ -233,7 +268,8 @@ void Query::pick_datum(std::optional<core::coops::Datum> datum) {
   Q_EMIT datumPicked();
 }
 
-Query::BesideRun Query::beside_run(view::StationChoice start) const {
+Query::BesideRun Query::beside_run(view::StationChoice start,
+                                   const view::PairingInputs& inputs) const {
   const auto* const coops = std::get_if<view::CoopsChoice>(&start);
   const auto range = core::range_at(request_.range, clock().now());
   if (coops == nullptr or coops->datum_by() != view::DatumBy::by_default or
@@ -241,23 +277,19 @@ Query::BesideRun Query::beside_run(view::StationChoice start) const {
     return {.choice = std::move(start)};
   }
   const view::DatumBeside beside = view::datum_beside(
-      pairs_->inputs(),
-      view::CatalogRef<core::provider::Coops>{.id = coops->station()}, *range);
+      inputs, view::CatalogRef<core::provider::Coops>{.id = coops->station()},
+      *range);
   const auto* const datum = std::get_if<core::coops::Datum>(&beside);
   if (datum == nullptr) {
     return {.choice = std::move(start),
             .awaits_run = std::holds_alternative<view::Undecided>(beside)};
   }
-  const auto on_it =
-      view::CoopsChoice::wished(coops->station(), coops->caps(),
-                                {.product = coops->product().choice,
-                                 .datum = *datum,
-                                 .datum_by = view::DatumBy::follows_run});
+  const auto on_it = on_datum(*coops, *datum, view::DatumBy::follows_run);
   return {.choice = on_it ? view::StationChoice{*on_it} : std::move(start)};
 }
 
 view::StationChoice Query::start_beside_run(view::StationChoice start) {
-  BesideRun beside = beside_run(std::move(start));
+  BesideRun beside = beside_run(std::move(start), pairs_->inputs());
   awaits_run_ = beside.awaits_run;
   return std::move(beside.choice);
 }
@@ -333,8 +365,8 @@ void Query::on_catalog_installed(core::DataSource source) {
       std::get_if<view::CoopsUnlisted>(&request_.station);
   if (waited != nullptr and not waited->wish) {
     // It starts only now.
-    relisted.choice =
-        start_beside_run(with_run_quantity(std::move(relisted.choice)));
+    relisted.choice = start_beside_run(
+        with_run_quantity(std::move(relisted.choice), pairs_->inputs()));
   }
   if (relisted.choice == request_.station) {
     return;

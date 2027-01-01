@@ -320,7 +320,7 @@ std::vector<Beside> ModelComparison::runs_beside(
   // The shown run is on the chart already.
   const view::ProjectStationRef* const own = paired_run();
   return core::filter_map(
-      view::runs_beside(pairs_->inputs(), observed, quantity),
+      view::shown_runs_beside(pairs_->inputs(), observed, quantity),
       [this, own](const view::RunBeside& run) -> std::optional<Beside> {
         if (own != nullptr and run.layer == own->layer) {
           return std::nullopt;

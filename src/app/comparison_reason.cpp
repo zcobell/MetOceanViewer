@@ -247,7 +247,7 @@ std::optional<Reason> other_quantity(const view::PairingInputs& inputs,
     return std::nullopt;
   }
   const std::vector<view::RunBeside> runs =
-      view::runs_beside(inputs, gauge, beside.front());
+      view::shown_runs_beside(inputs, gauge, beside.front());
   const view::ComparedWith what =
       runs.empty() ? view::ComparedWith{beside.front()} : runs.front().against;
   return Reason{

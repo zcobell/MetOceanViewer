@@ -135,9 +135,14 @@ class Query : public RangeField {
   saved_choice_of(const view::StationRef& station) const;
 
   /// What `station` would start at, were it selected and the session without
-  /// it: its defaults, as the run beside it leads them.
+  /// it: its defaults, led by `run`, shown or hidden, where that is beside it,
+  /// and else by the first shown run that is.
   [[nodiscard]] view::MemberChoice first_choice_of(
-      const view::StationRef& station) const;
+      const view::StationRef& station, std::optional<view::LayerId> run) const;
+  /// `choice` on the datum of `run`, shown or hidden, where that is beside the
+  /// station and the user has not chosen another.
+  [[nodiscard]] view::MemberChoice on_datum_of(
+      view::LayerId run, const view::MemberChoice& choice) const;
 
   /// Installs USGS site `station`'s series (the selection's fetch has
   /// them: SeriesFirst). Ignored unless `station` is the selected site.
@@ -220,17 +225,19 @@ class Query : public RangeField {
   /// `start`, a station's own defaults, as the run beside it leads it: with
   /// what the run has, where the defaults show something else, and on its
   /// datum.
-  [[nodiscard]] BesideRun beside_run(view::StationChoice start) const;
+  [[nodiscard]] BesideRun beside_run(view::StationChoice start,
+                                     const view::PairingInputs& inputs) const;
   /// The same for the station shown: awaits_run_ is whether to come back to it.
   [[nodiscard]] view::StationChoice start_beside_run(view::StationChoice start);
   /// `start`, or what is asked for the first quantity of the runs beside the
   /// station when they do not have that of `start`.
   [[nodiscard]] view::StationChoice with_run_quantity(
-      view::StationChoice start) const;
+      view::StationChoice start, const view::PairingInputs& inputs) const;
   /// What is asked of the selected station for `what`, in the range set;
   /// nullopt where it does not have it.
   [[nodiscard]] std::optional<view::MemberChoice> choice_for(
-      const view::StationRef& station, const view::ComparedWith& what) const;
+      const view::StationRef& station, const view::ComparedWith& what,
+      const view::PairingInputs& inputs) const;
   /// The user picked `datum`.
   void pick_datum(std::optional<core::coops::Datum> datum);
   /// A station that awaits a run starts anew once that is known.

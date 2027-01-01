@@ -162,11 +162,14 @@ view::Relisted<view::MemberChoice> CompareSet::choice_for(
   // told, the Query may still hold the station before it.
   auto users = view::as_member(query_->request().station);
   if (users and view::station_of(*users) == station) {
-    return {.choice = *std::move(users), .gone = std::nullopt};
+    return {
+        .choice = run_ ? query_->on_datum_of(*run_, *users) : *std::move(users),
+        .gone = std::nullopt};
   }
   return query_->saved_choice_of(station).value_or(
       view::Relisted<view::MemberChoice>{
-          .choice = query_->first_choice_of(station), .gone = std::nullopt});
+          .choice = query_->first_choice_of(station, run_),
+          .gone = std::nullopt});
 }
 
 void CompareSet::add(const view::StationRef& station) {
