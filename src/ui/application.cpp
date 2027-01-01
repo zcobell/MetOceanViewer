@@ -74,9 +74,13 @@ CompositionRoot::CompositionRoot(app::AppServicesOptions options,
           .mapbox_check = *mapbox_check_,
           .netcdf = services_.netcdf(),
           // The engine is made after the state, and before anyone exports.
-          .image_page =
+          .chart_page =
               [this](view::ImageFormat format, std::size_t panes) {
-                return image_page(engine_, format, panes, QLocale{});
+                return chart_page(engine_, format, panes, QLocale{});
+              },
+          .plot_page =
+              [this](view::ImageFormat format) {
+                return plot_page(engine_, format, QLocale{});
               },
           .image_pool = image_pool_,
           .home_country = services_.home_country(),
@@ -85,7 +89,7 @@ CompositionRoot::CompositionRoot(app::AppServicesOptions options,
   QQmlEngine::setObjectOwnership(&state_, QQmlEngine::CppOwnership);
   follow_system_color_scheme(*QGuiApplication::styleHints(),
                              *state_.appearance());
-  cancel_export_at_session_end(*qGuiApp, *state_.exporter());
+  cancel_export_at_session_end(*qGuiApp, *state_.fileSaver());
 }
 
 CompositionRoot::~CompositionRoot() = default;

@@ -27,6 +27,25 @@ constexpr double reach_px = 10.0;
 
 }  // namespace
 
+QList<HwmPlotDiscs> discs_of(const HwmPlotContent& content, double side) {
+  const view::HwmDiscs places =
+      view::hwm_discs(content.data->content.marks,
+                      content.payload->categories(), content.axes, side);
+  const auto in_pixels = [side](const view::PlotPlace& at) {
+    return QPointF{at.across * side, (1.0 - at.up) * side};
+  };
+  return to_list(view::hwm_drawing_order |
+                 std::views::transform([&](core::HwmCategory category) {
+                   // None of them is dry.
+                   const std::size_t index =
+                       core::class_index(category).value_or(0);
+                   return HwmPlotDiscs{
+                       .hwm_class = HwmClass{category},
+                       .centers = to_list(places.at(index) |
+                                          std::views::transform(in_pixels))};
+                 }));
+}
+
 HwmPlotSurface::~HwmPlotSurface() = default;
 
 void HwmPlotSurface::show(std::optional<HwmPlotContent> content) {
@@ -62,25 +81,9 @@ void HwmPlotSurface::setSide(double side) {
 }
 
 void HwmPlotSurface::place_discs() {
-  QList<HwmPlotDiscs> discs;
-  if (active_ and content_ and side_ > 0.0) {
-    const view::HwmDiscs places =
-        view::hwm_discs(content_->data->content.marks,
-                        content_->payload->categories(), content_->axes, side_);
-    const auto in_pixels = [this](const view::PlotPlace& at) {
-      return QPointF{at.across * side_, (1.0 - at.up) * side_};
-    };
-    discs = to_list(view::hwm_drawing_order |
-                    std::views::transform([&](core::HwmCategory category) {
-                      // None of them is dry.
-                      const std::size_t index =
-                          core::class_index(category).value_or(0);
-                      return HwmPlotDiscs{
-                          .hwm_class = HwmClass{category},
-                          .centers = to_list(places.at(index) |
-                                             std::views::transform(in_pixels))};
-                    }));
-  }
+  QList<HwmPlotDiscs> discs = active_ and content_ and side_ > 0.0
+                                  ? discs_of(*content_, side_)
+                                  : QList<HwmPlotDiscs>{};
   if (discs != discs_) {
     discs_ = std::move(discs);
     Q_EMIT discsChanged();

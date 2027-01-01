@@ -155,6 +155,21 @@ QSizeF picture_text_size(const PictureFaces& faces, double scale,
   return {metrics.horizontalAdvance(text), metrics.height()};
 }
 
+QColor ink_color(const PictureStyle& style, app::PictureInk ink) {
+  switch (ink) {
+    case app::PictureInk::text_primary:
+      return style.text_primary;
+    case app::PictureInk::text_secondary:
+    case app::PictureInk::now:
+      return style.text_secondary;
+    case app::PictureInk::grid:
+      return style.grid;
+    case app::PictureInk::axis:
+      break;
+  }
+  return style.axis;
+}
+
 ChartPainter::ChartPainter(PictureStyle style, PictureMedium medium)
     : style_{std::move(style)}, medium_{medium} {}
 
@@ -165,7 +180,7 @@ bool ChartPainter::paint(QPainter& painter, const app::ChartPicture& picture,
   // Straight lines along the pixels, crisp.
   painter.setRenderHint(QPainter::Antialiasing, false);
   for (const app::PictureRule& r : picture.rules) {
-    rule(painter, r, scale);
+    paint_rule(painter, r, style_, scale);
   }
   painter.setRenderHint(QPainter::Antialiasing);
   painter.setRenderHint(QPainter::TextAntialiasing);
@@ -188,18 +203,18 @@ bool ChartPainter::paint(QPainter& painter, const app::ChartPicture& picture,
     swatch(painter, s, scale);
   }
   for (const app::PictureText& t : picture.texts) {
-    text(painter, t, scale);
+    paint_text(painter, t, style_, scale);
   }
   painter.restore();
   return true;
 }
 
-void ChartPainter::rule(QPainter& painter, const app::PictureRule& rule,
-                        double scale) const {
+void paint_rule(QPainter& painter, const app::PictureRule& rule,
+                const PictureStyle& style, double scale) {
   const double width =
-      rule.ink == app::PictureInk::now ? style_.now_width : style_.rule_width;
-  painter.setPen(
-      QPen{color_of(rule.ink), width * scale, Qt::SolidLine, Qt::FlatCap});
+      rule.ink == app::PictureInk::now ? style.now_width : style.rule_width;
+  painter.setPen(QPen{ink_color(style, rule.ink), width * scale, Qt::SolidLine,
+                      Qt::FlatCap});
   painter.drawLine(rule.line);
 }
 
@@ -290,10 +305,10 @@ bool ChartPainter::curves(QPainter& painter, const app::PictureCurves& curves,
   return true;
 }
 
-void ChartPainter::text(QPainter& painter, const app::PictureText& text,
-                        double scale) const {
+void paint_text(QPainter& painter, const app::PictureText& text,
+                const PictureStyle& style, double scale) {
   using Align = app::PictureText::Align;
-  const QFont font = picture_font(style_.faces, text.font, scale);
+  const QFont font = picture_font(style.faces, text.font, scale);
   const QFontMetricsF metrics{font};
   const double width = metrics.horizontalAdvance(text.text);
   const double before = text.align == Align::left    ? 0.0
@@ -301,24 +316,9 @@ void ChartPainter::text(QPainter& painter, const app::PictureText& text,
                                                      : width / 2.0;
   const double top = text.at.y() - (metrics.height() / 2.0);
   painter.setFont(font);
-  painter.setPen(color_of(text.ink));
+  painter.setPen(ink_color(style, text.ink));
   painter.drawText(QPointF{text.at.x() - before, top + metrics.ascent()},
                    text.text);
-}
-
-QColor ChartPainter::color_of(app::PictureInk ink) const {
-  switch (ink) {
-    case app::PictureInk::text_primary:
-      return style_.text_primary;
-    case app::PictureInk::text_secondary:
-    case app::PictureInk::now:
-      return style_.text_secondary;
-    case app::PictureInk::grid:
-      return style_.grid;
-    case app::PictureInk::axis:
-      break;
-  }
-  return style_.axis;
 }
 
 QColor ChartPainter::color_of(const app::ChartColor& color) const {

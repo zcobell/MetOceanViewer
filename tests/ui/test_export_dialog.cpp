@@ -59,6 +59,7 @@
 #include "mov/app/compare_set.hpp"
 #include "mov/app/details.hpp"
 #include "mov/app/export.hpp"
+#include "mov/app/file_saver.hpp"
 #include "mov/app/hwm_plot_panel.hpp"
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/project_layer.hpp"
@@ -111,6 +112,9 @@ struct ExportRig {
   [[nodiscard]] mov::app::Export& exporter() {
     return *shell.state().exporter();
   }
+  [[nodiscard]] mov::app::FileSaver& saver() {
+    return *shell.state().fileSaver();
+  }
   [[nodiscard]] mov::app::Chart& chart() {
     return *shell.state().details()->chart();
   }
@@ -160,8 +164,8 @@ struct ExportRig {
     const QString file =
         QDir{QString::fromStdU16String(dir.path().generic_u16string())}
             .filePath(QString::fromLatin1(name));
-    exporter().saveTo(QUrl::fromLocalFile(file));
-    REQUIRE(drive_until([this] { return not exporter().busy(); },
+    saver().saveTo(QUrl::fromLocalFile(file));
+    REQUIRE(drive_until([this] { return not saver().busy(); },
                         std::chrono::seconds{30}));
     QFile read{file};
     REQUIRE(read.open(QIODevice::ReadOnly));
@@ -188,9 +192,9 @@ void start_export(
                     .propose(Export::Scope::Station, format,
                              Export::Series::Shown, Export::Range::Whole)
                     .isEmpty());
-  rig.exporter().saveTo(
+  rig.saver().saveTo(
       QUrl::fromLocalFile(QString::fromStdU16String(file.generic_u16string())));
-  REQUIRE(rig.exporter().busy());
+  REQUIRE(rig.saver().busy());
 }
 
 /// `item` (with its ancestors up to the window) is all inside `outer`.
@@ -264,24 +268,33 @@ TEST_CASE("The Export command is not for a chart behind a scatter plot",
   start_export(rig, rig.dir.path() / "a.csv");
   CHECK(run.property("enabled").toBool());
   pool.release();
-  REQUIRE(drive_until([&] { return not rig.exporter().busy(); }, patience));
+  REQUIRE(drive_until([&] { return not rig.saver().busy(); }, patience));
   CHECK_FALSE(run.property("enabled").toBool());
   plot.close();
   CHECK(run.property("enabled").toBool());
 }
 
-// One save dialog at a time (Export::propose). On macOS the menu bar can be
+// One save dialog at a time (FileSaver::pending). On macOS the menu bar can be
 // reached while one is open, and elsewhere the window may be. The button stays
 // enabled: disabled, it would lose the focus.
 TEST_CASE("Nothing opens the export dialog while a save dialog is open",
           "[ui][export]") {
   ExportRig rig;
   CHECK(rig.item("downloadDataButton").isEnabled());
-  REQUIRE(rig.shell.shell().setProperty("choosingExportFile", true));
+  using mov::app::Export;
+  REQUIRE_FALSE(rig.exporter()
+                    .propose(Export::Scope::Station, Export::Format::Csv,
+                             Export::Series::Shown, Export::Range::Whole)
+                    .isEmpty());
   CHECK_FALSE(command(rig.shell, "exportData")->property("enabled").toBool());
   rig.harness().click(rig.item("downloadDataButton"));
   CHECK_FALSE(rig.dialog().property("visible").toBool());
   CHECK(rig.item("downloadDataButton").hasActiveFocus());
+  // Dismissed: the next can be chosen.
+  rig.saver().dropProposal();
+  CHECK(command(rig.shell, "exportData")->property("enabled").toBool());
+  rig.open();
+  CHECK(rig.item("exportButton").isEnabled());
 }
 
 // ---- Over the expanded chart ----
@@ -618,9 +631,9 @@ TEST_CASE("An image's file is one", "[ui][export]") {
   rig.harness().click(rig.item("exportButton"));
   REQUIRE(wait_until_closed(rig.dialog()));
   const std::filesystem::path file = rig.dir.path() / "chart";
-  rig.exporter().saveTo(
+  rig.saver().saveTo(
       QUrl::fromLocalFile(QString::fromStdU16String(file.u16string())));
-  REQUIRE(drive_until([&] { return not rig.exporter().busy(); },
+  REQUIRE(drive_until([&] { return not rig.saver().busy(); },
                       std::chrono::seconds{30}));
   const std::string bytes = read_bytes(file);
   CHECK(bytes.starts_with(row == png ? "\x89PNG\r\n" : "%PDF-1."));
@@ -989,6 +1002,7 @@ TEST_CASE("The next export starts from the last one's choices",
   rig.choose("rangeControl", 1);
   rig.harness().click(rig.item("exportButton"));
   REQUIRE(wait_until_closed(rig.dialog()));
+  rig.saver().dropProposal();
   rig.open();
   CHECK(rig.chosen_format() == station_netcdf);
   CHECK(rig.item("seriesControl").property("currentIndex").toInt() == 1);
@@ -1019,7 +1033,7 @@ TEST_CASE("The dialog cancels the export under way", "[ui][export]") {
   // A second press would do nothing.
   CHECK_FALSE(rig.item("cancelExportButton").isEnabled());
   pool.release();
-  REQUIRE(drive_until([&] { return not rig.exporter().busy(); }, patience));
+  REQUIRE(drive_until([&] { return not rig.saver().busy(); }, patience));
   CHECK_FALSE(std::filesystem::exists(file));
   CHECK_FALSE(saving.isVisible());
   CHECK(is_open(rig.dialog()));
@@ -1043,11 +1057,11 @@ TEST_CASE("The dialog follows a cancel made elsewhere", "[ui][export]") {
   SECTION("while it is open") {
     rig.open();
     CHECK_FALSE(bar());
-    rig.exporter().cancel();
+    rig.saver().cancel();
     CHECK(bar());
   }
   SECTION("before it is opened") {
-    rig.exporter().cancel();
+    rig.saver().cancel();
     rig.open();
     CHECK(bar());
   }
@@ -1061,7 +1075,7 @@ TEST_CASE("Closing the dialog cancels nothing", "[ui][export]") {
   rig.open();
   rig.harness().press_key(Qt::Key_Escape);
   REQUIRE(wait_until_closed(rig.dialog()));
-  CHECK(rig.exporter().saving());
+  CHECK(rig.saver().saving());
 }
 
 TEST_CASE("The next export under way can be cancelled after a cancelled one",
@@ -1078,7 +1092,7 @@ TEST_CASE("The next export under way can be cancelled after a cancelled one",
     REQUIRE(rig.item("cancelExportButton").isEnabled());
     rig.harness().click(rig.item("cancelExportButton"));
     pool.release();
-    REQUIRE(drive_until([&] { return not rig.exporter().busy(); }, patience));
+    REQUIRE(drive_until([&] { return not rig.saver().busy(); }, patience));
   }
 }
 
@@ -1124,7 +1138,7 @@ struct QuitRig : ExportRig {
   }
   void finish() {
     pool.release();
-    REQUIRE(drive_until([this] { return not exporter().busy(); },
+    REQUIRE(drive_until([this] { return not saver().busy(); },
                         std::chrono::seconds{30}));
   }
   [[nodiscard]] int quits() const { return shell.counter("quits"); }
@@ -1172,7 +1186,7 @@ TEST_CASE("Keep saving, Enter and Escape keep the app and the export",
   }
   REQUIRE(wait_until_closed(rig.question()));
   CHECK_FALSE(rig.guard().asking());
-  CHECK(rig.exporter().saving());
+  CHECK(rig.saver().saving());
   rig.finish();
   CHECK(std::filesystem::exists(rig.file));
   CHECK(rig.quits() == 0);
@@ -1232,7 +1246,7 @@ TEST_CASE("The quit question opens above the export dialog, which stays",
   rig.harness().press_key(Qt::Key_Escape);
   REQUIRE(wait_until_closed(rig.question()));
   CHECK(is_open(rig.dialog()));
-  CHECK(rig.exporter().saving());
+  CHECK(rig.saver().saving());
 }
 
 TEST_CASE("The quit question opens above the expanded chart, which stays",
@@ -1256,7 +1270,7 @@ TEST_CASE("The quit question opens above the expanded chart, which stays",
   }
   REQUIRE(wait_until_closed(rig.question()));
   CHECK(is_open(expanded));
-  CHECK(rig.exporter().saving());
+  CHECK(rig.saver().saving());
   CHECK(keyed());
   CHECK(rig.item("expandedChartView").hasActiveFocus());
   CHECK(focus_ring_shown(rig.item("expandedChartView")));
@@ -1305,8 +1319,8 @@ void commit_data() {
 /// The composition's answer to that, with `ends` for whether the session does.
 void session_ends_as(QuitRig& rig, bool ends) {
   REQUIRE(QObject::disconnect(qGuiApp, &QGuiApplication::commitDataRequest,
-                              &rig.exporter(), nullptr));
-  mov::ui::cancel_export_at_session_end(*qGuiApp, rig.exporter(),
+                              &rig.saver(), nullptr));
+  mov::ui::cancel_export_at_session_end(*qGuiApp, rig.saver(),
                                         [ends] { return ends; });
 }
 
@@ -1321,7 +1335,7 @@ TEST_CASE("The end of the session cancels the export and asks nothing",
   session_ends_as(rig, true);
 #endif
   commit_data();
-  CHECK_FALSE(rig.exporter().saving());
+  CHECK_FALSE(rig.saver().saving());
   CHECK(rig.guard().requestQuit());
   CHECK_FALSE(rig.guard().asking());
   rig.finish();
@@ -1337,7 +1351,7 @@ TEST_CASE(
   QuitRig rig;
   session_ends_as(rig, false);
   commit_data();
-  CHECK(rig.exporter().saving());
+  CHECK(rig.saver().saving());
   CHECK_FALSE(rig.guard().requestQuit());
 }
 
@@ -1381,7 +1395,7 @@ struct SaveRig : ExportRig {
   }
 
   void finish() {
-    REQUIRE(drive_until([this] { return not exporter().busy(); },
+    REQUIRE(drive_until([this] { return not saver().busy(); },
                         std::chrono::seconds{30}));
   }
 
@@ -1453,7 +1467,7 @@ TEST_CASE("Dismissing the save dialog writes nothing", "[ui][export][save]") {
   rig.export_csv();
   rig.press("Cancel");
   REQUIRE(drive_until([&] { return not rig.saving(); }, patience));
-  CHECK_FALSE(rig.exporter().busy());
+  CHECK_FALSE(rig.saver().busy());
   // Qt's dialog is a window of its own here, which a platform's window manager
   // would leave for this one.
   rig.harness().window().requestActivate();
@@ -1463,8 +1477,8 @@ TEST_CASE("Dismissing the save dialog writes nothing", "[ui][export][save]") {
   // No error: a saveTo without a proposal would post one.
   CHECK(rig.shell.state().notifications()->rowCount({}) == toasts);
   // And the proposal is gone.
-  rig.exporter().saveTo(rig.asked_file());
-  CHECK_FALSE(rig.exporter().busy());
+  rig.saver().saveTo(rig.asked_file());
+  CHECK_FALSE(rig.saver().busy());
 }
 
 // Qt's dialog, and GTK's and the desktop portal's on Linux, ask about the name
@@ -1498,7 +1512,7 @@ TEST_CASE("The file written is the one that Qt's dialog asked about",
       CHECK(rig.saving());
       rig.press("Cancel");
       REQUIRE(drive_until([&] { return not rig.saving(); }, patience));
-      CHECK_FALSE(rig.exporter().busy());
+      CHECK_FALSE(rig.saver().busy());
       CHECK(file_text(with_suffix) == "keep me");
     }
     SECTION("Yes replaces it") {
@@ -1558,9 +1572,9 @@ TEST_CASE("The export dialog's pictures", "[.][export-screenshot]") {
         start_export(rig, rig.dir.path() / "a.csv");
         save(rig.harness(),
              QStringLiteral("export-saving-%1-%2.png").arg(window, theme));
-        rig.exporter().cancel();
+        rig.saver().cancel();
       }
-      REQUIRE(drive_until([&] { return not rig.exporter().busy(); }, patience));
+      REQUIRE(drive_until([&] { return not rig.saver().busy(); }, patience));
       rig.harness().press_key(Qt::Key_Escape);
       REQUIRE(wait_until_closed(rig.dialog()));
       {
@@ -1571,9 +1585,9 @@ TEST_CASE("The export dialog's pictures", "[.][export-screenshot]") {
         save(rig.harness(),
              QStringLiteral("quit-%1-%2.png").arg(window, theme));
         rig.harness().press_key(Qt::Key_Escape);
-        rig.exporter().cancel();
+        rig.saver().cancel();
       }
-      REQUIRE(drive_until([&] { return not rig.exporter().busy(); }, patience));
+      REQUIRE(drive_until([&] { return not rig.saver().busy(); }, patience));
       REQUIRE(wait_until_closed(*popup_named(rig.harness(), "quitDialog")));
     }
   }

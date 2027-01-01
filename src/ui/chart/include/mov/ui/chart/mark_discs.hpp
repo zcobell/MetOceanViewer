@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "mov/app/hwm_plot_types.hpp"
+#include "mov/ui/chart/disc_look.hpp"
 
 namespace mov::ui {
 
@@ -22,15 +23,6 @@ namespace mov::ui {
 struct DiscMesh {
   std::vector<QSGGeometry::ColoredPoint2D> corners;
   std::vector<std::uint32_t> triangles;
-};
-
-/// How a class's discs look.
-struct DiscLook {
-  /// Of the whole disc, its edge included.
-  double radius;
-  double edge_width;
-  QColor fill;
-  QColor edge;
 };
 
 /// Adds to `mesh` a disc at each of `centers`, the later over the earlier. All
@@ -84,13 +76,13 @@ class MarkDiscs : public QQuickItem {
   [[nodiscard]] QList<app::HwmPlotDiscs> discs() const { return discs_; }
   void setDiscs(const QList<app::HwmPlotDiscs>& discs);
   [[nodiscard]] bool tooMany() const noexcept { return count_ > max_discs; }
-  [[nodiscard]] QList<QColor> classColors() const { return class_colors_; }
+  [[nodiscard]] QList<QColor> classColors() const { return style_.fills; }
   void setClassColors(const QList<QColor>& colors);
-  [[nodiscard]] QColor edgeColor() const { return edge_color_; }
+  [[nodiscard]] QColor edgeColor() const { return style_.edge; }
   void setEdgeColor(const QColor& color);
-  [[nodiscard]] double edgeWidth() const noexcept { return edge_width_; }
+  [[nodiscard]] double edgeWidth() const noexcept { return style_.edge_width; }
   void setEdgeWidth(double width);
-  [[nodiscard]] double radius() const noexcept { return radius_; }
+  [[nodiscard]] double radius() const noexcept { return style_.radius; }
   void setRadius(double radius);
 
   /// All discs, as they are drawn; none where there are too many.
@@ -109,10 +101,7 @@ class MarkDiscs : public QQuickItem {
 
   QList<app::HwmPlotDiscs> discs_;
   std::size_t count_ = 0;
-  QList<QColor> class_colors_;
-  QColor edge_color_;
-  double edge_width_ = 1.0;
-  double radius_ = 5.0;
+  DiscStyle style_;
 };
 
 }  // namespace mov::ui

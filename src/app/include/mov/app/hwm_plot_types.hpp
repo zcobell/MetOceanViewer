@@ -35,6 +35,8 @@ struct HwmPlotLines {
   /// There are axes, which it takes a wet mark to have.
   Q_PROPERTY(bool plotted MEMBER plotted FINAL)
   Q_PROPERTY(QList<mov::app::HwmPlotTick> ticks MEMBER ticks FINAL)
+  /// Where modeled and observed are equal, from end to end.
+  Q_PROPERTY(QList<QPointF> agreement MEMBER agreement FINAL)
   /// The regression, from end to end; empty without one in the plot.
   Q_PROPERTY(QList<QPointF> regression MEMBER regression FINAL)
   /// The outline of the band around the average error; empty without one.
@@ -46,6 +48,7 @@ struct HwmPlotLines {
  public:
   bool plotted = false;
   QList<HwmPlotTick> ticks;
+  QList<QPointF> agreement;
   QList<QPointF> regression;
   QList<QPointF> band;
   QList<QPointF> band_upper;

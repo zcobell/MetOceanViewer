@@ -5,11 +5,11 @@
 
 #include <QObject>
 
-#include "mov/app/export.hpp"
+#include "mov/app/file_saver.hpp"
 
 namespace mov::app {
 
-/// Whether the application may quit (decision 129): while an export is being
+/// Whether the application may quit: while an export is being
 /// saved it asks first. The main window calls requestQuit() each time it is to
 /// close, which every way to quit goes through; the Shell's dialog shows the
 /// question while asking().
@@ -23,8 +23,8 @@ namespace mov::app {
 ///   the session, where ui cancels the export (mov/ui/session_end.hpp).
 /// - An export that ends while the question is open answers it. If the file was
 ///   saved with nothing to add, the application goes on to quit, as the user
-///   asked. If it was not saved, or was saved with a remark (Export::End), the
-///   application stays open, for the export's toast to be read.
+///   asked. If it was not saved, or was saved with a remark (FileSaver::End),
+///   the application stays open, for the export's toast to be read.
 ///
 /// GUI thread. Registered for QML by ui as the uncreatable type `QuitGuard`.
 /// Not final: QML's registration derives from it.
@@ -34,8 +34,8 @@ class QuitGuard : public QObject {
   Q_PROPERTY(bool asking READ asking NOTIFY askingChanged FINAL)
 
  public:
-  /// `exporter` must outlive it.
-  explicit QuitGuard(Export& exporter, QObject* parent = nullptr);
+  /// `saver` must outlive it.
+  explicit QuitGuard(FileSaver& saver, QObject* parent = nullptr);
 
   [[nodiscard]] bool asking() const noexcept { return asking_; }
 
@@ -55,9 +55,9 @@ class QuitGuard : public QObject {
 
  private:
   void set_asking(bool asking);
-  void on_export_ended(Export::End end);
+  void on_save_ended(FileSaver::End end);
 
-  Export& exporter_;
+  FileSaver& saver_;
   bool asking_ = false;
 };
 

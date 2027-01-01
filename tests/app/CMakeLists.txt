@@ -25,7 +25,7 @@ mov_add_test(
         test_chart.cpp
         test_chart_content.cpp
         test_chart_drawing.cpp
-        test_image_page.cpp
+        test_chart_page.cpp
         test_chart_keys.cpp
         test_chart_letters.cpp
         test_chart_models.cpp
@@ -55,9 +55,12 @@ mov_add_test(
         test_details_words.cpp
         test_display_setting.cpp
         test_export.cpp
+        test_file_saver.cpp
         test_export_words.cpp
         test_first_run.cpp
+        test_hwm_export.cpp
         test_hwm_plot.cpp
+        test_plot_picture.cpp
         test_geo_point.cpp
         test_layer_forms.cpp
         test_layer_settings.cpp

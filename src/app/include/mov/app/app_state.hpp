@@ -12,6 +12,7 @@
 #include "mov/app/appearance.hpp"
 #include "mov/app/catalog_refresher.hpp"
 #include "mov/app/catalog_startup.hpp"
+#include "mov/app/chart_page.hpp"
 #include "mov/app/clock.hpp"
 #include "mov/app/compare.hpp"
 #include "mov/app/compare_panel.hpp"
@@ -19,13 +20,14 @@
 #include "mov/app/details.hpp"
 #include "mov/app/display_setting.hpp"
 #include "mov/app/export.hpp"
+#include "mov/app/file_saver.hpp"
 #include "mov/app/first_run.hpp"
 #include "mov/app/hover.hpp"
 #include "mov/app/hwm_card.hpp"
 #include "mov/app/hwm_classes_form.hpp"
+#include "mov/app/hwm_export.hpp"
 #include "mov/app/hwm_plot_panel.hpp"
 #include "mov/app/hwm_walk.hpp"
-#include "mov/app/image_page.hpp"
 #include "mov/app/map_camera.hpp"
 #include "mov/app/map_marks.hpp"
 #include "mov/app/map_pointer.hpp"
@@ -114,8 +116,10 @@ struct AppStateServices {
   NetcdfQueue& netcdf;
   /// The page and the painter of an exported image: ui's, over QImage and
   /// QPdfWriter.
-  ImagePageSource image_page;
-  /// Where images are painted (ExportServices::image_pool).
+  ChartPageSource chart_page;
+  /// The same of a scatter plot.
+  PlotPageSource plot_page;
+  /// Where images are painted (FileSaverServices::image_pool).
   QThreadPool& image_pool;
   /// The home country (system_country): first in the Data panel (decision
   /// 113), and the one whose networks a first run shows (decision 122).
@@ -160,6 +164,7 @@ class AppState : public QObject {
                  CONSTANT FINAL)
   /// `export` is a word of QML's language.
   Q_PROPERTY(mov::app::Export* exporter READ exporter CONSTANT FINAL)
+  Q_PROPERTY(mov::app::FileSaver* fileSaver READ fileSaver CONSTANT FINAL)
   Q_PROPERTY(mov::app::QuitGuard* quitGuard READ quitGuard CONSTANT FINAL)
   Q_PROPERTY(mov::app::CatalogRefresher* catalogRefresher READ catalogRefresher
                  CONSTANT FINAL)
@@ -186,6 +191,8 @@ class AppState : public QObject {
   Q_PROPERTY(mov::app::HwmWalk* hwmWalk READ hwmWalk CONSTANT FINAL)
   /// The scatter plot of a layer of high-water marks.
   Q_PROPERTY(mov::app::HwmPlotPanel* hwmPlot READ hwmPlot CONSTANT FINAL)
+  /// What can be saved of a layer of high-water marks.
+  Q_PROPERTY(mov::app::HwmExport* hwmExport READ hwmExport CONSTANT FINAL)
   Q_PROPERTY(mov::app::AddData* addData READ addData CONSTANT FINAL)
 
  public:
@@ -226,6 +233,7 @@ class AppState : public QObject {
     return &comparison_card_;
   }
   [[nodiscard]] Export* exporter() noexcept { return &export_; }
+  [[nodiscard]] FileSaver* fileSaver() noexcept { return &file_saver_; }
   [[nodiscard]] QuitGuard* quitGuard() noexcept { return &quit_guard_; }
   [[nodiscard]] CatalogRefresher* catalogRefresher() noexcept {
     return &catalog_refresher_;
@@ -256,6 +264,7 @@ class AppState : public QObject {
   [[nodiscard]] HwmCard* hwmCard() noexcept { return &hwm_card_; }
   [[nodiscard]] HwmWalk* hwmWalk() noexcept { return &hwm_walk_; }
   [[nodiscard]] HwmPlotPanel* hwmPlot() noexcept { return &hwm_plot_; }
+  [[nodiscard]] HwmExport* hwmExport() noexcept { return &hwm_export_; }
   [[nodiscard]] AddData* addData() noexcept { return &add_data_; }
   /// The selected station's fetch (§4.3); Details shows it.
   [[nodiscard]] SelectionFetch& selection_fetch() noexcept {
@@ -308,6 +317,9 @@ class AppState : public QObject {
             .favorites = favorites_};
   }
 
+  /// What export_ needs, once details_ and compare_ are there.
+  [[nodiscard]] ExportServices export_services(AppStateServices& services);
+
   [[nodiscard]] ModelComparison::Sources comparison_sources() noexcept {
     return {.pairs = run_pairs_,
             .layers = project_layers_,
@@ -356,6 +368,8 @@ class AppState : public QObject {
   MapPointer map_pointer_;
   Hover hover_;
   MapMarks map_marks_;
+  /// Before all that propose to it.
+  FileSaver file_saver_;
   Export export_;
   QuitGuard quit_guard_;
   CatalogRefresher catalog_refresher_;
@@ -374,6 +388,7 @@ class AppState : public QObject {
   HwmCard hwm_card_;
   HwmWalk hwm_walk_;
   HwmPlotPanel hwm_plot_;
+  HwmExport hwm_export_;
   AddData add_data_;
   Sessions sessions_;
 };

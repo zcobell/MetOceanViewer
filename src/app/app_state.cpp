@@ -164,6 +164,15 @@ void take_turns(ComparePanel& compare, HwmPlotPanel& plot) {
           .running = core::running_version()};
 }
 
+[[nodiscard]] FileSaverServices services_of_file_saver(
+    const AppStateServices& services, NotificationListModel& toasts) {
+  return {.netcdf = services.netcdf,
+          .image_pool = services.image_pool,
+          .toasts = toasts,
+          .clock = services.clock,
+          .timers = services.timer_source};
+}
+
 }  // namespace
 
 AppState::AppState(AppStateServices services)
@@ -224,15 +233,9 @@ AppState::AppState(AppStateServices services)
                     .here = stations_here_}},
       hover_{map_pointer_},
       map_marks_{selection_, hover_, compare_.set(), stations(), map_camera_},
-      export_{{.station = station_source(details_, stations()),
-               .compare = compare_.export_source(),
-               .netcdf = services.netcdf,
-               .image_page = std::move(services.image_page),
-               .image_pool = services.image_pool,
-               .toasts = notifications_,
-               .clock = services.clock,
-               .timers = services.timer_source}},
-      quit_guard_{export_},
+      file_saver_{services_of_file_saver(services, notifications_)},
+      export_{export_services(services)},
+      quit_guard_{file_saver_},
       catalog_refresher_{services.catalogs, station_layers_, notifications_,
                          services.timer_source},
       catalog_startup_{CatalogStartupServices{
@@ -257,6 +260,11 @@ AppState::AppState(AppStateServices services)
       hwm_card_{project_layers_, selection_},
       hwm_walk_{project_layers_, selection_},
       hwm_plot_{project_layers_, selection_, hover_, services.timer_source},
+      hwm_export_{{.layers = project_layers_,
+                   .plot = hwm_plot_,
+                   .clock = services.clock,
+                   .saver = file_saver_},
+                  std::move(services.plot_page)},
       add_data_{add_data_services(services)},
       sessions_{sessions_services(services)} {
   connect_parts(services);
@@ -283,6 +291,14 @@ SessionsServices AppState::sessions_services(
           .display = display_setting_,
           .clock = services.clock,
           .timers = services.timer_source};
+}
+
+ExportServices AppState::export_services(AppStateServices& services) {
+  return {.station = station_source(details_, stations()),
+          .compare = compare_.export_source(),
+          .chart_page = std::move(services.chart_page),
+          .clock = services.clock,
+          .saver = file_saver_};
 }
 
 void AppState::connect_parts(const AppStateServices& services) {

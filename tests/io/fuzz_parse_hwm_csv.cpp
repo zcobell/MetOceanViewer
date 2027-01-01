@@ -8,9 +8,12 @@
 //    value is above the dry threshold;
 //  - hwm_stats on them never reports NonFiniteMoments, in either mode;
 //  - the same text with CRLF line endings, or behind a byte order mark, gives
-//    the same marks and warnings (or the same error code).
+//    the same marks and warnings (or the same error code);
+//  - format_hwm_csv writes marks that read back the same, to a billionth of the
+//    unit.
 // Input: byte 0 selects the unit (even: metres, odd: feet), then the text.
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -101,6 +104,41 @@ void check_equivalent(const Parsed& a, const Parsed& b) {
   }
 }
 
+bool near(core::Length a, core::Length b, core::LengthUnit unit) {
+  return std::abs(a.as(unit) - b.as(unit)) <= 1e-9;
+}
+
+// A wet value this near the threshold may be written as it.
+bool all_but_dry(core::WetDry value, core::LengthUnit unit) {
+  const auto* const wet = std::get_if<core::Wet>(&value);
+  return wet != nullptr and
+         wet->elevation.as(unit) < core::dry_threshold + 1e-8;
+}
+
+bool same_mark(const core::HighWaterMark& was, const core::HighWaterMark& is,
+               core::LengthUnit unit) {
+  const auto* const wet_was = std::get_if<core::Wet>(&was.modeled);
+  const auto* const wet_is = std::get_if<core::Wet>(&is.modeled);
+  return was.location == is.location and near(was.ground, is.ground, unit) and
+         near(was.observed, is.observed, unit) and
+         (wet_was != nullptr and wet_is != nullptr
+              ? near(wet_was->elevation, wet_is->elevation, unit)
+              : wet_is == wet_was or all_but_dry(was.modeled, unit));
+}
+
+// The marks, written and read, are the same marks.
+void check_written(const std::vector<core::HighWaterMark>& marks,
+                   core::LengthUnit unit) {
+  const auto again =
+      io::parse_hwm_csv(io::format_hwm_csv(marks, unit), unit, {});
+  if (not again or not std::ranges::equal(marks, again->value,
+                                          [unit](const auto& a, const auto& b) {
+                                            return same_mark(a, b, unit);
+                                          })) {
+    fail();
+  }
+}
+
 }  // namespace
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data,
@@ -116,6 +154,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data,
   const auto parsed = io::parse_hwm_csv(text, unit, ctx);
   if (parsed) {
     check_marks(parsed->value, unit);
+    check_written(parsed->value, unit);
   } else if (not std::holds_alternative<io::ParseError>(parsed.error())) {
     fail();
   }

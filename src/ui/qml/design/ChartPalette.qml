@@ -19,6 +19,9 @@ QtObject {
     readonly property color textPrimary: palette.dark ? "#e8ebf0" : "#0f172a"
     readonly property color textSecondary: palette.dark ? "#9ba4b3" : "#5b6475"
     readonly property color textTertiary: palette.dark ? "#7a8494" : "#808898"
+    // The accent as a text or a line, and what lies under it.
+    readonly property color textAccent: palette.dark ? "#4c9aff" : "#1567e3"
+    readonly property color accentSoft: palette.dark ? Qt.rgba(0.30, 0.60, 1.0, 0.16) : Qt.rgba(0.12, 0.44, 0.92, 0.10)
 
     // Opaque, since a gridline crosses others.
     readonly property color gridLine: palette.highContrast ? palette.axisLine : palette.dark ? "#30353f" : "#dde1e7"

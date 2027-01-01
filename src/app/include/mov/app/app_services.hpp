@@ -73,7 +73,7 @@ struct AppServicesOptions {
 /// destroyed on the GUI thread.
 ///
 /// Teardown (after the event loop has returned), in this order:
-/// 0. AppState has gone before: its Export raised the flag that stops a file
+/// 0. AppState has gone before: its FileSaver raised the flag that stops a file
 ///    being written, on the pool or on the netCDF queue, at the writer's next
 ///    poll. The file it was to replace is as it was.
 /// 1. The destructor's body starts both queues' shutdowns, so neither

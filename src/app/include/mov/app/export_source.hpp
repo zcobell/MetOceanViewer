@@ -8,7 +8,7 @@
 #include <optional>
 #include <variant>
 
-#include "mov/app/image_page.hpp"
+#include "mov/app/chart_page.hpp"
 #include "mov/app/station_facts.hpp"
 #include "mov/view/export.hpp"
 
