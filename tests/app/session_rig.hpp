@@ -12,6 +12,7 @@
 #include <QObject>
 #include <QString>
 #include <QStringList>
+#include <QThreadPool>
 #include <algorithm>
 #include <atomic>
 #include <catch2/catch_test_macros.hpp>
@@ -67,6 +68,13 @@ namespace mov::test::app {
   return ref<Coops>("8729840");
 }
 [[nodiscard]] inline view::StationRef buoy() { return ref<Ndbc>("41002"); }
+
+/// Runs the loop until nothing is on the pool.
+[[nodiscard]] inline bool pool_is_idle() {
+  return mov::test::drive_until(
+      [] { return QThreadPool::globalInstance()->activeThreadCount() == 0; },
+      std::chrono::seconds{30});
+}
 
 struct SessionRig : AppStateRig {
   explicit SessionRig(

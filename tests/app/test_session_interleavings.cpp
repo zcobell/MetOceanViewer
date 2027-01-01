@@ -63,11 +63,6 @@ static_assert(std::is_same_v<decltype(&app::install_session),
                              void (*)(const app::SessionParts&,
                                       app::PreparedSession) noexcept>);
 
-[[nodiscard]] bool pool_is_idle() {
-  return mov::test::drive_until(
-      [] { return QThreadPool::globalInstance()->activeThreadCount() == 0; },
-      30s);
-}
 [[nodiscard]] QUrl fixture_url(const char* relative) {
   return QUrl::fromLocalFile(
       QString::fromStdU16String(mov::test::fixture(relative).u16string()));
@@ -385,6 +380,9 @@ TEST_CASE("a save keeps the answers of the stations that wait for others",
 
 TEST_CASE("the stations that a file compares share the few requests",
           "[app][sessions]") {
+  // Observed, or what Compare shows of a run, for which no more is asked.
+  const int measure = GENERATE(0, 3, 4);
+  CAPTURE(measure);
   const mov::test::ScratchDir dir;
   const auto path = dir / "long.movs";
   // Two that measure each six minutes.
@@ -402,6 +400,9 @@ TEST_CASE("the stations that a file compares share the few requests",
     rig.state->query()->setCustomRange(1'546'300'800'000, 1'577'836'800'000);
     rig.state->compare().set().add(pensacola());
     rig.state->compare().set().add(ref<Coops>("8735180"));
+    add_run(rig, "run.nc");
+    rig.state->projectLayers()->setModel(0, true);
+    rig.state->comparePanel()->setMeasureIndex(measure);
     REQUIRE(rig.sessions->save_as(path) == Sessions::SaveStart::started);
     REQUIRE(mov::test::drive_until([&] { return not rig.sessions->saving(); },
                                    30s));
@@ -426,6 +427,11 @@ TEST_CASE("the stations that a file compares share the few requests",
         return panel.count() == 2 and action(0) == Cancel and action(1) == Load;
       },
       30s));
+  CHECK(panel.measureIndex() == measure);
+  REQUIRE(rig.turn());
+  CHECK(std::ranges::none_of(rig.fake.log->urls(), [](const QString& url) {
+    return url.contains(QStringLiteral("8735180"));
+  }));
   panel.retry(1);
   CHECK(mov::test::drive_until(
       [&] {

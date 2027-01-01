@@ -499,25 +499,65 @@ class Places {
   return out;
 }
 
-/// That Compare drew a run, which this version does not; nullopt when it drew
-/// one of its measures.
-[[nodiscard]] std::optional<io::Warning> lost_measure(
-    const io::SessionCompare& compare) {
-  return std::holds_alternative<io::SeriesMeasure>(compare.measure)
-             ? std::nullopt
-             : std::optional{io::Warning{
-                   .code = io::WarningCode::session_measure_replaced}};
+/// Of a run that is not there, or is none, it is Observed.
+[[nodiscard]] io::SessionMeasure to_file(const Measure& measure,
+                                         const Places& places) {
+  const auto of_run = [&places](LayerId layer, auto made) {
+    const std::optional<io::LayerIndex> run = places.run(layer);
+    return run ? io::SessionMeasure{made(*run)}
+               : io::SessionMeasure{io::SeriesMeasure::observed};
+  };
+  return std::visit(
+      core::Overloaded{
+          [](SeriesMeasure own) { return io::SessionMeasure{to_file(own)}; },
+          [&](ModelMeasure of) {
+            return of_run(of.layer, [](io::LayerIndex run) {
+              return io::ModelMeasure{.layer = run};
+            });
+          },
+          [&](ModelMinusObserved of) {
+            return of_run(of.layer, [](io::LayerIndex run) {
+              return io::ModelMinusObserved{.layer = run};
+            });
+          }},
+      measure);
+}
+[[nodiscard]] Measure from_file(const io::SessionMeasure& measure,
+                                std::span<const LayerId> layers) {
+  return std::visit(
+      core::Overloaded{
+          [](io::SeriesMeasure own) { return Measure{from_file(own)}; },
+          [layers](io::ModelMeasure of) {
+            return Measure{ModelMeasure{.layer = layers[of.layer.value()]}};
+          },
+          [layers](io::ModelMinusObserved of) {
+            return Measure{
+                ModelMinusObserved{.layer = layers[of.layer.value()]}};
+          }},
+      measure);
+}
+
+/// Whether `compare` shows a layer as a run that is none. A file can say so:
+/// the reader asks for a layer of stations alone.
+[[nodiscard]] bool compares_no_run(const io::SessionCompare& compare,
+                                   std::span<const io::SessionLayer> layers) {
+  return std::visit(
+      core::Overloaded{[](io::SeriesMeasure) { return false; },
+                       [layers](const auto& model) {
+                         const auto* const stations =
+                             std::get_if<io::SessionStations>(
+                                 &layers[model.layer.value()].data);
+                         return stations == nullptr or
+                                stations->role != io::SessionRole::model;
+                       }},
+      compare.measure);
 }
 
 /// nullopt without a station.
 [[nodiscard]] std::optional<io::SessionCompare> to_file(
     const CompareWork& compare, const Places& places) {
   const auto& [range, measure, members] = compare;
-  const auto* const series = std::get_if<SeriesMeasure>(&measure);
-  io::SessionCompare out{
-      .range = range,
-      .measure =
-          series != nullptr ? to_file(*series) : io::SeriesMeasure::observed};
+  io::SessionCompare out{.range = range, .measure = to_file(measure, places)};
   std::ranges::transform(
       members, out.members.begin(),
       [&places](const std::optional<ComparedWork>& member) {
@@ -537,10 +577,7 @@ class Places {
 [[nodiscard]] CompareWork from_file(const io::SessionCompare& compare,
                                     std::span<const LayerId> layers) {
   const auto& [range, measure, members] = compare;
-  const auto* const series = std::get_if<io::SeriesMeasure>(&measure);
-  CompareWork out{
-      .range = range,
-      .measure = series != nullptr ? from_file(*series) : SeriesMeasure::observed};
+  CompareWork out{.range = range, .measure = from_file(measure, layers)};
   std::ranges::transform(
       members, out.members.begin(),
       [layers](const std::optional<io::ComparedStation>& member) {
@@ -816,29 +853,32 @@ std::expected<io::SessionShare, io::FormatError> share_of(
 io::Read<SessionState> from_file(const io::SessionFile& file, LayerIds fresh) {
   const auto& [layers, types, pairing, compare] = file.work;
   std::vector<io::Warning> warnings = core::filter_map(layers, lost_color);
-  if (auto measure = compare.and_then(lost_measure)) {
-    warnings.push_back(*std::move(measure));
+  const bool no_run = compare and compares_no_run(*compare, layers);
+  if (no_run) {
+    warnings.push_back({.code = io::WarningCode::session_measure_replaced});
   }
   std::ranges::move(lost_columns(file), std::back_inserter(warnings));
-  return {.value = {.layers = core::to_vector(
-                        std::views::zip(layers, fresh) |
-                        std::views::transform([](const auto& layer) {
-                          return from_file(std::get<0>(layer),
-                                           std::get<1>(layer));
-                        })),
-                    .types = types,
-                    .pairing = from_file(pairing, fresh),
-                    .compare =
-                        compare.transform([fresh](const io::SessionCompare& c) {
-                          return from_file(c, fresh);
-                        }),
-                    .look = from_file(file.view, fresh),
-                    .answers =
-                        core::filter_map(file.answers,
-                                         [](const io::SessionAnswer& answer) {
-                                           return from_file(answer);
-                                         })},
-          .warnings = std::move(warnings)};
+  return {
+      .value = {.layers = core::to_vector(
+                    std::views::zip(layers, fresh) |
+                    std::views::transform([](const auto& layer) {
+                      return from_file(std::get<0>(layer), std::get<1>(layer));
+                    })),
+                .types = types,
+                .pairing = from_file(pairing, fresh),
+                .compare = compare.transform([&](const io::SessionCompare& c) {
+                  CompareWork work = from_file(c, fresh);
+                  work.measure =
+                      no_run ? Measure{SeriesMeasure::observed} : work.measure;
+                  return work;
+                }),
+                .look = from_file(file.view, fresh),
+                .answers =
+                    core::filter_map(file.answers,
+                                     [](const io::SessionAnswer& answer) {
+                                       return from_file(answer);
+                                     })},
+      .warnings = std::move(warnings)};
 }
 
 }  // namespace mov::view
