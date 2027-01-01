@@ -1144,8 +1144,8 @@ with its own answer; Refresh, its failure, and the way back; a product that is g
   the camera, the selected station with its query, the chart's window.
 - **Before unsaved work is lost** (New, Open, Quit), the application asks: Save, Don't save, Cancel
   (D141), only when there is a layer or a compared station. An export under way is part of the same
-  question (D129). When the save fails or is cancelled, New, Open and Quit stop there. At the end of
-  the login session nothing is asked (D129).
+  question (D129). When the save fails or is cancelled, New, Open and Quit stop there. A log out or a
+  shutdown asks as Quit does (D129, amended 2027-01-01).
 - **Too large to save:** said when the layer that makes it so is added, in its row and once in a
   toast, not at the first Save.
 - **Saving** shows the toast with Cancel after a second, like an export; the done toast gives the
@@ -1392,12 +1392,15 @@ window's title and the question before something is lost.
   later save wrote. Only a rename that hangs itself still can. At the end of the process the pool waits
   for that task, so a process without a window may remain until the system gives the disk up.
 - **One question at a quit.** With unsaved work it is the session's, and it says too that an export under way
-  will be cancelled. With an export alone it is the export's (`QuitDialog.qml`). At the end of the login
-  session neither is asked, but a session that is being saved is waited for, and then the application
-  quits however that ended. On Windows, where nothing closes the window first, the log out is refused
-  for that long. Another application can refuse the log out too, and on X11 a checkpoint looks the same.
-  So the next key, pointer movement or activation of the window brings the questions back
-  (`mov/ui/session_end.hpp`).
+  will be cancelled. With an export alone it is the export's (`QuitDialog.qml`).
+- **A log out or a shutdown** (`QuitGuard::request_log_out`, `mov/ui/session_end.hpp`) asks the session's
+  question too, in the words of Quit, and the answer to the system is no until the user has chosen. After
+  Save or Don't save the application quits; the log out goes on by itself on Windows, and is repeated by
+  the user on macOS and X11. Cancel keeps the application, and an export under way with it. A session that is being
+  saved is waited for, and then asks if something would still be lost. With nothing to lose nothing is
+  asked, and an export alone is cancelled. The window comes up by itself (`quitHeld`), since on Windows
+  nothing closes it. A system that ends the process before the answer is beyond us: what is not saved is
+  then lost.
 - **Another program's file.** Save looks at the size and time of the file before it writes. If they are
   others it writes nothing and asks (`ReplaceFileDialog.qml`, Cancel is the default).
 - **A name that is no text** (on Windows a path can hold half of a surrogate pair) is refused when a

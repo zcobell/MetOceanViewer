@@ -1448,16 +1448,74 @@ TEST_CASE("a quit that waited for the session still asks about the export",
   CHECK(rig.saver->saving());
 }
 
-TEST_CASE("the end of the login session cancels the export",
+TEST_CASE("a log out cancels an export alone and asks nothing",
           "[app][export][quit]") {
   const ScratchDir dir;
   write_bytes(dir / "target", "old");
   GuardRig rig{content_from(gauge_specs()), 0};
   rig.save(Format::Csv, dir / "target");
-  rig.guard.login_ending();
+  // The question of a quit before may be open.
+  const int asked = GENERATE(0, 1);
+  CAPTURE(asked);
+  if (asked == 1) {
+    CHECK_FALSE(rig.guard.requestQuit());
+  }
+  CHECK(rig.guard.request_log_out());
   CHECK_FALSE(rig.saver->saving());
+  CHECK_FALSE(rig.guard.asking());
   CHECK(rig.guard.requestQuit());
+  CHECK(rig.asked == asked);
+  rig.meeting.go_on();
+  rig.finish();
+  CHECK(read_bytes(dir / "target") == "old");
+}
+
+TEST_CASE("a log out that asks leaves the export to the answer",
+          "[app][export][quit]") {
+  const ScratchDir dir;
+  write_bytes(dir / "target", "old");
+  GuardRig rig{content_from(gauge_specs()), 0};
+  mov::test::app::add_table(*rig.session.state->projectLayers(),
+                            mov::test::app::run_table(),
+                            QStringLiteral("run.nc"));
+  rig.save(Format::Csv, dir / "target");
+  CHECK_FALSE(rig.guard.request_log_out());
+  CHECK(rig.commands.asking());
+  CHECK(rig.saver->saving());
+
+  const bool goes = GENERATE(true, false);
+  CAPTURE(goes);
+  if (goes) {
+    rig.commands.discard();
+  } else {
+    rig.commands.giveUp(app::SessionQuestion::Kind::SaveFirst);
+  }
+  CHECK(rig.saver->saving() != goes);
+  CHECK(rig.agreed == (goes ? 1 : 0));
+  CHECK(rig.agreed_freely);
+  rig.meeting.go_on();
+  rig.finish();
+  CHECK((read_bytes(dir / "target") == "old") == goes);
   CHECK(rig.asked == 0);
+}
+
+TEST_CASE("a log out that waited for a save cancels the export",
+          "[app][export][quit]") {
+  const GlobalPool pool{4};
+  const ScratchDir dir;
+  write_bytes(dir / "target", "old");
+  GuardRig rig{content_from(gauge_specs()), 0};
+  mov::test::app::add_table(*rig.session.state->projectLayers(),
+                            mov::test::app::run_table(),
+                            QStringLiteral("run.nc"));
+  rig.save(Format::Csv, dir / "target");
+  REQUIRE(rig.session.sessions->save_as(dir / "a.movs") ==
+          app::Sessions::SaveStart::started);
+  CHECK_FALSE(rig.guard.request_log_out());
+  REQUIRE(rig.session.settle());
+  CHECK(rig.asked == 0);
+  CHECK(rig.agreed == 1);
+  CHECK(rig.agreed_freely);
   rig.meeting.go_on();
   rig.finish();
   CHECK(read_bytes(dir / "target") == "old");

@@ -141,14 +141,6 @@ bool SessionCommands::request_quit() {
   return false;
 }
 
-bool SessionCommands::request_quit_unasked() {
-  if (not sessions_.saving()) {
-    return true;
-  }
-  request({.what = Wish::Quit{}, .unasked = true});
-  return false;
-}
-
 void SessionCommands::request(Wish wish) {
   quit_agreed_.reset();
   wish_ = std::move(wish);
@@ -166,13 +158,11 @@ void SessionCommands::go_on() {
   if (not wish_ or sessions_.saving()) {
     return;
   }
-  if (not wish_->unasked) {
-    if (auto losses = not_agreed(wish_->agreed)) {
-      wish_->save = Wish::Save::not_asked;
-      const Kind kind = losses->changed ? Kind::SaveFirst : Kind::DropFiles;
-      ask(kind, std::move(losses));
-      return;
-    }
+  if (auto losses = not_agreed(wish_->agreed)) {
+    wish_->save = Wish::Save::not_asked;
+    const Kind kind = losses->changed ? Kind::SaveFirst : Kind::DropFiles;
+    ask(kind, std::move(losses));
+    return;
   }
   // Taken first: what is done may bring another.
   const Wish wish = std::move(*wish_);
@@ -337,11 +327,8 @@ void SessionCommands::on_save_ended(Sessions::End end) {
       end_wish(Wish::Save::being_written);
       break;
     case Sessions::End::changed_on_disk:
-      if (not wish_ or not wish_->unasked) {
-        ask(Kind::Replace, std::nullopt);
-        return;
-      }
-      break;
+      ask(Kind::Replace, std::nullopt);
+      return;
   }
   go_on();
 }

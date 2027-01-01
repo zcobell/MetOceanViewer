@@ -405,7 +405,7 @@ still has (PD §6.4).
 `AppServices`, §4.1). `AppServices`' header (`src/app/include/mov/app/app_services.hpp`)
 states the order; this is the same list:
 0. **`Export` raises its stop flag** (in its destructor, as `AppState` goes), and waits for nothing.
-   Whether to ask the user is settled earlier, as the window closes or as the session ends (decision
+   Whether to ask the user is settled earlier, as the window closes or at a log out (decision
    129, `docs/chart-design.md` §6.4). A file being written on the pool or the netCDF queue stops at
    the writer's next poll, and the file it was to replace stays as it was. An image is made on a
    pool of its own, `CompositionRoot::image_pool_`, a member declared before `state_`. That pool
@@ -3238,7 +3238,7 @@ The approved mockup, described:
     Save as, Add data, Export, Settings, Check for updates, About and
     Quit. Open recent is a submenu, disabled while it is empty, and Export is while there is
     no chart to export and no export to cancel. New, Open and Quit ask first while the session
-    has unsaved work, and Quit while an export is being saved (decision 129). The window's title
+    has unsaved work (a log out too), and Quit while an export is being saved (decision 129). The window's title
     names the session, with an asterisk while it has changes (`phase6-design.md` §6.8).
   - **Station search field** in the middle, showing its Ctrl K hint.
   - **Global actions** at the right edge: theme, help, settings.

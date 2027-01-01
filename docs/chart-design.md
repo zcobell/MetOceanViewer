@@ -606,7 +606,7 @@ last column.
   waits as long. Only building the file needs the queue, so the bytes could be written on the pool
   if that wait is ever felt.
 - **Teardown.** The application quits over a running export only when the user said so (D129,
-  §6.4) or the session ends. Export's destructor raises its stop flag, whether or not it was
+  §6.4) or at a log out. Export's destructor raises its stop flag, whether or not it was
   cancelled before. Tasks capture values and the flag's `shared_ptr`, never `this`. In GD §3.4's
   teardown list this is step 0. A write blocked on a
   hung network mount is accepted, as the queue's read is (step 3).
@@ -2182,19 +2182,21 @@ to it too (`docs/phase6-design.md` §8).
     no station ids.
   - *With unsaved work* in the session too, one question stands for both: the session's
     (`UnsavedDialog.qml`), which adds that the export will be cancelled.
-  - *The end of the login session* must not wait for an answer. `mov/ui/session_end.hpp` tells
-    `QuitGuard`, which cancels the
-    export on Qt's `commitDataRequest`, before the windows are closed, so nothing is asked:
+  - *A log out or a shutdown* does not wait for an export alone: it is cancelled and nothing is asked.
+    With unsaved work the session's question holds the log out up (`phase6-design.md` §6.8), and the
+    export goes on until the user has chosen to go. `mov/ui/session_end.hpp` asks
+    `QuitGuard::request_log_out()` on Qt's `commitDataRequest`, and refuses with
+    `QSessionManager::cancel()`. No window has to close for that.
 
     | Platform | Log out or shutdown | Known from |
     |---|---|---|
-    | Windows | Qt makes the request when Windows asks (`WM_QUERYENDSESSION`): cancelled. Windows ends the process after the answer, so while a session is being saved the answer is no, and the application quits once it is saved | Qt's source; not run |
-    | Linux, X11 with a session manager | Qt makes the request: cancelled | Qt's source; the handler in a test |
-    | Linux, Wayland or no session manager | Qt says nothing. A process that is ended leaves the old file and a temporary one, removed later. A desktop may close the windows instead. The application cannot tell that from the user's own close, so the question shows | Qt's source; not run |
-    | macOS | Qt makes the request at every quit; the system's quit event may have a reason (`session_end_mac.mm`). A log out, restart or shutdown: cancelled. For a quit of all applications, no reason, or one we do not know, the question opens (`ends_session`), since a needless question costs a click and a needless cancel costs the file | Qt's source and Apple's header; the decision in a test; the reading never compiled here |
+    | Windows | Qt makes the request when Windows asks (`WM_QUERYENDSESSION`). While there is a question or a save the answer is no: Windows then names the application it waits for, and goes on once that one is gone. The user can log out anyway there, which ends the process | Qt's source and Microsoft's documentation; not run |
+    | Linux, X11 with a session manager | Qt makes the request. To refuse, Qt asks the session manager for an interaction and calls the log out off in it. Without one the windows are closed later, and the question is asked then. A checkpoint, which ends nothing, looks the same and asks too | Qt's source; the handler in a test |
+    | Linux, Wayland or no session manager | Qt says nothing. A process that is ended leaves the old file and a temporary one, removed later. A desktop may close the windows instead. The application cannot tell that from the user's own close, so an export alone is asked about too | Qt's source; not run |
+    | macOS | Qt makes the request at every quit; the system's quit event may have a reason (`session_end_mac.mm`). A log out, restart or shutdown: as above, and the refusal calls it off (`NSTerminateCancel`). For a quit of all applications, no reason, or one we do not know, it is a quit as any other (`ends_session`), since a needless question costs a click and a needless cancel costs the file | Qt's source and Apple's header; the decision in a test; the reading never compiled here |
 
-    If another application then refuses the log out, the session goes on with the export cancelled,
-    and its toast says so.
+    If another application then refuses the log out, the session goes on. An export alone is cancelled by
+    then, and its toast says so.
 - **Wording.** The activity is an "export" everywhere: the command, the button in Details, the
   dialogs and the toasts; only D129's question says "being saved". `mov/app/export_words.hpp` words
   an `ExportProblem` with the request's format and the stations' names (an id for one without a
@@ -2858,17 +2860,21 @@ seconds: a year of a gauge with several series as station netCDF, to a slow USB 
    The same with IMEDS: it stays, and the toast says what the file does not hold.
 5. Log out, and once restart, while an export runs: no question, the log out goes through, and the
    old file is unchanged. With the export done, a log out works as before.
-6. Save a session to a slow USB drive and log out while "Saving…" shows: the application quits once the
-   file is there, and it opens afterwards. Cancel a log out from another application's question (an
-   unsaved TextEdit document), then close our window with unsaved changes: it must ask.
-7. Each of steps 1 to 3 and 5 with unsaved changes in the session and no export: the question is "Save
-   the changes?". Save at a quit saves and then quits. At a log out nothing is asked and the changes are
-   lost.
-8. The File menu of the menu bar: Command+N, O, S and Shift+S each work once, Open recent opens as a
+6. Log out with unsaved changes, once also with the window minimized: the window comes up with "Save the
+   changes?", and macOS says that the application interrupted the log out.
+   - Cancel: the application stays, with the changes.
+   - Save: it saves and quits; the next log out goes through, and the file opens afterwards.
+   - Don't save: it quits at once.
+   With an export running too, the question says that it will be cancelled; after Cancel it goes on.
+7. Save a session to a slow USB drive and log out while "Saving…" shows: the application quits once the
+   file is there without a question, and it opens afterwards.
+8. Each of steps 1 to 3 with unsaved changes in the session and no export: the question is "Save the
+   changes?". Save saves and then quits.
+9. The File menu of the menu bar: Command+N, O, S and Shift+S each work once, Open recent opens as a
    submenu with the last sessions, and its entries are disabled while a dialog is open.
-9. Look in the log (Console, or start the application from a terminal) for "quit event with the
-   unknown reason", above all after the Dock's Quit, and send the code: it asked, and if it was a
-   log out it should not have.
+10. Look in the log (Console, or start the application from a terminal) for "quit event with the
+   unknown reason", above all after the Dock's Quit, and send the code: with an
+   export alone it asked, and if it was a log out it should not have.
 
 ### 7.5 Keyboard, accessibility, tokens
 

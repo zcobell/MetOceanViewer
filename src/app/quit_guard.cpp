@@ -27,15 +27,24 @@ QuitGuard::~QuitGuard() = default;
 
 bool QuitGuard::requestQuit() {
   export_may_go_ = false;  // of a quit before, which came to nothing
-  if (login_ending_) {
-    return session_.request_quit_unasked();
+  const bool session_may_go = session_.request_quit();
+  set_asking(session_may_go and saver_.saving());
+  if (session_may_go and not asking_) {
+    return true;
   }
-  if (not session_.request_quit()) {
-    set_asking(false);
-    return false;
+  Q_EMIT quitHeld();
+  return false;
+}
+
+bool QuitGuard::request_log_out() {
+  set_asking(false);
+  if (session_.request_quit()) {
+    saver_.cancel();
+    return true;
   }
-  set_asking(saver_.saving());
-  return not asking_;
+  export_may_go_ = saver_.saving();
+  Q_EMIT quitHeld();
+  return false;
 }
 
 void QuitGuard::on_session_settled() {
@@ -57,13 +66,6 @@ void QuitGuard::quitAnyway() {
   saver_.cancel();
   Q_EMIT quitAgreed();
 }
-
-void QuitGuard::login_ending() {
-  login_ending_ = true;
-  saver_.cancel();
-}
-
-void QuitGuard::login_goes_on() { login_ending_ = false; }
 
 void QuitGuard::on_save_ended(FileSaver::End end) {
   export_may_go_ = false;

@@ -560,8 +560,12 @@ TEST_CASE("files that are still being added are asked about",
     CHECK(rig.layers().count() == 0);
     CHECK(waiting() == 0);
   }
-  SECTION("at a quit") {
-    CHECK_FALSE(rig.guard->requestQuit());
+  SECTION("at a quit or a log out") {
+    const bool log_out = GENERATE(false, true);
+    CAPTURE(log_out);
+    const bool may_go =
+        log_out ? rig.guard->request_log_out() : rig.guard->requestQuit();
+    CHECK_FALSE(may_go);
     CHECK(rig.question() == Kind::DropFiles);
     rig.commands->discard();
     CHECK(rig.quits == 1);
@@ -908,27 +912,63 @@ TEST_CASE("a file whose name is no text is refused",
   CHECK(rig.layers().count() == 1);
 }
 
-TEST_CASE("the end of the login session asks nothing",
-          "[app][session_commands]") {
-  Rig rig;
-  rig.add_layer();
-  rig.guard->login_ending();
-  CHECK(rig.guard->requestQuit());
-  CHECK(rig.guard->requestQuit());
-  CHECK(rig.asked().empty());
-  // Another application refused to go, and the user goes on here.
-  rig.guard->login_goes_on();
-  CHECK_FALSE(rig.guard->requestQuit());
-  CHECK(rig.asked() == std::vector{Wish::Quit});
-}
-
-TEST_CASE("the end of the login session waits for a save",
+TEST_CASE("a log out asks before unsaved work is lost, as Quit does",
           "[app][session_commands]") {
   Rig rig;
   const auto path = rig.changed_since();
-  enum class Ends { saved, cancelled, changed_on_disk, login_goes_on };
+  int held = 0;
+  QObject::connect(rig.guard, &app::QuitGuard::quitHeld, rig.guard,
+                   [&held] { ++held; });
+  CHECK_FALSE(rig.guard->request_log_out());
+  CHECK(held == 1);
+  CHECK(rig.quits == 0);
+  REQUIRE(rig.question() == Kind::SaveFirst);
+  CHECK(rig.commands->question().wish == Wish::Quit);
+
+  SECTION("Save, then it quits") {
+    rig.commands->saveFirst();
+    REQUIRE(rig.settle());
+    CHECK(first_layer(path) == "since");
+    CHECK(rig.quits == 1);
+  }
+  SECTION("Don't save") {
+    rig.commands->discard();
+    CHECK(first_layer(path) == "run.nc");
+    CHECK(rig.quits == 1);
+  }
+  SECTION("Cancel") {
+    rig.commands->giveUp(Kind::SaveFirst);
+    CHECK(rig.quits == 0);
+    // The next one, of either kind, asks again.
+    CHECK_FALSE(rig.guard->requestQuit());
+    CHECK(rig.question() == Kind::SaveFirst);
+    rig.commands->giveUp(Kind::SaveFirst);
+    CHECK_FALSE(rig.guard->request_log_out());
+    CHECK(rig.question() == Kind::SaveFirst);
+  }
+  CHECK(rig.quits_freely);
+}
+
+TEST_CASE("a log out with nothing to lose is not held up",
+          "[app][session_commands]") {
+  Rig rig;
+  rig.add_layer();
+  REQUIRE(rig.save(rig.files / "a.movs"));
+  int held = 0;
+  QObject::connect(rig.guard, &app::QuitGuard::quitHeld, rig.guard,
+                   [&held] { ++held; });
+  CHECK(rig.guard->request_log_out());
+  CHECK(rig.asked().empty());
+  CHECK(held == 0);
+}
+
+TEST_CASE("a log out waits for a save, and asks if that was not enough",
+          "[app][session_commands]") {
+  Rig rig;
+  const auto path = rig.changed_since();
+  enum class Ends { saved, cancelled, changed_on_disk, changed_since };
   const Ends ends = GENERATE(Ends::saved, Ends::cancelled,
-                             Ends::changed_on_disk, Ends::login_goes_on);
+                             Ends::changed_on_disk, Ends::changed_since);
   CAPTURE(ends);
   // The save may be a wish's, which is over then.
   const bool first = GENERATE(true, false);
@@ -945,28 +985,26 @@ TEST_CASE("the end of the login session waits for a save",
     rig.commands->save();
   }
   REQUIRE(rig.sessions->saving());
-  rig.guard->login_ending();
-  CHECK_FALSE(rig.guard->requestQuit());
+  CHECK_FALSE(rig.guard->request_log_out());
+  CHECK(rig.asked().empty());
   CHECK(rig.quits == 0);
   if (ends == Ends::cancelled) {
     rig.sessions->cancel();
-  } else if (ends == Ends::login_goes_on) {
-    rig.guard->login_goes_on();
+  } else if (ends == Ends::changed_since) {
     rig.layers().setLineStyle(0, 2);
   }
   pool.release();
   REQUIRE(rig.settle());
   CHECK(rig.layers().count() == 1);
-  if (ends == Ends::login_goes_on) {
-    // The user is back, with more to lose.
-    CHECK(rig.quits == 0);
-    CHECK(rig.asked() == std::vector{Wish::Quit});
-  } else {
+  if (ends == Ends::saved) {
     CHECK(rig.asked().empty());
     CHECK(rig.quits == 1);
     CHECK(rig.quits_freely);
-  }
-  if (ends == Ends::saved) {
     CHECK(first_layer(path) == "since");
+  } else {
+    CHECK(rig.quits == 0);
+    CHECK(rig.asked() == std::vector{Wish::Quit});
+    CHECK(rig.question() ==
+          (ends == Ends::changed_on_disk ? Kind::Replace : Kind::SaveFirst));
   }
 }
