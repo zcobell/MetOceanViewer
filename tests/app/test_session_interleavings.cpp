@@ -18,7 +18,7 @@
 #include <memory>
 #include <optional>
 #include <string>
-#include <utility>
+#include <type_traits>
 #include <vector>
 
 #include "catalog_test_support.hpp"
@@ -56,10 +56,12 @@ using app::Sessions;
 using namespace mov::test::app;
 using namespace std::chrono_literals;
 
-// The name of one session over half of another would be saved over it.
-static_assert(
-    noexcept(app::install_session(std::declval<const app::SessionParts&>(),
-                                  std::declval<app::PreparedSession>())));
+// The name of one session over half of another would be saved over it. Of the
+// function and not of a call: to move its argument may take memory with MSVC's
+// library.
+static_assert(std::is_same_v<decltype(&app::install_session),
+                             void (*)(const app::SessionParts&,
+                                      app::PreparedSession) noexcept>);
 
 [[nodiscard]] bool pool_is_idle() {
   return mov::test::drive_until(
