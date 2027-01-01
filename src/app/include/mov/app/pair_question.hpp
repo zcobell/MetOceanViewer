@@ -8,6 +8,7 @@
 
 #include "mov/core/provider/coops.hpp"
 #include "mov/core/time.hpp"
+#include "mov/fetch/policy.hpp"
 #include "mov/view/observed_choice.hpp"
 #include "mov/view/pairing.hpp"
 #include "mov/view/query_state.hpp"
@@ -28,6 +29,14 @@ struct PairQuestion {
 
 /// Whether both ask the same of the same gauge, whatever the time.
 [[nodiscard]] bool same_series(const PairQuestion& a, const PairQuestion& b);
+
+/// Whether the answer to `asked` is one to `question` too: of the same, over
+/// all of its time.
+[[nodiscard]] bool answers(const PairQuestion& asked,
+                           const PairQuestion& question);
+
+/// The server that `gauge` is asked of.
+[[nodiscard]] fetch::Host host_of(const view::GaugeRef& gauge);
 
 /// What to ask of the partner `paired` over `range`, the time that the run's
 /// station covers. `picked` is observed_choice's. nullopt for a partner of a

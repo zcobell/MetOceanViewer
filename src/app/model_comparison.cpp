@@ -243,10 +243,7 @@ void ModelComparison::ask_gauge() {
 
 std::optional<Derivation> ModelComparison::of_layer(
     const view::ProjectStationRef& station) const {
-  return series_of(*layers_, station).transform([this](ProjectSeries series) {
-    return Derivation{.source = std::move(series),
-                      .inputs = {.units = units_, .column = std::nullopt}};
-  });
+  return derivation_of(*layers_, station, units_);
 }
 
 std::optional<Beside> ModelComparison::of_file(
@@ -264,16 +261,12 @@ std::optional<Beside> ModelComparison::of_network() const {
     return std::nullopt;
   }
   const view::StationChoice& choice = here->request.station;
-  const auto* const buoy = std::get_if<view::NdbcChoice>(&choice);
   return view::as_member(choice).transform(
       [&](const view::MemberChoice& asked) {
         return Beside{
             .who = NetworkGauge{.station = here->station,
                                 .asked = view::saved_choice(asked)},
-            .of = {.source = source_of(*here),
-                   .inputs = {.units = units_,
-                              .column = buoy != nullptr ? buoy->column
-                                                        : std::nullopt}},
+            .of = derivation_of(*here, units_),
             .series = nullptr};
       });
 }

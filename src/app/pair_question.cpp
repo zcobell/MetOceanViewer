@@ -10,11 +10,13 @@
 
 #include "mov/core/overloaded.hpp"
 #include "mov/core/provider/coops.hpp"
+#include "mov/core/provider/ndbc.hpp"
 #include "mov/core/provider/query.hpp"
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/time.hpp"
 #include "mov/fetch/estimate.hpp"
+#include "mov/fetch/policy.hpp"
 #include "mov/view/observed_choice.hpp"
 #include "mov/view/pairing.hpp"
 #include "mov/view/query_state.hpp"
@@ -71,6 +73,25 @@ bool same_series(const PairQuestion& a, const PairQuestion& b) {
   return a.series == b.series and
          same_choice(a.choice.first, b.choice.first) and
          same_choice(a.choice.if_none, b.choice.if_none);
+}
+
+bool answers(const PairQuestion& asked, const PairQuestion& question) {
+  return same_series(asked, question) and asked.range.contains(question.range);
+}
+
+fetch::Host host_of(const view::GaugeRef& gauge) {
+  return std::visit(
+      core::Overloaded{
+          [](const view::CatalogRef<core::provider::Coops>&) {
+            return fetch::Host::coops;
+          },
+          [](const view::CatalogRef<core::provider::Usgs>&) {
+            return fetch::Host::usgs;
+          },
+          [](const view::CatalogRef<core::provider::Ndbc>&) {
+            return fetch::Host::ndbc;
+          }},
+      gauge);
 }
 
 std::optional<PairQuestion> pair_question(

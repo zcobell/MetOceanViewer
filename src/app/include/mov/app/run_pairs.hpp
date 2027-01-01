@@ -28,6 +28,9 @@ struct HasNone {
   friend bool operator==(const HasNone&, const HasNone&) = default;
 };
 
+/// Adds `answered` to what `inputs` has of gauges without data.
+void note_without(view::PairingInputs& inputs, const HasNone& answered);
+
 /// What the user has a say in, of all that a pair depends on.
 struct PairChoices {
   /// This session's own; nullopt while it follows the settings.
