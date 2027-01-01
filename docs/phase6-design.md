@@ -773,8 +773,8 @@ fails is a row with the reason.
   second while the job runs.
 - **5,000 stations,** each at a gauge of its own, in a debug build (dev-qt, dev container, Xeon E5-2696
   v4): the plan takes 1.4 s on the pool, a sort 26 ms, a sort with its frame 34 ms and a page further
-  9 ms. With the gauges in a file all are compared in 2.3 s, and the GUI thread is never busy for more
-  than 40 ms (`bench_all_stations.cpp` and `test_all_stations_dialog.cpp`, tag `many_stations`). At
+  9 ms. With the gauges in a file all are compared in 2.5 s, and the GUI thread is never busy for more
+  than 45 ms (`bench_all_stations.cpp` and `test_all_stations_dialog.cpp`, tag `many_stations`). At
   CO-OPS the download decides: with 200 ms between two requests it is five gauges a second at most.
 - **A session stores nothing of this.**
 
