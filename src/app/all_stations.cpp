@@ -16,6 +16,7 @@
 #include <chrono>
 #include <cstddef>
 #include <expected>
+#include <memory>
 #include <optional>
 #include <ostream>
 #include <ranges>
@@ -63,14 +64,17 @@ struct Planned {
   AllStationsAsked asked;
   std::optional<AllStationsPlan> plan;
 };
-using PlannedResult = std::expected<Planned, fetch::Thrown>;
+/// By pointer: moving a std::map can throw on Windows, and what comes from the
+/// pool has to be moved without.
+using PlannedResult = std::expected<std::unique_ptr<Planned>, fetch::Thrown>;
 
 [[nodiscard]] QFuture<PlannedResult> plan_on_pool(AllStationsAsked asked) {
   return providers::run_guarded(
       *QThreadPool::globalInstance(),
       [asked = std::move(asked)]() mutable -> PlannedResult {
         auto plan = all_stations_plan(asked);
-        return Planned{.asked = std::move(asked), .plan = std::move(plan)};
+        return std::make_unique<Planned>(
+            Planned{.asked = std::move(asked), .plan = std::move(plan)});
       },
       [](fetch::Thrown thrown) noexcept -> PlannedResult {
         return std::unexpected{thrown};
@@ -210,7 +214,7 @@ void AllStations::plan() {
         }
         planning_ = false;
         if (planned) {
-          on_planned(std::move(planned->asked), std::move(planned->plan));
+          on_planned(std::move((*planned)->asked), std::move((*planned)->plan));
         } else {
           tell();
         }
