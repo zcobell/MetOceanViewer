@@ -805,7 +805,7 @@ std::optional<ObservedChoice> observed_choice(
 
 DatumBeside datum_beside(const PairingInputs& inputs, const StationRef& gauge,
                          const core::TimeRange& range) {
-  constexpr core::QuantityId water_level{core::Quantity::water_level};
+  const core::QuantityId water_level{core::Quantity::water_level};
   const std::vector<RunBeside> runs = runs_beside(inputs, gauge, water_level);
   const std::optional<ObservedChoice> asked =
       runs.empty() ? std::nullopt

@@ -75,7 +75,7 @@ using namespace std::chrono_literals;
 
 namespace {
 
-constexpr core::QuantityId wind_speed{Quantity::wind_speed};
+const core::QuantityId wind_speed{Quantity::wind_speed};
 const core::QuantityId unknown{core::GenericQuantity::value()};
 
 core::Location here() { return t::at(30.4, -87.2); }
@@ -938,7 +938,7 @@ TEST_CASE("the user's file goes before a gauge on the run's datum",
 
 namespace {
 
-constexpr view::ComparedWith the_tide{view::PredictedTide{}};
+const view::ComparedWith the_tide{view::PredictedTide{}};
 constexpr std::string_view level_and_tide_on_navd88 =
     R"({"observed":["six_minute","hourly"],"predictions":"any_interval",
         "datums_offered":["MSL","MLLW","NAVD88"],

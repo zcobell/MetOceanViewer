@@ -310,7 +310,7 @@ ComparePanel::against_highlighted(const Row& row,
     return std::nullopt;
   }
   return view::peak_against(*drawn->series, *its_line->series, data_->covered())
-      .transform([&slot](const view::PeakAgainst& peak) {
+      .transform([&slot](const view::PeakComparison& peak) {
         return compare_words::AgainstHighlighted{.peak = peak,
                                                  .letter = letter_of(*slot)};
       });

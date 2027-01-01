@@ -450,12 +450,15 @@ std::array<Stretch, 2> stretches_around(const Track& track, Time t) {
   return {stretch_at(track, cut), stretch_at(track, on_value ? cut + 1 : cut)};
 }
 
+bool is_gap(const Track& track, const Stretch& s, milliseconds longest) {
+  return s.dry or length(track, s.ends) > longest;
+}
+
 // The gap that holds or touches `t`.
 std::optional<Gap> gap_at(const Track& track, Time t) {
   return find_map(stretches_around(track, t), [&track](const Stretch& s) {
-    return s.dry or length(track, s.ends) > longest_filled_step
-               ? std::optional{s.ends}
-               : std::nullopt;
+    return is_gap(track, s, longest_filled_step) ? std::optional{s.ends}
+                                                 : std::nullopt;
   });
 }
 
@@ -595,6 +598,14 @@ PeakResult peaks_within(const ObsVsModel& pair, const TimeRange& compared) {
 }
 
 }  // namespace
+
+bool lies_in_gap(const TimeSeries& series, const TimeRange& within, Time t,
+                 milliseconds longest) {
+  const Track track = track_of(series, within);
+  const Stretch stretch = stretches_around(track, t).front();
+  const bool at_value = stretch.ends.first_after == std::optional{t};
+  return not at_value and is_gap(track, stretch, longest);
+}
 
 PeakResult peaks(const ObsVsModel& pair, const TimeRange& asked) {
   // At another time than the run's nothing is modeled; what was observed in

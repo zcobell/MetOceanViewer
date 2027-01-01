@@ -246,6 +246,14 @@ struct Gap {
   friend constexpr bool operator==(const Gap&, const Gap&) = default;
 };
 
+/// Whether `t` lies in a stretch without values of `series`: one longer than
+/// `longest`, or with a Dry sample in it. Not at a value, though one begins
+/// there. Before the first value and after the last one it goes to the ends of
+/// `within`.
+[[nodiscard]] bool lies_in_gap(
+    const TimeSeries& series, const TimeRange& within, Time t,
+    std::chrono::milliseconds longest = longest_filled_step);
+
 /// The peak of a series: a value, and the times from the first to the last of
 /// the neighboring samples that have it. A gauge that rounds holds its highest
 /// reading for a while, and the peak may have been at any time of that. An

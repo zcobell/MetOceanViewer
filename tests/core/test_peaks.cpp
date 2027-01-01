@@ -528,3 +528,39 @@ TEST_CASE("peaks: the first six hours of a run", "[core][skill][peaks]") {
       peaks_of(gauge(), run(1.0, 0.1), minutes_between(28 * hour, storm_end)));
   CHECK(d.delay() == minutes{60});
 }
+
+TEST_CASE(
+    "a time lies in a gap when no value is at it, or near it on both sides",
+    "[core][peaks][gap]") {
+  // At 0, 1, 2, 5 and 6 h.
+  const core::TimeSeries level = mov::test::make_series(
+      {at_minute(0), at_minute(60), at_minute(120), at_minute(300),
+       at_minute(360)},
+      {val(0.0), val(1.0), val(2.0), val(1.0), val(0.0)});
+  const core::TimeRange day = minutes_between(0, 420);
+  const auto in_gap = [&](std::int64_t minute) {
+    return lies_in_gap(level, day, at_minute(minute));
+  };
+  CHECK_FALSE(in_gap(0));
+  CHECK_FALSE(in_gap(30));
+  CHECK_FALSE(in_gap(120));
+  CHECK(in_gap(121));
+  CHECK(in_gap(200));
+  CHECK_FALSE(in_gap(300));
+  CHECK_FALSE(in_gap(330));
+
+  SECTION("past the last value it goes to the end of the range") {
+    CHECK_FALSE(in_gap(390));
+    CHECK(lies_in_gap(level, minutes_between(0, 422), at_minute(390)));
+    CHECK(lies_in_gap(level, minutes_between(-62, 420), at_minute(-10)));
+  }
+  SECTION("a series of longer steps has longer ones") {
+    CHECK_FALSE(lies_in_gap(level, day, at_minute(200), std::chrono::hours{3}));
+  }
+  SECTION("a dry sample is one, however short") {
+    const core::TimeSeries dry =
+        mov::test::make_series({at_minute(0), at_minute(6), at_minute(12)},
+                               {val(0.0), core::Sample{core::Dry{}}, val(0.0)});
+    CHECK(lies_in_gap(dry, minutes_between(0, 13), at_minute(8)));
+  }
+}

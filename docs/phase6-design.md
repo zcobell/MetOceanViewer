@@ -755,7 +755,9 @@ the measure is Observed again.
   a row says so.
 - `view::peak_against` compares two drawn lines: heights only where unit and datum allow it, times
   always. The times are rounded to the coarser step of the two, so a gauge's six minutes and a run's
-  hour give "within 1 h". A difference has no peak to compare, so a row says nothing of it there.
+  hour give "within 1 h". Where one of the two has no values at the other's peak, as when a gauge
+  stops in the storm, the row says that in place of numbers, as Details says "not observed"
+  (`core::lies_in_gap`). A difference has no peak to compare, so a row says nothing of it there.
 - A gauge that joins the set starts as a selected one does (`Query::first_choice_of`): on the datum of
   the run beside it. One that joined before the run was there keeps its own.
 - **For P17.** `view::ReadyMember::run` has a member's lines under a run's measure, and `series_of`

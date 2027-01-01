@@ -233,7 +233,7 @@ namespace {
 
 constexpr view::LayerId storm{4};
 constexpr view::LayerId calm{7};
-constexpr core::QuantityId water_level{core::Quantity::water_level};
+const core::QuantityId water_level{core::Quantity::water_level};
 
 core::TimeSeries modeled(const mov::test::exports::Values& values,
                          VerticalDatum datum = VerticalDatum::mllw) {

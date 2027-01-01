@@ -1638,8 +1638,8 @@ TEST_CASE("Screenshots of the model comparison", "[screenshot][run_window]") {
 
 // Saves, as above, Compare with a gauge and two runs of it:
 // - compare-run-observed, compare-run-model, compare-run-minus: each measure,
-//   the gauge's peak against the highlighted run's; each also at 960 × 600
-//   with "-small";
+//   the peaks against the highlighted run's, which the gauge missed; each also
+//   at 960 × 600 with "-small";
 // - compare-run-menu-{light,dark}.png: the measures to choose from;
 // - comparison-same-times-{light,dark}.png: Details, both runs over the times
 //   that they share.
@@ -1682,7 +1682,7 @@ TEST_CASE("Screenshots of the runs in Compare",
         30s);
   };
   REQUIRE(lines(3, 0));
-  panel.toggleHighlight(0);
+  panel.toggleHighlight(1);
   both_sizes("compare-run-observed");
   panel.setMeasureIndex(3);
   REQUIRE(lines(2, 3));

@@ -264,19 +264,22 @@ view::Menu measure_menu(std::span<const NamedMeasure> measures,
                         : std::nullopt};
 }
 
-QString against_highlighted(const QLocale& locale,
-                            const AgainstHighlighted& against,
-                            view::LabelNotation notation,
-                            const std::optional<core::Unit>& unit) {
+namespace {
+
+/// Two peaks that are both known.
+[[nodiscard]] QString known_against(const QLocale& locale,
+                                    const view::PeakAgainst& peak,
+                                    const QString& other,
+                                    view::LabelNotation notation,
+                                    const std::optional<core::Unit>& unit) {
   using comparison_words::duration;
   const std::chrono::milliseconds later =
-      core::as_finely_as_known(against.peak.later, against.peak.step);
-  if (not against.peak.higher) {
-    const QString& other = against.letter;
+      core::as_finely_as_known(peak.later, peak.step);
+  if (not peak.higher) {
     if (later.count() == 0) {
-      return against.peak.step.count() > 0
+      return peak.step.count() > 0
                  ? QStringLiteral("within %1 of %2")
-                       .arg(duration(against.peak.step), other)
+                       .arg(duration(peak.step), other)
                  : QStringLiteral("at the same time as %1").arg(other);
     }
     return later.count() > 0
@@ -287,10 +290,10 @@ QString against_highlighted(const QLocale& locale,
   const QString time =
       later.count() > 0   ? QStringLiteral("%1 later").arg(duration(later))
       : later.count() < 0 ? QStringLiteral("%1 earlier").arg(duration(-later))
-      : against.peak.step.count() > 0
-          ? QStringLiteral("within %1").arg(duration(against.peak.step))
+      : peak.step.count() > 0
+          ? QStringLiteral("within %1").arg(duration(peak.step))
           : QStringLiteral("at the same time");
-  const double higher = *against.peak.higher;
+  const double higher = *peak.higher;
   const QString size =
       chart_words::quantity(locale, std::abs(higher), notation, unit);
   const QString height =
@@ -298,7 +301,28 @@ QString against_highlighted(const QLocale& locale,
           ? QStringLiteral("as high as")
       : higher > 0 ? QStringLiteral("%1 higher than").arg(size)
                    : QStringLiteral("%1 lower than").arg(size);
-  return QStringLiteral("%1 %2, %3").arg(height, against.letter, time);
+  return QStringLiteral("%1 %2, %3").arg(height, other, time);
+}
+
+}  // namespace
+
+QString against_highlighted(const QLocale& locale,
+                            const AgainstHighlighted& against,
+                            view::LabelNotation notation,
+                            const std::optional<core::Unit>& unit) {
+  return std::visit(
+      core::Overloaded{
+          [&](const view::PeakAgainst& peak) {
+            return known_against(locale, peak, against.letter, notation, unit);
+          },
+          [&](view::PeakMissed missed) {
+            return missed == view::PeakMissed::by_other
+                       ? QStringLiteral("%1 has no values at this peak")
+                             .arg(against.letter)
+                       : QStringLiteral("no values at the peak of %1")
+                             .arg(against.letter);
+          }},
+      against.peak);
 }
 
 namespace {

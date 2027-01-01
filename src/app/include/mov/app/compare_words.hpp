@@ -49,12 +49,12 @@ struct NamedMeasure {
 
 /// A station's peak against that of the highlighted one, whose letter it is.
 struct AgainstHighlighted {
-  view::PeakAgainst peak;
+  view::PeakComparison peak;
   QString letter;
 };
 /// "0.21 m higher than C, 38 min later", "as high as C, within 6 min"; "38 min
-/// earlier than C" where the heights do not compare. Of the time only what the
-/// two series' steps can tell.
+/// earlier than C" where the heights do not compare; "C has no values at this
+/// peak". Of the time only what the two series' steps can tell.
 [[nodiscard]] QString against_highlighted(
     const QLocale& locale, const AgainstHighlighted& against,
     view::LabelNotation notation, const std::optional<core::Unit>& unit);

@@ -32,6 +32,7 @@
 #include "mov/view/compare.hpp"
 #include "mov/view/coops_menus.hpp"
 #include "mov/view/layer_id.hpp"
+#include "mov/view/peak_against.hpp"
 #include "mov/view/query_state.hpp"
 #include "mov/view/series_display.hpp"
 #include "mov/view/station_ref.hpp"
@@ -387,7 +388,9 @@ TEST_CASE("a peak is told against the highlighted station's",
                           std::chrono::milliseconds step) {
     return app::compare_words::against_highlighted(
                QLocale::c(),
-               {.peak = {.higher = higher, .later = later, .step = step},
+               {.peak =
+                    view::PeakAgainst{
+                        .higher = higher, .later = later, .step = step},
                 .letter = QStringLiteral("C")},
                view::FixedNotation{.decimals = 2},
                core::Unit{core::LengthUnit::meter})
@@ -404,4 +407,14 @@ TEST_CASE("a peak is told against the highlighted station's",
   CHECK(said_of(std::nullopt, -2h, 1h) == "2 h earlier than C");
   CHECK(said_of(std::nullopt, 0ms, 1h) == "within 1 h of C");
   CHECK(said_of(std::nullopt, 0ms, 0ms) == "at the same time as C");
+
+  const auto missed = [](view::PeakMissed by) {
+    return app::compare_words::against_highlighted(
+               QLocale::c(), {.peak = by, .letter = QStringLiteral("C")},
+               view::FixedNotation{.decimals = 2},
+               core::Unit{core::LengthUnit::meter})
+        .toStdString();
+  };
+  CHECK(missed(view::PeakMissed::by_other) == "C has no values at this peak");
+  CHECK(missed(view::PeakMissed::by_this) == "no values at the peak of C");
 }

@@ -46,7 +46,7 @@ namespace mov::app {
 
 namespace {
 
-constexpr core::QuantityId water_level{core::Quantity::water_level};
+const core::QuantityId water_level{core::Quantity::water_level};
 
 /// What of `gauge` is asked for `what`; nullopt for a layer's station, and for
 /// a quantity that no network has.
