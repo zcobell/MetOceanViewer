@@ -324,6 +324,8 @@ void SessionCommands::on_save_ended(Sessions::End end) {
     case Sessions::End::done:
       break;
     case Sessions::End::failed:
+      // Told before the save's own call returned, it is still `asked`.
+      end_wish(Wish::Save::asked);
       end_wish(Wish::Save::being_written);
       break;
     case Sessions::End::changed_on_disk:

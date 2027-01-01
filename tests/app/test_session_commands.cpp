@@ -912,6 +912,28 @@ TEST_CASE("a file whose name is no text is refused",
   CHECK(rig.layers().count() == 1);
 }
 
+// The pool can be done before its caller goes on: then the end is told while
+// save() has not returned yet, as here.
+TEST_CASE("a save that fails at once loses nothing",
+          "[app][session_commands]") {
+  Rig rig;
+  rig.add_layer();
+  QObject::connect(
+      rig.commands, &SessionCommands::saveFileRequested, rig.commands,
+      [&rig] { Q_EMIT rig.sessions->saveEnded(app::Sessions::End::failed); });
+  const Wish wish = GENERATE(Wish::StartNew, Wish::Quit);
+  CAPTURE(wish);
+  rig.ask_for(wish, {});
+  rig.commands->saveFirst();
+  CHECK(rig.proposed.size() == 1);
+  CHECK(rig.quits == 0);
+  CHECK(rig.layers().count() == 1);
+  // The wish has ended with it.
+  REQUIRE(rig.save(rig.files / "a.movs"));
+  CHECK(rig.quits == 0);
+  CHECK(rig.layers().count() == 1);
+}
+
 TEST_CASE("a log out asks before unsaved work is lost, as Quit does",
           "[app][session_commands]") {
   Rig rig;
