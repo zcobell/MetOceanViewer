@@ -737,7 +737,8 @@ the measure is Observed again.
 - `view::Measure` is `SeriesMeasure` (observed, predicted, residual) or, per run, `ModelMeasure` or
   `ModelMinusObserved`. `view::measures` has the list, the same for the menu, the feed and
   `measureIndex`. Every layer that is a run is in it, hidden or not: a layer's eye is about the map.
-- `view::run_beside` is the pair of one gauge in one run. `run_lines` makes the two lines of it from the
+- `view::run_beside` is the pair of one gauge in one run, hidden or not; `shown_runs_beside` has those
+  of the runs that are shown. `run_lines` makes the two lines of it from the
   shown series, and the difference is `core::misfit`: the model less each observation, at the times of
   the gauge, without a value where the run has none near. A run's own station gives its own series
   under Model.
@@ -752,18 +753,25 @@ the measure is Observed again.
 - Who has nothing to draw sits out: "no station of Fine mesh here", or "the observations can't be
   subtracted" with the reason under it, in the words of "Model comparison". Against the predicted tide
   a row says so.
+- **A peak** has one definition, in `core`, for the rows of Compare, for `view::peak_against` and for
+  the model comparison: the highest value, or an air pressure's lowest (`core::peak_is_lowest`), so
+  Compare's row for a pressure says "lowest Sep 16, ...". Where the value is held, a delay is counted
+  from the middle of the plateau.
 - `view::peak_against` compares two drawn lines: heights only where unit and datum allow it, times
   always. The times are rounded to the coarser step of the two, so a gauge's six minutes and a run's
-  hour give "within 1 h". Where one of the two has no values at the other's peak, as when a gauge
-  stops in the storm, the row says that in place of numbers, as Details says "not observed"
-  (`core::lies_in_gap`). A difference has no peak to compare, so a row says nothing of it there.
+  hour give "within 1 h". Where one has no values at the other's peak, as when a gauge stops in the
+  storm, the row says that in place of numbers, as Details says "not observed"; so it does where both
+  miss the other's, and where a gap touches a peak (`core::peaks_apart`). A difference has no peak to
+  compare, and two members on one station of a run have one line: a row says nothing of either.
 - A gauge that joins the set starts as a selected one does (`Query::first_choice_of`): on the datum of
-  the run beside it. One that joined before the run was there keeps its own.
-- **For P17.** `view::ReadyMember::run` has a member's lines under a run's measure, and `series_of`
-  takes them; a file names the run's station for a Model line.
+  the first shown run beside it, or, under a measure of a run, of that run, hidden or not. One that
+  joined before the run was there keeps its own.
+- **For P17.** `view::ReadyMember::gives` is the member's own series, its lines of a run, or why it
+  has none, and `series_of` takes them; a file names the run's station for a Model line.
 - **For the sessions.** `io::SessionMeasure` has the same three forms with a layer's index in place of
   its id. The layers go in first: `CompareChartFeed::set_measure` takes a measure of a run that is not
-  there as Observed.
+  there as Observed. So does a file whose layer is no run, with the warning
+  `session_measure_replaced`.
 
 ### 3.6 All stations of a run (D136)
 
