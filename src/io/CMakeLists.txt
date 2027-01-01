@@ -121,7 +121,7 @@ target_sources(
 # IMEDS and CSV.
 target_sources(
     mov_io
-    PRIVATE csv_cell.cpp csv_export.cpp imeds.cpp imeds_write.cpp normalize.cpp station_names.cpp
+    PRIVATE csv_cell.cpp csv_export.cpp skill_csv.cpp imeds.cpp imeds_write.cpp normalize.cpp station_names.cpp
 )
 
 # Stations' series as one table for the export writers (assemble), shared by
