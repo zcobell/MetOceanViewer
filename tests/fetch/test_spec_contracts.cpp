@@ -27,6 +27,7 @@
 #include "mov/fetch/spec/usgs.hpp"
 #include "mov/fetch/steps.hpp"
 #include "mov/io/wire/origin.hpp"
+#include "mov/io/wire/service.hpp"
 #include "spec_test_support.hpp"
 
 namespace {
@@ -156,4 +157,21 @@ TEST_CASE("an entity tag is 1 to 1024 visible ASCII bytes",
             .has_value());
   CHECK(not f::EntityTag::make(std::string(f::EntityTag::max_bytes + 1, 'a'))
                 .has_value());
+}
+
+TEST_CASE("a service that says 'too many requests' in its answer",
+          "[fetch][spec]") {
+  using mov::io::wire::Origin;
+  using mov::io::wire::ServiceErrc;
+  using mov::io::wire::ServiceError;
+  // The same error as a 429's, so the same pause.
+  CHECK(
+      mov::fetch::refused(ServiceError::rate_limited(
+          Origin::qld_water, "too many requests", std::chrono::seconds{30})) ==
+      mov::fetch::Error{
+          mov::fetch::RateLimited{.origin = Origin::qld_water,
+                                  .retry_after = std::chrono::seconds{30}}});
+  const ServiceError other = ServiceError::make(
+      Origin::qld_water, ServiceErrc::invalid_parameter, "no such station");
+  CHECK(mov::fetch::refused(other) == mov::fetch::Error{other});
 }

@@ -3,6 +3,8 @@
 
 #include "mov/io/wire/service.hpp"
 
+#include <chrono>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -17,6 +19,14 @@ ServiceError ServiceError::make(Origin origin, ServiceErrc code,
   return ServiceError{origin, code,
                       std::string{detail::truncate_utf8(core::ascii::trim(text),
                                                         max_text_bytes)}};
+}
+
+ServiceError ServiceError::rate_limited(
+    Origin origin, std::string_view text,
+    std::optional<std::chrono::seconds> retry_after) {
+  ServiceError error = make(origin, ServiceErrc::rate_limited, text);
+  error.retry_after_ = retry_after;
+  return error;
 }
 
 }  // namespace mov::io::wire

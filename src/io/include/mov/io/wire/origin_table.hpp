@@ -77,6 +77,10 @@ struct OriginRow {
   /// ago is not sent again: its answer is given again. At 0 every request
   /// for data still arriving is sent.
   std::chrono::minutes update_interval{0};
+  /// Whether it says "too many requests" in the body of a 200. Then the place
+  /// of an exchange is not free before its body is read: the next request
+  /// would go out in the very pause that the body asks for.
+  bool limits_in_body = false;
 };
 
 /// Every origin, in enumerator order. CO-OPS publishes no number for its
@@ -161,7 +165,8 @@ inline constexpr std::array origin_table{
               .base = "https://water-monitoring.information.qld.gov.au",
               .name = "Queensland water monitoring service",
               .in_flight = 1,
-              .spacing = std::chrono::milliseconds{500}},
+              .spacing = std::chrono::milliseconds{500},
+              .limits_in_body = true},
     OriginRow{.origin = Origin::qld_data,
               .base = "https://www.data.qld.gov.au",
               .name = "Queensland open data portal",
@@ -171,7 +176,8 @@ inline constexpr std::array origin_table{
               .base = "https://data.water.vic.gov.au",
               .name = "Victoria water data service",
               .in_flight = 1,
-              .spacing = std::chrono::milliseconds{5000}},
+              .spacing = std::chrono::milliseconds{5000},
+              .limits_in_body = true},
     OriginRow{.origin = Origin::sa_water,
               .base = "https://water.data.sa.gov.au",
               .name = "Water Data SA",

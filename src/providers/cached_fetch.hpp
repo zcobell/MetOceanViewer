@@ -149,8 +149,7 @@ template <class Plan, class Out, class Key, class Project>
   assert_on_network_thread(network);
   if (auto hit = NetworkAccess::cache(network).find<Key, V>(
           key, options.cache, NetworkAccess::now(network))) {
-    return from_cache<V, Out>(network, *std::move(hit), std::move(project),
-                              term);
+    return from_cache<V, Out>(network, *std::move(hit), std::move(project));
   }
   typename Job<Plan, Out>::Store store = std::nullopt;
   if (term.worth_keeping() and NetworkAccess::cache(network).enabled()) {

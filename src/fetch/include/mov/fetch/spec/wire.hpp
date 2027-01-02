@@ -17,6 +17,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "mov/fetch/error.hpp"
@@ -67,14 +68,22 @@ struct FormField {
 };
 using Form = std::vector<FormField>;
 
-/// What one exchange puts on the wire: the target, the entity tag of a
-/// conditional request (`If-None-Match`, the update check only), and the form
-/// of a service that is asked by POST. Such a request reads, as a GET does:
-/// it may be sent again, and its answer may be kept.
+struct Get {
+  /// Of a conditional request (`If-None-Match`): the update check only.
+  std::optional<EntityTag> if_none_match = std::nullopt;
+  friend bool operator==(const Get&, const Get&) = default;
+};
+/// Of a service that is asked by POST. Such a request reads, as a GET does: it
+/// may be sent again, and its answer may be kept.
+struct Post {
+  Form form;
+  friend bool operator==(const Post&, const Post&) = default;
+};
+
+/// What one exchange puts on the wire.
 struct WireRequest {
   io::wire::Target target;
-  std::optional<EntityTag> if_none_match = std::nullopt;
-  std::optional<Form> form = std::nullopt;
+  std::variant<Get, Post> method = Get{};
   friend bool operator==(const WireRequest&, const WireRequest&) = default;
 };
 
@@ -102,8 +111,8 @@ struct Body {
 
 /// What a parse gives the machine: the slot's page, or Absent, with the
 /// parse's warnings. A service that says "too many requests" in its answer and
-/// not in the status is RateLimited{origin, retry_after}: the machine then
-/// holds the host and asks again, as after a 429.
+/// not in the status is a ServiceError::rate_limited, which `refused` makes the
+/// RateLimited of a 429: the machine then holds the host and asks again.
 template <class Parsed>
 using ParseResult = std::expected<io::Read<SlotResult<Parsed>>, Error>;
 
@@ -126,6 +135,10 @@ concept WireSpec =
 
 /// A service's refusal as the parse's error.
 [[nodiscard]] inline Error refused(io::wire::ServiceError e) {
+  if (e.code() == ServiceErrc::rate_limited) {
+    return Error{
+        RateLimited{.origin = e.origin(), .retry_after = e.retry_after()}};
+  }
   return Error{std::move(e)};
 }
 

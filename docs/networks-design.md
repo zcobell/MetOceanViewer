@@ -101,8 +101,9 @@ offset ourselves.
 - **Origins as a table.** `Origin` stays an enum; `base`, `host_of`, `policy` and the 404/400 meaning
   move to one row per origin, so a network adds one row. Every origin is https; the sources that needed
   http are gone, so there is no `http_only`.
-- **A form body.** `WireRequest` gets an optional form (names and values, encoded at the Qt edge). With
-  one, the request is a POST that reads, and is retried like a GET. N3a.
+- **A form body.** `WireRequest::method` is a `Get` or a `Post` with a form (names and values, encoded at the
+  Qt edge). Such a POST reads, and is retried like a GET. It follows a redirect only with status 307 or 308:
+  after a 301, 302 or 303 Qt asks again without the form, and would bring the answer to another question.
 - **404 meanings.** A row says what a 404 is: `fail`, `absent` or `read_body` (ERDDAP says in the body
   whether there were no rows or no such dataset).
 - **XML.** Generalize `ndbc_xml.cpp` into a small pull scanner in `src/io/wire/xml_scan.*`: nested
@@ -118,11 +119,12 @@ offset ourselves.
 - **A Refresh that fetches nothing says so.** Otherwise the button looks broken. The result carries the time
   from which the service may have newer data (answer's time plus interval), and the app shows "No newer data
   before 14:35". The time in the result is N3a's (`providers`), the words are N3b's (`app`).
-- **A pause begun by the body.** Hydstra says "too many requests" as error 221 inside an HTTP 200, and today only
-  a 429 or the headers pause a host. So `Wire::parse` may return `RateLimited{origin, retry_after}` as its
-  error, and the machine treats it as it treats a 429: the host is held, for every fetch, and the exchange is
-  tried again or ends, by the same bound. The pause length is the parser's (60 s for 221). N3a, tested with a
-  made-up body; N10 uses it.
+- **A pause begun by the body.** Hydstra says "too many requests" as error 221 inside an HTTP 200. The parser in
+  io returns `ServiceError::rate_limited(origin, text, retry_after)`, with the wait if it knows one (60 s for
+  221), and `fetch::refused` makes the `RateLimited` of a 429 of it: the host is held, for every fetch, and the
+  exchange is tried again or ends, by the same bound. The origin's row says `limits_in_body`: there an exchange
+  keeps its place at the gate until its body is read, so that no other request goes out before the pause. For
+  other origins the place is free when the body has arrived. Tested with a made-up body; N10 uses it.
 
 Starting limits, per host. Only Kartverket and Canada publish a number:
 

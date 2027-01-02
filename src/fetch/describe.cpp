@@ -426,6 +426,8 @@ static_assert(in_order(warning_codes, WarningCode::session_datum_dropped));
       return "the service's gateway failed";
     case ServiceErrc::api_key_invalid:
       return "the API key was refused";
+    case ServiceErrc::rate_limited:
+      return "the service got too many requests";
     case ServiceErrc::unexpected_content:
       return "the service sent a page instead of data";
     case ServiceErrc::unknown:

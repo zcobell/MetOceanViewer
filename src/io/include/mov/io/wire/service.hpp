@@ -3,8 +3,10 @@
 
 #pragma once
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -32,6 +34,9 @@ enum class ServiceErrc : std::uint8_t {
   /// communicating with endpoint"), a transient failure.
   gateway,
   api_key_invalid,
+  /// Too many requests, said in the body of a 200
+  /// (OriginRow::limits_in_body). ServiceError::rate_limited makes it.
+  rate_limited,
   /// A body that is not what the endpoint serves: markup where JSON or text
   /// was expected (a maintenance or captive-portal page).
   unexpected_content,
@@ -52,6 +57,7 @@ enum class ServiceErrc : std::uint8_t {
       return true;
     case ServiceErrc::gateway:
     case ServiceErrc::api_key_invalid:
+    case ServiceErrc::rate_limited:
     case ServiceErrc::unexpected_content:
       break;
   }
@@ -68,11 +74,21 @@ class ServiceError {
 
   [[nodiscard]] static ServiceError make(Origin origin, ServiceErrc code,
                                          std::string_view text);
+  /// A rate_limited, with how long the service asks its client to wait, where
+  /// it says so.
+  [[nodiscard]] static ServiceError rate_limited(
+      Origin origin, std::string_view text,
+      std::optional<std::chrono::seconds> retry_after);
 
   [[nodiscard]] Origin origin() const noexcept { return origin_; }
   [[nodiscard]] ServiceErrc code() const noexcept { return code_; }
   [[nodiscard]] const std::string& text() const& noexcept { return text_; }
   const std::string& text() && = delete;
+  /// Of a rate_limited alone.
+  [[nodiscard]] std::optional<std::chrono::seconds> retry_after()
+      const noexcept {
+    return retry_after_;
+  }
 
   friend bool operator==(const ServiceError&, const ServiceError&) = default;
 
@@ -83,6 +99,7 @@ class ServiceError {
   Origin origin_;
   ServiceErrc code_;
   std::string text_;
+  std::optional<std::chrono::seconds> retry_after_;
 };
 
 /// The service says it has no data for the request: not a refusal.

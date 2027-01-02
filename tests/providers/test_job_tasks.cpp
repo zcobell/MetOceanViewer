@@ -32,6 +32,7 @@
 #include "mov/fetch/steps.hpp"
 #include "mov/io/wire/github.hpp"
 #include "mov/io/wire/origin.hpp"
+#include "mov/io/wire/service.hpp"
 #include "mov/providers/chain.hpp"
 #include "mov/providers/detail/job.hpp"
 #include "mov/providers/detail/result_cache.hpp"
@@ -103,7 +104,7 @@ struct SpinSpec {
   }
   static fetch::WireRequest wire(const Target& /*t*/) {
     return {.target = mov::io::wire::github::latest_release_target(),
-            .if_none_match = std::nullopt};
+            .method = fetch::Get{}};
   }
   static fetch::Origin origin(const Target& t) {
     return mov::io::wire::origin_of(wire(t).target);
@@ -144,6 +145,35 @@ using Plan = fetch::OneStage<SpinSpec>;
 
 QFuture<Result<int>> start(Network& network) {
   return raw(detail::start_job<Plan, int>(
+      network, SpinRequest{}, FetchOptions{}, [](int v) { return v; }));
+}
+
+/// The same of a service on `O`, which can say "busy" in its body: too many
+/// requests, and to wait for a second.
+template <fetch::Origin O>
+struct BusySpec : SpinSpec {
+  static fetch::WireRequest wire(const Target& /*t*/) {
+    return {
+        .target =
+            mov::io::wire::Composed{.origin = O, .path = "/data", .query = {}},
+        .method = fetch::Get{}};
+  }
+  static fetch::Origin origin(const Target& /*t*/) { return O; }
+  static fetch::ParseResult<Parsed> parse(const Target& target,
+                                          const fetch::Body& body,
+                                          const mov::io::ReadContext& ctx) {
+    auto parsed = SpinSpec::parse(target, body, ctx);
+    if (parsed and body.text == "busy") {
+      return std::unexpected{
+          fetch::refused(mov::io::wire::ServiceError::rate_limited(
+              O, body.text, std::chrono::seconds{1}))};
+    }
+    return parsed;
+  }
+};
+template <fetch::Origin O>
+QFuture<Result<int>> start_busy(Network& network) {
+  return raw(detail::start_job<fetch::OneStage<BusySpec<O>>, int>(
       network, SpinRequest{}, FetchOptions{}, [](int v) { return v; }));
 }
 
@@ -195,6 +225,53 @@ TEST_CASE("a released parse and merge finish the fetch", "[providers][job]") {
   CHECK((*r)->value == 1);
   CHECK(not parse_gate.stopped);
   CHECK(not merge_gate.stopped);
+}
+
+TEST_CASE("a pause that a body asks for begins before the next request",
+          "[providers][job][gate]") {
+  reset(parse_gate);
+  reset(merge_gate);
+  merge_gate.release = true;
+  // One exchange at a time there, half a second apart. Job A's first body says
+  // that the service is busy, and takes longer to read than that.
+  std::vector<std::chrono::steady_clock::time_point> sent;
+  auto fake = fake_network([&sent](const HttpRequest&) {
+    sent.push_back(std::chrono::steady_clock::now());
+    return FakeResponse{
+        .what = FakeAnswer{.body = sent.size() == 1 ? "busy" : "{}"}};
+  });
+  const QFuture<Result<int>> a =
+      start_busy<fetch::Origin::qld_water>(*fake.network);
+  const QFuture<Result<int>> b =
+      start_busy<fetch::Origin::qld_water>(*fake.network);
+  REQUIRE(
+      mov::test::drive_until([] { return parse_gate.entered.load(); }, 30s));
+  CHECK_FALSE(mov::test::drive_until([&] { return sent.size() > 1; }, 800ms));
+  const auto released = std::chrono::steady_clock::now();
+  parse_gate.release = true;
+  const auto of_a = mov::test::drive(a, 60s);
+  REQUIRE(of_a);
+  CHECK(of_a->has_value());
+  REQUIRE(finish(b));
+  REQUIRE(sent.size() == 3);
+  CHECK(sent[1] - released >= 900ms);
+}
+
+TEST_CASE("the next request does not wait for a body to be read elsewhere",
+          "[providers][job][gate]") {
+  reset(parse_gate);
+  reset(merge_gate);
+  merge_gate.release = true;
+  auto fake = answering();
+  const QFuture<Result<int>> a =
+      start_busy<fetch::Origin::github>(*fake.network);
+  const QFuture<Result<int>> b =
+      start_busy<fetch::Origin::github>(*fake.network);
+  REQUIRE(mov::test::drive_until([&] { return fake.log->requests.size() == 2; },
+                                 30s));
+  parse_gate.release = true;
+  REQUIRE(mov::test::drive(a, 60s));
+  REQUIRE(finish(b));
 }
 
 TEST_CASE("a Network destroyed with a parse in flight",
@@ -407,7 +484,7 @@ void keep_in(detail::ResultCache& cache, int key, int value,
 std::optional<int> kept(detail::ResultCache& cache, int key,
                         mov::core::Time now) {
   return cache.find<int, int>(key, CacheUse::read, now)
-      .transform([](const detail::Cached<int>& c) { return *c.value; });
+      .transform([](const detail::Hit<int>& hit) { return *hit.cached.value; });
 }
 
 }  // namespace

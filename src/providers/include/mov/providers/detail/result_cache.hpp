@@ -97,6 +97,15 @@ struct CacheTerm {
   }
 };
 
+/// What the cache has for a request.
+template <class V>
+struct Hit {
+  Cached<V> cached;
+  /// The term it was kept for. That of a later request can say `settled` of a
+  /// range whose data were still coming when this was asked for.
+  CacheTerm term;
+};
+
 class ResultCache {
  public:
   ResultCache(std::size_t max_bytes, std::size_t max_entries)
@@ -106,8 +115,8 @@ class ResultCache {
   /// nullopt; a hit becomes the most recently used. O(entries) comparisons, no
   /// copy of a value.
   template <class R, class V>
-  [[nodiscard]] std::optional<Cached<V>> find(const R& request, CacheUse use,
-                                              core::Time now) {
+  [[nodiscard]] std::optional<Hit<V>> find(const R& request, CacheUse use,
+                                           core::Time now) {
     const auto it = locate<R, V>(request);
     if (it == entries_.end()) {
       return std::nullopt;
@@ -116,7 +125,8 @@ class ResultCache {
       return std::nullopt;
     }
     entries_.splice(entries_.begin(), entries_, it);
-    return *static_cast<const Cached<V>*>(it->value.get());
+    return Hit<V>{.cached = *static_cast<const Cached<V>*>(it->value.get()),
+                  .term = it->term};
   }
 
   /// Caches a result for `term`, in place of one of the same request, unless
