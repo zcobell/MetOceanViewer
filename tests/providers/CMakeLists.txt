@@ -21,6 +21,7 @@ mov_add_test(
         test_url.cpp
         test_providers.cpp
         test_gauge_provider.cpp
+        test_built_gauges.cpp
         test_network.cpp
         test_job_tasks.cpp
         test_catalog_store.cpp

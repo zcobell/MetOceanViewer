@@ -6,6 +6,7 @@ mov_add_test(
     mov_fetch_tests
     SOURCES
         ${gauge_tests}
+        test_built_gauges.cpp
         test_describe.cpp
         test_error.cpp
         test_estimate.cpp

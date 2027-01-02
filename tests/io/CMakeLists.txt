@@ -383,7 +383,7 @@ mov_add_test(mov_io_xml_scan_tests SOURCES test_xml_scan.cpp LIBRARIES mov::io)
 mov_add_fuzz_test(fuzz_xml_scan SOURCES fuzz_xml_scan.cpp LIBRARIES mov::io CORPUS io/xml_scan MAX_LEN 65536)
 # The plain gauge networks' wire formats.
 mov_network_files(gauge_tests test_@.cpp)
-mov_add_test(mov_io_gauge_wire_tests SOURCES ${gauge_tests} LIBRARIES mov::io)
+mov_add_test(mov_io_gauge_wire_tests SOURCES ${gauge_tests} test_built_gauges.cpp LIBRARIES mov::io)
 mov_network_files(gauge_fuzzers fuzz_@.cpp)
 foreach(fuzzer IN LISTS gauge_fuzzers)
     string(REGEX REPLACE "^fuzz_(.*)\\.cpp$" "\\1" network "${fuzzer}")
