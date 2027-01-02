@@ -374,9 +374,19 @@ mov_add_fuzz_test(
     CORPUS io/ndbc_active_stations
     MAX_LEN 65536
 )
+# The XML pull scanner that NDBC's list and other networks' answers are read
+# with.
+mov_add_test(mov_io_xml_scan_tests SOURCES test_xml_scan.cpp LIBRARIES mov::io)
+mov_add_fuzz_test(fuzz_xml_scan SOURCES fuzz_xml_scan.cpp LIBRARIES mov::io CORPUS io/xml_scan MAX_LEN 65536)
 # The scanner against a real XML reader, over the fuzz seeds and mutants
 # (label qt).
 if(MOV_ENABLE_QT)
+    mov_add_test(
+        mov_io_xml_scan_reference_tests
+        QT
+        SOURCES qt_main.cpp test_xml_scan_reference.cpp
+        LIBRARIES mov::io Qt6::Core
+    )
     mov_add_test(
         mov_io_ndbc_xml_reference_tests
         QT

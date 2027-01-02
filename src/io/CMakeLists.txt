@@ -106,12 +106,15 @@ target_sources(
 )
 
 # NDBC (section 4.4, 4.5): the file targets, the standard-met text parser,
-# the activestations.xml subset scanner and its records; gunzip for the
+# the activestations.xml reader and its records; gunzip for the
 # .txt.gz files (gzip.cpp, the only source that includes zlib).
 target_sources(
     mov_io
     PRIVATE gzip.cpp wire/ndbc_targets.cpp wire/ndbc_stdmet.cpp wire/ndbc_xml.cpp wire/ndbc_stations.cpp
 )
+
+# XML answers: the pull scanner (NDBC's station list is its first user).
+target_sources(mov_io PRIVATE wire/xml_scan.cpp)
 
 # ADCIRC ASCII output and the HWM file.
 target_sources(
