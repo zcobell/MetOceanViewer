@@ -48,35 +48,6 @@ namespace {
 
 const core::QuantityId water_level{core::Quantity::water_level};
 
-/// What of `gauge` is asked for `what`; nullopt for a layer's station, and for
-/// a quantity that no network has.
-[[nodiscard]] std::optional<view::SeriesOfGauge> series_of_gauge(
-    const view::StationRef& gauge, const view::ComparedWith& what) {
-  const auto series = std::visit(
-      core::Overloaded{[](const core::QuantityId& quantity) {
-                         const auto* const known =
-                             std::get_if<core::Quantity>(&quantity);
-                         return known != nullptr
-                                    ? std::optional{view::GaugeSeries{*known}}
-                                    : std::nullopt;
-                       },
-                       [](view::PredictedTide tide) {
-                         return std::optional{view::GaugeSeries{tide}};
-                       }},
-      what);
-  const auto ref = std::visit(
-      core::Overloaded{[](const view::ProjectStationRef&) {
-                         return std::optional<view::GaugeRef>{};
-                       },
-                       []<class P>(const view::CatalogRef<P>& catalog) {
-                         return std::optional<view::GaugeRef>{catalog};
-                       }},
-      gauge);
-  return ref and series ? std::optional{view::SeriesOfGauge{.gauge = *ref,
-                                                            .series = *series}}
-                        : std::nullopt;
-}
-
 [[nodiscard]] const core::QuantityId& quantity_of(
     const view::ShownSeries& series) {
   return series.series().meta().quantity();
@@ -249,18 +220,10 @@ const view::ProjectStationRef* ModelComparison::paired_run() const {
 
 std::optional<PairQuestion> ModelComparison::question_of(
     const view::Paired& paired) const {
-  const std::optional<view::SeriesOfGauge> series =
-      series_of_gauge(paired.station, paired.against);
-  const std::optional<core::TimeRange> range =
-      view::run_times(pairs_->inputs(), *paired_run());
-  if (not series or not range) {
-    return std::nullopt;
-  }
-  return view::observed_choice(pairs_->inputs(), paired.station, paired.against,
-                               *range, query_->picked_datum())
-      .transform([&](view::ObservedChoice choice) {
-        return PairQuestion{
-            .choice = std::move(choice), .series = *series, .range = *range};
+  return view::run_times(pairs_->inputs(), *paired_run())
+      .and_then([&](const core::TimeRange& range) {
+        return pair_question(pairs_->inputs(), paired, range,
+                             query_->picked_datum());
       });
 }
 
@@ -280,10 +243,7 @@ void ModelComparison::ask_gauge() {
 
 std::optional<Derivation> ModelComparison::of_layer(
     const view::ProjectStationRef& station) const {
-  return series_of(*layers_, station).transform([this](ProjectSeries series) {
-    return Derivation{.source = std::move(series),
-                      .inputs = {.units = units_, .column = std::nullopt}};
-  });
+  return derivation_of(*layers_, station, units_);
 }
 
 std::optional<Beside> ModelComparison::of_file(
@@ -301,17 +261,12 @@ std::optional<Beside> ModelComparison::of_network() const {
     return std::nullopt;
   }
   const view::StationChoice& choice = here->request.station;
-  const auto* const buoy = std::get_if<view::NdbcChoice>(&choice);
   return view::as_member(choice).transform(
       [&](const view::MemberChoice& asked) {
-        return Beside{
-            .who = NetworkGauge{.station = here->station,
-                                .asked = view::saved_choice(asked)},
-            .of = {.source = source_of(*here),
-                   .inputs = {.units = units_,
-                              .column = buoy != nullptr ? buoy->column
-                                                        : std::nullopt}},
-            .series = nullptr};
+        return Beside{.who = NetworkGauge{.station = here->station,
+                                          .asked = view::saved_choice(asked)},
+                      .of = derivation_of(*here, units_),
+                      .series = nullptr};
       });
 }
 

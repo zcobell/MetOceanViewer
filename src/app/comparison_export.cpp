@@ -19,7 +19,7 @@
 #include "mov/app/comparison_card.hpp"
 #include "mov/app/file_saver.hpp"
 #include "mov/app/run_statistics.hpp"
-#include "mov/app/station_facts.hpp"
+#include "mov/app/skill_row.hpp"
 #include "mov/core/joined.hpp"
 #include "mov/core/stop_token.hpp"
 #include "mov/core/to_vector.hpp"
@@ -34,37 +34,6 @@ namespace mov::app {
 
 namespace {
 
-[[nodiscard]] io::SkillStation station_of(const StationFacts& facts) {
-  return {.source = facts.label.toStdString(),
-          .id = facts.id.toStdString(),
-          .name = facts.name == facts.id ? std::string{}
-                                         : facts.name.toStdString()};
-}
-
-/// What the user did to a series, and stated of it. Empty for none.
-[[nodiscard]] std::string changes_of(const view::ShownSeries* series) {
-  if (series == nullptr) {
-    return {};
-  }
-  const view::SeriesNote& note = series->note();
-  return core::joined(std::array<std::string_view, 2>{note.moved, note.stated} |
-                          std::views::filter([](std::string_view part) {
-                            return not part.empty();
-                          }),
-                      "; ");
-}
-
-[[nodiscard]] io::SkillMeasures measures_of(const view::Compared& compared,
-                                            std::string peak_remark) {
-  const view::TimeSpan time = view::time_compared(compared);
-  return {.matched_times = compared.matched.values().size(),
-          .first = time.first,
-          .last = time.last,
-          .skill = compared.skill,
-          .peak = compared.peak,
-          .peak_remark = std::move(peak_remark)};
-}
-
 [[nodiscard]] io::SkillRow row_of(const ComparisonCard::OnScreen& numbers,
                                   const ComparisonCard::OnScreen::Run& run) {
   const view::ShownSeries* const observed =
@@ -73,14 +42,11 @@ namespace {
       run.series.run != nullptr
           ? view::modeled_series(*run.series.run, numbers.at.quantity)
           : nullptr;
-  return {.run = station_of(run.station),
+  return {.run = skill_station(run.station),
           .run_changes = changes_of(modeled),
-          .gauge = station_of(numbers.gauge),
+          .gauge = skill_station(numbers.gauge),
           .gauge_changes = changes_of(observed),
-          .compared_with =
-              std::holds_alternative<view::PredictedTide>(run.series.against)
-                  ? "predicted tide"
-                  : "observed",
+          .compared_with = skill_reference(run.series.against),
           .distance = run.distance,
           .quantity = numbers.at.quantity,
           .datum = observed != nullptr ? observed->series().meta().datum()
@@ -89,8 +55,8 @@ namespace {
           .at_common_times = numbers.at_common_times,
           .measures = run.comparison
                           .transform([&run](const view::Compared& compared) {
-                            return measures_of(compared,
-                                               run.remark.toStdString());
+                            return skill_measures(compared,
+                                                  run.remark.toStdString());
                           })
                           .transform_error([&run](const view::NotCompared&) {
                             return run.remark.toStdString();

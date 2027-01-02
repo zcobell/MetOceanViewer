@@ -136,16 +136,18 @@ Export::Answer Export::ask(Scope scope,
 }
 
 view::MemberNotes Export::notes_of(
-    const std::expected<view::ExportPlan, Refused>& planned) {
+    std::expected<view::ExportPlan, Refused> planned) {
+  // Moved, never copied: GCC 14 reports the kind of a skipped member's
+  // quantity as read uninitialized when a copy of the vector throws
+  // (-Wmaybe-uninitialized, a false alarm).
   if (planned) {
-    return planned->notes();
+    return std::move(*planned).notes();
   }
-  const auto* const problem =
-      std::get_if<view::ExportProblem>(&planned.error());
-  const auto* const nothing = problem != nullptr
-                                  ? std::get_if<view::NothingToExport>(problem)
-                                  : nullptr;
-  return {.skipped = nothing != nullptr ? nothing->skipped
+  auto* const problem = std::get_if<view::ExportProblem>(&planned.error());
+  auto* const nothing = problem != nullptr
+                            ? std::get_if<view::NothingToExport>(problem)
+                            : nullptr;
+  return {.skipped = nothing != nullptr ? std::move(nothing->skipped)
                                         : std::vector<view::SkippedMember>{},
           .stand_ins = {},
           .out_of_view = {},
@@ -197,7 +199,7 @@ QUrl Export::propose(Scope scope, Format format, Series series, Range range) {
   if (not services_.saver.idle()) {
     return {};  // before the work
   }
-  const auto planned = ask(scope, request_of(format, series, range)).planned;
+  auto planned = ask(scope, request_of(format, series, range)).planned;
   if (not planned) {
     return {};
   }
@@ -211,7 +213,7 @@ QUrl Export::propose(Scope scope, Format format, Series series, Range range) {
                  return chart_image(source(scope), image, planned->notes());
                }},
            planned->task()),
-       .notes = planned->notes()});
+       .notes = std::move(*planned).notes()});
 }
 
 ImageJob Export::chart_image(const ExportSource& of,

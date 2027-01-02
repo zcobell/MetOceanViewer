@@ -505,6 +505,7 @@ class ExportPlan {
   /// Of a station only `computed` and `altered`.
   [[nodiscard]] const MemberNotes& notes() const& noexcept { return notes_; }
   [[nodiscard]] const MemberNotes& notes() const&& = delete;
+  [[nodiscard]] MemberNotes notes() && noexcept { return std::move(notes_); }
 
   /// The file name to propose, `<stem>-<YYYYMMDD>-<YYYYMMDD>.<extension>`:
   /// file_stem of the station, of several the first with a series in it, or

@@ -5,7 +5,6 @@
 // what the card shows is what is in it. The format is
 // tests/io/test_skill_csv.cpp's.
 
-#include <QRegularExpression>
 #include <QString>
 #include <QStringList>
 #include <QThreadPool>
@@ -51,7 +50,10 @@ using mov::test::ScratchDir;
 using mov::test::app::add_level;
 using mov::test::app::add_run;
 using mov::test::app::CardRig;
+using mov::test::app::cell;
+using mov::test::app::csv_cells;
 using mov::test::app::run_of_five_days;
+using mov::test::app::same_measures;
 using mov::test::app::url_of;
 using mov::test::providers::answer;
 using mov::test::providers::HttpRequest;
@@ -69,17 +71,7 @@ struct Rig : CardRig {
     const std::filesystem::path file = dir / "statistics.csv";
     saver.saveTo(url_of(file));
     REQUIRE(until([this] { return not saver.busy(); }));
-    const QStringList lines =
-        QString::fromStdString(mov::test::read_bytes(file))
-            .split(QStringLiteral("\r\n"), Qt::SkipEmptyParts);
-    std::vector<QStringList> cells;
-    // A comma with an even number of quotes after it is between two cells.
-    static const QRegularExpression between{
-        QStringLiteral(R"re(,(?=(?:[^"]*"[^"]*")*[^"]*$))re")};
-    std::ranges::transform(
-        lines, std::back_inserter(cells),
-        [](const QString& line) { return line.split(between); });
-    return cells;
+    return csv_cells(file);
   }
 
   ScratchDir dir;
@@ -93,29 +85,6 @@ struct Rig : CardRig {
                                               .timers = time}};
   app::ComparisonExport files{{.card = card, .saver = saver}};
 };
-
-/// The cell of `run` in the column `name`.
-[[nodiscard]] QString cell(const std::vector<QStringList>& lines,
-                           std::size_t run, const char* name) {
-  const qsizetype column = lines.front().indexOf(QString::fromLatin1(name));
-  CAPTURE(name);
-  REQUIRE(column >= 0);
-  REQUIRE(lines.at(run + 1).size() == lines.front().size());
-  return lines.at(run + 1).at(column);
-}
-
-/// Whether the measures of `run` in the file are those of the card, to the last
-/// digit.
-[[nodiscard]] bool same_measures(const std::vector<QStringList>& lines,
-                                 std::size_t run,
-                                 const mov::view::Compared& on_screen) {
-  const core::Skill& skill = on_screen.skill;
-  return cell(lines, run, "bias").toDouble() == skill.bias and
-         cell(lines, run, "rmse").toDouble() == skill.rmse and
-         cell(lines, run, "r_squared").toDouble() == must(skill.r_squared) and
-         cell(lines, run, "matched_times").toULongLong() ==
-             on_screen.matched.values().size();
-}
 
 }  // namespace
 

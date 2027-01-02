@@ -8,6 +8,7 @@
 #include <optional>
 
 #include "mov/app/add_data.hpp"
+#include "mov/app/all_stations.hpp"
 #include "mov/app/also_here.hpp"
 #include "mov/app/appearance.hpp"
 #include "mov/app/catalog_refresher.hpp"
@@ -203,6 +204,8 @@ class AppState : public QObject {
   /// What can be saved of the comparison of runs with a gauge.
   Q_PROPERTY(mov::app::ComparisonExport* comparisonExport READ comparisonExport
                  CONSTANT FINAL)
+  /// "Compare all stations" of a run.
+  Q_PROPERTY(mov::app::AllStations* allStations READ allStations CONSTANT FINAL)
   Q_PROPERTY(mov::app::AddData* addData READ addData CONSTANT FINAL)
 
  public:
@@ -284,6 +287,7 @@ class AppState : public QObject {
   [[nodiscard]] ComparisonExport* comparisonExport() noexcept {
     return &comparison_export_;
   }
+  [[nodiscard]] AllStations* allStations() noexcept { return &all_stations_; }
   [[nodiscard]] AddData* addData() noexcept { return &add_data_; }
   /// The selected station's fetch (§4.3); Details shows it.
   [[nodiscard]] SelectionFetch& selection_fetch() noexcept {
@@ -359,6 +363,8 @@ class AppState : public QObject {
             .stations = stations()};
   }
 
+  [[nodiscard]] AllStations::Services all_stations_services(
+      const AppStateServices& services) noexcept;
   [[nodiscard]] AddDataServices add_data_services(
       const AppStateServices& services) noexcept;
   [[nodiscard]] SessionsServices sessions_services(
@@ -414,6 +420,7 @@ class AppState : public QObject {
   HwmExport hwm_export_;
   ComparisonExport comparison_export_{
       {.card = comparison_card_, .saver = file_saver_}};
+  AllStations all_stations_;
   AddData add_data_;
   Sessions sessions_;
   RecentSessions recent_sessions_;

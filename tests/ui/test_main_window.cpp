@@ -61,12 +61,14 @@
 #include <variant>
 #include <vector>
 
+#include "../app/all_stations_rig.hpp"
 #include "../app/chart_test_support.hpp"
 #include "../app/project_layer_fixtures.hpp"
 #include "../app/run_pair_support.hpp"
 #include "control_checklist.hpp"
 #include "maplibre_provider.hpp"
 #include "mov/app/add_data.hpp"
+#include "mov/app/all_stations.hpp"
 #include "mov/app/app_services.hpp"
 #include "mov/app/app_state.hpp"
 #include "mov/app/appearance.hpp"
@@ -1639,6 +1641,103 @@ TEST_CASE("Screenshots of the model comparison", "[screenshot][run_window]") {
       5s));
   REQUIRE(wait_for_lines(state, 5));
   shoot_both(rig, "comparison-window");
+}
+
+namespace {
+
+// The gauges that the pictures of "Compare all stations" have, by ID, in
+// the catalog that the main window starts with.
+constexpr std::array<const char*, 13> compared_gauges{
+    "8729840", "8735180", "8761724", "8771341", "8729108", "8726520", "8724580",
+    "8770570", "8747437", "8729210", "8728690", "8727520", "8725110"};
+
+// The storm of gauge_beside_run, at each gauge by its own height and delay, one
+// of which stops, one has no data and one fails.
+[[nodiscard]] mov::test::providers::FakeResponse gauges_of_the_gulf(
+    const mov::test::providers::HttpRequest& r) {
+  const QString url = r.url.toString();
+  if (url.contains(QLatin1String{"8729210"})) {
+    return mov::test::app::no_data();
+  }
+  if (url.contains(QLatin1String{"8771341"})) {
+    return mov::test::app::refusal();
+  }
+  return gauge_beside_run(r, url.contains(QLatin1String{"8729840"}));
+}
+
+}  // namespace
+
+// Saves, as above, "Compare all stations" of a run with 13 gauges:
+// - all-stations-start-{light,dark}.png: before anything is downloaded;
+// - all-stations-running-{light,dark}.png: with half of the answers;
+// - all-stations-{light,dark}.png: compared, with the reasons of those that
+//   have no numbers;
+// - all-stations-small{,-dark}.png: that in the smallest window;
+// - all-stations-shift.png: the shift opened from a row.
+TEST_CASE("Screenshots of all stations compared", "[screenshot][run_window]") {
+  using Theme = mov::app::Appearance::Theme;
+  auto asked = std::make_shared<int>(0);
+  auto holds = std::make_shared<bool>(true);
+  PictureRig rig{[asked, holds](const mov::test::providers::HttpRequest& r) {
+                   auto response = gauges_of_the_gulf(r);
+                   *asked += 1;
+                   if (*holds and *asked > 7) {
+                     response.when = mov::test::providers::Hang{};
+                   }
+                   return response;
+                 },
+                 mov::test::ui::gauge_time};
+  mov::app::AppState& state = rig.state();
+  QQuickWindow& window = rig.window();
+  window.resize(1280, 800);
+  const auto& catalog = *state.stationLayers()->layer<Coops>()->catalog;
+  std::vector<mov::test::app::RunStationAt> places;
+  // Each run's storm half an hour later than the one before.
+  double later = -1.5;
+  for (const char* const id : compared_gauges) {
+    INFO(id);
+    const auto* const gauge =
+        catalog.find(mov::core::StationId<Coops>::make(id).value());
+    REQUIRE(gauge != nullptr);
+    places.push_back({.name = id,
+                      .lat = gauge->station.location.lat(),
+                      .lon = gauge->station.location.lon(),
+                      .later = later});
+    later += 0.5;
+  }
+  const mov::view::LayerId run =
+      add_model_run(state, mov::test::app::run_at(places), "Coarse mesh");
+  QObject& dialog = *named(window, "allStationsDialog");
+  mov::app::AllStations& all = *state.allStations();
+  REQUIRE(QMetaObject::invokeMethod(
+      &dialog, "compareAll",
+      Q_ARG(mov::app::LayerKey, mov::app::LayerKey{run})));
+  REQUIRE(mov::test::wait_until_opened(dialog));
+  REQUIRE(mov::test::drive_until([&all] { return all.canStart(); }, 10s));
+  shoot_both(rig, "all-stations-start");
+
+  *asked = 0;
+  all.start();
+  REQUIRE(mov::test::drive_until([&all] { return all.progress() > 0.4; }, 20s));
+  shoot_both(rig, "all-stations-running");
+  all.cancel();
+  *holds = false;
+  all.start();
+  REQUIRE(mov::test::drive_until([&all] { return not all.running(); }, 30s));
+  // Pensacola's row, which has more to say.
+  REQUIRE(named(window, "stationsList")->setProperty("currentIndex", 3));
+  shoot_both(rig, "all-stations");
+
+  window.resize(960, 600);
+  rig.shoot("all-stations-small.png");
+  rig.set_theme(Theme::Dark);
+  rig.shoot("all-stations-small-dark.png");
+  rig.set_theme(Theme::Light);
+  window.resize(1280, 800);
+  Q_EMIT all.shiftRequested(mov::app::LayerKey{run});
+  const QObject& shift = *named(window, "shiftDialog");
+  REQUIRE(mov::test::wait_until_opened(shift));
+  rig.shoot("all-stations-shift.png");
 }
 
 // Saves, as above, Compare with a gauge and two runs of it:

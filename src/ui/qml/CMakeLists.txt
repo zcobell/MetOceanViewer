@@ -24,6 +24,7 @@ qt_add_qml_module(
     IMPORT_PATH "${MOV_MAPLIBRE_QML_IMPORT_DIR}"
     QML_FILES
         AboutDialog.qml
+        AllStationsDialog.qml
         AddDataDialog.qml
         AddDataDropArea.qml
         AddDataPane.qml
@@ -124,6 +125,7 @@ qt_add_qml_module(
         StationMapStyle.qml
         StationShown.qml
         StationsHereView.qml
+        StationsTable.qml
         ToastArea.qml
         ToleranceField.qml
         TopRow.qml
