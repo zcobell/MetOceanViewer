@@ -39,8 +39,8 @@ enum class ComparisonErrc : std::uint8_t {
   // For a quantity that can carry a datum (datum_applicable):
   observed_datum_unknown,
   modeled_datum_unknown,
-  // The datum is a station's own zero (STND), which no other station has,
-  // even when both series say STND:
+  // The datum is a station's own (STND, its zero, or CD, chart datum there),
+  // which no other station has, even when both series name the same one:
   observed_station_zero,
   modeled_station_zero,
   datums_differ,  // two datums that are comparable, and not one

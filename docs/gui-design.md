@@ -1614,11 +1614,10 @@ pages, opened by `Main.qml` directly.
 
 ### 4.11 Clock and timers; the release check
 
-**`app::Clock`**: the application's is `SteadyWallClock`, which follows `Network`'s scheme
-(`src/providers/include/mov/providers/network.hpp:61-66, 106-112`): a base reading,
-`NetworkOptions::clock_start` when set, advanced by the steady clock. When the `Network` joins
-`AppServices`, it is made with `clock_start = clock.now()` from `AppServices`' clock, so the
-app has one "now".
+**`app::Clock`**: the application's is `SteadyWallClock`, a `providers::ForwardClock` as the
+`Network`'s is (`docs/providers-design.md` §6.1): it moves with the steady clock, and forward after
+the computer has slept. `AppServices` makes the `Network` with `clock_start = clock.now()` from its
+own clock, so the app has one "now".
 
 **`app::TimerSource`** creates single-shot timers:
 - **`QtTimerSource`** uses `QTimer`;

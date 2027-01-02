@@ -270,8 +270,7 @@ std::vector<ChartSeries> CompareChartFeed::lines() const {
 }
 
 bool CompareChartFeed::keeps_lines() const {
-  return units_are_changing() or
-         (drawn_ != measure_ and runs_.first_on_their_way());
+  return units_are_changing() or (drawn_ != measure_ and runs_.on_their_way());
 }
 
 std::vector<ChartSeries> CompareChartFeed::drawn_lines() const {

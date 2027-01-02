@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<tide>
+ <location name="Somewhere" code="ABC">
+  <data type="observation" unit="cm">
+   <level value="78.6" time="2026-10-01T00:00:00+00:00" flag="obs"/>
+  </data>
+  <note>A &amp; B</note>
+ </location>
+</tide>

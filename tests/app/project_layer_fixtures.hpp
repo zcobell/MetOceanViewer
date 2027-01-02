@@ -87,7 +87,8 @@ gauges_without_a_word() {
 /// a water level in metres above NAVD88 (highest 1.82 at Pensacola, lowest
 /// -0.4 at Dauphin Island), a wind speed in m/s and a series that the file
 /// calls nothing, without unit or datum.
-[[nodiscard]] inline std::shared_ptr<const core::StationTable> run_table() {
+[[nodiscard]] inline std::shared_ptr<const core::StationTable> run_table(
+    core::VerticalDatum datum = core::VerticalDatum::navd88) {
   using namespace std::chrono_literals;
   const auto column = [](std::initializer_list<double> values) {
     core::Column out;
@@ -110,7 +111,7 @@ gauges_without_a_word() {
   auto table = core::StationTable::make(
       {{.meta = core::SeriesMeta::make({.quantity = core::Quantity::water_level,
                                         .unit = core::LengthUnit::meter})
-                    .assume_datum(core::VerticalDatum::navd88)
+                    .assume_datum(datum)
                     .value(),
         .per_station = {column({0.5, 1.82, 1.1, 0.2}),
                         column({0.1, 0.9, -0.4, 0.3})}},

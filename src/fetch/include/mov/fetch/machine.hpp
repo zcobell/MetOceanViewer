@@ -171,11 +171,16 @@ class Machine {
     core::Time not_before;  // a timer that fires early waits again
     PauseFrom from;
   };
+  /// An answer that is not 2xx, whose body the origin's row says to read.
+  struct ErrorAnswer {
+    int status;
+    /// Whether the body may say there is no data (a 404); else it may only
+    /// state the service's refusal (a 400).
+    bool may_be_absent;
+  };
   struct Parsing {
     ExchangeId id;
-    /// The answer's status when it is not 2xx (a CO-OPS 400, decision 40):
-    /// the parse may only find the service's refusal in it.
-    std::optional<int> refusal_status;
+    std::optional<ErrorAnswer> error;
   };
   struct Done {
     Result result;
@@ -329,11 +334,13 @@ class Machine {
     const SlotRef ref = it->second;
     parsing_.erase(it);
     const auto* parsing = std::get_if<Parsing>(&slot(ref).state);
-    const std::optional<int> refusal_status =
-        parsing == nullptr ? std::nullopt : parsing->refusal_status;
+    const std::optional<ErrorAnswer> error =
+        parsing == nullptr ? std::nullopt : parsing->error;
     slot(ref).state = Dropped{};
-    if (refusal_status) {
-      on_refusal_parsed(ref, *refusal_status, std::move(p.parsed), cx);
+    const bool says_absent = error and error->may_be_absent and p.parsed and
+                             std::holds_alternative<Absent>(p.parsed->value);
+    if (error and not says_absent) {
+      on_refusal_parsed(ref, error->status, std::move(p.parsed), cx);
       return;
     }
     if (p.parsed) {
@@ -370,20 +377,24 @@ class Machine {
                    const Context& cx) {
     stats_.bytes += r.bytes;
     const Origin origin = slot(ref).origin;
-    switch (const Verdict verdict = classify(origin, r.status)) {
+    switch (const Verdict verdict = options_.judge(origin, r.status)) {
       case Verdict::accept:
       case Verdict::refusal:
+      case Verdict::absent_or_refusal:
         if (r.rate_remaining and *r.rate_remaining <= 0) {
           cool_down(ref,
                     r.retry_after ? detail::bounded_delay(*r.retry_after)
                                   : options_.retry.base(),
                     pause_from(r.retry_after), cx);
         }
-        slot(ref).state =
-            Parsing{.id = id,
-                    .refusal_status = verdict == Verdict::refusal
-                                          ? std::optional<int>{r.status}
-                                          : std::nullopt};
+        slot(ref).state = Parsing{
+            .id = id,
+            .error = verdict == Verdict::accept
+                         ? std::nullopt
+                         : std::optional{ErrorAnswer{
+                               .status = r.status,
+                               .may_be_absent =
+                                   verdict == Verdict::absent_or_refusal}}};
         parsing_.emplace(id, ref);
         cx.out.emplace_back(
             Parse<Target>{.id = id, .target = slot(ref).target});
@@ -444,7 +455,7 @@ class Machine {
     schedule_retry(ref, held, from, cx);
   }
 
-  /// The parse of a body read for its refusal (Verdict::refusal): the
+  /// The parse of an error's body that does not say there is no data: the
   /// service's refusal (io::wire::is_service_refusal) decides as in a 200
   /// (station_or_system retried once); our own failures (TaskFailed,
   /// OutOfMemory, Cancelled) stay ours; anything else (data, no data, a parse

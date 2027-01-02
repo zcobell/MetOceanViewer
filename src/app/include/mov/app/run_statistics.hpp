@@ -55,6 +55,9 @@ struct Statistics {
   /// Of each run at its own times, and at those that all have.
   std::vector<view::Comparison> each;
   std::vector<view::Comparison> at_same_times;
+  /// How the heights of each run's measures are written: as the gauge's values
+  /// that it is compared with, and as whole numbers where there are none.
+  std::vector<view::LabelNotation> notations;
   /// view::tiles_of the shown station and of the gauge.
   std::vector<view::StatTile> tiles;
   std::vector<view::StatTile> gauge_tiles;

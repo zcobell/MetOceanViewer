@@ -32,14 +32,14 @@ Names symbols(const std::vector<core::Unit>& units) {
 
 }  // namespace
 
-TEST_CASE("every datum but a station's own can be chosen", "[view][choices]") {
-  constexpr int last = static_cast<int>(core::VerticalDatum::dtl);
-  for (const int at : std::views::iota(0, last + 1)) {
-    const auto datum = static_cast<core::VerticalDatum>(at);
-    CAPTURE(core::to_string(datum));
-    CHECK(std::ranges::count(view::datum_choices, datum) ==
-          (datum == core::VerticalDatum::stnd ? 0 : 1));
-  }
+TEST_CASE("every datum that means the same at two stations can be chosen",
+          "[view][choices]") {
+  CHECK(core::to_vector(view::datum_choices |
+                        std::views::transform([](core::VerticalDatum datum) {
+                          return core::to_string(datum);
+                        })) == Names{"NAVD88", "NGVD29", "IGLD85", "MSL", "LAT",
+                                     "MLLW", "MLW", "MTL", "DTL", "MHW", "MHHW",
+                                     "HAT", "ODN", "NHN", "NN", "NN2000"});
 }
 
 TEST_CASE("every quantity but a difference can be chosen", "[view][choices]") {

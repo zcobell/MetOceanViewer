@@ -285,6 +285,7 @@ class Sessions : public ToastSource {
   void write(std::filesystem::path path, std::optional<FileStamp> expected);
   void on_written(std::uint64_t generation, WorkNow written,
                   const SaveResult& result);
+  /// `path` is not running_'s own: what this tells of may start another run.
   [[nodiscard]] End end_save(const std::filesystem::path& path, WorkNow written,
                              const SaveResult& result);
 

@@ -69,7 +69,7 @@ namespace {
 
 [[nodiscard]] QString datum_name(
     const std::optional<core::VerticalDatum>& datum) {
-  return datum ? shown(core::to_string(*datum)) : QStringLiteral("no datum");
+  return datum ? shown(core::label(*datum)) : QStringLiteral("no datum");
 }
 
 /// "in m".

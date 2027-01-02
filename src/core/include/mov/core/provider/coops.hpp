@@ -230,8 +230,8 @@ static_assert(std::ranges::all_of(every_datum, [](Datum d) {
   return detail::row_of(d).vertical;
 }
 
-/// The CO-OPS datum of a core datum; nullopt for NGVD29, which the data API
-/// does not serve (decision 32).
+/// The CO-OPS datum of a core datum; nullopt for one that the data API does
+/// not serve, as NGVD29 and every datum of another country.
 [[nodiscard]] constexpr std::optional<Datum> from_vertical(
     VerticalDatum v) noexcept {
   const auto row =

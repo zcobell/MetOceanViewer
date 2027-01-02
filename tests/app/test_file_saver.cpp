@@ -157,7 +157,7 @@ struct Rig {
 TEST_CASE("a file is saved under the name that its dialog gave",
           "[app][file_saver]") {
   const ScratchDir dir;
-  Rig rig;
+  Rig rig{0};  // held until it has been looked at
   const Kind kind = GENERATE(Kind::text, Kind::pool_image, Kind::gui_image);
   const QUrl proposed = rig.saver.propose(file_of(kind));
   CHECK(proposed.fileName() == (kind == Kind::text
@@ -165,6 +165,7 @@ TEST_CASE("a file is saved under the name that its dialog gave",
                                     : QStringLiteral("scatter-Ivan.png")));
   rig.saver.saveTo(url_of(dir / "saved"));
   CHECK(rig.saver.busy());
+  rig.meeting.go_on();
   rig.finish();
   CHECK(read_bytes(dir / "saved") == bytes_of(kind));
   CHECK(rig.kind() == Toast::Kind::success);

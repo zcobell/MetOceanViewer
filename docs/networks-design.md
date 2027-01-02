@@ -1,12 +1,11 @@
 # New gauge networks: design
 
-Status: **design** (2027-01-01), revised after its architecture review and after the
-owner decided that nobody writes to an agency. Adds gauges of the US (IOOS), the
-UK, Germany, Norway, Australia and New Zealand before 5.0. The checklist of files a network touches is
-`adding-a-network.md`; the earlier survey is `research/gauge-networks.md`. Where this page and the
-survey differ, this page is newer.
+Status: **design** (2027-01-02), revised after its architecture review and after the owner decided that nobody
+writes to an agency. Adds gauges of the US (IOOS), Canada, the UK, Germany, Norway, Australia, New Zealand and
+Japan before 5.0. The checklist of files a network touches is `adding-a-network.md`; the earlier survey is
+`research/gauge-networks.md`. Where this page and the survey differ, this page is newer.
 
-Facts marked **(probed)** were seen in live answers on 2027-01-01; **(doc)** is from the agency's own
+Facts marked **(probed)** were seen in live answers on 1 and 2 January 2027; **(doc)** is from the agency's own
 documentation; **(search)** was read only as an excerpt in a search result; **(unverified)** was not
 confirmed. Each package rechecks its facts before it is coded (CLAUDE.md).
 
@@ -17,21 +16,25 @@ confirmed. Each package rechecks its facts before it is coded (CLAUDE.md).
 | Kartverket (`kartverket`) | tide level, predictions | 33 | since about 1990, varies | NN2000 | ready |
 | PEGELONLINE (`pegelonline`) | river and coast level, discharge | 740 level, 94 discharge | 31 days | NHN | ready |
 | UK Environment Agency (`uk_ea`) | river and tide level, flow | about 3,600 | about 4 weeks | Ordnance Datum | ready |
+| Canada (`eccc`) | river and lake level, discharge | 2,627, of which 1,764 sent data in one hour | 30 days | own zero; CGVD28 at 219 | ready |
+| Japan tides (`jma_tides`) | tide level (hourly, smoothed), predictions | 70 | since April 1997 | TP at 55, else own zero | ready |
 | IOOS (`ioos`) | water level | 669, of which 89 are not copies (§3.1) | years, varies | as published | ready |
 | GeoNet (`geonet`) | tide level (New Zealand) | 22 | since 2022-10-30 at the latest | gauge's own zero | ready |
 | Queensland (`qld_rivers`, `qld_tides`) | river level and discharge; tide level and predictions | 174; about 50 | decades; 7 days | own zero; LAT | ready |
 | South Australia (`sa_water`) | river level and discharge, tide level | 245 river, 18 tide | decades, varies | own zero | ready |
 | Victoria (`vic_rivers`) | river level and discharge | not counted; the site says about 900 (§3.6) | decades | own zero | ready |
+| Japan rivers (`mlit_rivers`) | river level and discharge | not counted | not confirmed | not confirmed | **advised against** (§3.8) |
 | Western Australia (`wa_tides`) | tide level | about 25 | to about 3 months ago | LAT | after 5.0 |
 
 Only sources whose own published terms allow this use are built. Nobody writes to an agency (owner). New
-Zealand has **no river gauges** in 5.0 (§3.5), and the Bureau of Meteorology is out (§3.6).
+Zealand has **no river gauges** in 5.0 (§3.5). The Bureau of Meteorology (§3.6) and Canada's tides (§3.7) are
+out.
 
 Three things decide the shape of the work:
 
 1. The app's datum table cannot hold a station that has a gauge zero and a national datum but no mean
    sea level. Most of the new stations are like that. This changes first (§2.1).
-2. Every network now has its own hand-written menu, session entry and CLI entry. Nine more of those is
+2. Every network now has its own hand-written menu, session entry and CLI entry. Eleven more of those is
    too much. The new networks share one path (§2.3), and each then needs only
    files of its own (§4).
 3. Australia has no national service that we may use. Three states have one (§3.6).
@@ -51,8 +54,8 @@ Three things decide the shape of the work:
 | `view/export.cpp`, `catalog_stem` | an id can be used in a file name | UK ids with spaces and slashes |
 | `SettingsDialog.qml`, About | names three US agencies; no place for licence text | all |
 
-The Data panel groups networks by country (D113); it becomes a region level (§2.5). Already right:
-`country_table` (has all six countries),
+The Data panel groups networks by country (D113); it becomes a region level (§2.6).
+`country_table` has every country here but Japan (`JP`), which N0 adds. Already right:
 `history_limit.hpp` (`KeepsDays`), the open provider lists (D105), UTC inside, units on every series.
 
 ## 2. Shared changes
@@ -68,11 +71,15 @@ Append to `VerticalDatum`, so existing orders stay:
 | `nn` | `NN` | Normalnull, Germany's older datum | yes |
 | `nn2000` | `NN2000` | Norway 2000 | yes |
 | `ahd` | `AHD` | Australian Height Datum | yes |
+| `tp` | `TP` | Tokyo Peil, mean sea level of Tokyo Bay, Japan's height datum | yes |
+| `cgvd28` | `CGVD28` | Canadian Geodetic Vertical Datum of 1928 | yes |
+| `cgvd2013` | `CGVD2013` | Canadian Geodetic Vertical Datum of 2013 | yes |
 | `cd` | `CD` | chart datum, as the agency defines it | **no**: each agency's is different |
 
 `nn` is separate from `nhn`: 103 German level series give NN, and the two differ by centimetres that
-vary with place. We do not convert between them. `ahd` comes with
-South Australia (§3.6), so N3a adds it, not N1. New Zealand's datum has no source and is not added.
+vary with place. We do not convert between them. **N1 is nearly done and
+stays as it is: N3a adds `ahd` (South Australia), `tp` (Japan), `cgvd28` and `cgvd2013` (Canada)** in one commit,
+with their labels and the schemas' enums. New Zealand's datum has no source and is not added.
 
 `DatumTable` becomes "the heights this station knows, above one of them". MSL is the pivot when known;
 otherwise the first known datum in enumerator order. `offset(from, to)` keeps its contract.
@@ -105,13 +112,24 @@ offset ourselves.
   off. NDBC moves onto it, its tests unchanged. Own fuzz target.
 - **CSV.** ERDDAP's `csv0` is rows of time, number, flag. Use the line splitter NDBC's tables use, or a
   20-line one; no general CSV reader.
-- **Caching.** Honour `Retry-After` as now. Do not repeat a request for the same station and range
-  inside the provider's update interval (15 minutes at the UK, 10 at Kartverket).
+- **Caching.** Honour `Retry-After` as now. N2 gives an origin an `update_interval` (15 minutes at the UK, 10 at
+  Kartverket): the same request inside it is answered from the cache, a Refresh too. The cache's key is the
+  query as the user asked it, before "now" is filled in, so no plan rounds its range.
+- **A Refresh that fetches nothing says so.** Otherwise the button looks broken. The result carries the time
+  from which the service may have newer data (answer's time plus interval), and the app shows "No newer data
+  before 14:35". The time in the result is N3a's (`providers`), the words are N3b's (`app`).
+- **A pause begun by the body.** Hydstra says "too many requests" as error 221 inside an HTTP 200, and today only
+  a 429 or the headers pause a host. So `Wire::parse` may return `RateLimited{origin, retry_after}` as its
+  error, and the machine treats it as it treats a 429: the host is held, for every fetch, and the exchange is
+  tried again or ends, by the same bound. The pause length is the parser's (60 s for 221). N3a, tested with a
+  made-up body; N10 uses it.
 
-Starting limits, per host. Only Kartverket publishes a number:
+Starting limits, per host. Only Kartverket and Canada publish a number:
 
 | Host | In flight | Spacing | Why |
 |---|---|---|---|
+| Canada, GeoMet | 2 | 500 ms | from 86,400 requests a day (one a second) they want to be told (doc) |
+| JMA | 1 | 500 ms | none published; a year is 12 small files |
 | ERDDAP IOOS | 1 | 500 ms | shared research server |
 | UK EA | 2 | 250 ms | answers take 1 to 13 s (probed) |
 | PEGELONLINE | 2 | 200 ms | none published |
@@ -124,7 +142,7 @@ Starting limits, per host. Only Kartverket publishes a number:
 ### 2.3 One path for plain gauges
 
 A "plain gauge" network offers, per station, a short list of series, each on a datum of its own. That
-describes all nine networks here. CO-OPS, USGS and NDBC keep their own code.
+describes all eleven networks here. CO-OPS, USGS and NDBC keep their own code.
 
 #### Rules
 
@@ -140,7 +158,9 @@ describes all nine networks here. CO-OPS, USGS and NDBC keep their own code.
 
 2. **The heights belong to a series.** The UK's `Stage` and `Downstream Stage`, and GeoNet's sensors 40
    and 41, each have a zero of their own, and `stnd` is one slot of a `DatumTable`. So each
-   `OfferedSeries` has its own `Zero`: native datum, table, and the first day the table holds for.
+   `OfferedSeries` has its own `Zero`: the native datum, and the heights it has had, each with the time it
+   holds from. A gauge's height changes when it is moved or levelled again: in Japan nearly all changed in June
+   2026, and with one height only, 29 years of record could not be shown on TP.
 3. **`cd` is resolved by the network's parser.** Only it knows which words of its agency mean chart
    datum. `cd` is converted only through the table of the same series. It is not comparable across
    stations, so `view::RunDatum::of` gives none for it and a run on `cd` is never matched to a gauge. If
@@ -148,7 +168,8 @@ describes all nine networks here. CO-OPS, USGS and NDBC keep their own code.
 4. **A request carries no display datum.** The app compares requests to decide whether to fetch again
    (`query.hpp`). The answer comes on the native datum. The shift happens on the pool, where the series
    are derived for the chart (`app/displayed.cpp`, `core::gauge::on_datum`). Statistics and exports take
-   the shifted series; the CLI calls the same function.
+   the shifted series; the CLI calls the same function. When a row's two series, observed and predicted,
+   have different zeros (Japan), its datum menu lists only datums that both reach, and not `stnd`.
 5. **Where the heights come from.** From the answer if it brings a `Zero`, which is newer; else from the
    catalog entry. In the UK the height is only on the station page, so its plan is
    `fetch::TwoStages`: the page first, its heights bound into the request of the readings.
@@ -165,7 +186,8 @@ describes all nine networks here. CO-OPS, USGS and NDBC keep their own code.
 #### The declarations
 
 A scratch copy of this listing passed GCC 14 against the headers of 9455508b, together with a one-stage
-network (Kartverket's shape) and a two-stage one (the UK's). Left out here: `[[nodiscard]]`, `constexpr`, the
+network (Kartverket's shape) and a two-stage one (the UK's). `Heights` and `Zero` were changed for Japan later
+and passed on their own. Left out here: `[[nodiscard]]`, `constexpr`, the
 deleted `&&` overloads, includes, and private constructors.
 
 ```cpp
@@ -236,23 +258,29 @@ class SeriesKeys {
   std::vector<SeriesKey> keys_;
 };
 
+/// The heights known of a zero from a time on, until the next Heights.
+struct Heights {
+  std::optional<Time> since;  // nullopt: the agency does not say
+  DatumTable table;           // may know the native datum only: a stretch with
+                              // no known height, which on_datum leaves as a gap
+  friend bool operator==(const Heights&, const Heights&) = default;
+};
+
 /// What one series' heights are measured from, and the heights known of it.
 class Zero {
  public:
-  /// `heights` are above `native`, and may be none. `since`: the first day
-  /// (UTC) they hold for; nullopt when the agency does not say.
-  static std::expected<Zero, DatumTableError> make(
-      VerticalDatum native, std::span<const DatumHeight> heights,
-      std::optional<std::chrono::sys_days> since);
+  enum class Error : std::uint8_t { empty, lacks_native, not_in_time_order };
+  /// Each table knows `native`. In time order; only the first may have no since.
+  static std::expected<Zero, Error> make(VerticalDatum native,
+                                         std::vector<Heights> heights);
   VerticalDatum native() const noexcept;
-  const DatumTable& table() const& noexcept;
-  std::optional<std::chrono::sys_days> since() const noexcept;
+  std::span<const Heights> heights() const& noexcept;
+  bool reaches(VerticalDatum to) const noexcept;  // at some time
   friend bool operator==(const Zero&, const Zero&) = default;
 
  private:
   VerticalDatum native_;
-  DatumTable table_;
-  std::optional<std::chrono::sys_days> since_;
+  std::vector<Heights> heights_;
 };
 
 enum class Role : std::uint8_t { observed, predicted };
@@ -321,8 +349,9 @@ struct Answered {
 /// io::Part cannot hold. A key that was asked for and had no rows is absent.
 using Answer = std::map<SeriesKey, Answered>;
 
-/// `series` on datum `to`. Values before zero.since() become gaps, and
-/// `gaps_before` says so; on the native datum nothing changes.
+/// `series` on datum `to`, each value by the heights of its time. Values that
+/// no Heights reaches become gaps; those before the first since are also told
+/// in `gaps_before`. On the native datum nothing changes.
 struct OnDatum {
   TimeSeries series;
   std::optional<Time> gaps_before;
@@ -533,7 +562,7 @@ What exists already and is used as it is: `StationId`, `GaugeStation`, `TimeSeri
   saved sessions. Session alternative `GaugePick<P>{station, wish}`; `SessionView::picked_datum`
   becomes `core::VerticalDatum`, as does `QueryState`'s. CO-OPS converts at its edge: a datum it does not
   have is its default.
-- **view**: `ObservedOf<P>` once for plain gauges. `RunDatum` asks `Zero::table()`. `includes_predictions`
+- **view**: `ObservedOf<P>` once for plain gauges. `RunDatum` asks `Zero::reaches`. `includes_predictions`
   asks for a key with `Role::predicted`. `choose_datum` gives `EditEffect::display_changed`, which exists
   for NDBC's column. `same_choice` compares the keys only.
 - **app**: `DerivationInputs` gets the picked datum and the catalog's zeros, so a change of datum derives
@@ -553,6 +582,46 @@ Read on `p6-compare-stations`. It adds four visits over the providers, and the s
 Each `ObservedOf<P>::has_datum` must be true only if the table reaches the run's datum, so gauges
 with an unknown zero are left out before anything is fetched. P19 should be merged before N3b starts, else N3b
 must redo these visits.
+
+**No queue behind one slow host** (from N2's review). The job has a few lanes and takes its tasks in order, and
+the gate lets one or two exchanges run at a host. With a run over Queensland and the UK all lanes could wait for
+Queensland while the UK stands idle. So a lane takes the first task of the queue whose host has fewer than
+`max_in_flight` lanes at work, and a task whose host is full stays in its place. If all that is left is for full
+hosts, the lane rests until another ends. This extends what P19 does for a host that pauses, and replaces nothing
+in the gate. It belongs to **N3b** (`app/all_stations_job.cpp`); with today's networks it changes little, so P19
+need not wait for it. Test: two hosts, one that never answers; the other's tasks all end.
+
+#### A network only on demand
+
+Japan's rivers would need it (§3.8), and no other network here. It lands in N3a **only if the owner asks for that
+network**. It can also come later without touching the others, as the member has a default:
+
+```cpp
+struct NetworkFacts {
+  // ... as above, then:
+  /// Set: this network is asked only when the user opens one of its gauges.
+  /// The text says so to the user, and why.
+  std::optional<std::string_view> on_demand = std::nullopt;
+};
+```
+
+The text: "Japan's river service asks not to be read automatically. Its gauges load one at a time, when you open
+them." What follows from it, each from the one fact and none by the network's name:
+
+| Where | What it does |
+|---|---|
+| Compare all stations | `all_stations_plan` gives the pair the outcome `LeftOut{source}` and no task. Before Compare the dialog warns: "12 stations are left out", and the text; each row says "Open this station to compare it" |
+| A session | opens with the gauge shown by name and a button "Load"; nothing is asked until it is pressed. Values saved in the session are drawn |
+| A model run's station paired with such a gauge | Details shows the pair with the same "Load" |
+| Refresh | only of the gauge in view, by its button; no timer, no "Refresh all" |
+| Station list | from the release's snapshot; the app never refreshes it |
+| CLI | one station a call; more, or a run, is an error with the text |
+
+**A surface is a series' zero, not a station's.** Today a chart axis (`view/axis_key.hpp`, `StationDatum`) and the
+residual (`view/series_ops.cpp`) take two series of one station on `STND` or `CD` as one surface. With two zeros
+at a station (the UK's `Stage` and `Downstream Stage`, GeoNet's two sensors, Japan's observed and predicted levels)
+that puts them on one axis and subtracts one from the other. N3a gives both the series' zero as the identity,
+with a test for each: two zeros, two axes, and no residual.
 
 ### 2.4 Ids, escaping, file names
 
@@ -584,12 +653,13 @@ netCDF `vertical_datum` attribute takes the new tokens; the IOOS compliance chec
   (`#7b3fb5` light, `#b98cf0` dark) with the glyph `sensors`. The values are a proposal; the contrast
   test decides. Elsewhere: coast networks take the CO-OPS blue and `waves`, river networks the USGS
   green and `water_drop`. PEGELONLINE and the UK, which have both, take green.
-- **Data panel: regions** (owner). The top level is a region in place of a country: **United States**,
-  **Europe**, **Australia and New Zealand**, and International last; the home region comes first. It appears
+- **Data panel: regions** (owner). The top level is a region in place of a country: **North America**
+  (Canada, United States), **Europe**, **Australia and New Zealand**, **Japan**, and International last. The home
+  region comes first, and in it the home country. It appears
   once networks of a second region are installed. Under it a network row names its country when the region
   has more than one, and networks are ordered by country, then rank. The filter still finds a country by
   name. A region's eye shows or hides all its networks. On first run only the home region is on (D122), so
-  a US user sees IOOS and nothing else new. Package N0.
+  a US user sees IOOS and Canada and nothing else new. Package N0.
 - **Overlapping markers.** Nothing new on the map. Copies at one point already get the "+2" label and
   the Stations-here card (D154, D161), and the card names each row's network. The rows of IOOS'
   copies add "copy of NOAA CO-OPS", from the station's credit.
@@ -685,7 +755,7 @@ Federal waterways only. State gauges (most small rivers) are not in it.
   missing row, judged by `equidistance`.
 - **Datums** `gaugeZero` with unit `m. ü. NHN` (599) or `NN` (36) gives the offset; `m+NN` series (67) are
   on NN already. 27 have none, and 9 are Austrian or Swiss heights: gauge zero only. `gaugeZero.validFrom`
-  is inside the 31 days at times: it is `Zero::since`, and earlier values are not
+  is inside the 31 days at times: it is the height's `since`, and earlier values are not
   shifted.
 - **History** 31 days, `KeepsDays{31}`. An older range is an empty array.
 - **Predictions** None as data (the tide curves are pictures).
@@ -862,25 +932,156 @@ starting, and leave it out if the doubt stays.
 nine daily series; tides outside Queensland and South Australia. Predictions are Queensland's only, for the last 7
 days.
 
+### 3.7 Canada
+
+**Rivers and lakes: Environment and Climate Change Canada** (`eccc`), the Water Survey and its partners.
+
+- **Service** MSC GeoMet, `https://api.weather.gc.ca`, OGC API Features, GeoJSON, no key.
+- **Terms** "Environment and Climate Change Canada Data Services End-use Licence" 2.1.1: any use, commercial
+  too, with the credit **"Data Source: Environment and Climate Change Canada"** and a link to the licence
+  (`https://eccc-msc.github.io/open-data/en/licence/`). The usage policy asks to be told from 86,400 requests a
+  day, wants a User-Agent with a meaning, and no `no-cache` headers (the app sets none). `robots.txt` shuts
+  crawlers out of `/collections/*/items`; it points to that policy, and the documentation shows programs how to
+  use these addresses, so I read it as meant for search engines.
+- **Station list** `collections/hydrometric-stations/items?REAL_TIME=1&limit=10000`: one answer, 2,627 stations,
+  all active. It does not say what a station measures. That comes from one hour of `hydrometric-realtime` for
+  all stations (21,079 rows, three pages): 1,764 stations sent data, 1,733 level, 1,166 discharge, 1,135 both.
+  The build takes three hours from different days. A station not seen in any keeps both series, and an empty
+  answer then says "no data".
+- **Id rule** `STATION_NUMBER`, two digits, two capitals and three capitals or digits (`01AD004`, and one
+  `08HDX05`). One type, `eccc.river`, labelled "River or lake": the service does not tell them apart.
+- **Request** `hydrometric-realtime/items?STATION_NUMBER=&datetime=<from>/<to>&sortby=DATETIME&limit=10000`,
+  with `properties=` for the five fields we read and `skipGeometry=true`. Values come every 5 minutes, so 30
+  days are some 8,900 rows: one request. If `numberReturned` is below `numberMatched`, follow the `next` link.
+- **Values** `LEVEL` in m, `DISCHARGE` in m³/s (the units stand in the same data's CSV, not in the JSON). `null`
+  is missing. `DATETIME` is UTC; `DATETIME_LST` is not read. The newest value was an hour old.
+- **Flags** `LEVEL_SYMBOL_EN`, `DISCHARGE_SYMBOL_EN`. For daily values they are A partial day, B ice, D dry, E
+  estimated, R revised (doc). Draw all but D, which is a gap, and count them in the note: ice makes the
+  discharge an estimate. Live data are provisional: that is the network's caution.
+- **Datums** `VERTICAL_DATUM` is free text, 65 spellings, and the level is a height above it:
+
+  | The text | Stations | We offer |
+  |---|---|---|
+  | assumed or arbitrary | 2,041 | gauge zero |
+  | "Geodetic Survey of Canada Datum", alone, in French, or "1928" | 219 | `cgvd28` |
+  | the same with a local adjustment, an extension or "approximate" | 210 | gauge zero |
+  | "Canadian Geodetic Vertical Datum 2013" | 5 | `cgvd2013` |
+  | other (a lake, a utility, a US survey) | 58 | gauge zero |
+  | empty | 94 | gauge zero |
+
+  A local adjustment may differ from CGVD28 by an amount that nobody gives, so such a gauge is not compared with
+  a run. The series' label carries the agency's words ("Level, above Lake Winnipeg Datum (1986)"). The parser
+  has a list of the exact texts that count; a new spelling is gauge zero. There are no offsets, so no
+  conversion.
+- **History** 30 days, `KeepsDays{30}`. **Later:** `hydrometric-daily-mean` goes back decades (at Edmundston to
+  1968, 18,899 rows, two requests) and ends some months ago (April 2026). Worth having as a series "daily means"
+  after 5.0; the seam has `mean_over` for it.
+- **Predictions** none.
+- **Errors** an unknown station is HTTP 200 with no features. A malformed time is HTTP 500 `query error (check
+  logs)`: it is our bug, and is not tried again.
+
+**Out: Canada's tides** (Canadian Hydrographic Service, IWLS). The service is open to read, but its licence
+forbids giving the data to third parties. The app exports files that people pass on, so this is not ours to
+build. The owner has decided. IOOS and CO-OPS do not fill the gap.
+
+**Missing against NOAA and USGS:** tides, predictions, records beyond 30 days, and a national datum at more than
+nine of ten gauges.
+
+### 3.8 Japan
+
+Japan is a region of its own in the Data panel.
+
+**Tides: Japan Meteorological Agency** (`jma_tides`).
+
+- **Terms** 公共データ利用規約 1.0 (Public Data Licence; `https://www.jma.go.jp/jma/kishou/info/coment.html`): any use
+  with the source named, "出典：気象庁ホームページ" and the page's address; who processes the data must say so, and must not
+  show the result as the agency's. We shift heights to TP and change units, so the credit ends with "processed
+  by MetOceanViewer". The page also points to the law that wants a permit for those who issue forecasts. We show
+  JMA's own published tide table and compute none.
+- **Station list** `https://www.data.jma.go.jp/kaiyou/db/tide/genbo/station.php?year=<y>`: HTML, 70 stations in
+  2026, with code, name (Japanese only), position in degrees and minutes, height of the zero in cm, and remarks.
+  Only the maintainer's build and the app's refresh read HTML, never a user's request for data. The names in
+  Latin letters stand on each station's page.
+- **Id rule** two characters, `[A-Z][A-Z0-9]` (`TK`, `B3`). One type: `jma_tides.tide_gauge`.
+- **Request** one file a month, a fixed-column text of 31 lines, 1.6 kB (probed). All under
+  `https://www.data.jma.go.jp/kaiyou/data/db/tide/`:
+
+  | File | Holds |
+  |---|---|
+  | `genbo/<yyyy>/<yyyymm>/hry<yyyymm><stn>.txt` | final values, April 1997 to (now) November 2026 |
+  | `sokuho/<yyyymm>/z_hry<yyyymm><stn>.txt` | preliminary values of the months after |
+  | `suisan/txt/<yyyy>/<stn>.txt` | the tide table, hourly, a year a file, 18 kB; 2011 to 2027 are listed |
+
+  A chunk is a month. A 404 for the final file means "not final yet": `next` then asks for the preliminary one.
+  A year is 12 requests; 30 years are some 360, three minutes at our limit.
+- **Values** 24 columns of 3 characters, cm, then year, month, day, code, and high and low waters, which are not
+  read. **Times are JST (+09:00) all year**, so the first hour of a month is 15:00 UTC of the day before. Blank
+  is missing; a negative number fills its column.
+- **Hourly and smoothed.** The agency's filter takes out all with a period under about 3 hours: seiches,
+  tsunami, waves. So the series is named "Water level (hourly, smoothed)", in the menu, the legend and the
+  exports, and the caution says that short peaks are not in it. A run's storm peak may rightly stand above it.
+- **Preliminary** values come around noon of the next day, and may change until about the 20th of the next
+  month. The note says from when values are preliminary. At Tokyo the newest was five days old on 2 January.
+- **Datum** Heights are above the gauge's own zero (観測基準面). Its height is given for the year, and **it changes,
+  also within a year**: on a day in 2012 for a gauge that was moved, in June 2026 for nearly all (new national
+  levelling), at Ayukawa from -290.8 cm in 2011 to -237.9 cm now. So the heights are `Heights` with a `since`
+  (§2.3). The build reads the tables of all years (30 requests); where two differ, the station's own page shows
+  each month's height (Tokyo: -188.4 in May 2026, -188.1 in October), and the remarks give the day. If only the
+  month is known, that month has no height and is a gap on TP. The app's refresh reads this year's table, and
+  the page of a station only if its height is new.
+- **Which are on TP.** JMA says "TP, but at some islands the Survey's own height or mean sea level", and names
+  them only in old tables (1999). Today's remarks name one: Noto, on mean sea level 2020–2024.
+  So: **55 gauges on TP**; Noto on `msl`; **14 island gauges keep their own zero**, until N16 finds
+  today's statement (Okada, Miyakejima, Chichijima, Minamitorishima, Tanegashima, Amami, Naha, Minamidaito,
+  Ishigaki, Yonaguni, Fukue, Hitakatsu, Saigo, Sado).
+- **Predictions** yes, for 2011 to the end of 2027 (only 2027's file was opened). They have a zero of their own
+  (潮位表基準面; Tokyo -114.1 cm), so pair and observation meet on TP only (§2.3, rule 4). Heights per year from
+  `suisan/station.php`.
+- **Errors** 404. The HTML pages answer a month they do not have with the newest one, without a word: another
+  reason to read only the files.
+
+**Rivers: Ministry of Land, Infrastructure, Transport and Tourism, 水文水質データベース: not recommended.**
+
+- **Terms** allow it: no permit is needed, under the same licence.
+- **The site's requests.** The page 利用上の注意 (`https://www1.river.go.jp/attention`): the site is made for "the
+  general public with an ordinary browser", and "please refrain from regular collection of data with tools",
+  since it loads the server. The bulk download page: please refrain from "downloading large amounts repeatedly
+  and from automatic fetching (by robot)". Neither forbids programs outright, and one gauge at a user's click is
+  not regular collection. But an app on many desks is a tool, and each copy of it asks.
+- **The path.** No documented service and no file with an address. The site is a script application. Its
+  download takes a CSRF token, posts a job, asks every second whether it is done and then fetches an archive. To
+  drive that from the app is to play the browser, which is what the page asks not to do, and it breaks with the
+  next release of the site. I made nine requests for its pages and scripts, some seconds apart, started no
+  download and stopped there. Whether the page of a single station has something simpler I did not find out.
+- **What it would give** (from the site's pages): level, rain and discharge; 10-minute values of the last week,
+  marked provisional; checked values later.
+- **So**: leave it out of 5.0, and offer no scraped substitute. The owner has left it out for now. Should it return, N17 starts with the
+  single station's page, and §2.3 has what "only on demand" needs.
+
+**Missing against NOAA and USGS:** rivers; values more often than hourly; anything of today.
+
 ## 4. Work packages
 
 Sizes: S one sitting for an agent, M a few, L several with a review round between.
 
 | # | Package | Size | After | Reviewers |
 |---|---|---|---|---|
-| N0 | Data panel: region level in place of countries (view, app, ui); shown by tests until N3b brings a second region | M | | architecture-clarity-reviewer (lead), uncle-bob-martin |
+| N0 | Data panel: region level in place of countries, the five regions of §2.6, `JP` in `country_table` (view, app, ui); shown by tests until N3b brings a second region | M | | architecture-clarity-reviewer (lead), uncle-bob-martin |
 | N1 | Datums: new enumerators, `DatumTable` without MSL, labels | M | | ben-deane (lead), sean-parent, jason-turner |
 | N2 | Origins as rows, 404 meanings, XML scanner, NDBC moved onto it | M | | neckbeard-nate (lead), bryce-lelbach |
-| N3a | The seam in core, io, fetch, providers and CLI, **with Kartverket**; the one provider list; ids and file names (§2.4); format minors; identity of all ready networks | L | N1, N2 | ben-deane (lead), neckbeard-nate, bryce-lelbach |
-| N3b | The seam in view, app, session and ui, **with Kartverket and PEGELONLINE**; general picked datum; tests that read the tables; `adding-a-network.md` rewritten | L | N3a, P19 | architecture-clarity-reviewer (lead), ben-deane, uncle-bob-martin, bryce-lelbach |
+| N3a | The seam in core, io, fetch, providers and CLI, **with Kartverket**; the one provider list; ids and file names (§2.4); format minors; datums `ahd`, `tp`, `cgvd28`, `cgvd2013`; a pause begun by a body and the time of the next data (§2.2); identity of all ready networks | L | N1, N2 | ben-deane (lead), neckbeard-nate, bryce-lelbach |
+| N3b | The seam in view, app, session and ui, **with Kartverket and PEGELONLINE**; general picked datum; lanes by host (§2.3) and the words of an early Refresh (§2.2); tests that read the tables; `adding-a-network.md` rewritten | L | N3a, P19 | architecture-clarity-reviewer (lead), ben-deane, uncle-bob-martin, bryce-lelbach |
 | N4 | Data sources list, credits in Details and exports | S | N3b | architecture-clarity-reviewer, uncle-bob-martin |
 | N7 | **UK Environment Agency: the acceptance test of the seam** | M | N3b | neckbeard-nate (lead), bryce-lelbach, conor-hoekstra, architecture-clarity-reviewer |
-| N8 | IOOS | M | N7 | neckbeard-nate (lead), bryce-lelbach, conor-hoekstra |
+| N15 | Canada: rivers and lakes | S | N7 | neckbeard-nate (lead), bryce-lelbach, conor-hoekstra |
+| N16 | Japan: tides and predictions, with the heights since 1997 | M | N7 | same |
+| N8 | IOOS | M | N7 | same |
 | N9 | GeoNet | S | N7 | same |
 | N10 | Queensland and Victoria rivers (Hydstra): one parser, two networks | M | N7 | same |
 | N11 | South Australia: CSV export, station list by POST, choice of series | M | N7 | same |
 | N12 | Queensland tides (CKAN) | S | N7 | same |
 | N13 | Western Australia tides, after 5.0 | S | N7 | same |
+| N17 | Japan: rivers. **Left out for now** (owner); would come with §2.3's "only on demand" | M | N16 | same |
 | N14 | End: schemas and docs checked, package size, live tests | S | each release group | architecture-clarity-reviewer, documentation-reviewer, prose-editor |
 
 N5 and N6 (Kartverket, PEGELONLINE) are now part of N3a and N3b. N11 and N12 were the New Zealand councils and
@@ -888,8 +1089,8 @@ the Bureau, which are dropped; the numbers now stand for other work.
 
 N10 has one file more than the template: `io/json/hydstra.cpp`, which both its networks use.
 
-**N1 is being built now. Nothing in it must change.** A `DatumTable` stays one zero's heights; one per
-series, and the day it holds from, are N3a's `Zero` around it. N3a relies on two things that §2.1 already
+**N1 is built.** A `DatumTable` stays one zero's heights; one per
+series, and the times they hold from, are N3a's `Zero` around it. N3a relies on two things that §2.1 already
 gives: `from_heights(native, {})` makes a table that knows only `native`, and `comparable_across_stations`
 is false for `cd`.
 
@@ -900,12 +1101,12 @@ first day. The UK then proves that the seam holds.
 
 **Acceptance (N7).** The UK branch changes its own files, and no other:
 `git diff --name-only <base>` lists only names of the template below. Each exception is a defect of N3,
-fixed on `p6-joint` first. N8 to N13 start after N7.
+fixed on `p6-joint` first. N8 to N13, N15 and N16 start after N7.
 
 ### Files of one network
 
 N3b puts this table, filled in for Kartverket, in `adding-a-network.md`. That page is the brief for the
-agents of N7 to N13, so it is N3b's work and not the end's.
+agents of N7 to N16, so it is N3b's work and not the end's.
 
 | File | Holds |
 |---|---|
@@ -921,12 +1122,12 @@ agents of N7 to N13, so it is N3b's work and not the end's.
 
 ### What N3 lands in advance
 
-Nine branches that each add an enumerator, a table row and a glyph collide in every one of those files, and
-the icon font is binary. So N3 lands these for all nine ready networks (Kartverket, PEGELONLINE, UK, IOOS,
-GeoNet, both of Queensland, Victoria, South Australia), N3a its layers and N3b its own:
+Eleven branches that each add an enumerator, a table row and a glyph collide in every one of those files, and
+the icon font is binary. So N3 lands these for all eleven ready networks (Kartverket, PEGELONLINE, UK, Canada,
+Japan's tides, IOOS, GeoNet, both of Queensland, Victoria, South Australia), N3a its layers and N3b its own:
 
 - `DataSource` and `StationType` with their tokens, and the schemas' enums. N1 has the
-  datums but `ahd`, which N3a adds;
+  datums but four, which N3a adds (§2.1);
 - the origin rows, with host limits (§2.2);
 - the map's layers, `view::CatalogLayer` and its table. It stays one table, because its order is the order
   of drawing. Its checks, and the map, skip the layers of a network that is not built;
@@ -944,7 +1145,7 @@ Tests that write out rows today (`test_shell.cpp`, `test_station_layers.cpp`, th
 expected rows from the tables. One test with literal rows stays, for the order of countries and networks. It
 covers `EveryNetwork`, built or not, so that no network's branch changes it.
 
-A later network (Western Australia) gets the same by one commit on `p6-joint`.
+A later network (Western Australia, or Japan's rivers) gets the same by one commit on `p6-joint`.
 
 ### Merging
 
@@ -952,10 +1153,11 @@ A later network (Western Australia) gets the same by one commit on `p6-joint`.
    are run again on the result.
 2. A fix to shared code is its own commit on `p6-joint`, reviewed there, never inside a network's branch. The
    other branches get it by rebasing.
-3. Order: N7, then N9, N10, N11, N12, N8 as they are ready. A network that is not ready for 5.0 keeps
-   `built = false`.
+3. Order: N7, then N15 and N16, then N9, N10, N11, N12, N8 as they are ready. A network that is not ready for
+   5.0 keeps `built = false`.
 
-**Side by side:** N1 and N2 share no file. N4 and N7 after N3b. N8 to N12 after N7, each in its own worktree.
+**Side by side:** N1 and N2 share no file. N4 and N7 after N3b. N8 to N12, N15 and N16 after N7, each in its own
+worktree.
 
 **Tests, every network:** the parser on recorded answers, trimmed to a few rows: a normal one, an empty
 one, each error body, a missing value, a daylight-saving change where times are local. A fuzz target per
@@ -963,12 +1165,12 @@ parser. A plan test at each limit. A catalog build from a cut station list that 
 in §3. One live test. No fixture holds a personal name or address: some answers carry contact emails
 (Kartverket's, Western Australia's); cut them.
 
-**Shared tests (N3a, N3b):** a table without MSL, both ways; two series of one quantity with different zeros;
-a change of datum that fetches nothing; values before `since` as gaps; one request for an observed series and
-its prediction; an id with a space and a slash through URL, CLI, file name and session; a
-session with a plain gauge saved and opened; an older reader, and one where the network is not built, skipping
-the new tokens; the scanner against nesting, entities and cut input; a range partly and wholly before a
-`KeepsDays` limit.
+**Shared tests (N3a, N3b):** a table without MSL, both ways; two series of one quantity with different zeros; a
+change of datum that fetches nothing; values before the first `since` as gaps, and two heights in one range; one
+request for an observed series and its prediction; an id with a space and a slash through URL, CLI, file name
+and session; a session with a plain gauge saved and opened; an older reader, and one where the network is not
+built, skipping the new tokens; the scanner against nesting, entities and cut input; a range partly and wholly
+before a `KeepsDays` limit.
 
 ## 5. Not verified
 
@@ -981,11 +1183,21 @@ the new tokens; the scanner against nesting, entities and cut input; a range par
   whether the address of the station list is stable.
 - Victoria: how many gauges are live, and how many belong to the State's department; what exactly the limit
   counts, and whether compressed answers count less.
+- Canada: that "Geodetic Survey of Canada Datum" without a year always means CGVD28; what the level and discharge
+  symbols look like in live data (none was set in the hour looked at, 21,079 rows).
+- Japan's tides: the datum of 14 island gauges today; whether JMA has a limit on requests; how late the
+  preliminary files run (the newest value seen was five days old, over New Year).
+- Japan's rivers: the address behind a single station's page, units, zero height (零点高), history, station count. I
+  stopped before them (§3.8).
 
 ## 6. Decided by the owner
 
 - A gauge in two networks shows in both, so all 669 IOOS stations show.
-- The Data panel groups networks by region: the United States, Europe, Australia and New Zealand.
+- The Data panel groups networks by region: North America, Europe, Australia and New Zealand, Japan. The home
+  region comes first, and the home country first in it.
+- Canada's rivers and Japan's tides are built, after the UK. Canada's tides are not.
+- Japan's rivers are left out for now. No dependable way to fetch one gauge was found: the download is a form with
+  a token and a queue, and the site asks for no collection by tools (§3.8).
 - Nobody writes to an agency. What an agency's published terms do not allow is not built.
 - No request goes to bom.gov.au or linz.govt.nz. When any site answers with a block or a request to stop, we
   stop for that site at once.

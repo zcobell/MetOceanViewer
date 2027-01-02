@@ -14,6 +14,7 @@ mov_add_test(
     SOURCES
         main.cpp
         local_http_server.cpp
+        test_forward_clock.cpp
         test_user_agent.cpp
         test_qt_drive.cpp
         test_api_key.cpp

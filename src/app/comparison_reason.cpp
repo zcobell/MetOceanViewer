@@ -82,12 +82,12 @@ namespace {
   if (const auto datum = served_at(inputs, at, who.run_datum)) {
     return {.text = std::move(words), .way_out = ShowOnDatum{*datum}};
   }
-  return {.text = is_catalog_station(at.gauge) and who.run_datum
-                      ? QStringLiteral("%1 has no %2.")
-                            .arg(who.gauge,
-                                 to_qstring(core::to_string(*who.run_datum)))
-                      : std::move(words),
-          .way_out = ShiftRun{at.run.layer}};
+  return {
+      .text = is_catalog_station(at.gauge) and who.run_datum
+                  ? QStringLiteral("%1 has no %2.")
+                        .arg(who.gauge, to_qstring(core::label(*who.run_datum)))
+                  : std::move(words),
+      .way_out = ShiftRun{at.run.layer}};
 }
 
 [[nodiscard]] Reason of_refusal(core::ComparisonErrc why, QString words,

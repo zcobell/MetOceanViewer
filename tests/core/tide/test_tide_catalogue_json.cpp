@@ -250,12 +250,12 @@ std::vector<std::string> core_tokens(const std::array<Enum, N>& values,
 
 }  // namespace
 
-TEST_CASE("the schema's datum and analysis enums are the core enums",
+TEST_CASE("the schema's datum and analysis enums are the format's",
           "[core][tide][drift]") {
-  // datum_token: every VerticalDatum but MSL (offsets.datum adds "MSL").
-  auto datums = core_tokens(
-      mov::core::detail::all_datums,
-      [](mov::core::VerticalDatum d) { return mov::core::to_string(d); });
+  // datum_token: every datum of the format but MSL (offsets.datum adds "MSL").
+  auto datums = core_tokens(tide::file_datums, [](mov::core::VerticalDatum d) {
+    return mov::core::to_string(d);
+  });
   std::erase(datums, "MSL");
   CHECK(schema_enum("/$defs/datum_token/enum") == datums);
   CHECK(schema_enum("/$defs/computed_datum_token/enum") ==

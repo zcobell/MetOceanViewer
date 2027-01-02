@@ -185,9 +185,11 @@ void SelectionFetch::restart() {
     shown_.reset();
   }
   const core::Time now = clock_->now();
-  station_.start(view::edited_request(query_->request(), now), now,
-                 cache_use(first_),
-                 asked_ ? saved_->budget_for(*asked_) : nullptr);
+  const view::RequestState& request = query_->request();
+  const auto* const latest = std::get_if<core::Latest>(&request.range);
+  station_.start(view::edited_request(request, now), now, cache_use(first_),
+                 asked_ ? saved_->budget_for(*asked_) : nullptr,
+                 latest != nullptr ? std::optional{*latest} : std::nullopt);
 }
 
 void SelectionFetch::adopt_saved_series() {

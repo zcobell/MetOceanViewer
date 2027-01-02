@@ -61,11 +61,29 @@ Research on the candidate networks is in `research/gauge-networks.md`.
    `PickMembers` (`src/io/session_write.cpp`).
    A new entry of `CatalogProviders` does not compile without a `choice_in`, nor a new
    alternative without its `PickMembers`.
-9. **[unchecked]** The provider's wire parsers (`src/io/wire/`), with their fixtures, fuzz
-   targets and tests (house rule: every parser gets a test). A quantity outside the registry is
-   generic, and the chart gives each station its own pane for it unless the series names a datum. A
-   generic quantity that cannot be a height goes in `core::detail::datum_free_tokens`
-   (`quantity.hpp`), after a check of the network's official description of it.
+   **[compile]** The network's origins (`src/io/include/mov/io/wire/origin_table.hpp`): for each
+   server an `Origin` enumerator, its name in `is_last`, and a row of `origin_table`. The row has
+   the base URL, the name in messages, the host's limits (`in_flight`, `spacing`), what a 404 and a
+   400 mean (`NotFound`, `BadRequest`) and how often the service has new data (`update_interval`).
+   The request gate, the error texts and the cache read it; nothing else needs an edit. The server
+   must answer over https. `credential` is for the user's USGS key, which goes to the USGS API only.
+   Static_asserts there check the row.
+   **[unchecked]** With `NotFound::read_body` the parser also gets 404 bodies: it returns
+   `Absent` for "no data" and the service's refusal otherwise (`Body::status` says which it reads).
+   With an `update_interval`, the provider's `fetch` passes its `FetchOptions` on to
+   `fetch_as_asked` (`data_providers.cpp`), as the others do: that keys a request for the latest
+   data by its span, so the same question is not sent twice within the interval.
+9. **[unchecked]** The provider's wire parsers (`src/io/wire/`), with their fixtures, fuzz targets
+   and tests (house rule: every parser gets a test). XML is read with `detail::xml::Scanner`. An
+   element that is not wanted is passed over with its `skip()`. An id that may hold a `/` goes in
+   `Composed::segments`, not in `path`. A quantity outside the registry is generic, and the chart
+   gives each station its own pane for it unless the series names a datum. A generic quantity that
+   cannot be a height goes in `core::detail::datum_free_tokens` (`quantity.hpp`), after a check of
+   the network's official description of it.
+    A datum that core has not: an enumerator at the end of `VerticalDatum` with its token, its
+    `label` and its answer in `comparable_across_stations` (`datum.hpp`); `view::datum_choices` if it
+    is comparable (**[compile]**); and, like a provider token, the docs and schemas of item 10, whose
+    tests compare the lists.
 10. **[unchecked]** The format docs and schemas that list provider tokens:
     `station-catalog.md` §4 and §6 and `schemas/station-catalog-v1.schema.json` (the
     `provider` enum and the block), `series-json.md` §4 and `schemas/series-v1.schema.json`

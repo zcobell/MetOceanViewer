@@ -163,8 +163,8 @@ class TableRepresentatives {
 /// A later series' quantity and datum must equal the first one's: a variable
 /// has one datum, and the writers label every station's column with it. STND
 /// names each station's own zero, so one STND variable is true of every
-/// station; whether two stations' STND heights may share a chart axis is the
-/// view's rule, not the table's.
+/// station, as one of chart datum (CD) is; whether two stations' STND heights
+/// may share a chart axis is the view's rule, not the table's.
 ///
 /// The checks run station by station, column by column: DuplicateQuantity,
 /// QuantityConflict, DatumConflict, then UnitConflict; the first failing

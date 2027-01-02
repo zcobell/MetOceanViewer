@@ -446,11 +446,36 @@ TEST_CASE("a station without MSL has no table, and that is not an error",
   CHECK(lakes->value ==
         wc::StationDatums{.offered = {}, .table = std::nullopt});
   CHECK(lakes->warnings.empty());
+  // Datums that the table could hold, above STND: offered, and still no table.
+  auto no_msl = wc::parse_datums(
+      R"({"units": "meters", "datums": [{"name": "STND", "value": 0.0},)"
+      R"( {"name": "MHHW", "value": 1.5}, {"name": "MHW", "value": 1.25}]})",
+      ReadContext{});
+  REQUIRE(no_msl.has_value());
+  CHECK(no_msl->value ==
+        wc::StationDatums{
+            .offered = {cc::Datum::stnd, cc::Datum::mhhw, cc::Datum::mhw},
+            .table = std::nullopt});
   // An air-gap station: "datums": null.
   auto none =
       wc::parse_datums(coops_fixture("datums_null.json"), ReadContext{});
   REQUIRE(none.has_value());
   CHECK(none->value == wc::StationDatums{.offered = {}, .table = std::nullopt});
+}
+
+TEST_CASE("datums.json names no datum of another country",
+          "[io][wire][coops]") {
+  // The names are the table's of this service: one that is not there is not
+  // looked up among core's tokens.
+  auto r = wc::parse_datums(
+      R"({"units": "meters", "datums": [{"name": "MSL", "value": 1.0},)"
+      R"( {"name": "CD", "value": 0.5}]})",
+      ReadContext{});
+  REQUIRE(r.has_value());
+  CHECK(r->value.table.has_value());
+  CHECK_FALSE(r->value.table.value_or(DatumTable{}).knows(VerticalDatum::cd));
+  CHECK(r->warnings == std::vector<Warning>{{.code = WarningCode::datum_unknown,
+                                             .subject = "CD"}});
 }
 
 TEST_CASE("datums.json names outside the table", "[io][wire][coops]") {

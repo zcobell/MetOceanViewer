@@ -98,10 +98,11 @@ struct RunStationAt {
   std::int64_t hours = 121;
 };
 
-/// Hourly water levels above NAVD88 from the begin of five_days at every one of
-/// `places`.
+/// Hourly water levels above `datum` from the begin of five_days at every one
+/// of `places`.
 [[nodiscard]] inline std::shared_ptr<const core::StationTable> run_at(
-    const std::vector<RunStationAt>& places) {
+    const std::vector<RunStationAt>& places,
+    core::VerticalDatum datum = core::VerticalDatum::navd88) {
   const auto hours_to = [](std::int64_t count) {
     return std::views::iota(std::int64_t{0}, count);
   };
@@ -140,7 +141,7 @@ struct RunStationAt {
   auto table = core::StationTable::make(
       {{.meta = core::SeriesMeta::make({.quantity = core::Quantity::water_level,
                                         .unit = core::LengthUnit::meter})
-                    .assume_datum(core::VerticalDatum::navd88)
+                    .assume_datum(datum)
                     .value(),
         .per_station = core::to_vector(places | std::views::transform(level))}},
       core::to_vector(lengths | std::views::transform(times)),
@@ -216,10 +217,12 @@ struct AllStationsRig : CardRig {
   explicit AllStationsRig(
       const std::vector<RunStationAt>& places, std::size_t gauges,
       mov::test::providers::FakeTransport::Script script = storm_asked_for,
-      std::optional<std::size_t> without_navd88 = {})
+      std::optional<std::size_t> without_navd88 = {},
+      core::VerticalDatum run_datum = core::VerticalDatum::navd88)
       : CardRig{std::move(script)} {
     layers.install<Coops>(layer_of<Coops>(many_gauges(gauges, without_navd88)));
-    coast = add_run(projects, run_at(places), QStringLiteral("Coast"));
+    coast =
+        add_run(projects, run_at(places, run_datum), QStringLiteral("Coast"));
   }
 
   /// Opens the dialog, and waits for the plan.

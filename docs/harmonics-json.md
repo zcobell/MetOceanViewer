@@ -367,6 +367,9 @@ listed (it is 0 by definition). 1.0 tokens:
 | `NAVD88`, `NGVD29`, `IGLD85` | Geodetic datums (height of the datum's zero above MSL) |
 | `STND` | Station (gauge) datum |
 
+The list is closed for 1.0: the datums that the program has gained since (`ODN`, `NHN`, `NN`,
+`NN2000`, `CD`) are no tokens of this format until a later minor takes them (§11).
+
 - A datum height is a fixed number. Height *differences* such as NOAA `GT`, `MN`, `DHQ`, `DLQ` and
   the intervals `HWI`/`LWI` are not datums and MUST NOT appear.
 - Sign: to express a series from MSL in datum X, **subtract** `datums[X]`. For example, MLLW at

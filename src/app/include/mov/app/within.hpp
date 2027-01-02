@@ -77,6 +77,8 @@ class BoundedWait final : public QObject {
   // with this as context would: Qt cancels it, and its onCanceled runs,
   // while this is being destroyed).
   void watch(const QFuture<T>& work) {
+    // Its parent, this, deletes it.
+    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
     auto* watcher = new QFutureWatcher<T>{this};
     QObject::connect(watcher, &QFutureWatcherBase::finished, this,
                      [this, watcher] {
@@ -153,7 +155,9 @@ template <class T>
   if (context.thread() != QThread::currentThread()) {
     qFatal("bounded: the context lives on another thread");
   }
-  // Owned by `context` (its parent) until the work finishes.
+  // It deletes itself once the work finishes, or its parent, `context`, does if
+  // that goes first.
+  // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
   auto* wait = new detail::BoundedWait<T>{timers, context};
   Bounded<T> futures = wait->futures();
   wait->arm(bound);

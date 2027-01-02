@@ -6,6 +6,7 @@
 // tests/CMakeLists.txt).
 
 #include <algorithm>
+#include <array>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <cstddef>
@@ -99,10 +100,33 @@ TEST_CASE("a CO-OPS 400 is read for its refusal; no other status is",
   STATIC_REQUIRE(classify(Origin::coops_data, 500) == Verdict::retry);
 }
 
+namespace {
+
+constexpr Verdict at_404(mov::io::wire::NotFound meaning) {
+  return classify(
+      mov::io::wire::OriginRow{.origin = Origin::usgs,
+                               .base = "https://gauges.example.org",
+                               .name = "Example gauges",
+                               .in_flight = 1,
+                               .spacing = std::chrono::milliseconds{0},
+                               .not_found = meaning},
+      404);
+}
+
+}  // namespace
+
+TEST_CASE("a 404 is what the origin's row says it is", "[fetch][policy]") {
+  using mov::io::wire::NotFound;
+  STATIC_REQUIRE(at_404(NotFound::fail) == Verdict::fail);
+  STATIC_REQUIRE(at_404(NotFound::absent) == Verdict::absent);
+  STATIC_REQUIRE(at_404(NotFound::read_body) == Verdict::absent_or_refusal);
+}
+
 TEST_CASE("the bodies the machine reads", "[fetch][policy][decision-40]") {
   using mov::fetch::reads_body;
   STATIC_REQUIRE(reads_body(Verdict::accept));
   STATIC_REQUIRE(reads_body(Verdict::refusal));
+  STATIC_REQUIRE(reads_body(Verdict::absent_or_refusal));
   STATIC_REQUIRE(not reads_body(Verdict::retry));
   STATIC_REQUIRE(not reads_body(Verdict::absent));
   STATIC_REQUIRE(not reads_body(Verdict::cool_down));
@@ -132,32 +156,36 @@ using std::chrono::milliseconds;
 
 TEST_CASE("each host's concurrency and spacing", "[fetch][policy]") {
   STATIC_REQUIRE(
-      policy(Host::coops, KeyPresence::none) ==
+      policy(host_of(Origin::coops_data), KeyPresence::none) ==
       HostPolicy{.max_in_flight = 2, .min_spacing = milliseconds{200}});
   STATIC_REQUIRE(
-      policy(Host::coops, KeyPresence::present) ==
+      policy(host_of(Origin::coops_data), KeyPresence::present) ==
       HostPolicy{.max_in_flight = 2, .min_spacing = milliseconds{200}});
   STATIC_REQUIRE(
-      policy(Host::usgs, KeyPresence::none) ==
+      policy(host_of(Origin::usgs), KeyPresence::none) ==
       HostPolicy{.max_in_flight = 2, .min_spacing = milliseconds{0}});
   STATIC_REQUIRE(
-      policy(Host::usgs, KeyPresence::present) ==
+      policy(host_of(Origin::usgs), KeyPresence::present) ==
       HostPolicy{.max_in_flight = 4, .min_spacing = milliseconds{0}});
   STATIC_REQUIRE(
-      policy(Host::ndbc, KeyPresence::none) ==
+      policy(host_of(Origin::ndbc), KeyPresence::none) ==
       HostPolicy{.max_in_flight = 1, .min_spacing = milliseconds{250}});
   STATIC_REQUIRE(
-      policy(Host::github, KeyPresence::none) ==
+      policy(host_of(Origin::github), KeyPresence::none) ==
       HostPolicy{.max_in_flight = 1, .min_spacing = milliseconds{0}});
 }
 
 TEST_CASE("the CO-OPS origins are one host, the others one each",
           "[fetch][policy]") {
-  STATIC_REQUIRE(host_of(Origin::coops_data) == Host::coops);
-  STATIC_REQUIRE(host_of(Origin::coops_metadata) == Host::coops);
-  STATIC_REQUIRE(host_of(Origin::usgs) == Host::usgs);
-  STATIC_REQUIRE(host_of(Origin::ndbc) == Host::ndbc);
-  STATIC_REQUIRE(host_of(Origin::github) == Host::github);
+  STATIC_REQUIRE(host_of(Origin::coops_data) ==
+                 host_of(Origin::coops_metadata));
+  STATIC_REQUIRE(every_host.size() == 4);
+  STATIC_REQUIRE(std::ranges::equal(every_host,
+                                    std::array{Origin::coops_data, Origin::usgs,
+                                               Origin::ndbc, Origin::github},
+                                    {}, {}, host_of));
+  STATIC_REQUIRE(std::ranges::all_of(
+      every_host, [](Host h) { return every_host[h.index()] == h; }));
   // Every host has an origin.
   STATIC_REQUIRE(std::ranges::all_of(every_host, [](Host h) {
     return std::ranges::any_of(mov::fetch::every_origin,

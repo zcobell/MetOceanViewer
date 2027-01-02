@@ -116,7 +116,9 @@ programs' sources (branch `model-formats`); P8 follows what that finds.
 
 - **Coordinate system** is an EPSG number, 4326 at first, with its name beside it once known.
 - **Datum** applies to elevations only: "Not stated", or a datum that means the same at every
-  station (`core::comparable_across_stations`), so never a gauge's own zero (STND). It is asked for
+  station (`core::comparable_across_stations`), so never a gauge's own zero (STND) nor
+  chart datum (CD). The menu has the datums of the United States, the tidal ones, then the national
+  ones of other countries. It is asked for
   because our readers find none in these files, and nothing can be compared without it (D132).
 - **Remembered** until the application closes: the coordinate system and datum used last. A cold
   start is never carried to another run by itself.
@@ -608,7 +610,7 @@ the measure is Observed again.
 - `observed_choice.hpp`: §3.4's table, an `ObservedOf<P>` per network. Its `Offer` for a gauge, a
   quantity and a time is `Offered`, `NotThen` with the days it has, or `NotOffered`; `catalog_knows`
   is false for NDBC, where `Offered` is only a chance. `WantedDatum` holds the CO-OPS datum that the
-  user picked last (D153), which goes first, and the runs'; a `RunDatum` is never STND. USGS has
+  user picked last (D153), which goes first, and the runs'; a `RunDatum` is never STND or CD. USGS has
   what its catalog lists: four parameters, so only water levels and discharge, and no others are
   added. What is asked for is a `GaugeSeries`: a registered quantity that was measured, or
   `PredictedTide`, whose one row is CO-OPS's six-minute predictions.
@@ -743,8 +745,9 @@ the measure is Observed again.
   the gauge, without a value where the run has none near. A run's own station gives its own series
   under Model.
 - `MemberRuns`, in `app`, has those lines for each member, made on the pool, and `CompareChartFeed`
-  draws them. The chart keeps the measure before until a run's first lines are there. With another
-  shift, newer data or other units the lines stay until the new ones come. `standing_of` of the feed,
+  draws them. The chart keeps the measure before until a run's lines are there. With another
+  shift, newer data or other units the lines stay until the new ones come, and another measure is not
+  drawn from them meanwhile. `standing_of` of the feed,
   not of `CompareData`, is what a row shows.
 - A Model line is the run's: its style, and in an export the run's station and source. A difference
   belongs to the gauge. All differences of a length share a pane, as they have one quantity.

@@ -374,7 +374,9 @@ bool start_render_self_test(CompositionRoot& root, std::ostream& out) {
   // Polled from the event loop (no nested loop).
   QElapsedTimer elapsed;
   elapsed.start();
-  auto* const poll = new QTimer(&root.engine());  // owned by the engine
+  // Its parent, the engine, deletes it.
+  // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
+  auto* const poll = new QTimer(&root.engine());
   // The poll goes with the engine, which the line's window must not outlive.
   QObject::connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit,
                    poll, [line] { line->close(); });

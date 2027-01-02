@@ -60,7 +60,7 @@ unique member names, text without U+0000 (control characters escaped), decimal n
 | `quantity` | token | yes | A quantity registry token (`water_level`, `wind_speed`, …; SN §6) or a generic one (`usgs_00010`). |
 | `label` | text | no | A human label; absent when empty. |
 | `unit` | text | no | udunits text (`m`, `m s-1`, `ft3 s-1`); absent when the series has no unit. |
-| `datum` | token | no | The vertical datum token (`MLLW`, `NAVD88`, …; SN §10.2); absent when none applies. |
+| `datum` | token | no | The vertical datum token (`MLLW`, `NAVD88`, …; SN §10.2); absent when none applies. `ODN`, `NHN`, `NN`, `NN2000` and `CD` are newer than the others (§7). |
 | `sublocation` | text | no | Which of the site's sensors the series measures (USGS `sublocation_identifier`, decision 37: `Headwater`); absent for the main one. |
 | `statistic` | string | daily | The USGS statistic code of daily values (`00003` mean, `00001` maximum, `00002` minimum). |
 | `value` | array | yes | A number per time (or date) of the station, or `null` for a Missing or Dry sample. |
@@ -106,6 +106,10 @@ change (plan decision 115): a consumer SHOULD read a station whose `provider` it
 know as a station of unknown provider (as if the member were absent), not refuse the file.
 The 1.0 schema's `provider` enum lists the 1.0 tokens, so a newer file may fail it; that is
 expected.
+
+**Not yet numbered:** the datum tokens `ODN`, `NHN`, `NN`, `NN2000` and `CD` are in the schema and
+are written where a file that was read names one, and `version` is still `1.0`. The minor version
+that the new gauge networks bring takes them in. No release has written a 1.0 file.
 
 ---
 

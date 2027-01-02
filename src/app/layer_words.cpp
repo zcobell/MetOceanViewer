@@ -143,7 +143,7 @@ struct HeightDatum {
     const core::SeriesMeta meta = core::adjusted_meta(
         schema[k], layer.set().series.column(core::ColumnIndex{k}));
     if (core::datum_applicable(meta.quantity())) {
-      return {.text = meta.datum() ? to_qstring(core::to_string(*meta.datum()))
+      return {.text = meta.datum() ? to_qstring(core::label(*meta.datum()))
                                    : QStringLiteral("datum not stated"),
               .missing = not meta.datum()};
     }
@@ -259,8 +259,7 @@ QString stated(const core::SeriesMeta& meta, const core::ColumnStatement& by) {
     parts << QStringLiteral("unit %1").arg(plain_line(core::symbol(*by.unit)));
   }
   if (by.datum) {
-    parts << QStringLiteral("datum %1")
-                 .arg(to_qstring(core::to_string(*by.datum)));
+    parts << QStringLiteral("datum %1").arg(to_qstring(core::label(*by.datum)));
   }
   return parts.isEmpty() ? QString{}
                          : QStringLiteral("%1 stated by the user")
@@ -330,7 +329,7 @@ QString example(const QLocale& locale, const view::ShiftExample& example,
       parts << plain_line(core::symbol(*example.unit));
     }
     if (datum) {
-      parts << QStringLiteral("above") << to_qstring(core::to_string(*datum));
+      parts << QStringLiteral("above") << to_qstring(core::label(*datum));
     }
     return parts.join(QLatin1Char{' '});
   };

@@ -103,10 +103,10 @@ are always as the file had them. They fit the layer's columns:
 
 - `stated` says only what the column does not: a `quantity` where the column's is `value`, and none
   that another column has or is stated to be; a `unit` that measures the quantity; a `datum` where
-  the quantity can have one, but never `STND`, which is another height at each station. What has a
+  the quantity can have one, but never `STND` or `CD`, which are another height at each station. What has a
   datum then has no unit but one of length.
 - A height is what can have a datum and is in a unit of length. Heights are raised or put on another
-  datum: `from` is the one they are on, stated or not, and `onto` is not the same; neither is `STND`.
+  datum: `from` is the one they are on, stated or not, and `onto` is not the same; neither is `STND` or `CD`.
   Anything else is added to. To raise by 0 or to add 0 is no shift.
 
 **Whether a series is a height is for the reader's own registry to say**, which can be newer or older
@@ -286,6 +286,10 @@ does not know. A **minor** version only adds. Line 1 stays as it is in all versi
   measures and so on) are those of the minor version: one more of any is a new one. So are the
   quantities in `stated.quantity` and in the `column` of an NDBC station, and there alone: as the
   `quantity` of a column, a token that is not known is the file's own, in any version.
+  **Not yet numbered:** the datums `ODN`, `NHN`, `NN`, `NN2000` and `CD` are read and written in
+  files that say `1.0`. The minor version that the new gauge networks bring takes them in, and then
+  a file that has one says so. No release has written a 1.0 file. `picked_datum` and the `datum` of
+  a CO-OPS station are CO-OPS' own nine and never one of these.
 - **The registry of quantities grows**, and a token that was a file's own when it was written can be
   one of the registry now. The registry wins: a `standard_name` beside it is ignored, and a `datum`
   that the quantity cannot have is dropped (`session_datum_dropped`). A height can so become none, and

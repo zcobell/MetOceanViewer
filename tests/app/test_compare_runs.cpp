@@ -42,6 +42,7 @@
 #include "mov/core/skill.hpp"
 #include "mov/core/to_vector.hpp"
 #include "mov/core/units.hpp"
+#include "mov/test/global_pool.hpp"
 #include "mov/test/must.hpp"
 #include "mov/test/providers/fake_transport.hpp"
 #include "mov/test/qt_drive.hpp"
@@ -112,6 +113,21 @@ struct Rig : mov::test::app::CompareDataRig {
       return std::ranges::count(lines(), role, [](const ChartSeries& line) {
                return line.series->role();
              }) == static_cast<std::ptrdiff_t>(count);
+    });
+  }
+  /// Takes every thread of `pool`: what is to be made waits for its release().
+  [[nodiscard]] bool holds_all_of(mov::test::GlobalPool& pool) {
+    const int threads = QThreadPool::globalInstance()->maxThreadCount();
+    pool.hold(threads);
+    return until([&pool, threads] { return pool.holding() == threads; });
+  }
+  /// Runs the loop until the pool has nothing to do, and then for the turns in
+  /// which its last results are told of.
+  [[nodiscard]] bool pool_is_done() {
+    int idle = 0;
+    return until([&idle] {
+      idle += QThreadPool::globalInstance()->activeThreadCount() == 0 ? 1 : 0;
+      return idle == 3;
     });
   }
   /// What is chosen of `id`, which is in the set.
@@ -235,6 +251,18 @@ TEST_CASE("a row's reason is told once", "[app][compare_runs]") {
 TEST_CASE("lines of a shift from before are not drawn", "[app][compare_runs]") {
   Rig rig;
   rig.landed(pensacola());
+  // The pool is held when the shift comes: a run's lines can else be there
+  // inside set_measure, before there is another shift.
+  mov::test::GlobalPool pool{2};
+  const bool first_is_there = GENERATE(false, true);
+  CAPTURE(first_is_there);
+  if (first_is_there) {
+    rig.feed.set_measure(ModelMeasure{rig.fine});
+    REQUIRE(rig.draws(SeriesRole::model));
+  }
+  REQUIRE(rig.holds_all_of(pool));
+  rig.feed.set_measure(ModelMeasure{rig.fine});
+
   std::vector<double> firsts;
   QObject::connect(rig.chart, &app::Chart::contentChanged, &rig.context, [&] {
     if (not rig.lines().empty() and
@@ -242,18 +270,47 @@ TEST_CASE("lines of a shift from before are not drawn", "[app][compare_runs]") {
       firsts.push_back(rig.lines().front().series->plot().values().front());
     }
   });
-  // The second of the two is asked for before the first is there.
-  rig.feed.set_measure(ModelMeasure{rig.fine});
   mov::test::app::shift(rig.projects, rig.fine, 1.0);
-  REQUIRE(rig.draws(SeriesRole::model));
-  // And what a late one would tell, two turns after the last is made.
-  int idle = 0;
-  REQUIRE(rig.until([&idle] {
-    idle += QThreadPool::globalInstance()->activeThreadCount() == 0 ? 1 : 0;
-    return idle == 3;
-  }));
-  CHECK_FALSE(firsts.empty());
+  // Until the new line is there the chart has the one that it had.
+  CHECK(rig.lines().size() == 1);
+  CHECK(firsts.empty());
+  pool.release();
+  REQUIRE(rig.until([&] { return not firsts.empty(); }));
+  // And what a late one would tell.
+  REQUIRE(rig.pool_is_done());
   CHECK(std::ranges::all_of(firsts, [](double level) { return level > 0.9; }));
+}
+
+TEST_CASE("another measure of a run is not drawn of a shift from before",
+          "[app][compare_runs]") {
+  Rig rig;
+  rig.landed(pensacola());
+  rig.feed.set_measure(ModelMeasure{rig.fine});
+  REQUIRE(rig.draws(SeriesRole::model));
+  mov::test::GlobalPool pool{2};
+  REQUIRE(rig.holds_all_of(pool));
+  mov::test::app::shift(rig.projects, rig.fine, 1.0);
+
+  std::vector<double> differences;
+  QObject::connect(rig.chart, &app::Chart::contentChanged, &rig.context, [&] {
+    if (not rig.lines().empty() and rig.lines().front().series->role() ==
+                                        SeriesRole::model_minus_observed) {
+      differences.push_back(
+          must(rig.lines().front().series->series().samples()[54].value()));
+    }
+  });
+  rig.feed.set_measure(ModelMinusObserved{rig.fine});
+  CHECK(differences.empty());
+  CHECK(rig.lines().size() == 1);
+  CHECK(rig.feed.charted_measure() == Measure{ModelMeasure{rig.fine}});
+  pool.release();
+  REQUIRE(rig.draws(SeriesRole::model_minus_observed));
+  REQUIRE(rig.pool_is_done());
+  CHECK(rig.feed.charted_measure() == rig.feed.measure());
+  const double shifted = storm_level(52.0, 0.25) + 1.0 - storm_level(54.0);
+  CHECK(std::ranges::all_of(differences, [shifted](double difference) {
+    return std::abs(difference - shifted) < 1e-9;
+  }));
 }
 
 TEST_CASE("the measures of a run are there as long as it is one",

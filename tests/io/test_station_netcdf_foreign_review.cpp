@@ -693,6 +693,31 @@ TEST_CASE("datums: geopotential_datum_name and vertical_datum name one",
     CHECK(datum_of(read_spec(datum_spec("DTL", std::nullopt))) ==
           core::VerticalDatum::dtl);
   }
+  SECTION("the datums of other countries, by the names of EPSG and others") {
+    const auto named = [](const char* text) {
+      CAPTURE(text);
+      const auto read = read_spec(datum_spec(std::nullopt, text));
+      CHECK(count_of(read.warnings, WarningCode::datum_unknown) == 0);
+      return datum_of(read);
+    };
+    CHECK(named("Ordnance Datum Newlyn") == core::VerticalDatum::odn);
+    CHECK(named("Normalhöhennull") == core::VerticalDatum::nhn);
+    CHECK(named("Normalhoehennull") == core::VerticalDatum::nhn);
+    CHECK(named("Normalnull") == core::VerticalDatum::nn);
+    CHECK(named("Norway Normal Null 2000") == core::VerticalDatum::nn2000);
+    CHECK(named("Normal Null 2000") == core::VerticalDatum::nn2000);
+    CHECK(named("NN2000") == core::VerticalDatum::nn2000);
+    CHECK(named("Chart Datum") == core::VerticalDatum::cd);
+  }
+  SECTION("a datum near one of ours is not taken for it") {
+    for (const char* text : {"Norway Normal Null 1954", "Norwegian Chart Datum",
+                             "Ordnance Datum Newlyn (Orkney Isles)",
+                             "Deutsches Haupthoehennetz 1992"}) {
+      CAPTURE(text);
+      CHECK_FALSE(
+          datum_of(read_spec(datum_spec(std::nullopt, text))).has_value());
+    }
+  }
   SECTION("the grid mapping variable carries it") {
     const auto read =
         read_spec(datum_spec(std::nullopt, std::nullopt, "NAVD88"));

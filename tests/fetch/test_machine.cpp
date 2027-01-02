@@ -699,6 +699,71 @@ TEST_CASE("a 400 from any other origin fails without its body",
         Error{HttpError{.status = 403, .origin = Origin::coops_data}});
 }
 
+// ---- a 404 whose body says what it means ------------------------------------
+
+namespace {
+
+/// Every 404 read for its meaning, as an origin's row can say.
+constexpr Verdict read_every_404(Origin origin, int status) noexcept {
+  return status == 404 ? Verdict::absent_or_refusal
+                       : mov::fetch::classify(origin, status);
+}
+
+/// One exchange answered 404 and sent to the parse.
+Script<ToySpec> read_404() {
+  Script<ToySpec> sc{ToyRequest{.units = 1, .origin = Origin::usgs},
+                     Options{.judge = &read_every_404}};
+  const auto id = sc.sends().at(0).id;
+  sc.respond(id, 404);
+  REQUIRE(sc.parses().size() == 1);
+  CHECK(sc.parses()[0].id == id);
+  return sc;
+}
+
+}  // namespace
+
+TEST_CASE("a 404 whose body says there is no data is a gap",
+          "[fetch][machine][not-found]") {
+  Script<ToySpec> sc{ToyRequest{.units = 2, .origin = Origin::usgs},
+                     Options{.judge = &read_every_404}};
+  const auto sends = sc.sends();
+  sc.respond(sends[0].id, 404);
+  sc.parsed_absent(sends[0].id);
+  CHECK_FALSE(sc.has<Finish<Values>>());
+  accept_all(sc, {sends[1]});
+  CHECK(concat(sc.merge().in_plan_order).size() == 1);
+}
+
+TEST_CASE("a 404 whose body states a refusal fails with it",
+          "[fetch][machine][not-found]") {
+  auto sc = read_404();
+  const Error refusal = ServiceError::make(
+      Origin::usgs, ServiceErrc::invalid_parameter, "unknown datasetID");
+  sc.parse_failed(sc.parses()[0].id, refusal);
+  CHECK_FALSE(sc.has<Wait>());
+  CHECK(sc.finish().result.error() ==
+        Failure{.error = refusal, .unit = label(1)});
+}
+
+TEST_CASE("a 404 whose body says neither stays HttpError 404",
+          "[fetch][machine][not-found]") {
+  const Error http404 = HttpError{.status = 404, .origin = Origin::usgs};
+  SECTION("a parse error") {
+    auto sc = read_404();
+    sc.parse_failed(sc.parses()[0].id,
+                    mov::io::ParseError::make(mov::io::ParseErrc::bad_number,
+                                              {.line = 1}, "x"));
+    CHECK(sc.finish().result.error() ==
+          Failure{.error = http404, .unit = label(1)});
+  }
+  SECTION("data: a 404 never yields a page") {
+    auto sc = read_404();
+    sc.parsed(sc.parses()[0].id, page_for(sc.parses()[0].target));
+    CHECK(sc.finish().result.error() ==
+          Failure{.error = http404, .unit = label(1)});
+  }
+}
+
 TEST_CASE("cancel aborts the exchanges and parses in flight",
           "[fetch][machine][cancel]") {
   Script<ToySpec> sc{ToyRequest{.units = 2}, Options{}};

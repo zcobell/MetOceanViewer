@@ -474,10 +474,28 @@ min/max index of the packed values (`docs/chart-design.md` §5.1 to §5.3):
 
 ### 2.11 Datums — `datum.hpp`, `datum_shift.hpp` (D18)
 
-`VerticalDatum` has thirteen enumerators: the SN §10.2 tokens plus `mtl`, `igld85` and
+`VerticalDatum` has eighteen enumerators: the SN §10.2 tokens plus `mtl`, `igld85` and
 `stnd`, then the tidal datums of harmonics files, `hat`, `lat` and `dtl` (WP H2,
-`docs/harmonics-engine.md` §2.7); the core enum is authoritative, and `DatumTable` has a
-slot for each but MSL. `Enumerators<VerticalDatum>` makes it a `DenseEnum` for `EnumSet`.
+`docs/harmonics-engine.md` §2.7), then those of the gauge networks outside the United States
+(`docs/networks-design.md` §2.1):
+
+| Enumerator | Token | `label` | Comparable across stations |
+|---|---|---|---|
+| `odn` | `ODN` | Ordnance Datum (Newlyn) | yes |
+| `nhn` | `NHN` | Normalhöhennull (NHN) | yes |
+| `nn` | `NN` | Normalnull (NN) | yes |
+| `nn2000` | `NN2000` | Norway 2000 (NN2000) | yes |
+| `cd` | `CD` | Chart datum | no: each agency defines it port by port |
+
+The core enum is authoritative, and a new datum goes last, with the first source that has it. Its
+token, its label and whether it is comparable are one row of `detail::datum_table`; an enumerator
+without a row does not compile (an exhaustive switch in `test_datum_constexpr.cpp`).
+`Enumerators<VerticalDatum>` makes it a `DenseEnum` for `EnumSet`. `to_string` is the token, which
+files, tables and narrow rows have; `label` is for menus, sentences and the chart's axes, and is the
+token for the thirteen older datums, by which their users know them.
+`comparable_across_stations` is false for `stnd` and `cd` alone: they cannot be stated of a whole
+file, shifted onto by hand, or compared between two stations, and the chart gives each station and
+each of the two datums its own axis.
 `parse_vertical_datum` returns `expected<optional<VerticalDatum>, UnknownDatum>`: `""`,
 white space and `none` (any case) are an engaged nullopt (no datum); the tokens and the
 aliases `NAVD`, `NGVD`, `IGLD` match any case with surrounding ASCII white space ignored;
@@ -486,10 +504,16 @@ anything else is `UnknownDatum{.text}`, the trimmed text as a **view of the argu
 `DatumTable::from_heights(reference, rows)` takes heights **above the reference**; the
 reference is preset to 0, so a row restating it must be 0 (else
 `ConflictingHeight{reference}`); the first conflicting or non-finite row in input order is
-reported; unless the reference is MSL an MSL row is required (`MissingMsl`, also for empty
-rows); rebasing on MSL that overflows is `NonFiniteHeight{datum}`. Known gap: `offset(a,
-b)` is a plain subtraction, so heights near ±1e308 m could give an infinite `Length`; not
-worth an error type. F12 (`tests/fixtures/core/datum/offsets.csv`): the legacy CSV
+reported. **MSL is not required**: a gauge that knows its own zero and a national datum has a
+table. The table holds its heights above a pivot, MSL where it is known and else the first known
+datum in enumerator order, so the same heights given above two references are equal tables where the
+differences are exact (one that rounds can differ in its last digit); a height that overflows
+above the pivot is `NonFiniteHeight{datum}`. `knows(d)` asks for a datum, `offset(from, to)`
+works between any two known ones (`MissingOffset` names the first unknown), and
+`height_above_msl` is nullopt without MSL. Who needs MSL asks: `core::serves`, CO-OPS'
+`parse_datums`, which keeps no table without it, and the station catalog, which writes none. The
+harmonics types are above MSL by definition. The default table knows MSL alone. Known gap: `offset(a, b)` is a plain subtraction, so heights near ±1e308 m could give
+an infinite `Length`; not worth an error type. F12 (`tests/fixtures/core/datum/offsets.csv`): the legacy CSV
 columns are *offsets* (the value to add to the pivot-datum series), which are the negated
 heights above the pivot; the fixture carries heights and `test_datum.cpp` checks the
 arithmetic.
@@ -991,7 +1015,7 @@ contracts in the header. What neither says:
 - **One checked pair.** `ObsVsModel::make({.observed, .modeled}, in)` is the only way to a
   pair: one quantity (by token: a gust is not a wind speed), or the predicted tide as the
   observed side of a modeled water level (plan decision 160); no direction, two units that
-  convert, and for a level two stated, equal datums, neither of them STND. `comparable` asks
+  convert, and for a level two stated, equal datums, neither of them STND or CD. `comparable` asks
   that of the metadata alone, before anything is copied or converted. `matched` and `peaks`
   take the pair, so neither has a unit or a datum to refuse, and a peak cannot be worked out
   for series that nobody has checked. `ComparisonErrc` says whose unit, datum or station zero

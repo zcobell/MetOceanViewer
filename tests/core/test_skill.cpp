@@ -305,6 +305,12 @@ TEST_CASE("comparable refuses what has no comparison", "[core][skill]") {
           ComparisonErrc::modeled_station_zero);
     CHECK(refusal(level(VerticalDatum::stnd), level(VerticalDatum::stnd)) ==
           ComparisonErrc::observed_station_zero);
+    CHECK(refusal(level(VerticalDatum::cd), level(VerticalDatum::cd)) ==
+          ComparisonErrc::observed_station_zero);
+    CHECK_FALSE(refusal(level(VerticalDatum::nhn), level(VerticalDatum::nhn)));
+    // Two datums of one country are two.
+    CHECK(refusal(level(VerticalDatum::nhn), level(VerticalDatum::nn)) ==
+          ComparisonErrc::datums_differ);
   }
   SECTION("a quantity without datums needs none") {
     CHECK(refusal(wind, wind) == std::nullopt);
