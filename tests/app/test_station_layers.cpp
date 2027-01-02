@@ -92,12 +92,18 @@ QVariant cell(const NetworkTreeListModel& model, int row, int role) {
   return model.data(model.index(row), role);
 }
 
+NetworkTreeListModel::Coverage coverage(const NetworkTreeListModel& model,
+                                        int row) {
+  return cell(model, row, NetworkTreeListModel::CoverageRole)
+      .value<NetworkTreeListModel::Coverage>();
+}
+
 QString to_qstring(std::string_view s) {
   return QString::fromUtf8(s.data(), static_cast<qsizetype>(s.size()));
 }
 
 /// The row of a type, or of a provider, in a StationLayers' rows with
-/// every group open (as at first: one country, every network open).
+/// every group open (as at first: one region, every network open).
 int row_of(DS source, std::optional<ST> type = std::nullopt) {
   StationLayers layers;
   const NetworkTreeListModel& rows = *layers.network_tree();
@@ -149,17 +155,16 @@ TEST_CASE("the rows before anything is installed", "[app][layers]") {
   CHECK(cell(rows, coops, NetworkTreeListModel::KindRole)
             .value<NetworkTreeListModel::RowKind>() ==
         NetworkTreeListModel::RowKind::Network);
-  // One country: no country level, every network open.
+  // One region: no region level, every network open.
   CHECK(cell(rows, coops, NetworkTreeListModel::DepthRole) == 0);
   CHECK(cell(rows, coops, NetworkTreeListModel::ExpandableRole) == true);
   CHECK(cell(rows, coops, NetworkTreeListModel::ExpandedRole) == true);
   CHECK(cell(rows, coops, NetworkTreeListModel::CaptionRole) == QString{});
-  CHECK(cell(rows, coops, NetworkTreeListModel::BadgeRole) == QString{});
-  CHECK_FALSE(rows.countryLevel());
+  CHECK(cell(rows, coops, NetworkTreeListModel::CountryRole) == QString{});
+  CHECK_FALSE(rows.regionLevel());
   CHECK(rows.networkCount() == 3);
   // The predictions are off by default: CO-OPS is partly shown.
-  CHECK(cell(rows, coops, NetworkTreeListModel::ShownRole) == false);
-  CHECK(cell(rows, coops, NetworkTreeListModel::PartlyShownRole) == true);
+  CHECK(coverage(rows, coops) == NetworkTreeListModel::Coverage::PartlyShown);
   CHECK(cell(rows, coops, NetworkTreeListModel::CountKnownRole) == false);
   CHECK(not cell(rows, coops, NetworkTreeListModel::InViewRole).isValid());
 
@@ -175,10 +180,9 @@ TEST_CASE("the rows before anything is installed", "[app][layers]") {
         "noaa_coops");
   CHECK(cell(rows, predictions, NetworkTreeListModel::DepthRole) == 1);
   CHECK(cell(rows, predictions, NetworkTreeListModel::ExpandableRole) == false);
-  CHECK(cell(rows, predictions, NetworkTreeListModel::ShownRole) == false);
+  CHECK(coverage(rows, predictions) == NetworkTreeListModel::Coverage::Hidden);
   const int usgs = row_of(DS::usgs);
-  CHECK(cell(rows, usgs, NetworkTreeListModel::ShownRole) == true);
-  CHECK(cell(rows, usgs, NetworkTreeListModel::PartlyShownRole) == false);
+  CHECK(coverage(rows, usgs) == NetworkTreeListModel::Coverage::Shown);
 
   // Not a row, not a role.
   CHECK(
@@ -330,8 +334,8 @@ TEST_CASE("a switch shows and hides types, and the counts follow",
   NetworkTreeListModel& rows = *layers.network_tree();
   const ChangeLog log{rows};
 
-  // The user switches the predictions on (QML: rows.setShown(row, true)).
-  rows.setShown(row_of(DS::noaa_coops, ST::coops_predictions), true);
+  // The user switches the predictions on.
+  rows.clickEye(row_of(DS::noaa_coops, ST::coops_predictions));
   CHECK(shown_changes == 1);
   CHECK(layers.shown().contains(ST::coops_predictions));
   CHECK(layers.shownTypes() ==
@@ -339,36 +343,34 @@ TEST_CASE("a switch shows and hides types, and the counts follow",
                     "noaa_coops.air_gap", "noaa_coops.predictions",
                     "usgs.stream", "ndbc.buoy", "ndbc.fixed"});
   CHECK(known_counts<Coops>(layers).drawn == 3);
-  // Only what changed: the predictions' switch, and CO-OPS's switch, mixed
-  // state and count. The type counts did not change.
+  // Only what changed: the predictions' switch, and CO-OPS's eye and count,
+  // each with what a screen reader hears. The type counts did not change.
   REQUIRE(log.changes.size() == 2);
   CHECK(log.changes[0].row == row_of(DS::noaa_coops));
-  CHECK(log.changes[0].roles ==
-        QList<int>{NetworkTreeListModel::ShownRole,
-                   NetworkTreeListModel::PartlyShownRole,
-                   NetworkTreeListModel::InViewRole});
+  CHECK(log.changes[0].roles == QList<int>{NetworkTreeListModel::CoverageRole,
+                                           NetworkTreeListModel::SpokenRole,
+                                           NetworkTreeListModel::InViewRole});
   CHECK(log.changes[1].row == row_of(DS::noaa_coops, ST::coops_predictions));
-  CHECK(log.changes[1].roles == QList<int>{NetworkTreeListModel::ShownRole});
+  CHECK(log.changes[1].roles == QList<int>{NetworkTreeListModel::CoverageRole,
+                                           NetworkTreeListModel::SpokenRole});
 
   // The same again changes nothing.
-  rows.setShown(row_of(DS::noaa_coops, ST::coops_predictions), true);
+  layers.set_shown(layers.shown());
   CHECK(shown_changes == 1);
   CHECK(log.changes.size() == 2);
 
-  // CO-OPS's switch off: all its types.
-  rows.setShown(row_of(DS::noaa_coops), false);
+  // CO-OPS's eye: it draws, so all its types go off.
+  rows.clickEye(row_of(DS::noaa_coops));
   CHECK(shown_changes == 2);
   CHECK((layers.shown() & mov::test::types_of(DS::noaa_coops)).empty());
   CHECK(known_counts<Coops>(layers).drawn == 0);
   CHECK(known_counts<Coops>(layers).of(ST::coops_water_level) == 2);
-  CHECK(cell(rows, row_of(DS::noaa_coops), NetworkTreeListModel::ShownRole) ==
-        false);
-  CHECK(cell(rows, row_of(DS::noaa_coops),
-             NetworkTreeListModel::PartlyShownRole) == false);
+  CHECK(coverage(rows, row_of(DS::noaa_coops)) ==
+        NetworkTreeListModel::Coverage::Hidden);
 
   // Not a row: ignored.
-  rows.setShown(-1, true);
-  rows.setShown(10, true);
+  rows.clickEye(-1);
+  rows.clickEye(10);
   CHECK(shown_changes == 2);
 }
 
@@ -448,6 +450,15 @@ TEST_CASE("the Data panel's open groups are the user's settings",
   CHECK(cell(rows, ndbc, NetworkTreeListModel::ExpandedRole) == true);
 }
 
+TEST_CASE("the types show as they were saved, a new one by its default",
+          "[app][layers]") {
+  StationLayers layers;
+  layers.show_saved({{"ndbc.fixed", false}, {"noaa_coops.predictions", true}});
+  CHECK(layers.shown() == ((mov::view::default_shown_types |
+                            core::TypeSet{ST::coops_predictions}) -
+                           core::TypeSet{ST::ndbc_fixed}));
+}
+
 // Decision 122: which types are on stays with the user.
 TEST_CASE("the shown types are the user's, remembered", "[app][layers]") {
   mov::test::app::AppStateRig rig{mov::test::app::active_stations};
@@ -463,11 +474,20 @@ TEST_CASE("the shown types are the user's, remembered", "[app][layers]") {
   rig.settings.update([](mov::view::UserSettings& s) {
     s.remembered.network_types.emplace("uk-ea.tide", false);
   });
-  rig.state->stationLayers()->network_tree()->setShown(
-      row_of(DS::ndbc, ST::ndbc_fixed), false);
+  rig.state->stationLayers()->network_tree()->clickEye(
+      row_of(DS::ndbc, ST::ndbc_fixed));
   const mov::view::TypeStates& now =
       rig.settings.current().remembered.network_types;
   CHECK_FALSE(now.at("ndbc.fixed"));
   CHECK(now.at("ndbc.buoy"));
   CHECK_FALSE(now.at("uk-ea.tide"));
+}
+
+TEST_CASE("CO-OPS' eye leaves the predictions off", "[app][layers]") {
+  StationLayers layers;
+  NetworkTreeListModel& rows = *layers.network_tree();
+  rows.clickEye(row_of(DS::noaa_coops));
+  CHECK((layers.shown() & mov::test::types_of(DS::noaa_coops)).empty());
+  rows.clickEye(row_of(DS::noaa_coops));
+  CHECK(layers.shown() == mov::view::default_shown_types);
 }

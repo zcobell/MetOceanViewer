@@ -127,6 +127,31 @@ TEST_CASE("the shift form opens on what the layer has", "[app][layer_forms]") {
   CHECK(rig.shift.problem().isEmpty());
 }
 
+TEST_CASE("the forms call a file's datum by its name", "[app][layer_forms]") {
+  Rig rig;
+  const auto with = [&rig](core::VerticalDatum datum) {
+    rig.projects.remove(0);
+    static_cast<void>(mov::test::app::add_table(
+        rig.projects, mov::test::app::run_table(datum),
+        QStringLiteral("Coarse mesh")));
+  };
+  with(core::VerticalDatum::cd);
+  rig.shift.open(rig.key());
+  CHECK(rig.shift.datumNow() == QStringLiteral("Chart datum"));
+  rig.units.open(rig.key());
+  CHECK(rig.units.datum().text == QStringLiteral("Chart datum"));
+
+  with(core::VerticalDatum::odn);
+  rig.shift.open(rig.key());
+  rig.shift.setAmount(QStringLiteral("0.2"));
+  rig.shift.setOnAnotherDatum(true);
+  rig.shift.setDatumIndex(
+      static_cast<int>(rig.shift.datumNames().indexOf(QStringLiteral("MSL"))));
+  CHECK(rig.shift.example().contains(
+      QStringLiteral("1.82 m above Ordnance Datum (Newlyn) to 2.02 m above "
+                     "MSL")));
+}
+
 TEST_CASE("a raise is entered, told and applied", "[app][layer_forms]") {
   Rig rig;
   rig.shift.open(rig.key());
@@ -272,6 +297,9 @@ TEST_CASE("heights are put on another datum", "[app][layer_forms]") {
   rig.shift.open(rig.key());
   CHECK_FALSE(rig.shift.datumNames().contains(QStringLiteral("NAVD88")));
   CHECK_FALSE(rig.shift.datumNames().contains(QStringLiteral("STND")));
+  CHECK_FALSE(rig.shift.datumNames().contains(QStringLiteral("Chart datum")));
+  CHECK(rig.shift.datumNames().contains(
+      QStringLiteral("Ordnance Datum (Newlyn)")));
   rig.shift.setAmount(QStringLiteral("0.2"));
   rig.shift.setOnAnotherDatum(true);
   CHECK(rig.shift.datumIndex() == -1);

@@ -109,7 +109,7 @@ FocusScope {
                 row.open(!row.expanded);
             break;
         case Qt.Key_Space:
-            row.show(!row.shown);
+            row.clickEye();
             break;
         case Qt.Key_Asterisk:
             tree.rows.expandSiblings(tree.currentIndex);

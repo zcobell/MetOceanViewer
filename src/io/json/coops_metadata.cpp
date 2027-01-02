@@ -560,8 +560,7 @@ constexpr std::array datum_names{
 
 FormatError inconsistent(const core::DatumTableError& e) {
   const std::string subject = std::visit(
-      core::Overloaded{[](core::MissingMsl) { return std::string{"MSL"}; },
-                       [](core::ConflictingHeight c) {
+      core::Overloaded{[](core::ConflictingHeight c) {
                          return std::string{core::to_string(c.datum)};
                        },
                        [](core::NonFiniteHeight n) {
@@ -668,11 +667,15 @@ class DatumsReader {
         out.offered.insert(*datum);
       }
     }
-    auto table = core::DatumTable::from_heights(VerticalDatum::stnd, heights_);
-    if (table) {
-      out.table = *table;
-    } else if (not std::holds_alternative<core::MissingMsl>(table.error())) {
+    const auto table =
+        core::DatumTable::from_heights(VerticalDatum::stnd, heights_);
+    if (not table) {
       return io::detail::fail(inconsistent(table.error()));
+    }
+    // The catalog's file has heights above MSL only: a table without it would
+    // be gone once the catalog is written and read.
+    if (table->knows(VerticalDatum::msl)) {
+      out.table = *table;
     }
     return Read<StationDatums>{.value = out, .warnings = std::move(warnings_)};
   }

@@ -135,6 +135,14 @@ TEST_CASE("why a run has no measures", "[app][comparison_words]") {
   };
   CHECK(say(core::ComparisonErrc::datums_differ) ==
         QStringLiteral("The gauge is on MLLW, Fine mesh on NAVD88."));
+  CHECK(words::not_compared(core::ComparisonErrc::datums_differ,
+                            {.run = who.run,
+                             .gauge = who.gauge,
+                             .run_datum = core::VerticalDatum::odn,
+                             .gauge_datum = core::VerticalDatum::cd},
+                            utc) ==
+        QStringLiteral("The gauge is on Chart datum, Fine mesh on Ordnance "
+                       "Datum (Newlyn)."));
   CHECK(say(core::ComparisonErrc::modeled_datum_unknown) ==
         QStringLiteral("The datum of Fine mesh is not stated."));
   CHECK(say(core::ComparisonErrc::observed_station_zero) ==

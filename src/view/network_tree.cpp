@@ -4,7 +4,9 @@
 #include "mov/view/network_tree.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
+#include <functional>
 #include <iterator>
 #include <optional>
 #include <ranges>
@@ -24,6 +26,7 @@
 #include "mov/view/country.hpp"
 #include "mov/view/group_states.hpp"
 #include "mov/view/network_table.hpp"
+#include "mov/view/type_states.hpp"
 #include "mov/view/word_match.hpp"
 
 namespace mov::view {
@@ -46,22 +49,6 @@ namespace {
     text += parts[i];
   }
   return text;
-}
-
-/// The networks' countries in the tree's order (decision 113): `home`
-/// first, then A–Z by name, then International.
-[[nodiscard]] std::vector<Country> ordered_countries(
-    const NetworkList& networks, std::optional<CountryCode> home) {
-  std::vector<Country> countries =
-      core::to_vector(networks | std::views::transform(&TreeNetwork::country));
-  std::ranges::sort(countries, country_before);
-  const auto repeats = std::ranges::unique(countries);
-  countries.erase(repeats.begin(), repeats.end());
-  if (home) {
-    std::ranges::stable_partition(
-        countries, [home](const Country& c) { return c == Country{*home}; });
-  }
-  return countries;
 }
 
 /// Where a character of a name ends: in the name, and in its fold.
@@ -119,13 +106,42 @@ struct Boundary {
                          }));
 }
 
-/// The networks' places in the list, in the order their rows show:
-/// by display_rank, then by place.
-[[nodiscard]] std::vector<std::size_t> by_rank(const NetworkList& networks) {
+/// Whether `range` has one value of `projection` at most.
+template <std::ranges::forward_range R, class Projection>
+[[nodiscard]] bool all_same(const R& range, Projection projection) {
+  return std::ranges::adjacent_find(range, std::ranges::not_equal_to{},
+                                    projection) == std::ranges::end(range);
+}
+
+/// The region a network's row is under.
+[[nodiscard]] Region region_in_tree(const TreeNetwork& network) {
+  return listed_region(network.country);
+}
+
+/// Whether the row of `network`, one of `networks`, names its country: where
+/// its region's name does not say it, but not in a list of one country.
+[[nodiscard]] bool names_country(const NetworkList& networks,
+                                 const TreeNetwork& network) {
+  return has_several_countries(region_in_tree(network)) and
+         not all_same(networks, &TreeNetwork::country);
+}
+
+/// The networks' places in the list, in the order their rows show: the home
+/// country's first, then its region's, then as network_before has them, equal
+/// ones by place.
+[[nodiscard]] std::vector<std::size_t> row_order(
+    const NetworkList& networks, std::optional<CountryCode> home,
+    std::optional<Region> home_region) {
   std::vector<std::size_t> order =
       core::to_vector(std::views::iota(std::size_t{0}, networks.size()));
-  std::ranges::stable_sort(order, {}, [&networks](std::size_t n) {
-    return networks[n].display_rank;
+  std::ranges::stable_sort(order, [&networks](std::size_t a, std::size_t b) {
+    return network_before(networks[a], networks[b]);
+  });
+  const auto others = std::ranges::stable_partition(order, [&](std::size_t n) {
+    return home and networks[n].country == Country{*home};
+  });
+  std::ranges::stable_partition(others, [&](std::size_t n) {
+    return region_in_tree(networks[n]) == home_region;
   });
   return order;
 }
@@ -190,57 +206,67 @@ TreeFilter::TreeFilter(std::string typed, std::string folded) {
 
 NetworkTree::NetworkTree(NetworkList networks, std::optional<CountryCode> home,
                          Fold fold)
-    : networks_{std::move(networks)}, home_{home}, fold_{std::move(fold)} {
+    : networks_{std::move(networks)},
+      home_{home.and_then([](CountryCode code) { return region_of(code); })},
+      fold_{std::move(fold)},
+      region_level_{not all_same(networks_, region_in_tree)} {
   for (const TreeNetwork& network : networks_) {
     first_type_.push_back(types_);
     types_ += network.types.size();
   }
-  const std::vector<Country> countries = ordered_countries(networks_, home_);
-  country_level_ = countries.size() > 1;
-
-  const auto add = [this](TreeNode node, std::string name,
-                          std::optional<NodeIndex> parent) {
-    std::string folded = fold_(name);
-    std::string path = parent ? at(*parent).folded_path + " " + folded : folded;
-    nodes_.push_back(Node{.node = node,
-                          .name = std::move(name),
-                          .folded = std::move(folded),
-                          .folded_path = std::move(path),
-                          .depth = parent ? at(*parent).depth + 1 : 0,
-                          .parent = parent,
-                          .types = {}});
-    return NodeIndex{nodes_.size() - 1};
-  };
-  // A network's row and its types' rows; each type number is added to the
-  // types under every ancestor.
-  const auto add_network = [&](std::size_t n, std::optional<NodeIndex> parent) {
-    const TreeNetwork& network = networks_[n];
-    const NetworkPlace place{n};
-    const NodeIndex row =
-        add(NetworkNode{.network = place}, std::string{network.name}, parent);
-    for (std::size_t t = 0; t < network.types.size(); ++t) {
-      const TypeNumber number{first_type_[n] + t};
-      const NodeIndex leaf = add(TypeNode{.network = place, .type = number},
-                                 std::string{network.types[t].label}, row);
-      for (std::optional<NodeIndex> up = leaf; up; up = at(*up).parent) {
-        nodes_[to_index(*up)].types.push_back(number);
-      }
+  std::optional<NodeIndex> region_row;
+  // The order keeps a region's networks together.
+  for (const std::size_t n : row_order(networks_, home, home_)) {
+    const Region region = region_in_tree(networks_[n]);
+    if (region_level_ and
+        (not region_row or
+         node(*region_row) != TreeNode{RegionNode{.region = region}})) {
+      region_row = add_row(RegionNode{.region = region},
+                           std::string{region_name(region)}, {}, std::nullopt);
     }
-  };
-  const std::vector<std::size_t> ranked = by_rank(networks_);
-  if (not country_level_) {
-    for (const std::size_t n : ranked) {
-      add_network(n, std::nullopt);
-    }
-    return;
+    add_network(NetworkPlace{n}, region_row);
   }
-  for (const Country& country : countries) {
-    const NodeIndex row = add(CountryNode{.country = country},
-                              country_name(country), std::nullopt);
-    for (const std::size_t n : ranked) {
-      if (networks_[n].country == country) {
-        add_network(n, row);
-      }
+}
+
+NetworkTree::RowText NetworkTree::row_text(std::string text) const {
+  std::string folded = fold_(text);
+  return RowText{.text = std::move(text), .folded = std::move(folded)};
+}
+
+NodeIndex NetworkTree::add_row(TreeNode node, std::string name,
+                               std::string country,
+                               std::optional<NodeIndex> parent) {
+  RowText named = row_text(std::move(name));
+  RowText of_country = row_text(std::move(country));
+  std::string path =
+      core::joined(std::array{parent ? at(*parent).folded_path : std::string{},
+                              named.folded, of_country.folded},
+                   " ");
+  nodes_.push_back(Node{.node = node,
+                        .name = std::move(named),
+                        .country = std::move(of_country),
+                        .folded_path = std::move(path),
+                        .depth = parent ? at(*parent).depth + 1 : 0,
+                        .parent = parent,
+                        .types = {}});
+  return NodeIndex{nodes_.size() - 1};
+}
+
+void NetworkTree::add_network(NetworkPlace place,
+                              std::optional<NodeIndex> parent) {
+  const TreeNetwork& network = this->network(place);
+  const NodeIndex row =
+      add_row(NetworkNode{.network = place}, std::string{network.name},
+              names_country(networks_, network) ? country_name(network.country)
+                                                : std::string{},
+              parent);
+  for (std::size_t t = 0; t < network.types.size(); ++t) {
+    const TypeNumber number{first_type_[to_index(place)] + t};
+    const NodeIndex leaf =
+        add_row(TypeNode{.network = place, .type = number},
+                std::string{network.types[t].label}, {}, row);
+    for (std::optional<NodeIndex> up = leaf; up; up = at(*up).parent) {
+      nodes_[to_index(*up)].types.push_back(number);
     }
   }
 }
@@ -248,8 +274,8 @@ NetworkTree::NetworkTree(NetworkList networks, std::optional<CountryCode> home,
 std::optional<std::string> NetworkTree::group_key(NodeIndex node) const {
   return std::visit(
       core::Overloaded{
-          [](const CountryNode& c) -> std::optional<std::string> {
-            return view::group_key(c.country);
+          [](RegionNode r) -> std::optional<std::string> {
+            return view::group_key(r.region);
           },
           [this](NetworkNode n) -> std::optional<std::string> {
             return network_group_key(network(n.network).token);
@@ -259,13 +285,11 @@ std::optional<std::string> NetworkTree::group_key(NodeIndex node) const {
 }
 
 bool NetworkTree::default_open(NodeIndex node) const {
-  return std::visit(core::Overloaded{[this](const CountryNode& c) {
-                                       return home_.has_value() and
-                                              c.country == Country{*home_};
-                                     },
-                                     [](NetworkNode) { return true; },
-                                     [](TypeNode) { return false; }},
-                    this->node(node));
+  return std::visit(
+      core::Overloaded{[this](RegionNode r) { return r.region == home_; },
+                       [](NetworkNode) { return true; },
+                       [](TypeNode) { return false; }},
+      this->node(node));
 }
 
 bool NetworkTree::is_open(NodeIndex node, const GroupStates& groups) const {
@@ -286,20 +310,31 @@ bool NetworkTree::matches(const Node& node, const TreeFilter& filter) {
   return matches_words(node.folded_path, filter.folded_) and
          std::ranges::any_of(words_of(filter.folded_),
                              [&node](std::string_view word) {
-                               return node.folded.contains(word);
+                               return node.name.folded.contains(word) or
+                                      node.country.folded.contains(word);
                              });
 }
 
 std::vector<NameRange> NetworkTree::marks(NodeIndex node,
                                           const TreeFilter& filter) const {
-  const Node& n = at(node);
+  return marks_in(at(node).name, filter);
+}
+
+std::vector<NameRange> NetworkTree::country_marks(
+    NodeIndex node, const TreeFilter& filter) const {
+  return marks_in(at(node).country, filter);
+}
+
+std::vector<NameRange> NetworkTree::marks_in(const RowText& label,
+                                             const TreeFilter& filter) const {
   std::vector<NameRange> ranges;
   for (const std::string_view word : words_of(filter.folded_)) {
-    const std::size_t from = n.folded.find(word);
+    const std::size_t from = label.folded.find(word);
     if (from == std::string::npos) {
       continue;
     }
-    const std::vector<Boundary> ends = boundaries(n.name, n.folded, fold_);
+    const std::vector<Boundary> ends =
+        boundaries(label.text, label.folded, fold_);
     // The characters that hold the word: from the last boundary at or before
     // its start to the last of the first ones at or past its end (an accent
     // of its own folds to nothing, and goes with its letter).
@@ -336,62 +371,92 @@ std::vector<NodeIndex> NetworkTree::children(NodeIndex node) const {
                          }));
 }
 
+bool NetworkTree::draws_any(NodeIndex node, const ShownTypes& shown) const {
+  return coverage_of(node, shown) != Coverage::none;
+}
+
 // What a row says under its name, so that nothing switched off is out of
-// sight behind a collapsed row:
-// - a country: "4 networks · 3 on"; with none on, "Off · " and its
-//   networks' names; with one network, that network's name (after "Off · "
-//   when it is off);
-// - a collapsed network: "Off" with every type off, else the names of the
-//   types that are off and "off" ("Fixed stations off"), else nothing;
-// - an open network and a type: nothing (their switches are in sight).
-std::string NetworkTree::caption_of(NodeIndex node, const ShownTypes& shown,
-                                    bool expanded) const {
-  const auto name_of = [this](NodeIndex i) -> const std::string& {
-    return at(i).name;
-  };
+// sight behind a collapsed row, and what a screen reader hears of it: the
+// caption's facts after the row's state, in the state's words.
+NetworkTree::RowWords NetworkTree::words_for(NodeIndex node,
+                                             const ShownTypes& shown,
+                                             bool expanded) const {
   return std::visit(
       core::Overloaded{
-          [&](const CountryNode&) {
-            const std::vector<NodeIndex> networks = children(node);
-            const auto on =
-                std::ranges::count_if(networks, [&](NodeIndex child) {
-                  return coverage_of(child, shown) != Coverage::none;
-                });
-            if (on == 0) {
-              return "Off · " +
-                     core::joined(networks | std::views::transform(name_of),
-                                  ", ");
-            }
-            if (networks.size() == 1) {
-              return name_of(networks.front());
-            }
-            return counted(networks.size(), "network", "networks") + " · " +
-                   std::to_string(on) + " on";
-          },
-          [&](NetworkNode) {
-            if (expanded) {
-              return std::string{};
-            }
-            switch (coverage_of(node, shown)) {
-              case Coverage::none:
-                return std::string{"Off"};
-              case Coverage::all:
-                return std::string{};
-              case Coverage::some:
-                break;
-            }
-            const std::vector<NodeIndex> types = children(node);
-            const auto is_off = [&](NodeIndex child) {
-              return not shown.contains(
-                  std::get<TypeNode>(at(child).node).type);
-            };
-            return core::joined(types | std::views::filter(is_off) |
-                                    std::views::transform(name_of),
-                                ", ") +
-                   " off";
-          },
-          [](TypeNode) { return std::string{}; }},
+          [&](RegionNode) { return region_words(node, shown, expanded); },
+          [&](NetworkNode) { return network_words(node, shown, expanded); },
+          // Its switch is in sight.
+          [&](TypeNode) {
+            return RowWords{
+                .caption = {},
+                .spoken = draws_any(node, shown) ? "shown" : "hidden"};
+          }},
       this->node(node));
+}
+
+// With no network on: "Off" and the networks' names, or their countries where
+// the region has several. With one network, that is on: its name, until the
+// open region shows its row. Else "4 networks · 3 on".
+NetworkTree::RowWords NetworkTree::region_words(NodeIndex node,
+                                                const ShownTypes& shown,
+                                                bool expanded) const {
+  const std::vector<NodeIndex> networks = children(node);
+  const auto on = std::ranges::count_if(
+      networks, [&](NodeIndex child) { return draws_any(child, shown); });
+  if (on == 0) {
+    std::vector<std::string> names = core::to_vector(
+        networks | std::views::transform([this](NodeIndex child) {
+          const std::string& country = named_country(child);
+          return country.empty() ? name(child) : country;
+        }));
+    // One country's networks are neighbors.
+    const auto repeats = std::ranges::unique(names);
+    names.erase(repeats.begin(), repeats.end());
+    const std::string listed = core::joined(names, ", ");
+    return {.caption = "Off · " + listed, .spoken = "hidden, " + listed};
+  }
+  const bool all_on = std::cmp_equal(on, networks.size());
+  const std::string state = not all_on ? "some networks shown"
+                            : coverage_of(node, shown) == Coverage::all
+                                ? "shown"
+                                : "some types shown";
+  if (networks.size() == 1) {
+    return expanded ? RowWords{.caption = {}, .spoken = state}
+                    : RowWords{.caption = name(networks.front()),
+                               .spoken = state + ", " + name(networks.front())};
+  }
+  const std::string all = counted(networks.size(), "network", "networks");
+  return {.caption = all + " · " + std::to_string(on) + " on",
+          .spoken = state + ", " +
+                    (all_on ? all : std::to_string(on) + " of " + all)};
+}
+
+// Collapsed: "Off" with every type off, or the types that are off ("Fixed
+// stations off"). Nothing while it is open: their switches are in sight.
+NetworkTree::RowWords NetworkTree::network_words(NodeIndex node,
+                                                 const ShownTypes& shown,
+                                                 bool expanded) const {
+  switch (coverage_of(node, shown)) {
+    case Coverage::none:
+      return {.caption = expanded ? "" : "Off", .spoken = "hidden"};
+    case Coverage::all:
+      return {.caption = {}, .spoken = "shown"};
+    case Coverage::some:
+      break;
+  }
+  if (expanded) {
+    return {.caption = {}, .spoken = "some types shown"};
+  }
+  const std::vector<NodeIndex> types = children(node);
+  const std::string off = core::joined(
+      types | std::views::filter([&](NodeIndex type) {
+        return not draws_any(type, shown);
+      }) | std::views::transform([this](NodeIndex type) -> const std::string& {
+        return name(type);
+      }),
+      ", ");
+  return {.caption = off + " off",
+          .spoken = "some types shown, " + off + " hidden"};
 }
 
 NetworkTree::Relevance NetworkTree::relevance_for(
@@ -438,12 +503,14 @@ std::vector<TreeRow> NetworkTree::rows(const ShownTypes& shown,
     }
     const bool expandable = not std::holds_alternative<TypeNode>(n.node);
     const bool expanded = expandable and is_open(i, groups);
+    RowWords words = words_for(i, shown, expanded);
     rows.push_back(TreeRow{.node = i,
                            .depth = n.depth,
                            .expandable = expandable,
                            .expanded = expanded,
                            .coverage = coverage_of(i, shown),
-                           .caption = caption_of(i, shown, expanded),
+                           .caption = std::move(words.caption),
+                           .spoken = std::move(words.spoken),
                            .matches = of_filter.match[to_index(i)]});
   }
   return rows;
@@ -497,7 +564,7 @@ FilterSummary NetworkTree::summary(const TreeFilter& filter) const {
     if (not of_filter.match[to_index(i)]) {
       continue;
     }
-    std::visit(core::Overloaded{[&out](const CountryNode&) { ++out.countries; },
+    std::visit(core::Overloaded{[&out](RegionNode) { ++out.regions; },
                                 [&out](NetworkNode) { ++out.networks; },
                                 [&](TypeNode t) {
                                   ++out.types;
@@ -515,19 +582,19 @@ std::string NetworkTree::filter_caption(const TreeFilter& filter) const {
     return {};
   }
   const FilterSummary s = summary(filter);
-  if (s.countries == 0 and s.networks == 0 and s.types == 0) {
-    return std::string{country_level_ ? "No country, network or type"
-                                      : "No network or type"} +
+  if (s.regions == 0 and s.networks == 0 and s.types == 0) {
+    return std::string{region_level_ ? "No region, country, network or type"
+                                     : "No network or type"} +
            " matches “" + filter.typed() + "”";
   }
-  if (s.countries == 0 and s.networks == 0) {
+  if (s.regions == 0 and s.networks == 0) {
     return counted(s.types, "type", "types") +
            (s.types == 1 ? " matches in " : " match in ") +
            counted(s.networks_with_types, "network", "networks");
   }
   std::vector<std::string> parts;
-  if (s.countries > 0) {
-    parts.push_back(counted(s.countries, "country", "countries"));
+  if (s.regions > 0) {
+    parts.push_back(counted(s.regions, "region", "regions"));
   }
   if (s.networks > 0) {
     parts.push_back(counted(s.networks, "network", "networks"));
@@ -535,16 +602,16 @@ std::string NetworkTree::filter_caption(const TreeFilter& filter) const {
   if (s.types > 0) {
     parts.push_back(counted(s.types, "type", "types"));
   }
-  const bool one = s.countries + s.networks + s.types == 1;
+  const bool one = s.regions + s.networks + s.types == 1;
   return listed(parts) + (one ? " matches" : " match");
 }
 
 ShownTypes NetworkTree::start_shown(const ShownTypes& defaults) const {
-  if (not country_level_ or not home_) {
+  if (not region_level_) {
     return defaults;
   }
-  const auto at_home = [home = Country{*home_}](const TreeNetwork& network) {
-    return network.country == home;
+  const auto at_home = [this](const TreeNetwork& network) {
+    return region_in_tree(network) == home_;
   };
   if (std::ranges::none_of(networks_, at_home)) {
     return defaults;
@@ -554,6 +621,20 @@ ShownTypes NetworkTree::start_shown(const ShownTypes& defaults) const {
     if (const auto* const n = std::get_if<NetworkNode>(&node.node);
         n != nullptr and not at_home(network(n->network))) {
       shown = shown.with(node.types, false);
+    }
+  }
+  return shown;
+}
+
+ShownTypes NetworkTree::saved_shown(const TypeStates& saved,
+                                    const ShownTypes& defaults) const {
+  ShownTypes shown = start_shown(defaults);
+  for (const Node& node : nodes_) {
+    if (const auto* const type = std::get_if<TypeNode>(&node.node)) {
+      if (const auto state = saved.find(type_of(*type).token);
+          state != saved.end()) {
+        shown = shown.with(node.types, state->second);
+      }
     }
   }
   return shown;

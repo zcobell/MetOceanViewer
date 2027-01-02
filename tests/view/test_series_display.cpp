@@ -515,6 +515,9 @@ TEST_CASE("labels and titles", "[view][series_display]") {
   CHECK(view::quantity_title(generic) == "Gauge");
   CHECK(view::quantity_title(core::SeriesMeta{}) == "Values");
   CHECK(view::unit_line(core::SeriesMeta{}).empty());
+  CHECK(view::unit_line(
+            core::SeriesMeta{}.assume_datum(core::VerticalDatum::cd).value()) ==
+        "above Chart datum");
   CHECK(
       view::unit_line(
           core::SeriesMeta{}.assume_datum(core::VerticalDatum::mllw).value()) ==

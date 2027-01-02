@@ -42,6 +42,7 @@ mov_add_test(
         test_in_view.cpp
         test_map_description.cpp
         test_nested_rings.cpp
+        test_last_shown.cpp
         test_network_tree.cpp
         test_type_states.cpp
         test_min_max_index.cpp

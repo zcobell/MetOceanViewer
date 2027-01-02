@@ -177,6 +177,9 @@ TEST_CASE("the parts of a statement must go together", "[core][settings]") {
   CHECK(fault(level_without_datum,
               {.stated = {.datum = core::VerticalDatum::stnd}}) ==
         Fault::datum_of_one_station);
+  CHECK(fault(level_without_datum,
+              {.stated = {.datum = core::VerticalDatum::cd}}) ==
+        Fault::datum_of_one_station);
 }
 
 TEST_CASE("nothing but a height is stated to be above a datum",

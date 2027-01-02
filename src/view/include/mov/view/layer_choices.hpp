@@ -17,17 +17,25 @@
 namespace mov::view {
 
 /// The datums that can be stated, or that heights can be put on: those that
-/// mean the same at every station, the geodetic ones first, then the tidal
-/// ones, mean sea level before the others from the lowest up.
+/// mean the same at every station. First the geodetic ones of the United
+/// States, then the tidal ones, mean sea level before the others from the
+/// lowest up, then the national ones of other countries.
 inline constexpr std::array datum_choices{
     core::VerticalDatum::navd88, core::VerticalDatum::ngvd29,
     core::VerticalDatum::igld85, core::VerticalDatum::msl,
     core::VerticalDatum::lat,    core::VerticalDatum::mllw,
     core::VerticalDatum::mlw,    core::VerticalDatum::mtl,
     core::VerticalDatum::dtl,    core::VerticalDatum::mhw,
-    core::VerticalDatum::mhhw,   core::VerticalDatum::hat};
-static_assert(std::ranges::all_of(datum_choices,
-                                  core::comparable_across_stations));
+    core::VerticalDatum::mhhw,   core::VerticalDatum::hat,
+    core::VerticalDatum::odn,    core::VerticalDatum::nhn,
+    core::VerticalDatum::nn,     core::VerticalDatum::nn2000};
+// A session or a file can name any of them, and then the menu must show it.
+static_assert(std::ranges::all_of(
+    core::Enumerators<core::VerticalDatum>::values,
+    [](core::VerticalDatum datum) {
+      return std::ranges::count(datum_choices, datum) ==
+             (core::comparable_across_stations(datum) ? 1 : 0);
+    }));
 
 /// The quantities that can be stated: the registry's, but for a difference,
 /// which no file has.

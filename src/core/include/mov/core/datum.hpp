@@ -17,13 +17,15 @@
 #include "mov/core/ascii.hpp"
 #include "mov/core/detail/numeric.hpp"
 #include "mov/core/enum_set.hpp"
+#include "mov/core/enum_table.hpp"
+#include "mov/core/required.hpp"
 #include "mov/core/units.hpp"
 
 namespace mov::core {
 
-/// A vertical datum. The enumerators are the SN section 10.2 tokens; the
-/// core enum is authoritative. HAT, LAT and DTL are the tidal datums a
-/// harmonics file adds (docs/harmonics-json.md 8.4).
+/// A vertical datum. Files name it by its token (to_string), and this list is
+/// the authority on the tokens. A new one goes last: the order is that of
+/// sets, of the files' members and of a DatumTable's choice of pivot.
 enum class VerticalDatum : std::uint8_t {
   mhhw,
   mhw,
@@ -43,24 +45,131 @@ enum class VerticalDatum : std::uint8_t {
   /// Highest and lowest astronomical tide, diurnal tide level.
   hat,
   lat,
-  dtl
+  dtl,
+  /// Ordnance Datum Newlyn, the national datum of Great Britain.
+  odn,
+  /// Normalhöhennull, Germany's datum, and Normalnull, the one before it. They
+  /// differ by centimeters that vary with the place, so one is never taken for
+  /// the other.
+  nhn,
+  nn,
+  /// Norway's Normal Null 2000.
+  nn2000,
+  /// Chart datum, as the agency that gives the heights defines it. Each has
+  /// its own, and another at each port.
+  cd
 };
 
 namespace detail {
 
-inline constexpr std::array<VerticalDatum, 13> all_datums{
-    VerticalDatum::mhhw,   VerticalDatum::mhw,    VerticalDatum::mtl,
-    VerticalDatum::msl,    VerticalDatum::mlw,    VerticalDatum::mllw,
-    VerticalDatum::navd88, VerticalDatum::ngvd29, VerticalDatum::igld85,
-    VerticalDatum::stnd,   VerticalDatum::hat,    VerticalDatum::lat,
-    VerticalDatum::dtl};
-static_assert(all_datums.size() ==
-              static_cast<std::size_t>(VerticalDatum::dtl) + 1);
+/// Where a datum is the same kind of surface.
+enum class SameSurface : std::uint8_t { everywhere, at_one_station };
 
-// Indexed by the enumerator.
-inline constexpr std::array<std::string_view, all_datums.size()> datum_tokens{
-    "MHHW",   "MHW",    "MTL",  "MSL", "MLW", "MLLW", "NAVD88",
-    "NGVD29", "IGLD85", "STND", "HAT", "LAT", "DTL"};
+struct DatumInfo {
+  VerticalDatum datum;
+  std::string_view token;
+  std::string_view label;
+  Required<SameSurface> same;
+};
+
+// One row per enumerator, in enumerator order (checked below). The datums of
+// the United States and the tidal levels are known to their users by the
+// token, which is their label too.
+inline constexpr std::array datum_table{
+    DatumInfo{.datum = VerticalDatum::mhhw,
+              .token = "MHHW",
+              .label = "MHHW",
+              .same = SameSurface::everywhere},
+    DatumInfo{.datum = VerticalDatum::mhw,
+              .token = "MHW",
+              .label = "MHW",
+              .same = SameSurface::everywhere},
+    DatumInfo{.datum = VerticalDatum::mtl,
+              .token = "MTL",
+              .label = "MTL",
+              .same = SameSurface::everywhere},
+    DatumInfo{.datum = VerticalDatum::msl,
+              .token = "MSL",
+              .label = "MSL",
+              .same = SameSurface::everywhere},
+    DatumInfo{.datum = VerticalDatum::mlw,
+              .token = "MLW",
+              .label = "MLW",
+              .same = SameSurface::everywhere},
+    DatumInfo{.datum = VerticalDatum::mllw,
+              .token = "MLLW",
+              .label = "MLLW",
+              .same = SameSurface::everywhere},
+    DatumInfo{.datum = VerticalDatum::navd88,
+              .token = "NAVD88",
+              .label = "NAVD88",
+              .same = SameSurface::everywhere},
+    DatumInfo{.datum = VerticalDatum::ngvd29,
+              .token = "NGVD29",
+              .label = "NGVD29",
+              .same = SameSurface::everywhere},
+    DatumInfo{.datum = VerticalDatum::igld85,
+              .token = "IGLD85",
+              .label = "IGLD85",
+              .same = SameSurface::everywhere},
+    DatumInfo{.datum = VerticalDatum::stnd,
+              .token = "STND",
+              .label = "STND",
+              .same = SameSurface::at_one_station},
+    DatumInfo{.datum = VerticalDatum::hat,
+              .token = "HAT",
+              .label = "HAT",
+              .same = SameSurface::everywhere},
+    DatumInfo{.datum = VerticalDatum::lat,
+              .token = "LAT",
+              .label = "LAT",
+              .same = SameSurface::everywhere},
+    DatumInfo{.datum = VerticalDatum::dtl,
+              .token = "DTL",
+              .label = "DTL",
+              .same = SameSurface::everywhere},
+    DatumInfo{.datum = VerticalDatum::odn,
+              .token = "ODN",
+              .label = "Ordnance Datum (Newlyn)",
+              .same = SameSurface::everywhere},
+    DatumInfo{.datum = VerticalDatum::nhn,
+              .token = "NHN",
+              .label = "Normalhöhennull (NHN)",
+              .same = SameSurface::everywhere},
+    DatumInfo{.datum = VerticalDatum::nn,
+              .token = "NN",
+              .label = "Normalnull (NN)",
+              .same = SameSurface::everywhere},
+    DatumInfo{.datum = VerticalDatum::nn2000,
+              .token = "NN2000",
+              .label = "Norway 2000 (NN2000)",
+              .same = SameSurface::everywhere},
+    DatumInfo{.datum = VerticalDatum::cd,
+              .token = "CD",
+              .label = "Chart datum",
+              .same = SameSurface::at_one_station},
+};
+static_assert(indexed_by_enumerator(datum_table, &DatumInfo::datum));
+// That no row is missing at the end, a switch in test_datum_constexpr.cpp asks:
+// a new enumerator stops the build there.
+
+/// Whether `name` of every row is a text, and of no two rows the same.
+template <class Proj>
+[[nodiscard]] constexpr bool names_each(Proj name) {
+  std::array<std::string_view, datum_table.size()> names{};
+  std::ranges::transform(datum_table, names.begin(), name);
+  std::ranges::sort(names);  // an empty one is then the first
+  return not names.front().empty() and
+         std::ranges::adjacent_find(names) == names.end();
+}
+static_assert(names_each(&DatumInfo::token));
+static_assert(names_each(&DatumInfo::label));
+
+inline constexpr std::array all_datums = [] {
+  std::array<VerticalDatum, datum_table.size()> all{};
+  std::ranges::transform(datum_table, all.begin(), &DatumInfo::datum);
+  return all;
+}();
 
 struct DatumAlias {
   std::string_view text;
@@ -73,38 +182,35 @@ inline constexpr std::array datum_aliases{
     DatumAlias{.text = "NGVD", .datum = VerticalDatum::ngvd29},
     DatumAlias{.text = "IGLD", .datum = VerticalDatum::igld85},
 };
+// The parser asks the tokens first: an alias that is one would never be found.
+static_assert(std::ranges::none_of(
+    datum_aliases,
+    [](std::string_view alias) {
+      return std::ranges::contains(datum_table, alias, &DatumInfo::token);
+    },
+    &DatumAlias::text));
 
 }  // namespace detail
 
 /// The upper-case token: "MLLW", "NAVD88", "STND".
 [[nodiscard]] constexpr std::string_view to_string(VerticalDatum d) noexcept {
-  return detail::datum_tokens[static_cast<std::size_t>(d)];
+  return detail::datum_table[static_cast<std::size_t>(d)].token;
+}
+
+/// What a menu or a sentence calls the datum, in UTF-8: "NAVD88", "Ordnance
+/// Datum (Newlyn)". Where there is room for a word only, and where a file has a
+/// field for the datum, it is the token.
+[[nodiscard]] constexpr std::string_view label(VerticalDatum d) noexcept {
+  return detail::datum_table[static_cast<std::size_t>(d)].label;
 }
 
 /// Whether heights against `d` at two stations are heights against the same
 /// kind of surface, so that they may be compared: every datum but STND, a
-/// station's own zero. The switch names every datum, so a new one does not
-/// compile until this is decided.
+/// station's own zero, and CD, which each agency defines port by port.
 [[nodiscard]] constexpr bool comparable_across_stations(
     VerticalDatum d) noexcept {
-  switch (d) {
-    case VerticalDatum::stnd:
-      return false;
-    case VerticalDatum::mhhw:
-    case VerticalDatum::mhw:
-    case VerticalDatum::mtl:
-    case VerticalDatum::msl:
-    case VerticalDatum::mlw:
-    case VerticalDatum::mllw:
-    case VerticalDatum::navd88:
-    case VerticalDatum::ngvd29:
-    case VerticalDatum::igld85:
-    case VerticalDatum::hat:
-    case VerticalDatum::lat:
-    case VerticalDatum::dtl:
-      break;
-  }
-  return true;
+  return detail::datum_table[static_cast<std::size_t>(d)].same ==
+         detail::SameSurface::everywhere;
 }
 
 /// Text that is neither a datum nor "no datum". `text` is the trimmed input
@@ -153,9 +259,6 @@ struct DatumHeight {
                                    const DatumHeight&) = default;
 };
 
-struct MissingMsl {
-  friend constexpr bool operator==(MissingMsl, MissingMsl) = default;
-};
 struct ConflictingHeight {
   VerticalDatum datum;
   friend constexpr bool operator==(ConflictingHeight,
@@ -165,8 +268,7 @@ struct NonFiniteHeight {
   VerticalDatum datum;
   friend constexpr bool operator==(NonFiniteHeight, NonFiniteHeight) = default;
 };
-using DatumTableError =
-    std::variant<MissingMsl, ConflictingHeight, NonFiniteHeight>;
+using DatumTableError = std::variant<ConflictingHeight, NonFiniteHeight>;
 
 struct MissingOffset {
   VerticalDatum datum;
@@ -175,14 +277,20 @@ struct MissingOffset {
 
 namespace detail {
 
-constexpr std::size_t datum_count = all_datums.size();
+/// A value for each datum that has one, indexed by the enumerator.
+template <class T>
+using PerDatum = std::array<std::optional<T>, all_datums.size()>;
 
-/// Heights above the reference datum, collected row by row.
+[[nodiscard]] constexpr std::size_t datum_index(VerticalDatum d) noexcept {
+  return static_cast<std::size_t>(d);
+}
+
+/// Heights above the reference datum in meters, collected row by row.
 class DatumSheet {
  public:
   /// The reference is 0 above itself, so a row that says otherwise conflicts.
   explicit constexpr DatumSheet(VerticalDatum reference) noexcept {
-    heights_[index(reference)] = 0.0;
+    heights_[datum_index(reference)] = 0.0;
   }
 
   /// Records `metres` for `d`: an error if it is not finite or contradicts an
@@ -192,7 +300,7 @@ class DatumSheet {
     if (not is_finite(metres)) {
       return DatumTableError{NonFiniteHeight{d}};
     }
-    std::optional<double>& slot = heights_[index(d)];
+    std::optional<double>& slot = heights_[datum_index(d)];
     if (slot and *slot != metres) {
       return DatumTableError{ConflictingHeight{d}};
     }
@@ -200,36 +308,47 @@ class DatumSheet {
     return std::nullopt;
   }
 
-  /// MSL's height above the reference, which every other datum is rebased on.
-  [[nodiscard]] constexpr std::optional<double> msl() const noexcept {
-    return heights_[index(VerticalDatum::msl)];
+  /// The height that every other is put on: MSL's, or without one the first
+  /// datum's that has a height. The reference has one, so there is a first.
+  [[nodiscard]] constexpr double pivot() const noexcept {
+    if (const auto& msl = heights_[datum_index(VerticalDatum::msl)]) {
+      return *msl;
+    }
+    const auto first = std::ranges::find_if(
+        heights_, [](const std::optional<double>& h) { return h.has_value(); });
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access): found by has_value
+    return **first;
   }
 
-  [[nodiscard]] constexpr std::optional<double> height(
-      VerticalDatum d) const noexcept {
-    return heights_[index(d)];
+  [[nodiscard]] constexpr const PerDatum<double>& heights() const noexcept {
+    return heights_;
   }
 
  private:
-  static constexpr std::size_t index(VerticalDatum d) noexcept {
-    return static_cast<std::size_t>(d);
-  }
-
-  std::array<std::optional<double>, datum_count> heights_{};
+  PerDatum<double> heights_{};
 };
 
 }  // namespace detail
 
-/// What a station knows about its datums: heights above MSL. MSL is not
-/// stored, it is 0 by definition.
+/// The heights that a station knows of its datums, above one of them: MSL
+/// where it is known, else the first in the order of VerticalDatum. So the same
+/// heights given relative to two datums are equal tables, if the differences
+/// are exact: where one rounds, the last digit can differ.
+/// Many gauges know their own zero and a national datum and no MSL: who needs
+/// MSL asks for it (knows, height_above_msl).
 class DatumTable {
  public:
-  constexpr DatumTable() noexcept = default;  // knows only MSL
+  /// Knows only MSL.
+  constexpr DatumTable() noexcept {
+    heights_[detail::datum_index(VerticalDatum::msl)] = Length{};
+  }
 
-  /// `h` gives heights relative to `reference` (MSL for NOAA CO-OPS, MLLW
-  /// for XTide). Equal repeated rows are accepted, conflicting or non-finite
-  /// ones are errors (the first in input order is reported), and unless the
-  /// reference is MSL, MSL must be among the rows.
+  /// `h` gives heights relative to `reference` (STND for NOAA CO-OPS, the
+  /// national datum for a gauge whose zero is surveyed). The table knows the
+  /// reference and every datum of `h`, which may be none. Equal repeated rows
+  /// are accepted, conflicting or non-finite ones are errors (the first in
+  /// input order is reported). So is a height that overflows above the table's
+  /// own pivot.
   [[nodiscard]] static constexpr std::expected<DatumTable, DatumTableError>
   from_heights(VerticalDatum reference,
                std::span<const DatumHeight> h) noexcept {
@@ -240,16 +359,21 @@ class DatumTable {
         return std::unexpected{*error};
       }
     }
-    return rebased_on_msl(sheet);
+    return rebased(sheet);
   }
 
-  /// nullopt if the datum is not in the table; MSL is always 0.
+  [[nodiscard]] constexpr bool knows(VerticalDatum d) const noexcept {
+    return height(d).has_value();
+  }
+
+  /// nullopt if the table knows no `d`, or no MSL. MSL itself is 0.
   [[nodiscard]] constexpr std::optional<Length> height_above_msl(
       VerticalDatum d) const noexcept {
-    if (d == VerticalDatum::msl) {
-      return Length{};
+    if (not knows(VerticalDatum::msl)) {
+      return std::nullopt;
     }
-    return heights_[slot(d)];
+    const auto above = offset(d, VerticalDatum::msl);
+    return above ? std::optional{*above} : std::nullopt;
   }
 
   /// height[from] - height[to]: the amount added to a series in `from` to
@@ -260,11 +384,11 @@ class DatumTable {
     if (from == to) {
       return Length{};
     }
-    const auto a = height_above_msl(from);
+    const auto a = height(from);
     if (not a) {
       return std::unexpected{MissingOffset{from}};
     }
-    const auto b = height_above_msl(to);
+    const auto b = height(to);
     if (not b) {
       return std::unexpected{MissingOffset{to}};
     }
@@ -275,34 +399,38 @@ class DatumTable {
                                    const DatumTable&) = default;
 
  private:
-  // heights_ holds every datum but MSL, in enumerator order.
-  static constexpr std::size_t slot(VerticalDatum d) noexcept {
-    const auto i = static_cast<std::size_t>(d);
-    return i < static_cast<std::size_t>(VerticalDatum::msl) ? i : i - 1;
-  }
+  using Heights = detail::PerDatum<Length>;
 
-  static constexpr std::expected<DatumTable, DatumTableError> rebased_on_msl(
+  explicit constexpr DatumTable(const Heights& heights) noexcept
+      : heights_{heights} {}
+
+  static constexpr std::expected<DatumTable, DatumTableError> rebased(
       const detail::DatumSheet& sheet) noexcept {
-    const auto msl = sheet.msl();
-    if (not msl) {
-      return std::unexpected{DatumTableError{MissingMsl{}}};
+    Heights heights{};
+    std::ranges::transform(
+        sheet.heights(), heights.begin(),
+        [pivot = sheet.pivot()](const std::optional<double>& above_reference) {
+          return above_reference.transform([pivot](double metres) {
+            return Length::in(metres - pivot, LengthUnit::meter);
+          });
+        });
+    const auto overflowed =
+        std::ranges::find_if(detail::all_datums, [&heights](VerticalDatum d) {
+          const std::optional<Length>& h = heights[detail::datum_index(d)];
+          return h and not detail::is_finite(h->as(LengthUnit::meter));
+        });
+    if (overflowed != detail::all_datums.end()) {
+      return std::unexpected{DatumTableError{NonFiniteHeight{*overflowed}}};
     }
-    DatumTable table;
-    for (const VerticalDatum d : detail::all_datums) {
-      const auto above_reference = sheet.height(d);
-      if (not above_reference or d == VerticalDatum::msl) {
-        continue;
-      }
-      const double above_msl = *above_reference - *msl;
-      if (not detail::is_finite(above_msl)) {  // the subtraction overflowed
-        return std::unexpected{DatumTableError{NonFiniteHeight{d}}};
-      }
-      table.heights_[slot(d)] = Length::in(above_msl, LengthUnit::meter);
-    }
-    return table;
+    return DatumTable{heights};
   }
 
-  std::array<std::optional<Length>, detail::datum_count - 1> heights_{};
+  [[nodiscard]] constexpr std::optional<Length> height(
+      VerticalDatum d) const noexcept {
+    return heights_[detail::datum_index(d)];
+  }
+
+  Heights heights_{};  // above the pivot, which is 0
 };
 
 // Every datum, for EnumSet<VerticalDatum> (which checks the order).

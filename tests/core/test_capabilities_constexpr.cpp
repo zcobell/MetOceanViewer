@@ -211,6 +211,21 @@ TEST_CASE("predictions need the station's predictions and the datum",
   STATIC_REQUIRE(is_offered(tidal(), predicted(Datum::stnd)));
 }
 
+TEST_CASE("a table without MSL is none that predictions are served on",
+          "[core][capabilities][constexpr]") {
+  constexpr auto with_zero_on_nhn = [] {
+    constexpr std::array zero{mov::core::DatumHeight{
+        .datum = mov::core::VerticalDatum::stnd, .height = {}}};
+    CoopsCaps caps = prediction_only_with_table();
+    caps.datums =
+        mov::core::DatumTable::from_heights(mov::core::VerticalDatum::nhn, zero)
+            .value();
+    return caps;
+  }();
+  STATIC_REQUIRE(serves(with_zero_on_nhn, Datum::msl));
+  STATIC_REQUIRE_FALSE(serves(with_zero_on_nhn, Datum::stnd));
+}
+
 TEST_CASE("a station without an observed series serves its table's datums",
           "[core][capabilities][constexpr]") {
   // With a table: exactly the listed datums, STND only when listed.

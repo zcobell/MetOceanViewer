@@ -50,7 +50,12 @@
         "STND",
         "HAT",
         "LAT",
-        "DTL"
+        "DTL",
+        "ODN",
+        "NHN",
+        "NN",
+        "NN2000",
+        "CD"
       ]
     },
     "quantity": {

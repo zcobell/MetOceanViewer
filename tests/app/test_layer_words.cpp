@@ -41,9 +41,10 @@ constexpr auto metric = core::UnitSystem::metric;
 /// A layer of run_table() whose settings `change` made.
 struct Layer {
   template <class Change>
-  explicit Layer(Change change) {
+  explicit Layer(Change change,
+                 core::VerticalDatum datum = core::VerticalDatum::navd88) {
     const auto id = mov::test::app::add_table(
-        projects, mov::test::app::run_table(), QStringLiteral("run"));
+        projects, mov::test::app::run_table(datum), QStringLiteral("run"));
     auto fields = layer().set().series.fields();
     change(fields);
     const auto accepted = projects.set_series(id, std::move(fields));
@@ -97,6 +98,9 @@ TEST_CASE("a layer as it was read tells its datum", "[app][layer_words]") {
   CHECK(plain.row() == QStringLiteral("Observations · NAVD88"));
   CHECK(plain.menu().isEmpty());
   CHECK(plain.note(0).empty());
+  const Layer british{[](auto&) {}, core::VerticalDatum::odn};
+  CHECK(british.row() ==
+        QStringLiteral("Observations · Ordnance Datum (Newlyn)"));
 }
 
 TEST_CASE("a shifted layer tells its shift", "[app][layer_words]") {
@@ -166,6 +170,15 @@ TEST_CASE("what was stated is told apart from the shift",
         view::SeriesNote{.moved = "raised 0.12 m",
                          .stated = "quantity Predicted water level, unit m, "
                                    "datum MSL stated by the user"});
+  const Layer british{[](auto& fields) {
+    fields.columns[2].stated = {
+        .quantity = core::Quantity::water_level_prediction,
+        .unit = core::LengthUnit::meter,
+        .datum = core::VerticalDatum::odn};
+  }};
+  CHECK(british.note(2).stated ==
+        "quantity Predicted water level, unit m, datum Ordnance Datum (Newlyn) "
+        "stated by the user");
 }
 
 TEST_CASE("the facts are the stations and the days", "[app][layer_words]") {

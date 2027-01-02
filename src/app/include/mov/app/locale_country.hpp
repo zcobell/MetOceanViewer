@@ -9,9 +9,9 @@
 
 #include "mov/view/country.hpp"
 
-/// The home country (decisions 113 and 122): the country the system says the
-/// user is in, first in the Data panel and the one whose networks a first run
-/// shows.
+/// The home country: the country the system says the user is in. Its region
+/// is first in the Data panel, with its own networks first there, and a first
+/// run shows that region's networks.
 ///
 /// Which of QLocale's two answers holds it depends on the platform (Qt 6.11's
 /// qlocale_unix.cpp, qlocale_mac.mm and qlocale_win.cpp):

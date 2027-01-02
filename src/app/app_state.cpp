@@ -28,7 +28,6 @@
 #include "mov/view/group_states.hpp"
 #include "mov/view/settings.hpp"
 #include "mov/view/type_states.hpp"
-#include "mov/view/type_visibility.hpp"
 
 namespace mov::app {
 
@@ -64,17 +63,12 @@ void remember_open_groups(NetworkTreeListModel& tree, SettingsStore& settings) {
 }
 
 /// Shows the station types the user left on, and remembers every change
-/// (`state/networkTypes`, decision 122). A first run (no setting differs
-/// from its default) keeps `layers`' own start, which knows the home
-/// country; a user from before the types were remembered gets every type's
-/// default. Either is saved at once, so the next start is neither.
+/// (`state/networkTypes`). A type with no saved switch, each of them on a first
+/// run and a new network's later, starts as StationLayers starts it: on by its
+/// default in the home region only. All are saved at once, so the next start
+/// has them.
 void remember_shown_types(StationLayers& layers, SettingsStore& settings) {
-  const view::UserSettings& user = settings.current();
-  const bool first_run = user == view::UserSettings{};
-  if (not first_run) {
-    layers.set_shown(view::saved_types(user.remembered.network_types,
-                                       view::default_shown_types));
-  }
+  layers.show_saved(settings.current().remembered.network_types);
   const auto save = [&layers, &settings] {
     if (not settings.remembers_look()) {
       return;

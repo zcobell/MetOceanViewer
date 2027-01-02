@@ -154,7 +154,7 @@ template <std::ranges::random_access_range R, class T>
 }
 
 [[nodiscard]] QString datum_text(const view::DatumAnswer& answer) {
-  return answer.stated ? to_qstring(core::to_string(*answer.stated))
+  return answer.stated ? to_qstring(core::label(*answer.stated))
                        : QStringLiteral("Not stated");
 }
 

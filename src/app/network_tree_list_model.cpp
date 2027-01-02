@@ -24,15 +24,28 @@
 #include "mov/app/list_row.hpp"
 #include "mov/app/to_qstring.hpp"
 #include "mov/core/overloaded.hpp"
-#include "mov/view/country.hpp"
 #include "mov/view/group_states.hpp"
 #include "mov/view/in_view.hpp"
+#include "mov/view/last_shown.hpp"
 #include "mov/view/network_table.hpp"
 #include "mov/view/network_tree.hpp"
 
 namespace mov::app {
 
 namespace {
+
+[[nodiscard]] NetworkTreeListModel::Coverage to_model(view::Coverage coverage) {
+  using enum NetworkTreeListModel::Coverage;
+  switch (coverage) {
+    case view::Coverage::none:
+      return Hidden;
+    case view::Coverage::some:
+      return PartlyShown;
+    case view::Coverage::all:
+      return Shown;
+  }
+  std::unreachable();  // the switch is total
+}
 
 /// Whether `rows` (in node order) has `node`'s row.
 template <class Row>
@@ -51,15 +64,14 @@ template <class Row>
   if (was.expanded != now.expanded) {
     roles.push_back(NetworkTreeListModel::ExpandedRole);
   }
-  using view::Coverage;
-  if ((was.coverage == Coverage::all) != (now.coverage == Coverage::all)) {
-    roles.push_back(NetworkTreeListModel::ShownRole);
-  }
-  if ((was.coverage == Coverage::some) != (now.coverage == Coverage::some)) {
-    roles.push_back(NetworkTreeListModel::PartlyShownRole);
+  if (was.coverage != now.coverage) {
+    roles.push_back(NetworkTreeListModel::CoverageRole);
   }
   if (was.caption != now.caption) {
     roles.push_back(NetworkTreeListModel::CaptionRole);
+  }
+  if (was.spoken != now.spoken) {
+    roles.push_back(NetworkTreeListModel::SpokenRole);
   }
   if (count_was != count_now) {
     roles.push_back(NetworkTreeListModel::InViewRole);
@@ -70,14 +82,29 @@ template <class Row>
   return roles;
 }
 
+/// `ranges` of `text` in UTF-16 units, as MarksRole has them.
+[[nodiscard]] QList<int> in_utf16(const std::vector<view::NameRange>& ranges,
+                                  std::string_view text) {
+  QList<int> out;
+  for (const view::NameRange range : ranges) {
+    out.push_back(
+        static_cast<int>(to_qstring(text.substr(0, range.start)).size()));
+    out.push_back(static_cast<int>(
+        to_qstring(text.substr(range.start, range.length)).size()));
+  }
+  return out;
+}
+
 }  // namespace
 
 NetworkTreeListModel::NetworkTreeListModel(view::NetworkTree tree,
                                            view::ShownTypes shown,
+                                           view::ShownTypes defaults,
                                            EditShown on_edit, QObject* parent)
     : QAbstractListModel{parent},
       tree_{std::move(tree)},
       shown_{std::move(shown)},
+      last_shown_{std::move(defaults)},
       rows_{rows_now()},
       on_edit_{std::move(on_edit)} {}
 
@@ -100,6 +127,7 @@ void NetworkTreeListModel::set_groups(view::GroupStates groups) {
 }
 
 void NetworkTreeListModel::update(view::ShownTypes shown, TreeCounts counts) {
+  last_shown_.follow(tree_, shown_, shown);
   shown_ = std::move(shown);
   counts_ = std::move(counts);
   rebuild();
@@ -134,7 +162,7 @@ void NetworkTreeListModel::setFilter(const QString& text) {
   // The marks follow the text, which rebuild() does not compare.
   if (not rows_.empty()) {
     Q_EMIT dataChanged(index(0), index(static_cast<int>(rows_.size()) - 1),
-                       {MarksRole});
+                       {MarksRole, CountryMarksRole});
   }
   Q_EMIT filterChanged();
 }
@@ -158,9 +186,9 @@ std::optional<view::NodeIndex> NetworkTreeListModel::node_at(int row) const {
   return rows_[static_cast<std::size_t>(row)].row.node;
 }
 
-void NetworkTreeListModel::setShown(int row, bool on) {
+void NetworkTreeListModel::clickEye(int row) {
   if (const auto node = node_at(row)) {
-    on_edit_(tree_.with_node(shown_, *node, on));
+    on_edit_(last_shown_.clicked(tree_, *node, shown_));
   }
 }
 
@@ -219,7 +247,7 @@ std::optional<std::uint32_t> NetworkTreeListModel::in_view(
   };
   return std::visit(
       core::Overloaded{
-          [&](const view::CountryNode&) {
+          [&](view::RegionNode) {
             return view::sum_of_known(
                 tree_.children(node) |
                 std::views::transform(
@@ -302,15 +330,14 @@ QVariant NetworkTreeListModel::node_data(const view::TreeRow& row,
   switch (role) {
     case KindRole:
       return QVariant::fromValue(std::visit(
-          core::Overloaded{
-              [](const view::CountryNode&) { return RowKind::Country; },
-              [](view::NetworkNode) { return RowKind::Network; },
-              [](view::TypeNode) { return RowKind::Type; }},
+          core::Overloaded{[](view::RegionNode) { return RowKind::Region; },
+                           [](view::NetworkNode) { return RowKind::Network; },
+                           [](view::TypeNode) { return RowKind::Type; }},
           node));
     case ProviderRole:
       // A network's own, or its type's.
       return std::visit(
-          core::Overloaded{[](const view::CountryNode&) { return QString{}; },
+          core::Overloaded{[](view::RegionNode) { return QString{}; },
                            [this](view::NetworkNode n) {
                              return to_qstring(tree_.network(n.network).token);
                            },
@@ -322,12 +349,8 @@ QVariant NetworkTreeListModel::node_data(const view::TreeRow& row,
       const auto* const t = std::get_if<view::TypeNode>(&node);
       return t != nullptr ? to_qstring(tree_.type_of(*t).token) : QString{};
     }
-    case BadgeRole: {
-      const auto* const c = std::get_if<view::CountryNode>(&node);
-      const auto* const code =
-          c != nullptr ? std::get_if<view::CountryCode>(&c->country) : nullptr;
-      return code != nullptr ? to_qstring(code->view()) : QString{};
-    }
+    case CountryRole:
+      return to_qstring(tree_.named_country(row.node));
     case LabelRole:
       return to_qstring(tree_.name(row.node));
     case DepthRole:
@@ -344,12 +367,12 @@ QVariant NetworkTreeListModel::row_data(const Row& at, int role) const {
       return row.expandable;
     case ExpandedRole:
       return row.expanded;
-    case ShownRole:
-      return row.coverage == view::Coverage::all;
-    case PartlyShownRole:
-      return row.coverage == view::Coverage::some;
+    case CoverageRole:
+      return QVariant::fromValue(to_model(row.coverage));
     case CaptionRole:
       return to_qstring(row.caption);
+    case SpokenRole:
+      return to_qstring(row.spoken);
     case InViewRole: {
       // A count is at most the catalogs' size, far below INT_MAX.
       return at.count ? QVariant{static_cast<int>(*at.count)} : QVariant{};
@@ -357,39 +380,33 @@ QVariant NetworkTreeListModel::row_data(const Row& at, int role) const {
     case CountKnownRole:
       return at.count.has_value();
     case MarksRole:
-      return QVariant::fromValue(marks(row.node));
+      return QVariant::fromValue(
+          in_utf16(tree_.marks(row.node, tree_filter_), tree_.name(row.node)));
+    case CountryMarksRole:
+      return QVariant::fromValue(
+          in_utf16(tree_.country_marks(row.node, tree_filter_),
+                   tree_.named_country(row.node)));
     default:
       return {};
   }
-}
-
-QList<int> NetworkTreeListModel::marks(view::NodeIndex node) const {
-  const std::string_view name = tree_.name(node);
-  QList<int> out;
-  for (const view::NameRange range : tree_.marks(node, tree_filter_)) {
-    out.push_back(
-        static_cast<int>(to_qstring(name.substr(0, range.start)).size()));
-    out.push_back(static_cast<int>(
-        to_qstring(name.substr(range.start, range.length)).size()));
-  }
-  return out;
 }
 
 QHash<int, QByteArray> NetworkTreeListModel::roleNames() const {
   return {{KindRole, "kind"},
           {ProviderRole, "provider"},
           {TypeRole, "type"},
-          {BadgeRole, "badge"},
+          {CountryRole, "country"},
           {LabelRole, "label"},
           {DepthRole, "depth"},
           {ExpandableRole, "expandable"},
           {ExpandedRole, "expanded"},
-          {ShownRole, "shown"},
-          {PartlyShownRole, "partlyShown"},
+          {CoverageRole, "coverage"},
           {CaptionRole, "caption"},
+          {SpokenRole, "spoken"},
           {InViewRole, "inView"},
           {CountKnownRole, "countKnown"},
-          {MarksRole, "marks"}};
+          {MarksRole, "marks"},
+          {CountryMarksRole, "countryMarks"}};
 }
 
 }  // namespace mov::app

@@ -43,7 +43,7 @@ AxisDatum axis_datum(const core::SeriesMeta& meta, const StationRef& owner) {
     return UnsetDatum{.source = source_of(owner)};
   }
   if (not core::comparable_across_stations(*datum)) {
-    return StationDatum{.station = owner};
+    return StationDatum{.datum = *datum, .station = owner};
   }
   return CommonDatum{.datum = *datum};
 }

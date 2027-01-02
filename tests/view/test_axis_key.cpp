@@ -148,6 +148,14 @@ std::vector<Case> cases() {
        .a = level(VerticalDatum::stnd),
        .b = level(VerticalDatum::stnd),
        .expected = within_a_station},
+      {.name = "chart datum",
+       .a = level(VerticalDatum::cd),
+       .b = level(VerticalDatum::cd),
+       .expected = within_a_station},
+      {.name = "a station datum and chart datum",
+       .a = level(VerticalDatum::stnd),
+       .b = level(VerticalDatum::cd),
+       .expected = never},
       {.name = "an unset datum",
        .a = level(std::nullopt),
        .b = level(std::nullopt),
@@ -397,7 +405,8 @@ TEST_CASE("axis_key holds what a pane's title names", "[view][axis_key]") {
 
   const AxisKey gage = gage_key(3);
   CHECK(gage.datum() ==
-        view::AxisDatum{view::StationDatum{.station = station(3)}});
+        view::AxisDatum{view::StationDatum{.datum = VerticalDatum::stnd,
+                                           .station = station(3)}});
   const AxisKey unset = view::axis_key({}, station(4));
   const view::AxisSource file{view::LayerId{1}};
   CHECK(unset.datum() == view::AxisDatum{view::UnsetDatum{.source = file}});

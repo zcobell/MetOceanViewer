@@ -77,8 +77,7 @@ namespace {
 }
 
 [[nodiscard]] QString datum_name(std::optional<core::VerticalDatum> datum) {
-  return datum ? to_qstring(core::to_string(*datum))
-               : QStringLiteral("no datum");
+  return datum ? to_qstring(core::label(*datum)) : QStringLiteral("no datum");
 }
 
 [[nodiscard]] QString refused(core::ComparisonErrc why, const Who& who) {

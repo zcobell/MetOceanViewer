@@ -356,7 +356,7 @@ std::string unit_line(const core::SeriesMeta& meta) {
     return std::string{unit};
   }
   return std::format("{}{}above {}", unit, unit.empty() ? "" : " ",
-                     core::to_string(*meta.datum()));
+                     core::label(*meta.datum()));
 }
 
 std::string interval_label(core::Time::duration step) {

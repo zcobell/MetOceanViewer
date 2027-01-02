@@ -272,7 +272,7 @@ QString ShiftForm::datumNow() const {
     return {};
   }
   const auto datum = meta_of(*edited, edited_.column()).datum();
-  return datum ? to_qstring(core::to_string(*datum)) : QString{};
+  return datum ? to_qstring(core::label(*datum)) : QString{};
 }
 
 QString ShiftForm::datumObstacle() const {
@@ -313,7 +313,7 @@ std::vector<core::VerticalDatum> ShiftForm::datums() const {
 
 QStringList ShiftForm::datumNames() const {
   return to_list(datums() | std::views::transform([](core::VerticalDatum d) {
-                   return to_qstring(core::to_string(d));
+                   return to_qstring(core::label(d));
                  }));
 }
 

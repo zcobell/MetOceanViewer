@@ -179,8 +179,10 @@ struct DatumSpelling {
 
 // The names a CF file (geopotential_datum_name, a vertical_datum) gives the
 // datums core knows, by the words of their long names. The tokens and the
-// aliases NAVD, NGVD, IGLD are parse_vertical_datum's own.
-constexpr std::array<DatumSpelling, 25> datum_spellings{{
+// aliases NAVD, NGVD, IGLD are parse_vertical_datum's own. The German leveling
+// networks, by which EPSG names NHN and NN, are not here: two that realize NHN
+// differ by centimeters.
+constexpr std::array<DatumSpelling, 32> datum_spellings{{
     {.words = "north american vertical datum of 1988", .token = "NAVD88"},
     {.words = "north american vertical datum 1988", .token = "NAVD88"},
     {.words = "navd 88", .token = "NAVD88"},
@@ -206,6 +208,14 @@ constexpr std::array<DatumSpelling, 25> datum_spellings{{
     {.words = "navd88", .token = "NAVD88"},
     {.words = "ngvd29", .token = "NGVD29"},
     {.words = "igld85", .token = "IGLD85"},
+    {.words = "ordnance datum newlyn", .token = "ODN"},
+    // "Normalhöhennull": datum_words makes a space of a letter beyond ASCII.
+    {.words = "normalh hennull", .token = "NHN"},
+    {.words = "normalhoehennull", .token = "NHN"},
+    {.words = "normalnull", .token = "NN"},
+    {.words = "norway normal null 2000", .token = "NN2000"},
+    {.words = "normal null 2000", .token = "NN2000"},
+    {.words = "chart datum", .token = "CD"},
 }};
 
 /// `text` in lower case with every run of characters that are not letters or

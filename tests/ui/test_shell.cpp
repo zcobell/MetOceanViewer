@@ -123,7 +123,7 @@ QString row_name(const QuickHarness& harness, int index) {
   return node->text(QAccessible::Name);
 }
 
-/// The switch of a type row, or the eye of a network or country row.
+/// The switch of a type row, or the eye of a network or region row.
 QQuickItem* row_control(const QQuickItem& row, const char* name) {
   auto* const control = row.findChild<QQuickItem*>(QString::fromLatin1(name));
   INFO("control " << name);
@@ -595,7 +595,7 @@ TEST_CASE("The Data panel's rows show StationLayers and switch its types",
   CHECK(row_name(harness, coops_predictions) ==
         QStringLiteral("Tide predictions, hidden, 1 in view"));
   CHECK(accessible_description(*network_row(harness, coops_predictions)) ==
-        QStringLiteral("level 2"));
+        QStringLiteral("level 2, Space shows it"));
 
   SECTION("a type's switch shows its type") {
     harness.click(*predictions);
@@ -610,12 +610,13 @@ TEST_CASE("The Data panel's rows show StationLayers and switch its types",
     CHECK_FALSE(predictions->property("checked").toBool());
   }
 
-  SECTION("a network's eye shows all its types, then none") {
+  SECTION("a network's eye hides all its types, then shows those it had") {
+    const mov::core::TypeSet before = layers.shown();
+    CHECK(coops_eye->property("text").toString() ==
+          QStringLiteral("Hide NOAA CO-OPS stations"));
     harness.click(*coops_eye);
-    CHECK((layers.shown() & mov::test::types_of(DataSource::noaa_coops)) ==
-          mov::test::types_of(DataSource::noaa_coops));
-    CHECK(coops_eye->property("checked").toBool());
-    harness.click(*coops_eye);
+    CHECK(coops_eye->property("text").toString() ==
+          QStringLiteral("Show NOAA CO-OPS stations"));
     CHECK(
         (layers.shown() & mov::test::types_of(DataSource::noaa_coops)).empty());
     CHECK_FALSE(coops_eye->property("checked").toBool());
@@ -629,6 +630,9 @@ TEST_CASE("The Data panel's rows show StationLayers and switch its types",
     CHECK(count_text(coops) == QStringLiteral("0 in view"));
     // A click on the eye neither opens nor closes the row.
     CHECK(network_row(harness, coops)->property("expanded").toBool());
+    harness.click(*coops_eye);
+    CHECK(layers.shown() == before);
+    CHECK_FALSE(coops_eye->property("checked").toBool());
   }
 
   SECTION("a change made elsewhere reaches the rows") {
@@ -698,7 +702,7 @@ TEST_CASE("The network tree's keys", "[ui][shell][tree]") {
     CHECK(rows.rowCount(QModelIndex{}) == 6);
     CHECK(focused_name(harness) ==
           QStringLiteral("NOAA CO-OPS, some types shown, Tide predictions "
-                         "off, collapsed"));
+                         "hidden, collapsed"));
     // The rows after it moved up; the current row stays on CO-OPS.
     CHECK(current() == 0);
     key(Qt::Key_Right);
@@ -730,11 +734,15 @@ TEST_CASE("The network tree's keys", "[ui][shell][tree]") {
     CHECK(layers.shown().contains(StationType::coops_predictions));
     key(Qt::Key_Space, " ");
     CHECK_FALSE(layers.shown().contains(StationType::coops_predictions));
+    // On a network, as a click on its eye.
+    const mov::core::TypeSet before = layers.shown();
     key(Qt::Key_Home);
     key(Qt::Key_Space, " ");
     CHECK((layers.shown() &
-           mov::test::types_of(mov::core::DataSource::noaa_coops)) ==
-          mov::test::types_of(mov::core::DataSource::noaa_coops));
+           mov::test::types_of(mov::core::DataSource::noaa_coops))
+              .empty());
+    key(Qt::Key_Space, " ");
+    CHECK(layers.shown() == before);
   }
 
   SECTION("* opens the row's group and the ones beside it") {
@@ -802,7 +810,10 @@ TEST_CASE("The network tree's keys", "[ui][shell][tree]") {
     CHECK(actions(0)->actionNames().contains(toggle));
     CHECK(actions(0)->actionNames().contains(press));
     actions(0)->doAction(toggle);
-    CHECK(layers.shown().contains(StationType::coops_predictions));
+    CHECK_FALSE(layers.shown().contains(StationType::coops_water_level));
+    actions(0)->doAction(toggle);
+    CHECK(layers.shown().contains(StationType::coops_water_level));
+    CHECK_FALSE(layers.shown().contains(StationType::coops_predictions));
     // A group's press opens or closes it; a type's flips its switch.
     actions(1)->doAction(press);
     CHECK_FALSE(layers.shown().contains(StationType::coops_water_level));

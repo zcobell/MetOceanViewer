@@ -24,6 +24,7 @@
 #include "mov/view/network_table.hpp"
 #include "mov/view/network_tree.hpp"
 #include "mov/view/pairing.hpp"
+#include "mov/view/type_states.hpp"
 
 namespace mov::app {
 
@@ -76,10 +77,10 @@ class LayerSource : public QObject {
 ///   and recents rebuild from it) and its LayerSource's geoJsonChanged for
 ///   QML (the map's source).
 /// - The shown types start as a first run's: view::default_shown_types, but
-///   with networks in two countries or more only the home country's
+///   with networks in two regions or more only the home region's
 ///   (view::NetworkTree::start_shown). A later start sets the ones the user
-///   left (AppState, `state/networkTypes`, decision 122). They change
-///   through set_shown() or a row's eye or switch.
+///   left (show_saved(): AppState, `state/networkTypes`; a session's). They
+///   change through set_shown() or a row's eye or switch.
 /// - The counts are those of the last box set_count_box() gave
 ///   (MapCamera's settled view): all recomputed then and for new shown
 ///   types, one provider's for its new layer. Each takes O(sqrt(n) + k) on
@@ -96,10 +97,10 @@ class StationLayers : public QObject {
   Q_PROPERTY(QStringList shownTypes READ shownTypes NOTIFY shownChanged FINAL)
 
  public:
-  /// With no home country: the countries A–Z, every network's defaults.
+  /// With no home country: the regions A–Z, every network's defaults.
   explicit StationLayers(QObject* parent = nullptr);
-  /// `home`: the system locale's country (locale_country), first in the
-  /// Data panel and the one whose networks a first run shows.
+  /// `home`: the system locale's country (locale_country). Its region is
+  /// first in the Data panel, and a first run shows that region's networks.
   explicit StationLayers(std::optional<view::CountryCode> home,
                          QObject* parent = nullptr);
   StationLayers(const StationLayers&) = delete;
@@ -142,6 +143,9 @@ class StationLayers : public QObject {
   /// Shows `shown`: recounts and emits shownChanged(), unless it is shown
   /// already.
   void set_shown(core::TypeSet shown);
+  /// Shows the types as `saved` has them, and one it lacks as on a first run
+  /// (view::NetworkTree::saved_shown).
+  void show_saved(const view::TypeStates& saved);
 
   /// P's counts in the count box; nullopt before a box or before P's
   /// layer.

@@ -247,6 +247,7 @@ TEST_CASE("an ASCII output is asked for all that it does not say",
   CHECK(rig.run.crs() == QStringLiteral("4326"));
   CHECK(rig.run.datumIndex() == -1);
   CHECK(rig.run.datumNames().front() == QStringLiteral("Not stated"));
+  CHECK(rig.run.datumNames().contains(QStringLiteral("Normalhöhennull (NHN)")));
   CHECK(rig.run.asksStart());
   CHECK(rig.run.statedStart().isEmpty());
   // In degrees ADCIRC allows no other.

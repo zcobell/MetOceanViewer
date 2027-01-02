@@ -72,7 +72,9 @@ def as_macos(options: list[str]) -> list[str]:
     # Apple's names come with Qt's headers.
     if "-DQT_CORE_LIB" in options:
         command += ["-include", str(REPO / "tools/dev/apple/MacTypes.h")]
-    return command + [word for word in options if "color" not in word]
+    return command + [
+        word for word in options if not word.startswith("-fdiagnostics-color")
+    ]
 
 
 def zlib_for_windows(build: Path, target: Path) -> None:

@@ -69,7 +69,8 @@ struct Offered {
 using Offer = std::variant<NotOffered, NotThen, Offered>;
 
 /// The datum of a run, where a gauge can be asked for it: one that means the
-/// same at another station. So never STND, a station's own zero.
+/// same at another station (core::comparable_across_stations). So never STND, a
+/// station's own zero, and never CD.
 class RunDatum {
  public:
   /// nullopt for a datum that means something at its own station only.

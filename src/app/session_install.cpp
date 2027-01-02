@@ -39,7 +39,6 @@
 #include "mov/view/saved_answer.hpp"
 #include "mov/view/session.hpp"
 #include "mov/view/station_ref.hpp"
-#include "mov/view/type_visibility.hpp"
 
 namespace mov::app {
 
@@ -207,8 +206,7 @@ void install_session(const SessionParts& parts, PreparedSession next) noexcept {
 
   // Before whatever names a layer or its station.
   drop_on_pool(parts.layers.replace(std::move(next.layers)));
-  parts.networks.set_shown(
-      view::saved_types(next.types, view::default_shown_types));
+  parts.networks.show_saved(next.types);
   parts.pairs.replace_choices(std::move(next.pairs));
   // Before anything is selected or compared, which would ask a network for it.
   parts.answers.replace(std::move(next.answers));

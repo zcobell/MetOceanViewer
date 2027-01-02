@@ -784,12 +784,12 @@ TEST_CASE("the Data panel's open groups are remembered, each by its key",
           "[view][settings]") {
   CHECK(UserSettings{}.remembered.network_groups.empty());
   UserSettings some;
-  some.remembered.network_groups = {{"country:US", true},
-                                    {"country:international", false},
+  some.remembered.network_groups = {{"region:north_america", true},
+                                    {"region:international", false},
                                     {"network:ndbc", false}};
   const SettingsEntries entries = serialize_user_settings(some);
   CHECK(entries.at("state/networkGroups") ==
-        "+country:US,-country:international,-network:ndbc");
+        "-network:ndbc,-region:international,+region:north_america");
   const ParsedSettings back = parse_user_settings(entries);
   CHECK(back.settings == some);
   CHECK(back.problems.empty());
@@ -801,27 +801,30 @@ TEST_CASE("the Data panel's open groups are remembered, each by its key",
         GroupStates{{"network:usgs", false}});
 
   SECTION("an entry that is no sign and group key is dropped, the rest kept") {
-    const ParsedSettings bad = parse_user_settings(
-        {{"state/networkGroups",
-          "+country:US,country:CA,+country:U S,-network:,*network:ndbc,+"}});
+    const ParsedSettings bad =
+        parse_user_settings({{"state/networkGroups",
+                              "+region:north_america,region:europe,+region:eu "
+                              "rope,-network:,*network:ndbc,+"}});
     CHECK(bad.settings.remembered.network_groups ==
-          GroupStates{{"country:US", true}});
-    CHECK(bad.problems ==
-          std::vector{rejected("state/networkGroups",
-                               "country:CA,+country:U S,-network:,*network:"
-                               "ndbc,+",
-                               ValueFault::unreadable)});
+          GroupStates{{"region:north_america", true}});
+    CHECK(
+        bad.problems ==
+        std::vector{rejected("state/networkGroups",
+                             "region:europe,+region:eu rope,-network:,*network:"
+                             "ndbc,+",
+                             ValueFault::unreadable)});
   }
 }
 
 TEST_CASE("a later version's kind of group is kept, quietly",
           "[view][settings]") {
   const SettingsEntries later{
-      {"state/networkGroups", "+country:US,-region:europe,+network:uk-ea"}};
+      {"state/networkGroups",
+       "+region:europe,-basin:north-sea,+network:uk-ea"}};
   const ParsedSettings read = parse_user_settings(later);
   CHECK(read.problems.empty());
   CHECK(serialize_user_settings(read.settings).at("state/networkGroups") ==
-        "+country:US,+network:uk-ea,-region:europe");
+        "-basin:north-sea,+network:uk-ea,+region:europe");
 }
 
 TEST_CASE("the station types' switches are remembered, each by its token",
