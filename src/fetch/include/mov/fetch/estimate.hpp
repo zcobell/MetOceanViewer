@@ -64,8 +64,8 @@ inline constexpr std::chrono::milliseconds assumed_answer_time{400};
   return std::ranges::max(
       every_host | std::views::transform([&](Host host) {
         const HostPolicy limits = policy(host, key);
-        const auto count = static_cast<std::chrono::milliseconds::rep>(
-            requests[host.index()]);
+        const auto count =
+            static_cast<std::chrono::milliseconds::rep>(requests[host.index()]);
         return count * std::max(limits.min_spacing,
                                 assumed_answer_time / limits.max_in_flight);
       }));
