@@ -104,7 +104,9 @@ Research on the candidate networks is in `research/gauge-networks.md`.
     table check the country and the rank, and one in `tests/view/test_state_keys_constexpr.cpp`
     that its settings keys can be saved. A second region's network makes the Data panel
     show its region level. A country outside every region needs a new `Region`: the
-    enumerator, and its name and token in the two switches beside it. Where the region has
+    enumerator, and its cases in the three switches beside it, which the compiler asks for.
+    The rows of `country_table` count, not the networks: a region's second country there
+    makes its networks' rows name theirs, before that country has a network. Where the region has
     several countries the row names the network's own, so the label need not; it has about
     200 px at the body size before it is cut short ("Environment Agency (England)" fits;
     `tests/ui/test_network_tree.cpp` checks the planned networks).

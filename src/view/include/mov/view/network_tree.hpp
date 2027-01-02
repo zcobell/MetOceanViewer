@@ -22,6 +22,7 @@
 #include "mov/view/country.hpp"
 #include "mov/view/group_states.hpp"
 #include "mov/view/network_table.hpp"
+#include "mov/view/type_states.hpp"
 
 /// The Data panel's "Observation networks" as a tree (docs/gui-design.md
 /// section 6.6, decision 113): region › network › type, each region and
@@ -74,8 +75,7 @@ struct TreeNetwork {
 /// rows itself (NetworkTree). The types are numbered across the list, in its
 /// order (network 0's types first): ShownTypes and the counts are indexed by
 /// that number, a TypeNumber. The app has one list, catalog_networks(); a tree
-/// takes any so that its tests can use one with several regions, which
-/// today's catalog has not.
+/// takes any, so that its tests do not hang on the catalog's.
 using NetworkList = std::vector<TreeNetwork>;
 
 /// The catalog providers (network_table) with their types in core's type
@@ -163,8 +163,12 @@ struct TreeRow {
   bool expanded;
   /// How much of the types under the row are shown: its eye or switch.
   Coverage coverage;
-  /// What the row says under its name, or empty (caption_of).
+  /// What the row says under its name, or empty.
   std::string caption;
+  /// What a screen reader hears of the two: how much is shown ("shown",
+  /// "some networks shown", "some types shown" or "hidden"), then what the
+  /// caption adds to it, in the same words.
+  std::string spoken;
   /// The filter matches the row (NetworkTree::rows).
   bool matches;
   friend bool operator==(const TreeRow&, const TreeRow&) = default;
@@ -219,7 +223,7 @@ struct FilterSummary {
 ///
 /// A network's row names its country where its region has several
 /// (has_several_countries), since an agency's name rarely says it; but not
-/// while every network is of one country.
+/// while every network is of one country (names_country).
 ///
 /// A filter is words, each of which must be somewhere on a row's path (its
 /// region, network, the country the network's row names, and type), in any
@@ -282,7 +286,7 @@ class NetworkTree {
   /// nullopt for a type's.
   [[nodiscard]] std::optional<std::string> group_key(NodeIndex node) const;
   /// Whether a group is open until the user says otherwise: a network is;
-  /// a region is when it is the home country's.
+  /// a region is when it is the home country's, so none is without one.
   [[nodiscard]] bool default_open(NodeIndex node) const;
   /// Whether a group is open: `groups`' state for it, else its default.
   /// False for a type.
@@ -299,8 +303,8 @@ class NetworkTree {
   /// their ancestors, and their descendants, each again only when its
   /// ancestors are open; opened_for gives the groups that opens. A
   /// collapsed row never hides something switched off without a word:
-  /// its caption says it, and its eye shows "some" (caption rules in
-  /// network_tree.cpp's caption_of).
+  /// its caption says it, and its eye shows "some" (the rules are
+  /// region_words' and network_words', in network_tree.cpp).
   [[nodiscard]] std::vector<TreeRow> rows(const ShownTypes& shown,
                                           const GroupStates& groups,
                                           const TreeFilter& filter) const;
@@ -339,6 +343,11 @@ class NetworkTree {
   /// with a region level, only the home region's networks'. With no network in
   /// the home region, a home country in no region, or no home, `defaults`.
   [[nodiscard]] ShownTypes start_shown(const ShownTypes& defaults) const;
+  /// The shown types a later run starts with: each at its state in `saved`. A
+  /// type that `saved` lacks, one that came since, is as on a first run
+  /// (start_shown of `defaults`): a network that is new abroad stays off.
+  [[nodiscard]] ShownTypes saved_shown(const TypeStates& saved,
+                                       const ShownTypes& defaults) const;
   /// `shown` after the user flips the eye or switch of `node` to `on`:
   /// every type under it on, or off.
   [[nodiscard]] ShownTypes with_node(const ShownTypes& shown, NodeIndex node,
@@ -371,6 +380,14 @@ class NetworkTree {
     return std::views::iota(std::size_t{0}, nodes_.size()) |
            std::views::transform([](std::size_t i) { return NodeIndex{i}; });
   }
+  /// Adds a row at the end, with no types yet.
+  NodeIndex add_row(TreeNode node, std::string name, std::string country,
+                    std::optional<NodeIndex> parent);
+  /// Adds a network's row and its types', and each type to the types under
+  /// every row above it.
+  void add_network(NetworkPlace place, std::optional<NodeIndex> parent);
+  [[nodiscard]] RowText row_text(std::string text) const;
+
   [[nodiscard]] static bool matches(const Node& node, const TreeFilter& filter);
   [[nodiscard]] std::vector<NameRange> marks_in(const RowText& label,
                                                 const TreeFilter& filter) const;
@@ -384,11 +401,24 @@ class NetworkTree {
   [[nodiscard]] Relevance relevance_for(const TreeFilter& filter) const;
   [[nodiscard]] Coverage coverage_of(NodeIndex node,
                                      const ShownTypes& shown) const;
-  [[nodiscard]] std::string caption_of(NodeIndex node, const ShownTypes& shown,
+  /// Whether the map draws any type under the node: what "on" is in a
+  /// caption.
+  [[nodiscard]] bool draws_any(NodeIndex node, const ShownTypes& shown) const;
+  /// TreeRow's caption and spoken.
+  struct RowWords {
+    std::string caption;
+    std::string spoken;
+  };
+  [[nodiscard]] RowWords words_for(NodeIndex node, const ShownTypes& shown,
+                                   bool expanded) const;
+  [[nodiscard]] RowWords region_words(NodeIndex node, const ShownTypes& shown,
+                                      bool expanded) const;
+  [[nodiscard]] RowWords network_words(NodeIndex node, const ShownTypes& shown,
                                        bool expanded) const;
 
   NetworkList networks_;
-  /// The home country's region; nullopt for a country in none, or no home.
+  /// The home region, that of the home country; nullopt for a country in
+  /// none, or no home.
   std::optional<Region> home_;
   Fold fold_;
   /// Each network's first type number.

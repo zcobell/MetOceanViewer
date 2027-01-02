@@ -59,6 +59,18 @@ inline constexpr std::array network_table{
                 .country = united_states,
                 .display_rank = 2},
 };
+/// The order networks are listed in, within a list of networks: by region and
+/// country (listed_before), then by display_rank. N is a row that has both.
+template <class N>
+  requires requires(const N& network) {
+    { network.country } -> std::convertible_to<const Country&>;
+    { network.display_rank } -> std::convertible_to<std::size_t>;
+  }
+[[nodiscard]] constexpr bool network_before(const N& a, const N& b) {
+  return a.country == b.country ? a.display_rank < b.display_rank
+                                : listed_before(a.country, b.country);
+}
+
 static_assert(std::ranges::all_of(network_table,
                                   [](const NetworkInfo& a) {
                                     return std::ranges::count_if(
@@ -142,18 +154,15 @@ inline constexpr Network network_of = Network::of<P>();
 /// Every network, in network_table's order.
 inline constexpr auto every_network = Network::every();
 
-/// The order networks are listed in, `rows` being a network table: by region
-/// and country (listed_before), then by display_rank. Each entry is a row's
-/// place in `rows`.
+/// The order networks are listed in (network_before), `rows` being a network
+/// table. Each entry is a row's place in `rows`.
 template <std::size_t N>
 [[nodiscard]] constexpr std::array<std::size_t, N> listed_order(
     const std::array<NetworkInfo, N>& rows) {
   std::array<std::size_t, N> order{};
   std::iota(order.begin(), order.end(), std::size_t{0});
   std::ranges::sort(order, [&rows](std::size_t a, std::size_t b) {
-    return rows[a].country == rows[b].country
-               ? rows[a].display_rank < rows[b].display_rank
-               : listed_before(rows[a].country, rows[b].country);
+    return network_before(rows[a], rows[b]);
   });
   return order;
 }

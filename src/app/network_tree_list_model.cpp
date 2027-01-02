@@ -33,6 +33,19 @@ namespace mov::app {
 
 namespace {
 
+[[nodiscard]] NetworkTreeListModel::Coverage to_model(view::Coverage coverage) {
+  using enum NetworkTreeListModel::Coverage;
+  switch (coverage) {
+    case view::Coverage::none:
+      return Hidden;
+    case view::Coverage::some:
+      return PartlyShown;
+    case view::Coverage::all:
+      return Shown;
+  }
+  std::unreachable();  // the switch is total
+}
+
 /// Whether `rows` (in node order) has `node`'s row.
 template <class Row>
 [[nodiscard]] bool has_node(const std::vector<Row>& rows,
@@ -50,15 +63,14 @@ template <class Row>
   if (was.expanded != now.expanded) {
     roles.push_back(NetworkTreeListModel::ExpandedRole);
   }
-  using view::Coverage;
-  if ((was.coverage == Coverage::all) != (now.coverage == Coverage::all)) {
-    roles.push_back(NetworkTreeListModel::ShownRole);
-  }
-  if ((was.coverage == Coverage::some) != (now.coverage == Coverage::some)) {
-    roles.push_back(NetworkTreeListModel::PartlyShownRole);
+  if (was.coverage != now.coverage) {
+    roles.push_back(NetworkTreeListModel::CoverageRole);
   }
   if (was.caption != now.caption) {
     roles.push_back(NetworkTreeListModel::CaptionRole);
+  }
+  if (was.spoken != now.spoken) {
+    roles.push_back(NetworkTreeListModel::SpokenRole);
   }
   if (count_was != count_now) {
     roles.push_back(NetworkTreeListModel::InViewRole);
@@ -351,12 +363,12 @@ QVariant NetworkTreeListModel::row_data(const Row& at, int role) const {
       return row.expandable;
     case ExpandedRole:
       return row.expanded;
-    case ShownRole:
-      return row.coverage == view::Coverage::all;
-    case PartlyShownRole:
-      return row.coverage == view::Coverage::some;
+    case CoverageRole:
+      return QVariant::fromValue(to_model(row.coverage));
     case CaptionRole:
       return to_qstring(row.caption);
+    case SpokenRole:
+      return to_qstring(row.spoken);
     case InViewRole: {
       // A count is at most the catalogs' size, far below INT_MAX.
       return at.count ? QVariant{static_cast<int>(*at.count)} : QVariant{};
@@ -384,9 +396,9 @@ QHash<int, QByteArray> NetworkTreeListModel::roleNames() const {
           {DepthRole, "depth"},
           {ExpandableRole, "expandable"},
           {ExpandedRole, "expanded"},
-          {ShownRole, "shown"},
-          {PartlyShownRole, "partlyShown"},
+          {CoverageRole, "coverage"},
           {CaptionRole, "caption"},
+          {SpokenRole, "spoken"},
           {InViewRole, "inView"},
           {CountKnownRole, "countKnown"},
           {MarksRole, "marks"},

@@ -1096,8 +1096,8 @@ style A). The mockups are not in the repository.
      (`state/networkTypes`), by the types' tokens (decision 116). The defaults, and
      decision 113's rule that only the home country's networks are on, apply on the first
      run only. The switch of every type is saved, on or off, so a type or network a later
-     version adds starts at its own default, and a user from before the setting keeps the
-     defaults of that time. Tokens this version does not know are kept. A session file
+     version adds is known for new: it starts as on a first run, so one abroad stays off
+     (amended 2027-01-01). Tokens this version does not know are kept. A session file
      (decision 73) will still carry the shown types and override these when it is opened.
      `docs/gui-design.md` §4.10, §6.6.
 

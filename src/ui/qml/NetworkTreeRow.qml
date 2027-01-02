@@ -34,9 +34,10 @@ Item {
     required property int depth
     required property bool expandable
     required property bool expanded
-    required property bool shown
-    required property bool partlyShown
+    required property int coverage
     required property string caption
+    // What a screen reader hears of the coverage and the caption.
+    required property string spoken
     required property var inView
     required property bool countKnown
     // Start and length, by turns, of each part of the label the filter
@@ -52,14 +53,19 @@ Item {
 
     readonly property bool isRegion: row.kind === NetworkTreeListModel.Region
     readonly property bool isType: row.kind === NetworkTreeListModel.Type
-    // Some or all of the row's types are shown.
-    readonly property bool anyShown: row.shown || row.partlyShown
+    // All of the row's types are shown; any of them is.
+    readonly property bool allShown: row.coverage === NetworkTreeListModel.Shown
+    readonly property bool anyShown: row.coverage !== NetworkTreeListModel.Hidden
+    // The line under the name: the country, then the caption.
+    readonly property string captionLine: [row.country, row.caption].filter(part => part !== "").join(" · ")
     // The name has the first line to itself and the count is on the caption's:
     // the long names of regions and agencies need the width.
-    readonly property bool wideName: row.isRegion || row.country !== ""
+    readonly property bool wideName: (row.isRegion || row.country !== "") && row.captionLine !== ""
     // "1,234 in view", in the user's locale; empty while not known.
     readonly property string countText: row.countKnown ? qsTr("%1 in view").arg(Number(row.inView).toLocaleString(Qt.locale(), "f", 0)) : ""
-    readonly property string stateText: row.shown ? qsTr("shown") : row.partlyShown ? qsTr("some types shown") : qsTr("hidden")
+    // A region that is off draws none, as its caption says: the caption has
+    // the width.
+    readonly property bool countShown: !row.isRegion || row.anyShown
 
     // The row was clicked: the tree makes it the current one.
     signal activated
@@ -74,23 +80,24 @@ Item {
     }
 
     objectName: `networkRow${row.index}`
-    // Between networks; the first row stands at the tree's top.
+    // Above a region and a network, but not above the first row, which stands
+    // at the tree's top.
     readonly property real gapAbove: row.isType || row.index === 0 ? 0 : Tokens.space1
 
     // The design note's 34 px pitch, a caption or not.
     implicitHeight: Tokens.controlHeight + row.gapAbove
 
     Accessible.role: Accessible.TreeItem
-    Accessible.name: [row.label, row.country, row.stateText, row.caption, row.countText, row.expandable ? (row.expanded ? qsTr("expanded") : qsTr("collapsed")) : ""].filter(part => part !== "").join(", ")
+    Accessible.name: [row.label, row.country, row.spoken, row.countShown ? row.countText : "", row.expandable ? (row.expanded ? qsTr("expanded") : qsTr("collapsed")) : ""].filter(part => part !== "").join(", ")
     Accessible.description: qsTr("level %1").arg(row.depth + 1)
     Accessible.checkable: true
-    Accessible.checked: row.shown
-    Accessible.checkStateMixed: row.partlyShown
+    Accessible.checked: row.allShown
+    Accessible.checkStateMixed: row.coverage === NetworkTreeListModel.PartlyShown
     Accessible.selected: row.current
     // A screen reader's toggle flips the eye or switch, its press does what a
     // click on the row does; a type has only the switch.
-    Accessible.onToggleAction: row.show(!row.shown)
-    Accessible.onPressAction: row.expandable ? row.open(!row.expanded) : row.show(!row.shown)
+    Accessible.onToggleAction: row.show(!row.allShown)
+    Accessible.onPressAction: row.expandable ? row.open(!row.expanded) : row.show(!row.allShown)
 
     Rectangle {
         anchors.fill: parent
@@ -175,7 +182,7 @@ Item {
                 ToolTip {
                     objectName: "whole"
                     visible: pointer.containsMouse && (name.truncated || caption.truncated)
-                    text: [row.label, caption.text].filter(part => part !== "").join(" · ")
+                    text: [row.label, row.captionLine].filter(part => part !== "").join(" · ")
                 }
             }
 
@@ -184,9 +191,7 @@ Item {
                 Layout.row: row.wideName ? 1 : 0
                 Layout.column: 1
                 Layout.rowSpan: row.wideName ? 1 : 2
-                // A region that is off draws none, as its caption says: the
-                // caption has the width.
-                visible: !row.isRegion || row.anyShown
+                visible: row.countShown
                 text: row.countText
                 color: Tokens.textSecondary
                 font.pixelSize: Tokens.labelSize
@@ -201,7 +206,7 @@ Item {
                 Layout.column: 0
                 Layout.fillWidth: true
                 visible: text !== ""
-                text: [row.country, row.caption].filter(part => part !== "").join(" · ")
+                text: row.captionLine
                 marks: row.countryMarks
                 color: Tokens.textSecondary
                 font.pixelSize: Tokens.captionSize
@@ -231,7 +236,7 @@ Item {
 
                 // Not a plain binding, which a click would break.
                 Binding {
-                    eye.checked: row.shown
+                    eye.checked: row.allShown
                 }
             }
 
@@ -246,7 +251,7 @@ Item {
                 onToggled: row.show(typeSwitch.checked)
 
                 Binding {
-                    typeSwitch.checked: row.shown
+                    typeSwitch.checked: row.allShown
                 }
             }
         }

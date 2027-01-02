@@ -79,6 +79,10 @@ class NetworkTreeListModel : public QAbstractListModel {
   /// What a row is.
   enum class RowKind : quint8 { Region, Network, Type };
   Q_ENUM(RowKind)
+  /// How much of the types under a row is shown (view::Coverage): its eye or
+  /// switch.
+  enum class Coverage : quint8 { Hidden, PartlyShown, Shown };
+  Q_ENUM(Coverage)
 
   enum Role : int {
     /// The row's RowKind.
@@ -93,19 +97,22 @@ class NetworkTreeListModel : public QAbstractListModel {
     CountryRole,
     /// The row's name.
     LabelRole,
-    /// 0 on the top level, then 1 and 2.
+    /// How far the row is indented: 0 on the top level, and one more than
+    /// its parent's below it. The last of the roles that never change
+    /// (node_data).
     DepthRole,
     /// A region or network row, which opens and closes.
     ExpandableRole,
     /// An open region or network row.
     ExpandedRole,
-    /// The eye or switch is on: every type under the row is shown.
-    ShownRole,
-    /// Some of the types under the row are shown, not all.
-    PartlyShownRole,
+    /// The row's Coverage.
+    CoverageRole,
     /// The words under the name ("4 networks · 3 on", "Fixed stations
     /// off"); empty for none.
     CaptionRole,
+    /// What a screen reader hears of the coverage and the caption
+    /// (view::TreeRow::spoken).
+    SpokenRole,
     /// Stations in view: of a type, shown or not; of a network, the
     /// stations drawn (each once); of a region, its networks' sum.
     /// Undefined in QML while not known.

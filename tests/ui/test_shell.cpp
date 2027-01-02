@@ -698,7 +698,7 @@ TEST_CASE("The network tree's keys", "[ui][shell][tree]") {
     CHECK(rows.rowCount(QModelIndex{}) == 6);
     CHECK(focused_name(harness) ==
           QStringLiteral("NOAA CO-OPS, some types shown, Tide predictions "
-                         "off, collapsed"));
+                         "hidden, collapsed"));
     // The rows after it moved up; the current row stays on CO-OPS.
     CHECK(current() == 0);
     key(Qt::Key_Right);

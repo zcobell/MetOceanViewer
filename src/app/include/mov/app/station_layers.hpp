@@ -24,6 +24,7 @@
 #include "mov/view/network_table.hpp"
 #include "mov/view/network_tree.hpp"
 #include "mov/view/pairing.hpp"
+#include "mov/view/type_states.hpp"
 
 namespace mov::app {
 
@@ -78,8 +79,8 @@ class LayerSource : public QObject {
 /// - The shown types start as a first run's: view::default_shown_types, but
 ///   with networks in two regions or more only the home region's
 ///   (view::NetworkTree::start_shown). A later start sets the ones the user
-///   left (AppState, `state/networkTypes`, decision 122). They change
-///   through set_shown() or a row's eye or switch.
+///   left (show_saved(): AppState, `state/networkTypes`; a session's). They
+///   change through set_shown() or a row's eye or switch.
 /// - The counts are those of the last box set_count_box() gave
 ///   (MapCamera's settled view): all recomputed then and for new shown
 ///   types, one provider's for its new layer. Each takes O(sqrt(n) + k) on
@@ -142,6 +143,9 @@ class StationLayers : public QObject {
   /// Shows `shown`: recounts and emits shownChanged(), unless it is shown
   /// already.
   void set_shown(core::TypeSet shown);
+  /// Shows the types as `saved` has them, and one it lacks as on a first run
+  /// (view::NetworkTree::saved_shown).
+  void show_saved(const view::TypeStates& saved);
 
   /// P's counts in the count box; nullopt before a box or before P's
   /// layer.

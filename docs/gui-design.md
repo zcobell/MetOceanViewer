@@ -56,7 +56,7 @@ real-hardware runs (GH1, GH2) measure that, and G16 records their numbers.
 | 86 | Storage setting covers the map tile cache only | §5.1 |
 | 87 | Settings file read synchronously once in `main()`, the one allowed exception; the final save goes through the background writer | §4.10 |
 | 113 | The Data panel's networks are a region › network › type tree, each level collapsible, with a filter and Collapse all; the region level only once a second region's network is installed; Projects above the networks | §4.10, §6.6 |
-| 122 | The networks and station types switched on are remembered per user; the defaults and the home-region rule are for the first run only | §4.10, §6.6 |
+| 122 | The networks and station types switched on are remembered per user; the defaults and the home-region rule are for a first run, and for a network that is new later | §4.10, §6.6 |
 
 ### 0.2 This page's decisions
 
@@ -1567,7 +1567,7 @@ members of `UserSettings`. Each key below is added by the work package that firs
 | `state/updates/checked`, `…/etag`, `…/latest`, `…/url` | the last answer's time (RFC 3339), ETag, release version and page; each empty for none | none | remembered | user | G12 |
 | `state/sidePanelOpen` | bool: the drawer open, the Data panel (D104) | false | remembered | user | G13a |
 | `state/networkGroups` | list: the Data panel's groups the user opened or closed (D113), `+region:europe,-network:ndbc`; a group not in it takes its default, an unknown key is kept; at most 1000 keys, each of at most 80 characters | empty | remembered | user | G17 |
-| `state/networkTypes` | list: every station type's switch (D122), by its token (D116), `+ndbc.buoy,-ndbc.fixed`; a type not in it takes its default, an unknown token is kept; bounded as `state/networkGroups` | empty: a first run, or a file from before the key | remembered | user | G17 |
+| `state/networkTypes` | list: every station type's switch (D122), by its token (D116), `+ndbc.buoy,-ndbc.fixed`; a type not in it is as on a first run, an unknown token is kept; bounded as `state/networkGroups` | empty: a first run, or a file from before the key | remembered | user | G17 |
 | `state/firstRunDismissed` | bool | false | remembered | user | G9 |
 | USGS key, Mapbox token | secrets | none | — | keychain, else app-local data (D35) | W-K |
 
@@ -3257,22 +3257,21 @@ The approved mockup, described:
     later layers cover some of its stations, a third line says how many. A removed row gives the
     focus to the one in its place.
     The Data card's badge counts the layers. The Add data button is pinned at the panel's foot.
-  - **Then "Observation networks"** (D113): a heading with the network count and
-    Collapse all, a filter, and the network tree. A tree row is a region, a network (its
-    color dot) or a station type (§5.2), indented by level. A region or network has a chevron,
-    a caption, and an eye for every type under it: filled while all are shown, an outline
-    while some are, struck while none is. A type has a switch. The networks' names start in
-    one column, a type's under its network's. Where a region has several countries, a
-    network's caption starts with its country ("Norway · Tide predictions off"). There, and on
-    a region's row, the name has the whole first line and the count is on the caption's, so
-    that "Australia and New Zealand" and "Environment Agency (England)" are not cut short. A
-    region that is off shows no count (a screen reader hears it): its caption has the line. A
-    longer name or caption is elided, and both show in whole when the row is pointed at.
-    All counts end in one column, since the eyes and switches share one as wide as a switch's track.
-    Rows are 34 px apart, networks 4 px more. A type row counts its type's stations in view even
-    while its switch is off: that is what switching it on would draw. A network row counts the
-    stations drawn, each once, so its count is not the sum of its type rows. A region row sums its
-    networks.
+  - **Then "Observation networks"** (D113): a heading with the network count and Collapse all,
+    a filter, and the network tree. A tree row is a region, a network (its color dot) or a
+    station type (§5.2), indented by level. A region or network has a chevron, a caption, and
+    an eye for every type under it: filled while all are shown, an outline while some are,
+    struck while none is. A type has a switch. The networks' names start in one column, a
+    type's under its network's. Where a region has several countries, a network's caption
+    starts with its country ("Norway · Tide predictions off"). There, and on a region's row,
+    the name has the whole first line and the count is on the caption's, so that "Australia
+    and New Zealand" and "Environment Agency (England)" are not cut short. A region that is
+    off shows no count: its caption has the line. A longer name or caption is elided, and both
+    show in whole when the row is pointed at. All counts end in one column, since the eyes and
+    switches share one as wide as a switch's track. Rows are 34 px apart, networks 4 px more.
+    A type row counts its type's stations in view even while its switch is off: that is what
+    switching it on would draw. A network row counts the stations drawn, each once, so its
+    count is not the sum of its type rows. A region row sums its networks.
 - **Right:** the Details panel (§4.7), its height capped. Under its header the Details bar
   (decision 118): Parameter, Datum (CO-OPS) and Range, kept through a failed fetch. The
   chart's units line opens the units quick menu; units and zone live in Settings › Units &
@@ -3365,10 +3364,11 @@ tests `tests/ui/test_shell.cpp`, `test_shell_commands.cpp`, `test_toast_area.cpp
     (`NetworkTree::named_country`) where `country_table` has several countries in the region,
     whichever are installed (so never under Japan); but not while all the networks are of one
     country, as CO-OPS, USGS and NDBC are.
-  - *Captions.* A region: with none shown "Off" and its countries where it has
-    several ("Off · Australia, New Zealand"), or else its networks; its one network's name; or
-    "4 networks · 3 on". A closed network: "Off", or the types that are off ("Fixed
-    stations off"), or nothing. An open network has none.
+  - *Captions.* A region: with none shown "Off" and its countries where it has several ("Off ·
+    Australia, New Zealand"), or else its networks; its one network's name, while it is closed
+    (open, the network's own row says it); or "4 networks · 3 on", where a network is on when
+    any type of it is. A closed network: "Off", or the types that are off ("Fixed stations
+    off"), or nothing. An open network has none.
   - *Open state.* A network starts open, a region closed except the home region. The
     user's openings and closings are `view::GroupStates` (`region:europe`,
     `region:australia_new_zealand`, `network:ndbc`), kept in `state/networkGroups`; a group
@@ -3384,12 +3384,13 @@ tests `tests/ui/test_shell.cpp`, `test_shell_commands.cpp`, `test_toast_area.cpp
     groups above each match are open; the user may still close one, but that is not
     saved. Clearing the text gives back the saved state. The caption reads "4 types match in 3
     networks", or with no match "No network or type matches “xyz”" and a Clear button.
-  - *Which types are on* is remembered (`state/networkTypes`, D122; `view::TypeStates`).
-    A first run, one whose settings are all at their defaults, starts with the default
-    types, but only the home region's networks when the tree has a region level and the
-    home region has a network. What it starts with is saved at once, so later starts
-    show what the user left on. A settings file from before the key gets every type's
-    default.
+  - *Which types are on* is remembered (`state/networkTypes`, D122; `view::TypeStates`). A
+    first run, one whose settings are all at their defaults, starts with the default types,
+    but only the home region's networks when the tree has a region level and the home region
+    has a network. What it starts with is saved at once, so later starts show what the user
+    left on. A type that the saved switches lack (a network's that came later, or all of them
+    in a file from before the key) is as on a first run, so a new network abroad stays off
+    (`NetworkTree::saved_shown`). A session file's are read the same.
   - *The home region* is that of the home country, or none for a country outside every region.
     *The home country* is what the system says (`app::system_country`): on macOS the
     Region and on Windows the regional format (`QLocale::territory()`); on Linux the
@@ -3400,19 +3401,20 @@ tests `tests/ui/test_shell.cpp`, `test_shell_commands.cpp`, `test_toast_area.cpp
   - *The model.* `app::NetworkTreeListModel` (`StationLayers.networkTree`) holds the tree, the
     shown types and the counts; it inserts and removes the rows a group's opening or
     closing changes (never a reset), so the delegates and their focus stay.
-  - *QML.* `NetworkTree.qml` is one Tab stop, `Accessible.Tree`: ↑ ↓ move, → opens or
-    moves in, ← closes or moves to the parent, Enter opens or closes, Space shows or
-    hides, Home and End, `*` opens the row's group and those beside it, Esc clears the
-    filter, a printable key goes to the filter (at most 100 characters). The
-    current row holds the focus, so the
-    panel scrolls to it; the ring shows while the keyboard brought it. Each
-    `NetworkTreeRow.qml` is a `TreeItem` named "NOAA CO-OPS, some types shown, 2 in
-    view, expanded", "Kartverket, Norway, hidden, collapsed" or "Europe, shown, 3 networks ·
-    3 on, collapsed", and described "level 1", checked or mixed with its coverage: Qt
-    Quick's `Accessible` has no expanded state or level, so the name and description
-    carry them. Its eye and switch take no focus; a screen reader's toggle action flips them,
-    and its press opens or closes a group. ↓ in the filter moves into the tree, onto the first
-    match.
+  - *QML.* `NetworkTree.qml` is one Tab stop, `Accessible.Tree`: ↑ ↓ move, → opens or moves
+    in, ← closes or moves to the parent, Enter opens or closes, Space shows or hides, Home and
+    End, `*` opens the row's group and those beside it, Esc clears the filter, a printable key
+    goes to the filter (at most 100 characters). The current row holds the focus, so the panel
+    scrolls to it; the ring shows while the keyboard brought it. Each `NetworkTreeRow.qml` is
+    a `TreeItem` named "NOAA CO-OPS, some types shown, 2 in view, expanded", "Kartverket,
+    Norway, hidden, collapsed" or "Europe, some networks shown, 1 of 3 networks, 740 in view,
+    collapsed", and described "level 1", checked or mixed with its coverage: Qt Quick's
+    `Accessible` has no expanded state or level, so the name and description carry them. What
+    is said of the state is the tree's (`TreeRow::spoken`): shown, some networks or types
+    shown, or hidden, then the caption's facts in the same words ("Fixed stations hidden").
+    The count is said where it is drawn. Its eye and switch take no focus; a screen reader's
+    toggle action flips them, and its press opens or closes a group. ↓ in the filter moves
+    into the tree, onto the first match.
   - Tests: `tests/view/test_network_tree.cpp`, `tests/view/test_type_states.cpp`,
     `tests/app/test_locale_country.cpp`, `tests/app/test_network_tree_list_model.cpp`,
     `tests/ui/test_network_tree.cpp` (the region tree on the planned networks, and the

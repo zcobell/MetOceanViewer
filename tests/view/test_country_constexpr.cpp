@@ -70,6 +70,14 @@ TEST_CASE("a country's region", "[view][country]") {
   STATIC_REQUIRE(region_of("ZZ") == std::nullopt);
 }
 
+TEST_CASE("every region, once", "[view][country]") {
+  STATIC_REQUIRE(view::every_region ==
+                 std::array{Region::north_america, Region::europe,
+                            Region::australia_new_zealand, Region::japan,
+                            Region::international});
+  STATIC_REQUIRE(not view::is_region(Region{}));
+}
+
 TEST_CASE("a region's name and token", "[view][country]") {
   STATIC_REQUIRE(view::region_name(Region::north_america) == "North America");
   STATIC_REQUIRE(view::region_name(Region::europe) == "Europe");

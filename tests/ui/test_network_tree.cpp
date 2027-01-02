@@ -27,6 +27,7 @@
 #include <QString>
 #include <QVariant>
 #include <algorithm>
+#include <array>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <cstddef>
@@ -71,11 +72,7 @@ view::CountryCode code(std::string_view letters) {
 }
 
 /// Today's networks and those planned, in four regions; their types are made
-/// up. The tokens of v5.0's networks take their colors. Type numbers: CO-OPS
-/// 0-3, USGS 4, NDBC 5-6, IOOS 7, Environment Agency 8-9, PEGELONLINE 10,
-/// Kartverket 11-12, GeoNet 13, Queensland 14-16, South Australia 17-18,
-/// Victoria 19, Canada's rivers 20,
-/// Japan 21-22.
+/// up. The tokens of v5.0's networks take their colors.
 view::NetworkList world() {
   using view::TreeType;
   return {
@@ -222,24 +219,29 @@ struct TreeRig {
       : tree{std::move(networks), home, fold},
         shown{tree.start_shown(
             view::ShownTypes{std::vector<bool>(tree.type_count(), true)})},
-        model{tree, shown, [this](view::ShownTypes next) {
-                shown = std::move(next);
-                if (counted) {
-                  count();
-                }
-                model.update(shown, counts);
-              }} {}
+        model{tree, shown,
+              [this](view::ShownTypes next) { apply(std::move(next)); }} {}
 
   [[nodiscard]] int row(const char* label) const {
     return row_labelled(model, label);
   }
-  /// The row of the type with `token`, which its network and region show.
-  [[nodiscard]] int type_row(const char* token) const {
-    const QModelIndexList found =
-        model.match(model.index(0), NetworkTreeListModel::TypeRole,
-                    QString::fromUtf8(token), 1, Qt::MatchExactly);
-    REQUIRE(found.size() == 1);
-    return found.front().row();
+  /// Shows the types under the node named `name`, the first, or hides them.
+  void show(std::string_view name, bool on) {
+    for (std::size_t i = 0; i < tree.size(); ++i) {
+      if (tree.name(view::NodeIndex{i}) == name) {
+        apply(tree.with_node(shown, view::NodeIndex{i}, on));
+        return;
+      }
+    }
+    FAIL("no node " << name);
+  }
+  /// Shows the type with `token`, or hides it.
+  void show_type(const char* token, bool on) {
+    apply(shown.with(std::array{type(token)}, on));
+  }
+  /// Whether the type with `token` is shown.
+  [[nodiscard]] bool shows_type(const char* token) const {
+    return shown.contains(type(token));
   }
 
   /// Counts world()'s stations, all in view, as the app does: a type's whether
@@ -258,6 +260,26 @@ struct TreeRig {
   mov::app::ProjectLayerListModel projects;
 
  private:
+  void apply(view::ShownTypes next) {
+    shown = std::move(next);
+    if (counted) {
+      count();
+    }
+    model.update(shown, counts);
+  }
+  [[nodiscard]] view::TypeNumber type(std::string_view token) const {
+    std::size_t number = 0;
+    for (const view::TreeNetwork& network : tree.networks()) {
+      for (const view::TreeType& each : network.types) {
+        if (each.token == token) {
+          return view::TypeNumber{number};
+        }
+        ++number;
+      }
+    }
+    FAIL("no type " << token);
+    return view::TypeNumber{0};
+  }
   void count() {
     counts.by_type.assign(type_stations.begin(), type_stations.end());
     counts.by_network.clear();
@@ -310,7 +332,7 @@ bool opens_when_pointed_at(QuickHarness& harness, const QQuickItem& item,
 
 }  // namespace
 
-TEST_CASE("The region tree's rows", "[ui][tree]") {
+TEST_CASE("The region tree's heading and first rows", "[ui][tree]") {
   TreeRig rig{world(), view::united_states};
   QuickHarness harness;
   load_panel(harness, rig);
@@ -318,54 +340,75 @@ TEST_CASE("The region tree's rows", "[ui][tree]") {
         QStringLiteral("14 networks"));
   CHECK(item_named(harness, "networkFilter")->property("placeholderText") ==
         QStringLiteral("Filter regions, networks and types"));
-
-  // The home region first and open, its networks on; the others closed
-  // and off, A to Z.
-  const int us = 0;
-  CHECK(row_name(harness, us) ==
-        QString::fromUtf8("North America, shown, 5 networks · 5 on, expanded"));
-  CHECK(accessible_description(*row_item(harness, us)) ==
-        QStringLiteral("level 1"));
-  const QAccessibleInterface* const node =
-      QAccessible::queryAccessibleInterface(row_item(harness, us));
-  REQUIRE(node != nullptr);
-  CHECK(node->role() == QAccessible::TreeItem);
+  // The home region first and open; the others closed, A to Z.
+  const int home = rig.row("North America");
   const int australia = rig.row("Australia and New Zealand");
   const int europe = rig.row("Europe");
+  CHECK(home == 0);
   CHECK(europe == australia + 1);
-  CHECK(row_name(harness, europe) ==
-        QString::fromUtf8("Europe, hidden, Off · Germany, Norway, United "
-                          "Kingdom, collapsed"));
-  // Every row 34 px high, a caption or not (decision 113), and 4 px over each
-  // network and region but the first.
-  CHECK(row_item(harness, us)->height() == 34.0);
-  CHECK(row_item(harness, us + 1)->y() - row_item(harness, us)->y() == 34.0);
-  CHECK(row_item(harness, us + 1)->height() == 38.0);
+  // Every row 34 px high, a caption or not, and 4 px over each network and
+  // region but the first.
+  CHECK(row_item(harness, home)->height() == 34.0);
+  CHECK(row_item(harness, home + 1)->y() - row_item(harness, home)->y() ==
+        34.0);
+  CHECK(row_item(harness, home + 1)->height() == 38.0);
   CHECK(row_item(harness, europe)->height() == 38.0);
+}
+
+TEST_CASE("What a screen reader hears of a region's row", "[ui][tree]") {
+  TreeRig rig{world(), view::united_states};
+  QuickHarness harness;
+  load_panel(harness, rig);
+  const int home = rig.row("North America");
+  const int europe = rig.row("Europe");
+  CHECK(row_name(harness, home) ==
+        QStringLiteral("North America, shown, 5 networks, expanded"));
+  CHECK(accessible_description(*row_item(harness, home)) ==
+        QStringLiteral("level 1"));
+  const QAccessibleInterface* const node =
+      QAccessible::queryAccessibleInterface(row_item(harness, home));
+  REQUIRE(node != nullptr);
+  CHECK(node->role() == QAccessible::TreeItem);
+  CHECK(row_name(harness, europe) ==
+        QStringLiteral(
+            "Europe, hidden, Germany, Norway, United Kingdom, collapsed"));
+  rig.show("Kartverket", true);
+  CHECK(row_name(harness, europe) ==
+        QStringLiteral(
+            "Europe, some networks shown, 1 of 3 networks, collapsed"));
+  rig.show("Buoys", false);
+  CHECK(
+      row_name(harness, home) ==
+      QStringLiteral("North America, some types shown, 5 networks, expanded"));
+}
+
+TEST_CASE("The region tree's eyes and keys", "[ui][tree]") {
+  TreeRig rig{world(), view::united_states};
+  QuickHarness harness;
+  load_panel(harness, rig);
+  const int europe = rig.row("Europe");
 
   SECTION("a region's eye shows its networks, all of them") {
     QQuickItem* const eye = item_in(*row_item(harness, europe), "eye");
     CHECK(eye->property("text").toString() ==
           QStringLiteral("Show the networks of Europe"));
     harness.click(*eye);
-    for (std::size_t t = 8; t <= 12; ++t) {
-      CHECK(rig.shown.contains(view::TypeNumber{t}));
+    for (const char* const type : {"uk_ea.river", "uk_ea.tide",
+                                   "pegelonline.gauge", "kartverket.tide"}) {
+      INFO(type);
+      CHECK(rig.shows_type(type));
     }
-    CHECK_FALSE(rig.shown.contains(view::TypeNumber{13}));
-    CHECK(row_name(harness, europe) ==
-          QString::fromUtf8("Europe, shown, 3 networks · 3 on, collapsed"));
+    CHECK_FALSE(rig.shows_type("geonet.tide"));
     CHECK(eye->property("checked").toBool());
     harness.click(*eye);
-    CHECK_FALSE(rig.shown.contains(view::TypeNumber{8}));
+    CHECK_FALSE(rig.shows_type("uk_ea.river"));
   }
 
-  SECTION("a type off: its region's eye shows 'some'") {
-    rig.model.setShown(rig.row("Buoys"), false);
-    CHECK(row_name(harness, us) ==
-          QString::fromUtf8(
-              "North America, some types shown, 5 networks · 5 on, expanded"));
-    CHECK_FALSE(
-        item_in(*row_item(harness, us), "eye")->property("checked").toBool());
+  SECTION("a type off: its region's eye is not filled") {
+    rig.show("Buoys", false);
+    CHECK_FALSE(item_in(*row_item(harness, rig.row("North America")), "eye")
+                    ->property("checked")
+                    .toBool());
   }
 
   SECTION("the keys on a region's row") {
@@ -387,7 +430,7 @@ TEST_CASE("The region tree's rows", "[ui][tree]") {
     harness.press_key(Qt::Key_Left);
     CHECK(current() == europe);
     harness.press_key(Qt::Key_Space);
-    CHECK(rig.shown.contains(view::TypeNumber{10}));
+    CHECK(rig.shows_type("pegelonline.gauge"));
     harness.press_key(Qt::Key_Left);
     CHECK(rig.row("Japan") == europe + 1);
   }
@@ -412,14 +455,14 @@ TEST_CASE("A network's row names its country where the region has several",
   // With what is off in a collapsed network after it.
   rig.model.setExpanded(kartverket, false);
   CHECK(caption(kartverket) == QString::fromUtf8("Norway · Off"));
-  rig.model.setShown(kartverket, true);
+  CHECK(row_name(harness, kartverket) ==
+        QStringLiteral("Kartverket, Norway, hidden, collapsed"));
+  rig.show("Kartverket", true);
   CHECK(caption(kartverket) == QStringLiteral("Norway"));
 
   SECTION("a caption too long for the row shows in whole when pointed at") {
     rig.count_all();
-    rig.model.setExpanded(kartverket, true);
-    rig.model.setShown(rig.type_row("kartverket.predictions"), false);
-    rig.model.setExpanded(kartverket, false);
+    rig.show_type("kartverket.predictions", false);
     const QQuickItem& row = *row_item(harness, kartverket);
     const auto* const whole =
         item_in(row, "name")->findChild<QObject*>("whole");
@@ -457,7 +500,7 @@ TEST_CASE("The planned networks' names fit the side panel", "[ui][tree]") {
   // A region that is off shows no count.
   for (const char* const region :
        {"Australia and New Zealand", "Europe", "Japan"}) {
-    rig.model.setShown(rig.row(region), true);
+    rig.show(region, true);
   }
   const int rows = rig.model.rowCount(QModelIndex{});
   REQUIRE(rows == 4 + 14 + 23);
@@ -484,7 +527,7 @@ TEST_CASE("A region that is off says what is in it, not that it draws nothing",
   rig.count_all();
   QuickHarness harness;
   load_panel(harness, rig);
-  rig.model.setShown(rig.row("North America"), false);
+  rig.show("North America", false);
   for (const auto& [region, caption] :
        {std::pair{"North America", "Off · United States, Canada"},
         std::pair{"Australia and New Zealand", "Off · Australia, New Zealand"},
@@ -498,12 +541,32 @@ TEST_CASE("A region that is off says what is in it, not that it draws nothing",
     CHECK_FALSE(item_in(row, "count")->isVisible());
     CHECK(mov::test::drive_until(
         [line] { return not line->property("truncated").toBool(); }, 5s));
-    // A screen reader still hears the count.
-    CHECK(row_name(harness, at).contains(QStringLiteral(", 0 in view, ")));
+    CHECK_FALSE(row_name(harness, at).contains(QStringLiteral("in view")));
   }
-  // On again, it counts.
-  rig.model.setShown(rig.row("Europe"), true);
-  CHECK(item_in(*row_item(harness, rig.row("Europe")), "count")->isVisible());
+  // On again, it counts, for a screen reader too.
+  rig.show("Europe", true);
+  const int europe = rig.row("Europe");
+  CHECK(item_in(*row_item(harness, europe), "count")->isVisible());
+  CHECK(row_name(harness, europe) ==
+        QStringLiteral("Europe, shown, 3 networks, 4,363 in view, collapsed"));
+}
+
+TEST_CASE("A region with one network does not name it twice", "[ui][tree]") {
+  TreeRig rig{world(), view::united_states};
+  rig.count_all();
+  QuickHarness harness;
+  load_panel(harness, rig);
+  rig.show("Japan", true);
+  const int japan = rig.row("Japan");
+  const QQuickItem& row = *row_item(harness, japan);
+  const QQuickItem* const line = item_in(row, "caption");
+  CHECK(line->property("text").toString() == QStringLiteral("Japan tides"));
+  CHECK(line->isVisible());
+  rig.model.setExpanded(japan, true);
+  CHECK(rig.row("Japan tides") == japan + 1);
+  CHECK_FALSE(line->isVisible());
+  CHECK(row_name(harness, japan) ==
+        QStringLiteral("Japan, shown, 70 in view, expanded"));
 }
 
 TEST_CASE("Screenshots of the network tree", "[ui][tree][screenshot]") {
@@ -533,12 +596,12 @@ TEST_CASE("Screenshots of the network tree", "[ui][tree][screenshot]") {
     QuickHarness harness;
     load_panel(harness, rig);
     rig.model.expandSiblings(0);
-    rig.model.setShown(rig.row("Europe"), true);
-    rig.model.setShown(rig.row("Australia and New Zealand"), true);
-    rig.model.setShown(rig.row("Japan"), true);
-    rig.model.setShown(rig.type_row("ndbc.fixed"), false);
-    rig.model.setShown(rig.type_row("kartverket.predictions"), false);
-    rig.model.setShown(rig.row("Victoria"), false);
+    rig.show("Europe", true);
+    rig.show("Australia and New Zealand", true);
+    rig.show("Japan", true);
+    rig.show_type("ndbc.fixed", false);
+    rig.show_type("kartverket.predictions", false);
+    rig.show("Victoria", false);
     for (const char* const network :
          {"NOAA CO-OPS", "USGS", "NDBC", "IOOS", "Environment Canada rivers",
           "Environment Agency (England)", "Kartverket", "GeoNet",
@@ -570,7 +633,7 @@ TEST_CASE("Screenshots of the network tree", "[ui][tree][screenshot]") {
           std::pair{code("NO"), "network-tree-first-run-norway.png"}}) {
       TreeRig rig{world(), home};
       // The one type off by default.
-      rig.shown = rig.shown.with(std::vector{view::TypeNumber{3}}, false);
+      rig.show_type("noaa_coops.predictions", false);
       rig.count_all();
       QuickHarness harness;
       load_panel(harness, rig);

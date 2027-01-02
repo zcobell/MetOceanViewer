@@ -30,6 +30,7 @@
 #include "mov/view/network_table.hpp"
 #include "mov/view/network_tree.hpp"
 #include "mov/view/pairing.hpp"
+#include "mov/view/type_states.hpp"
 #include "mov/view/type_visibility.hpp"
 
 namespace mov::app {
@@ -171,6 +172,11 @@ void StationLayers::set_shown(core::TypeSet shown) {
   shown_ = shown;
   recount();
   Q_EMIT shownChanged();
+}
+
+void StationLayers::show_saved(const view::TypeStates& saved) {
+  set_shown(view::catalog_type_set(network_tree_.tree().saved_shown(
+      saved, view::catalog_shown(view::default_shown_types))));
 }
 
 template <io::CatalogProvider P>

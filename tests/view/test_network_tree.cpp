@@ -6,12 +6,14 @@
 // International.
 
 #include <algorithm>
+#include <array>
 #include <catch2/catch_test_macros.hpp>
 #include <cstddef>
 #include <initializer_list>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 #include "mov/core/provider/station_type.hpp"
@@ -20,6 +22,7 @@
 #include "mov/view/group_states.hpp"
 #include "mov/view/network_table.hpp"
 #include "mov/view/network_tree.hpp"
+#include "mov/view/type_states.hpp"
 #include "mov/view/type_visibility.hpp"
 
 namespace {
@@ -47,9 +50,6 @@ view::CountryCode code(std::string_view letters) {
 }
 
 /// Ten networks in the list's (identity) order, which is not the rows'.
-/// Type numbers: CO-OPS 0-3, USGS 4, Queensland tides 5-6, PEGELONLINE 7,
-/// Queensland rivers 8, UHSLC 9, NDBC 10-11, Kartverket 12, GeoNet 13,
-/// Canada's rivers 14.
 view::NetworkList world() {
   using view::TreeType;
   return {
@@ -117,14 +117,14 @@ view::NetworkList world() {
   };
 }
 
-/// The networks of `places` in world()'s order.
-view::NetworkList some_of_world(std::initializer_list<std::size_t> places) {
-  const view::NetworkList all = world();
-  view::NetworkList some;
-  some.reserve(places.size());
-  for (const std::size_t n : places) {
-    some.push_back(all.at(n));
-  }
+/// world()'s networks with these tokens, in its order.
+view::NetworkList some_of_world(
+    std::initializer_list<std::string_view> tokens) {
+  view::NetworkList some = world();
+  std::erase_if(some, [tokens](const view::TreeNetwork& network) {
+    return not std::ranges::contains(tokens, network.token);
+  });
+  REQUIRE(some.size() == tokens.size());
   return some;
 }
 
@@ -148,12 +148,46 @@ NodeIndex named(const NetworkTree& tree, std::string_view name) {
   return NodeIndex{0};
 }
 
-/// Type numbers.
-std::vector<TypeNumber> types(std::initializer_list<std::size_t> numbers) {
-  std::vector<TypeNumber> out;
-  out.reserve(numbers.size());
-  for (const std::size_t n : numbers) {
-    out.push_back(TypeNumber{n});
+/// The number of the type with `token`.
+TypeNumber type(const NetworkTree& tree, std::string_view token) {
+  for (std::size_t i = 0; i < tree.size(); ++i) {
+    const auto* const node =
+        std::get_if<view::TypeNode>(&tree.node(NodeIndex{i}));
+    if (node != nullptr and tree.type_of(*node).token == token) {
+      return node->type;
+    }
+  }
+  FAIL("no type " << token);
+  return TypeNumber{0};
+}
+
+/// Only the types under the nodes of `names` shown.
+ShownTypes only(const NetworkTree& tree,
+                std::initializer_list<std::string_view> names) {
+  ShownTypes shown{std::vector<bool>(tree.type_count())};
+  for (const std::string_view name : names) {
+    shown = tree.with_node(shown, named(tree, name), true);
+  }
+  return shown;
+}
+
+/// The names of the top level's rows.
+std::vector<std::string> top_level(const NetworkTree& tree) {
+  std::vector<std::string> out;
+  for (std::size_t i = 0; i < tree.size(); ++i) {
+    if (tree.depth(NodeIndex{i}) == 0) {
+      out.push_back(tree.name(NodeIndex{i}));
+    }
+  }
+  return out;
+}
+
+/// The names of the networks under `region`, in their rows' order.
+std::vector<std::string> networks_of(const NetworkTree& tree,
+                                     std::string_view region) {
+  std::vector<std::string> out;
+  for (const NodeIndex child : tree.children(named(tree, region))) {
+    out.push_back(tree.name(child));
   }
   return out;
 }
@@ -215,7 +249,7 @@ const view::TreeRow& row_named(const NetworkTree& tree,
 
 }  // namespace
 
-TEST_CASE("the tree's order: home first, A to Z, International last",
+TEST_CASE("the rows' order: home first, A to Z, International last",
           "[view][network_tree]") {
   const NetworkTree tree = world_tree();
   REQUIRE(tree.has_region_level());
@@ -257,8 +291,11 @@ TEST_CASE("the tree's order: home first, A to Z, International last",
                                           "International",
                                           "  UHSLC",
                                           "    Tide gauges"});
-  // Identity stays the list's: a node names its network's place and its
-  // type number.
+}
+
+TEST_CASE("a node keeps its network's place and its type's number",
+          "[view][network_tree]") {
+  const NetworkTree tree = world_tree();
   CHECK(tree.node(named(tree, "Europe")) ==
         view::TreeNode{view::RegionNode{.region = view::Region::europe}});
   CHECK(tree.node(named(tree, "Queensland tides")) ==
@@ -268,41 +305,25 @@ TEST_CASE("the tree's order: home first, A to Z, International last",
                                       .type = TypeNumber{11}}});
   CHECK(tree.parent(named(tree, "Buoys")) == named(tree, "NDBC"));
   CHECK_FALSE(tree.parent(NodeIndex{0}).has_value());
-  const auto us = tree.types_under(NodeIndex{0});
-  CHECK(std::vector<TypeNumber>(us.begin(), us.end()) ==
-        types({0, 1, 2, 3, 4, 10, 11, 14}));
+  // A region's types are its networks', in the rows' order.
+  CHECK(std::ranges::equal(tree.types_under(named(tree, "Europe")),
+                           std::array{type(tree, "pegelonline.gauge"),
+                                      type(tree, "kartverket.gauge")}));
+}
 
-  const auto regions = [](const NetworkTree& of) {
-    std::vector<std::string> out;
-    for (std::size_t i = 0; i < of.size(); ++i) {
-      if (of.depth(NodeIndex{i}) == 0) {
-        out.push_back(of.name(NodeIndex{i}));
-      }
-    }
-    return out;
-  };
-
-  // The networks of a region, in their rows' order.
-  const auto networks_of = [](const NetworkTree& of, std::string_view region) {
-    std::vector<std::string> out;
-    for (const NodeIndex child : of.children(named(of, region))) {
-      out.push_back(of.name(child));
-    }
-    return out;
-  };
-
+TEST_CASE("the home country and the order", "[view][network_tree]") {
   SECTION("with no home, the regions and their countries are A to Z") {
     CHECK(networks_of(world_tree(std::nullopt), "North America") ==
           std::vector<std::string>{"Environment Canada rivers", "NOAA CO-OPS",
                                    "USGS", "NDBC"});
-    CHECK(regions(world_tree(std::nullopt)) ==
+    CHECK(top_level(world_tree(std::nullopt)) ==
           std::vector<std::string>{"Australia and New Zealand", "Europe",
                                    "North America", "International"});
   }
 
   SECTION("another home's region comes first, and there its own networks") {
     const NetworkTree norway = world_tree(code("NO"));
-    CHECK(regions(norway) ==
+    CHECK(top_level(norway) ==
           std::vector<std::string>{"Europe", "Australia and New Zealand",
                                    "North America", "International"});
     CHECK(networks_of(norway, "Europe") ==
@@ -323,7 +344,8 @@ TEST_CASE("the tree's order: home first, A to Z, International last",
   }
 
   SECTION("a home in no region is no home") {
-    CHECK(regions(world_tree(code("BR"))) == regions(world_tree(std::nullopt)));
+    CHECK(top_level(world_tree(code("BR"))) ==
+          top_level(world_tree(std::nullopt)));
   }
 }
 
@@ -342,31 +364,43 @@ TEST_CASE("a network names its country where its region has several",
   CHECK(country("UHSLC").empty());
   CHECK(country("Europe").empty());
   CHECK(country("Buoys").empty());
-  // One network of Europe says it too: Europe does not.
-  const NetworkTree one{some_of_world({0, 7}), view::united_states, lower};
+}
+
+TEST_CASE("the only network of a region of several countries names its own",
+          "[view][network_tree]") {
+  const NetworkTree one{some_of_world({"noaa_coops", "kartverket"}),
+                        view::united_states, lower};
   CHECK(one.named_country(named(one, "Kartverket")) == "Norway");
   CHECK(one.named_country(named(one, "NOAA CO-OPS")) == "United States");
-  // A region of one country says it: Japan.
-  view::NetworkList with_japan = some_of_world({0, 7});
-  with_japan.push_back({.token = "jma_tides",
-                        .name = "Japan tides",
-                        .country = code("JP"),
-                        .display_rank = 0,
-                        .types = {view::TreeType{.token = "jma_tides.gauge",
-                                                 .label = "Tide gauges"}}});
-  const NetworkTree asia{with_japan, code("JP"), lower};
-  CHECK(asia.name(NodeIndex{0}) == "Japan");
-  CHECK(asia.named_country(named(asia, "Japan tides")).empty());
-  CHECK(asia.named_country(named(asia, "Kartverket")) == "Norway");
-  // Not where all are of one country.
-  const NetworkTree alone{some_of_world({0, 1, 6}), code("NO"), lower};
+}
+
+TEST_CASE("a network of a region of one country names none",
+          "[view][network_tree]") {
+  view::NetworkList networks = some_of_world({"noaa_coops", "kartverket"});
+  networks.push_back({.token = "jma_tides",
+                      .name = "Japan tides",
+                      .country = code("JP"),
+                      .display_rank = 0,
+                      .types = {view::TreeType{.token = "jma_tides.gauge",
+                                               .label = "Tide gauges"}}});
+  const NetworkTree tree{networks, code("JP"), lower};
+  CHECK(tree.name(NodeIndex{0}) == "Japan");
+  CHECK(tree.named_country(named(tree, "Japan tides")).empty());
+  CHECK(tree.named_country(named(tree, "Kartverket")) == "Norway");
+}
+
+TEST_CASE("networks that are all of one country name none",
+          "[view][network_tree]") {
+  const NetworkTree alone{some_of_world({"noaa_coops", "usgs", "ndbc"}),
+                          code("NO"), lower};
   CHECK_FALSE(alone.has_region_level());
   CHECK(alone.named_country(NodeIndex{0}).empty());
 }
 
 TEST_CASE("two countries of one region make no region level",
           "[view][network_tree]") {
-  const NetworkTree tree{some_of_world({3, 7}), view::united_states, lower};
+  const NetworkTree tree{some_of_world({"pegelonline", "kartverket"}),
+                         view::united_states, lower};
   CHECK_FALSE(tree.has_region_level());
   CHECK(outline(tree, tree.rows(all_shown(tree), {}, {})) ==
         std::vector<std::string>{"PEGELONLINE, Germany ▾", "  Tide gauges",
@@ -443,6 +477,15 @@ TEST_CASE("which groups are open", "[view][network_tree]") {
     CHECK_FALSE(tree.default_open(named(tree, "Buoys")));
   }
 
+  SECTION("at first with no home country: every network, no region") {
+    const NetworkTree nowhere = world_tree(std::nullopt);
+    for (const std::string& region : top_level(nowhere)) {
+      INFO(region);
+      CHECK_FALSE(nowhere.default_open(named(nowhere, region)));
+    }
+    CHECK(nowhere.default_open(named(nowhere, "NOAA CO-OPS")));
+  }
+
   SECTION("the user's choices, by group key") {
     CHECK(tree.group_key(named(tree, "North America")) ==
           "region:north_america");
@@ -450,11 +493,11 @@ TEST_CASE("which groups are open", "[view][network_tree]") {
           "region:international");
     CHECK(tree.group_key(named(tree, "GeoNet")) == "network:geonet");
     CHECK_FALSE(tree.group_key(named(tree, "Buoys")).has_value());
-    // A key of no group here changes nothing: a network that is gone, a
-    // country's.
+    // A key of no group of this tree changes nothing: a network's that is
+    // gone, a kind of group it does not have.
     const view::GroupStates groups{{"region:north_america", false},
                                    {"region:australia_new_zealand", true},
-                                   {"country:DE", true},
+                                   {"basin:baltic", true},
                                    {"network:qld_tides", false},
                                    {"network:gone", true}};
     CHECK(outline(tree, tree.rows(shown, groups, {})) ==
@@ -506,6 +549,19 @@ TEST_CASE("the captions and the eyes", "[view][network_tree]") {
   CHECK(row_named(tree, rows, "International").caption == "Off · UHSLC");
   CHECK(row_named(tree, rows, "North America").coverage == Coverage::all);
 
+  SECTION("a region with one network that is on names it while closed") {
+    const ShownTypes on = tree.with_node(shown, named(tree, "UHSLC"), true);
+    const auto caption = [&](bool open) {
+      const auto now = tree.rows(on, {{"region:international", open}}, {});
+      return row_named(tree, now, "International").caption;
+    };
+    CHECK(caption(false) == "UHSLC");
+    // Its row is in sight.
+    CHECK(caption(true).empty());
+    const auto off = tree.rows(shown, {{"region:international", true}}, {});
+    CHECK(row_named(tree, off, "International").caption == "Off · UHSLC");
+  }
+
   SECTION("a region with some networks on counts them") {
     const ShownTypes norway_on =
         tree.with_node(shown, named(tree, "Kartverket"), true);
@@ -523,16 +579,55 @@ TEST_CASE("the captions and the eyes", "[view][network_tree]") {
   }
 
   SECTION("a region's eye flips all its networks, in every country") {
-    const ShownTypes europe_on =
-        tree.with_node(shown, named(tree, "Europe"), true);
-    for (const TypeNumber t : types({7, 12})) {
-      CHECK(europe_on.contains(t));
-    }
-    CHECK_FALSE(europe_on.contains(TypeNumber{13}));
+    CHECK(tree.with_node(shown, named(tree, "Europe"), true) ==
+          only(tree, {"North America", "PEGELONLINE", "Kartverket"}));
     const ShownTypes us_off =
         tree.with_node(shown, named(tree, "North America"), false);
     CHECK(row_named(tree, tree.rows(us_off, {}, {}), "North America").caption ==
           "Off · United States, Canada");
+  }
+}
+
+TEST_CASE("what a screen reader hears of a row's state",
+          "[view][network_tree]") {
+  const NetworkTree tree = world_tree();
+  const view::GroupStates closed = tree.all_closed({});
+  const auto spoken = [&](const ShownTypes& shown,
+                          const view::GroupStates& groups,
+                          std::string_view name) {
+    return row_named(tree, tree.rows(shown, groups, {}), name).spoken;
+  };
+  const ShownTypes all = all_shown(tree);
+
+  SECTION("a region") {
+    CHECK(spoken(all, closed, "Europe") == "shown, 2 networks");
+    CHECK(spoken(only(tree, {"Kartverket"}), closed, "Europe") ==
+          "some networks shown, 1 of 2 networks");
+    CHECK(spoken(tree.with_node(all, named(tree, "Buoys"), false), closed,
+                 "North America") == "some types shown, 4 networks");
+    CHECK(spoken({}, closed, "Europe") == "hidden, Germany, Norway");
+    // With one network.
+    CHECK(spoken(all, closed, "International") == "shown, UHSLC");
+    CHECK(spoken(all, {{"region:international", true}}, "International") ==
+          "shown");
+    CHECK(spoken({}, closed, "International") == "hidden, UHSLC");
+  }
+
+  SECTION("a network, closed and open") {
+    const view::GroupStates open_region{{"region:north_america", true},
+                                        {"network:ndbc", false}};
+    const ShownTypes fixed_off =
+        tree.with_node(all, named(tree, "Fixed stations"), false);
+    CHECK(spoken(all, open_region, "NDBC") == "shown");
+    CHECK(spoken({}, open_region, "NDBC") == "hidden");
+    CHECK(spoken(fixed_off, open_region, "NDBC") ==
+          "some types shown, Fixed stations hidden");
+    CHECK(spoken(fixed_off, {}, "NDBC") == "some types shown");
+  }
+
+  SECTION("a type") {
+    CHECK(spoken(all, {}, "Buoys") == "shown");
+    CHECK(spoken({}, {}, "Buoys") == "hidden");
   }
 }
 
@@ -552,8 +647,8 @@ TEST_CASE("the filter", "[view][network_tree]") {
               "    Tide predictions *", "  GeoNet, New Zealand ▾",
               "    Tide gauges *", "Europe ▾ (2 networks · 2 on)",
               "  PEGELONLINE, Germany ▾", "    Tide gauges *",
-              "  Kartverket, Norway ▾", "    Tide gauges *",
-              "International ▾ (UHSLC)", "  UHSLC ▾", "    Tide gauges *"});
+              "  Kartverket, Norway ▾", "    Tide gauges *", "International ▾",
+              "  UHSLC ▾", "    Tide gauges *"});
     CHECK(tree.filter_caption(tree.filter("Tide")) ==
           "1 network and 7 types match");
     CHECK(tree.filter_caption(tree.filter("gauges")) ==
@@ -682,38 +777,81 @@ TEST_CASE("the filter", "[view][network_tree]") {
 TEST_CASE("the shown types a first run starts with", "[view][network_tree]") {
   const NetworkTree tree = world_tree();
   const ShownTypes all = all_shown(tree);
-  const ShownTypes at_home = tree.start_shown(all);
-  for (std::size_t t = 0; t < tree.type_count(); ++t) {
-    INFO("type " << t);
-    const bool north_america = t <= 4 or t == 10 or t == 11 or t == 14;
-    CHECK(at_home.contains(TypeNumber{t}) == north_america);
+  const ShownTypes at_home = only(tree, {"North America"});
+  CHECK(tree.start_shown(all) == at_home);
+
+  SECTION("a type off by default stays off") {
+    const TypeNumber predictions = type(tree, "noaa_coops.predictions");
+    const ShownTypes defaults = all.with(std::array{predictions}, false);
+    CHECK_FALSE(tree.start_shown(defaults).contains(predictions));
   }
-  // A type off by default stays off.
-  const ShownTypes no_predictions = all.with(types({3}), false);
-  CHECK_FALSE(tree.start_shown(no_predictions).contains(TypeNumber{3}));
-  // The home's whole region: Germany's and Norway's for Germany, and for the
-  // United Kingdom, which has no network of its own here.
-  const ShownTypes europe =
-      ShownTypes{std::vector<bool>(15)}.with(types({7, 12}), true);
-  CHECK(world_tree(code("DE")).start_shown(all) == europe);
-  CHECK(world_tree(code("GB")).start_shown(all) == europe);
-  // A Canadian's is an American's.
-  CHECK(world_tree(code("CA")).start_shown(all) == at_home);
-  // A home in no region, in one with no network, or none: every network's
-  // defaults.
-  CHECK(world_tree(code("BR")).start_shown(all) == all);
-  CHECK(world_tree(std::nullopt).start_shown(all) == all);
-  const NetworkTree no_europe{some_of_world({0, 8}), code("DE"), lower};
-  CHECK(no_europe.start_shown(all_shown(no_europe)) == all_shown(no_europe));
+
+  SECTION("the home's whole region") {
+    // Germany's and Norway's for Germany, and for the United Kingdom, which
+    // has no network of its own here.
+    const ShownTypes europe = only(tree, {"Europe"});
+    CHECK(world_tree(code("DE")).start_shown(all) == europe);
+    CHECK(world_tree(code("GB")).start_shown(all) == europe);
+    CHECK(world_tree(code("CA")).start_shown(all) == at_home);
+  }
+
+  SECTION("a home in no region, in one with no network, or none") {
+    CHECK(world_tree(code("BR")).start_shown(all) == all);
+    CHECK(world_tree(std::nullopt).start_shown(all) == all);
+    const NetworkTree no_europe{some_of_world({"noaa_coops", "geonet"}),
+                                code("DE"), lower};
+    CHECK(no_europe.start_shown(all_shown(no_europe)) == all_shown(no_europe));
+  }
+}
+
+TEST_CASE("the shown types a later run starts with", "[view][network_tree]") {
+  const NetworkTree tree = world_tree();
+  const ShownTypes defaults = all_shown(tree).with(
+      std::array{type(tree, "noaa_coops.predictions")}, false);
+
+  SECTION("a network that is new since is on at home only") {
+    // Saved while the networks were CO-OPS, USGS and NDBC.
+    const view::TypeStates saved{{"noaa_coops.water_level", true},
+                                 {"noaa_coops.met", false},
+                                 {"noaa_coops.air_gap", true},
+                                 {"noaa_coops.predictions", true},
+                                 {"usgs.stream", false},
+                                 {"ndbc.buoy", true},
+                                 {"ndbc.fixed", false}};
+    CHECK(tree.saved_shown(saved, defaults) ==
+          only(tree, {"Water level", "Air gap", "Tide predictions", "Buoys",
+                      "Environment Canada rivers"}));
+  }
+
+  SECTION("what the user switched on abroad stays on") {
+    const ShownTypes shown =
+        tree.saved_shown({{"kartverket.gauge", true}}, defaults);
+    CHECK(shown.contains(type(tree, "kartverket.gauge")));
+    CHECK_FALSE(shown.contains(type(tree, "pegelonline.gauge")));
+  }
+
+  SECTION("every type off is a choice too") {
+    view::TypeStates none;
+    for (const view::TreeNetwork& network : tree.networks()) {
+      for (const view::TreeType& each : network.types) {
+        none.emplace(each.token, false);
+      }
+    }
+    CHECK(tree.saved_shown(none, defaults) == only(tree, {}));
+  }
+
+  SECTION("nothing saved: a first run's") {
+    CHECK(tree.saved_shown({}, defaults) == tree.start_shown(defaults));
+  }
 }
 
 TEST_CASE("shown types by number, and the catalog's by station type",
           "[view][network_tree]") {
   CHECK_FALSE(ShownTypes{}.contains(TypeNumber{0}));
-  const ShownTypes some = ShownTypes{}.with(types({2}), true);
+  const ShownTypes some = ShownTypes{}.with(std::array{TypeNumber{2}}, true);
   CHECK(some.contains(TypeNumber{2}));
   CHECK_FALSE(some.contains(TypeNumber{1}));
-  CHECK(some.with(types({2}), false) ==
+  CHECK(some.with(std::array{TypeNumber{2}}, false) ==
         ShownTypes{std::vector<bool>{false, false, false}});
 
   using ST = core::StationType;

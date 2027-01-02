@@ -36,6 +36,10 @@ TEST_CASE("group keys: this version's, and any version's",
                  "region:australia_new_zealand");
   STATIC_REQUIRE(view::network_group_key("noaa_coops") == "network:noaa_coops");
   // Every key this version makes can be saved.
+  STATIC_REQUIRE(
+      std::ranges::all_of(view::every_region, [](view::Region region) {
+        return view::is_group_key(view::group_key(region));
+      }));
   STATIC_REQUIRE(std::ranges::all_of(
       view::network_table, [](const view::NetworkInfo& row) {
         // A copy: with -fsanitize=undefined GCC 14 takes no address inside

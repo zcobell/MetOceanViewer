@@ -45,7 +45,7 @@ std::string fold(std::string_view text) {
       QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size())));
 }
 
-/// Type numbers: CO-OPS 0-1, Queensland 2-3, Hub'Eau 4, UHSLC 5, NDBC 6-7.
+/// Five networks, in the list's order, which is not the rows'.
 view::NetworkList networks() {
   using view::TreeType;
   return {
@@ -134,6 +134,28 @@ struct Rig {
       out.push_back(label.mid(marks[i], marks[i + 1]));
     }
     return out;
+  }
+  [[nodiscard]] NetworkTreeListModel::Coverage coverage(int row) const {
+    return at(row, NetworkTreeListModel::CoverageRole)
+        .value<NetworkTreeListModel::Coverage>();
+  }
+  /// The type numbers under the node named `name`, the first.
+  [[nodiscard]] std::vector<view::TypeNumber> types_of(
+      std::string_view name) const {
+    for (std::size_t i = 0; i < tree.size(); ++i) {
+      if (tree.name(view::NodeIndex{i}) == name) {
+        const auto types = tree.types_under(view::NodeIndex{i});
+        return {types.begin(), types.end()};
+      }
+    }
+    FAIL("no node " << name);
+    return {};
+  }
+  /// Whether all the types under the node named `name` are shown.
+  [[nodiscard]] bool shows(std::string_view name) const {
+    return std::ranges::all_of(types_of(name), [this](view::TypeNumber t) {
+      return shown.contains(t);
+    });
   }
   /// The row labelled `label`, the first.
   [[nodiscard]] int row(const QString& label) const {
@@ -255,16 +277,18 @@ TEST_CASE("the tree's rows and their roles", "[app][network_tree]") {
   CHECK(rig.model.networkCount() == 5);
   CHECK(rig.outline() == at_first);
   using M = NetworkTreeListModel;
-  const int us = 0;
+  const int us = rig.row(QStringLiteral("North America"));
+  CHECK(us == 0);
   CHECK(rig.kind(us) == M::RowKind::Region);
   CHECK(rig.at(us, M::CountryRole) == QString{});
   CHECK(rig.at(us, M::ProviderRole) == QString{});
   CHECK(rig.at(us, M::CaptionRole) == "2 networks · 2 on");
-  CHECK(rig.at(us, M::ShownRole) == true);
+  CHECK(rig.at(us, M::SpokenRole) == "shown, 2 networks");
+  CHECK(rig.coverage(us) == M::Coverage::Shown);
   const int australia = rig.row(QStringLiteral("Australia and New Zealand"));
   CHECK(rig.at(australia, M::CaptionRole) == "Off · Australia");
-  CHECK(rig.at(australia, M::ShownRole) == false);
-  CHECK(rig.at(australia, M::PartlyShownRole) == false);
+  CHECK(rig.at(australia, M::SpokenRole) == "hidden, Australia");
+  CHECK(rig.coverage(australia) == M::Coverage::Hidden);
   const int coops = rig.row(QStringLiteral("NOAA CO-OPS"));
   CHECK(rig.kind(coops) == M::RowKind::Network);
   CHECK(rig.at(coops, M::ProviderRole) == "noaa_coops");
@@ -281,6 +305,8 @@ TEST_CASE("the tree's rows and their roles", "[app][network_tree]") {
   CHECK(rig.model.rowCount(rig.model.index(0)) == 0);
   CHECK(rig.model.roleNames().value(M::MarksRole) == "marks");
   CHECK(rig.model.roleNames().value(M::CountryRole) == "country");
+  CHECK(rig.model.roleNames().value(M::CoverageRole) == "coverage");
+  CHECK(rig.model.roleNames().value(M::SpokenRole) == "spoken");
   CHECK(rig.model.roleNames().value(M::CountryMarksRole) == "countryMarks");
 }
 
@@ -465,16 +491,19 @@ TEST_CASE("a switch asks the owner; the rows follow its answer",
   const int australia = rig.row(QStringLiteral("Australia and New Zealand"));
   rig.model.setShown(australia, true);
   CHECK(rig.edits == 1);
-  CHECK(rig.shown.contains(view::TypeNumber{2}));
-  CHECK(rig.shown.contains(view::TypeNumber{3}));
-  CHECK(rig.at(australia, M::ShownRole) == true);
+  CHECK(rig.shows("Queensland tides"));
+  CHECK_FALSE(rig.shows("UHSLC"));
+  CHECK(rig.coverage(australia) == M::Coverage::Shown);
   CHECK(rig.at(australia, M::CaptionRole) == "Queensland tides");
   rig.model.setShown(rig.row(QStringLiteral("Fixed stations")), false);
   rig.model.setExpanded(rig.row(QStringLiteral("NDBC")), false);
   const int ndbc = rig.row(QStringLiteral("NDBC"));
   CHECK(rig.at(ndbc, M::CaptionRole) == "Fixed stations off");
-  CHECK(rig.at(ndbc, M::PartlyShownRole) == true);
-  CHECK(rig.at(0, M::PartlyShownRole) == true);
+  CHECK(rig.at(ndbc, M::SpokenRole) ==
+        "some types shown, Fixed stations hidden");
+  CHECK(rig.coverage(ndbc) == M::Coverage::PartlyShown);
+  CHECK(rig.coverage(rig.row(QStringLiteral("North America"))) ==
+        M::Coverage::PartlyShown);
   rig.model.setShown(-1, true);
   rig.model.setShown(99, true);
   CHECK(rig.edits == 2);
@@ -538,10 +567,11 @@ TEST_CASE("a view that follows the signals has the model's rows",
 TEST_CASE("a row's parent row", "[app][network_tree]") {
   const Rig rig;
   const int coops = rig.row(QStringLiteral("NOAA CO-OPS"));
+  const int home = rig.row(QStringLiteral("North America"));
   CHECK(rig.model.parentRow(rig.row(QStringLiteral("Tide predictions"))) ==
         coops);
-  CHECK(rig.model.parentRow(coops) == 0);
-  CHECK(rig.model.parentRow(0) == -1);
+  CHECK(rig.model.parentRow(coops) == home);
+  CHECK(rig.model.parentRow(home) == -1);
   CHECK(rig.model.parentRow(
             rig.row(QStringLiteral("Australia and New Zealand"))) == -1);
   CHECK(rig.model.parentRow(-1) == -1);

@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <functional>
 #include <map>
@@ -29,9 +30,13 @@ namespace mov::view {
 /// make the ones this version has.
 using GroupStates = std::map<std::string, bool, std::less<>>;
 
+namespace detail {
+inline constexpr std::string_view region_group = "region:";
+}  // namespace detail
+
 /// A region's group key: "region:europe".
 [[nodiscard]] constexpr std::string group_key(Region region) {
-  return "region:" + std::string{region_token(region)};
+  return std::string{detail::region_group} + std::string{region_token(region)};
 }
 
 /// The group key of the network whose provider token is `token`:
@@ -49,5 +54,18 @@ using GroupStates = std::map<std::string, bool, std::less<>>;
          is_state_name(key.substr(0, colon), StateName::lower_case) and
          is_state_name(key.substr(colon + 1), StateName::any_case);
 }
+// As is_group_key has group_key(region), without the string: Clang takes none
+// of libstdc++'s as constant here in some files.
+static_assert(std::ranges::all_of(every_region,
+                                  [](Region region) {
+                                    const std::string_view token =
+                                        region_token(region);
+                                    return is_state_name(
+                                               token, StateName::any_case) and
+                                           detail::region_group.size() +
+                                                   token.size() <=
+                                               max_state_key;
+                                  }),
+              "every region's group can be saved");
 
 }  // namespace mov::view

@@ -6,8 +6,10 @@
 #include <algorithm>
 #include <array>
 #include <compare>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -30,6 +32,36 @@ enum class Region : std::uint8_t {
   japan,
   international,
 };
+
+/// Whether `region` is one of the enumerators. The compiler asks for a case
+/// here for each (-Wswitch), and every_region is made of it.
+[[nodiscard]] constexpr bool is_region(Region region) noexcept {
+  switch (region) {
+    case Region::north_america:
+    case Region::europe:
+    case Region::australia_new_zealand:
+    case Region::japan:
+    case Region::international:
+      return true;
+  }
+  return false;
+}
+
+/// Every region, in the enumeration's order.
+inline constexpr auto every_region = [] {
+  // Of every value the enumeration can hold.
+  constexpr auto regions = [] {
+    return std::views::iota(0, 256) | std::views::transform([](int value) {
+             return static_cast<Region>(value);
+           }) |
+           std::views::filter(is_region);
+  };
+  std::array<Region, static_cast<std::size_t>(std::ranges::distance(regions()))>
+      every{};
+  std::ranges::copy(regions(), every.begin());
+  return every;
+}();
+static_assert(sizeof(Region) == 1);
 
 /// An ISO 3166-1 alpha-2 country code: two ASCII capital letters ("US").
 class CountryCode {
@@ -87,6 +119,10 @@ struct CountryInfo {
 /// (docs/research/gauge-networks.md), by code. A network's country needs a
 /// row here (checked beside network_table). A country outside every region
 /// has none: its first network brings its region.
+///
+/// A row counts for its region whether or not the country has a network yet
+/// (has_several_countries): a second country's row makes the region's
+/// networks name their countries.
 inline constexpr std::array country_table{
     CountryInfo{.code = *CountryCode::make("AU"),
                 .name = "Australia",
@@ -121,7 +157,8 @@ inline constexpr std::array country_table{
 };
 
 /// Whether `region` has several countries, so that its name does not say
-/// which one a network is of.
+/// which one a network is of. By the rows of country_table, the candidates'
+/// too: a network's row does not change when another country's comes.
 [[nodiscard]] constexpr bool has_several_countries(Region region) noexcept {
   return std::ranges::count(country_table, region, &CountryInfo::region) > 1;
 }
@@ -134,7 +171,7 @@ namespace detail {
   return std::ranges::all_of(country_table, [](const CountryInfo& row) {
     return std::ranges::count(country_table, row.code, &CountryInfo::code) ==
                1 and
-           row.region != Region{} and row.region != Region::international;
+           is_region(row.region) and row.region != Region::international;
   });
 }
 static_assert(one_region_per_country(),
@@ -198,18 +235,36 @@ static_assert(one_region_per_country(),
   std::unreachable();  // the switch is total
 }
 
-/// The country's name: its row's in country_table, "International", or
+namespace detail {
+
+/// Whether no two regions have the same `text_of`.
+template <class TextOf>
+[[nodiscard]] constexpr bool tells_regions_apart(TextOf text_of) noexcept {
+  return std::ranges::all_of(every_region, [text_of](Region region) {
+    return std::ranges::count(every_region, text_of(region), text_of) == 1;
+  });
+}
+static_assert(tells_regions_apart(region_name),
+              "each region has a name of its own");
+static_assert(tells_regions_apart(region_token),
+              "each region has a token of its own");
+
+}  // namespace detail
+
+/// The country's name: its row's in country_table, International's, or
 /// the code's letters for a code with no row.
 [[nodiscard]] constexpr std::string country_name(const Country& country) {
   return std::visit(
-      core::Overloaded{
-          [](const CountryCode& code) {
-            const auto row =
-                std::ranges::find(country_table, code, &CountryInfo::code);
-            return std::string{row == country_table.end() ? code.view()
-                                                          : row->name};
-          },
-          [](International) { return std::string{"International"}; }},
+      core::Overloaded{[](const CountryCode& code) {
+                         const auto row = std::ranges::find(country_table, code,
+                                                            &CountryInfo::code);
+                         return std::string{row == country_table.end()
+                                                ? code.view()
+                                                : row->name};
+                       },
+                       [](International) {
+                         return std::string{region_name(Region::international)};
+                       }},
       country);
 }
 
