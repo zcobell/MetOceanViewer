@@ -70,6 +70,7 @@
 #include "mov/providers/network.hpp"
 #include "mov/test/file_text.hpp"
 #include "mov/test/fixture.hpp"
+#include "mov/test/global_pool.hpp"
 #include "mov/test/must.hpp"
 #include "mov/test/providers/fake_transport.hpp"
 #include "mov/test/providers/station_answers.hpp"
@@ -729,7 +730,11 @@ TEST_CASE("a save can start while the end of a cancelled one is told",
       starts.push_back(rig.sessions->save_as(second));
     }
   });
+  // Held until save_as is back: a save that is over by then is told inside it.
+  mov::test::GlobalPool pool{1};
+  pool.hold(1);
   REQUIRE(rig.sessions->save_as(first) == Sessions::SaveStart::started);
+  pool.release();
   // It is written, and nobody has heard of that yet: too late to cancel it.
   const auto patience = std::chrono::steady_clock::now() + 30s;
   while (QThreadPool::globalInstance()->activeThreadCount() != 0 and
