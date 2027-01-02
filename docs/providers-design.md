@@ -531,7 +531,7 @@ each rule is what it is, and what revision 2 had instead, is Appendix B §4.8–
 | Header (`src/io/include/mov/io/`) | Contents |
 |---|---|
 | `wire/origin_table.hpp` | `Origin`, `OriginRow`, `origin_table`, `row_of`, `base`, `host_name`, `takes_usgs_key` |
-| `wire/origin.hpp` | `QueryParam`, `Composed`, `Verbatim`, `LinkError`, `Target`, `origin_of` |
+| `wire/origin.hpp` | `QueryParam`, `PathSegment`, `SegmentError`, `Composed`, `Verbatim`, `LinkError`, `Target`, `origin_of` |
 | `wire/service.hpp` | `ServiceErrc`, `ServiceError`, `NoData`, `Payload`, `BodyClass`, `is_service_refusal` |
 | `wire/body.hpp` | `check_json_depth`, `max_json_depth`, `sniff_markup` |
 | `wire/coops.hpp` | CO-OPS targets, body classification, `read_data`, the station-list and datums parsers |
@@ -572,9 +572,11 @@ Every origin is https: a row with another base does not compile.
   absolute path, segments after it, and `QueryParam{name, value}`s, unencoded and in a
   fixed order, so a recorded exchange matches byte for byte. The Qt edge
   percent-encodes it (`mov/providers/url.hpp`). `,`, `:` and `/` stay as they are in
-  the path and the query. A segment is one name: a `/` in it is sent as `%2F`, so an id
-  that may hold one (`SU37/63`) goes there and never into `path`. A space is `%20`
-  everywhere, never `+`.
+  the path and the query. A `PathSegment` is one name: a `/` in it is sent as `%2F`, so an id
+  that may hold one (`SU37/63`) goes there and never into `path`. `PathSegment::make` refuses an
+  empty text (`SegmentError::empty`) and `.` and `..` (`dots`), which mean a place in the path;
+  `%2E` is three characters and is sent as `%252E`. A space is `%20` everywhere, never `+`, and
+  bytes that are not UTF-8 are encoded as they are.
 - **`Verbatim`** is a link the server handed out (a USGS page's `next`), sent as
   received. `Verbatim::make(origin, pinned_path, url) -> expected<Verbatim, LinkError>`
   accepts only `base(origin)` followed by exactly `pinned_path`, so a page can send

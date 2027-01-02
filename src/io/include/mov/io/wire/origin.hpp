@@ -27,6 +27,42 @@ struct QueryParam {
   friend bool operator==(const QueryParam&, const QueryParam&) = default;
 };
 
+/// Why a text is not one segment of a path.
+enum class SegmentError : std::uint8_t {
+  /// Two slashes in a row, which a server may read as one.
+  empty,
+  /// "." or "..": they mean a place in the path, however they are written, and
+  /// are taken out of a URL before it is sent.
+  dots,
+};
+
+/// One name in a path, whatever it holds: a `/` in it is encoded, and so is a
+/// `%`, so that "%2E" is those three characters and not a dot.
+class PathSegment {
+ public:
+  [[nodiscard]] static std::expected<PathSegment, SegmentError> make(
+      std::string text) {
+    if (text.empty()) {
+      return std::unexpected{SegmentError::empty};
+    }
+    if (text == "." or text == "..") {
+      return std::unexpected{SegmentError::dots};
+    }
+    return PathSegment{std::move(text)};
+  }
+
+  /// Unencoded.
+  [[nodiscard]] const std::string& text() const& noexcept { return text_; }
+  const std::string& text() && = delete;
+
+  friend bool operator==(const PathSegment&, const PathSegment&) = default;
+
+ private:
+  explicit PathSegment(std::string text) noexcept : text_{std::move(text)} {}
+
+  std::string text_;
+};
+
 /// A request the app composes: an absolute path on `origin` and its
 /// parameters, unencoded and in a fixed order, so a recorded exchange matches
 /// byte for byte.
@@ -34,10 +70,8 @@ struct Composed {
   Origin origin;
   /// Each `/` in it parts two segments: for text of the app's own.
   std::string path;
-  /// The segments after `path`, each one name whatever it holds: a `/` in one
-  /// is encoded. A station id that may hold one goes here. Not "." or "..",
-  /// which mean a place in the path however they are written.
-  std::vector<std::string> segments{};
+  /// The segments after `path`. A station id that may hold a `/` goes here.
+  std::vector<PathSegment> segments{};
   std::vector<QueryParam> query;
   friend bool operator==(const Composed&, const Composed&) = default;
 };

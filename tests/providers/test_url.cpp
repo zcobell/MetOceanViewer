@@ -8,12 +8,15 @@
 #include <QString>
 #include <QUrl>
 #include <catch2/catch_test_macros.hpp>
+#include <ranges>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "mov/core/to_vector.hpp"
 #include "mov/io/wire/origin.hpp"
 #include "mov/providers/url.hpp"
+#include "mov/test/must.hpp"
 
 namespace wire = mov::io::wire;
 using mov::providers::to_qurl;
@@ -38,7 +41,11 @@ TEST_CASE("a composed request encodes its parameters in order",
 }
 
 TEST_CASE("a path segment is one name, whatever it holds", "[providers][url]") {
-  const auto url = [](std::vector<std::string> segments) {
+  const auto url = [](const std::vector<std::string>& names) {
+    auto segments = mov::core::to_vector(
+        names | std::views::transform([](const std::string& name) {
+          return mov::test::must(wire::PathSegment::make(name));
+        }));
     return to_qurl(
                wire::Composed{.origin = wire::Origin::ndbc,
                               .path = "/id/stations",
@@ -58,6 +65,19 @@ TEST_CASE("a path segment is one name, whatever it holds", "[providers][url]") {
   CHECK(url({"a+b?c#d%2Fe&f=g;h:i,j@k"}) ==
         start + "/a%2Bb%3Fc%23d%252Fe%26f%3Dg%3Bh%3Ai%2Cj%40k" + end);
   CHECK(url({"Wh\xC4\x81ngai"}) == start + "/Wh%C4%81ngai" + end);
+  // Dots written as escapes are three characters each, and no step up.
+  CHECK(url({"%2E", "%2e%2E"}) == start + "/%252E/%252e%252E" + end);
+  CHECK(url({"...", ".a"}) == start + "/.../.a" + end);
+}
+
+TEST_CASE("bytes that are not UTF-8 are sent as they are", "[providers][url]") {
+  const QUrl url = to_qurl(wire::Composed{
+      .origin = wire::Origin::ndbc,
+      .path = "/p\xFF",
+      .segments = {mov::test::must(wire::PathSegment::make("Troms\xF8"))},
+      .query = {{.name = "site", .value = "\xC3"}}});
+  CHECK(url.toEncoded().toStdString() ==
+        "https://www.ndbc.noaa.gov/p%FF/Troms%F8?site=%C3");
 }
 
 TEST_CASE("a verbatim link is sent as written", "[providers][url]") {

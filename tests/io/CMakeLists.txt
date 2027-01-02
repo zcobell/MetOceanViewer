@@ -304,6 +304,7 @@ mov_add_test(mov_io_part_tests SOURCES test_part.cpp bench_part.cpp test_series_
 mov_add_test(
     mov_io_wire_tests
     SOURCES
+        test_path_segment.cpp
         test_wire_body.cpp
         test_json_parse.cpp
         test_coops_targets.cpp
