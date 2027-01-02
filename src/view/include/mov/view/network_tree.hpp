@@ -278,7 +278,7 @@ class NetworkTree {
   /// The node's children, in row order.
   [[nodiscard]] std::vector<NodeIndex> children(NodeIndex node) const;
   /// The type numbers under the node (its own, for a type): what its eye
-  /// or switch shows and hides.
+  /// or switch is about.
   [[nodiscard]] std::span<const TypeNumber> types_under(NodeIndex node) const {
     return at(node).types;
   }
@@ -348,8 +348,10 @@ class NetworkTree {
   /// (start_shown of `defaults`): a network that is new abroad stays off.
   [[nodiscard]] ShownTypes saved_shown(const TypeStates& saved,
                                        const ShownTypes& defaults) const;
-  /// `shown` after the user flips the eye or switch of `node` to `on`:
-  /// every type under it on, or off.
+  /// Whether the map draws any type under the node: what "on" is in a
+  /// caption, and what an eye hides (LastShown).
+  [[nodiscard]] bool draws_any(NodeIndex node, const ShownTypes& shown) const;
+  /// `shown` with every type under `node` on, or off.
   [[nodiscard]] ShownTypes with_node(const ShownTypes& shown, NodeIndex node,
                                      bool on) const;
 
@@ -401,9 +403,6 @@ class NetworkTree {
   [[nodiscard]] Relevance relevance_for(const TreeFilter& filter) const;
   [[nodiscard]] Coverage coverage_of(NodeIndex node,
                                      const ShownTypes& shown) const;
-  /// Whether the map draws any type under the node: what "on" is in a
-  /// caption.
-  [[nodiscard]] bool draws_any(NodeIndex node, const ShownTypes& shown) const;
   /// TreeRow's caption and spoken.
   struct RowWords {
     std::string caption;

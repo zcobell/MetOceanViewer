@@ -98,6 +98,7 @@ StationLayers::StationLayers(view::NetworkTree tree, QObject* parent)
       shown_{view::catalog_type_set(
           tree.start_shown(view::catalog_shown(view::default_shown_types)))},
       network_tree_{std::move(tree), view::catalog_shown(shown_),
+                    view::catalog_shown(view::default_shown_types),
                     [this](const view::ShownTypes& shown) {
                       set_shown(view::catalog_type_set(shown));
                     }} {}

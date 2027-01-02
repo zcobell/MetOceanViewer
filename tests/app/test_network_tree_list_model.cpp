@@ -89,9 +89,9 @@ view::NetworkList networks() {
 struct Rig {
   Rig()
       : tree{networks(), view::united_states, fold},
-        shown{tree.start_shown(
-            view::ShownTypes{std::vector<bool>(tree.type_count(), true)})},
-        model{tree, shown, [this](view::ShownTypes next) {
+        defaults{std::vector<bool>(tree.type_count(), true)},
+        shown{tree.start_shown(defaults)},
+        model{tree, shown, defaults, [this](view::ShownTypes next) {
                 shown = std::move(next);
                 ++edits;
                 model.update(shown, counts);
@@ -169,6 +169,7 @@ struct Rig {
   }
 
   view::NetworkTree tree;
+  view::ShownTypes defaults;
   view::ShownTypes shown;
   TreeCounts counts;
   int edits = 0;
@@ -489,13 +490,13 @@ TEST_CASE("a switch asks the owner; the rows follow its answer",
   Rig rig;
   using M = NetworkTreeListModel;
   const int australia = rig.row(QStringLiteral("Australia and New Zealand"));
-  rig.model.setShown(australia, true);
+  rig.model.clickEye(australia);
   CHECK(rig.edits == 1);
   CHECK(rig.shows("Queensland tides"));
   CHECK_FALSE(rig.shows("UHSLC"));
   CHECK(rig.coverage(australia) == M::Coverage::Shown);
   CHECK(rig.at(australia, M::CaptionRole) == "Queensland tides");
-  rig.model.setShown(rig.row(QStringLiteral("Fixed stations")), false);
+  rig.model.clickEye(rig.row(QStringLiteral("Fixed stations")));
   rig.model.setExpanded(rig.row(QStringLiteral("NDBC")), false);
   const int ndbc = rig.row(QStringLiteral("NDBC"));
   CHECK(rig.at(ndbc, M::CaptionRole) == "Fixed stations off");
@@ -504,9 +505,25 @@ TEST_CASE("a switch asks the owner; the rows follow its answer",
   CHECK(rig.coverage(ndbc) == M::Coverage::PartlyShown);
   CHECK(rig.coverage(rig.row(QStringLiteral("North America"))) ==
         M::Coverage::PartlyShown);
-  rig.model.setShown(-1, true);
-  rig.model.setShown(99, true);
+  rig.model.clickEye(-1);
+  rig.model.clickEye(99);
   CHECK(rig.edits == 2);
+
+  SECTION("hidden by its eye and shown again: what the user chose") {
+    rig.model.clickEye(ndbc);
+    CHECK(rig.coverage(ndbc) == M::Coverage::Hidden);
+    rig.model.clickEye(ndbc);
+    CHECK(rig.shows("Buoys"));
+    CHECK_FALSE(rig.shows("Fixed stations"));
+  }
+
+  SECTION("hidden by its owner, a session: the same") {
+    rig.model.update(view::ShownTypes{}, rig.counts);
+    rig.model.clickEye(rig.row(QStringLiteral("North America")));
+    CHECK(rig.shows("NOAA CO-OPS"));
+    CHECK(rig.shows("Buoys"));
+    CHECK_FALSE(rig.shows("Fixed stations"));
+  }
 }
 
 TEST_CASE("the counts: a type's, a network's, a region's sum",
@@ -551,8 +568,7 @@ TEST_CASE("a view that follows the signals has the model's rows",
   rig.model.expandSiblings(
       rig.row(QStringLiteral("Australia and New Zealand")));
   CHECK(mirror.faithful());
-  rig.model.setShown(rig.row(QStringLiteral("Australia and New Zealand")),
-                     true);
+  rig.model.clickEye(rig.row(QStringLiteral("Australia and New Zealand")));
   CHECK(mirror.faithful());
   rig.counts.by_type = {1, 2, 3, 4, 5, 6, 7, 8};
   rig.counts.by_network = {3, 7, 5, 6, 15};

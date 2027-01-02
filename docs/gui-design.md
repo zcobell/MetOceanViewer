@@ -3261,8 +3261,9 @@ The approved mockup, described:
     a filter, and the network tree. A tree row is a region, a network (its color dot) or a
     station type (§5.2), indented by level. A region or network has a chevron, a caption, and
     an eye for every type under it: filled while all are shown, an outline while some are,
-    struck while none is. A type has a switch. The networks' names start in one column, a
-    type's under its network's. Where a region has several countries, a network's caption
+    struck while none is. A type has a switch. A click on the eye of a row that draws anything
+    hides it, and the next gives back what it showed. The networks' names start in one column,
+    a type's under its network's. Where a region has several countries, a network's caption
     starts with its country ("Norway · Tide predictions off"). There, and on a region's row,
     the name has the whole first line and the count is on the caption's, so that "Australia
     and New Zealand" and "Environment Agency (England)" are not cut short. A region that is
@@ -3391,6 +3392,13 @@ tests `tests/ui/test_shell.cpp`, `test_shell_commands.cpp`, `test_toast_area.cpp
     left on. A type that the saved switches lack (a network's that came later, or all of them
     in a file from before the key) is as on a first run, so a new network abroad stays off
     (`NetworkTree::saved_shown`). A session file's are read the same.
+  - *What a click does* (`view::LastShown`) on an eye or a switch, and Space on a row: a row
+    that draws anything is hidden, whether all or some of it was shown. A hidden one shows
+    what it showed before it was hidden, by whichever click; else its types that are on by
+    default; else all of them. So a region hidden and shown again has the same networks and
+    types as before, and the tide predictions stay off. This is kept for the run of the app.
+    The eye's tooltip says what the click does ("Hide the networks of Europe"), and so does
+    the row's description to a screen reader.
   - *The home region* is that of the home country, or none for a country outside every region.
     *The home country* is what the system says (`app::system_country`): on macOS the
     Region and on Windows the regional format (`QLocale::territory()`); on Linux the
@@ -3408,13 +3416,13 @@ tests `tests/ui/test_shell.cpp`, `test_shell_commands.cpp`, `test_toast_area.cpp
     scrolls to it; the ring shows while the keyboard brought it. Each `NetworkTreeRow.qml` is
     a `TreeItem` named "NOAA CO-OPS, some types shown, 2 in view, expanded", "Kartverket,
     Norway, hidden, collapsed" or "Europe, some networks shown, 1 of 3 networks, 740 in view,
-    collapsed", and described "level 1", checked or mixed with its coverage: Qt Quick's
-    `Accessible` has no expanded state or level, so the name and description carry them. What
-    is said of the state is the tree's (`TreeRow::spoken`): shown, some networks or types
-    shown, or hidden, then the caption's facts in the same words ("Fixed stations hidden").
-    The count is said where it is drawn. Its eye and switch take no focus; a screen reader's
-    toggle action flips them, and its press opens or closes a group. ↓ in the filter moves
-    into the tree, onto the first match.
+    collapsed", and described "level 1, Space hides it", checked or mixed with its coverage:
+    Qt Quick's `Accessible` has no expanded state or level, so the name and description carry
+    them. What is said of the state is the tree's (`TreeRow::spoken`): shown, some networks or
+    types shown, or hidden, then the caption's facts in the same words ("Fixed stations
+    hidden"). The count is said where it is drawn. Its eye and switch take no focus; a screen
+    reader's toggle action clicks them, and its press opens or closes a group. ↓ in the filter
+    moves into the tree, onto the first match.
   - Tests: `tests/view/test_network_tree.cpp`, `tests/view/test_type_states.cpp`,
     `tests/app/test_locale_country.cpp`, `tests/app/test_network_tree_list_model.cpp`,
     `tests/ui/test_network_tree.cpp` (the region tree on the planned networks, and the

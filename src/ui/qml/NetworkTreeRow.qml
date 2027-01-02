@@ -70,9 +70,11 @@ Item {
     // The row was clicked: the tree makes it the current one.
     signal activated
 
-    // Asks the model to show the types under the row, or to hide them.
-    function show(on: bool) {
-        row.rows.setShown(row.index, on);
+    // Asks the model for what a click on the eye or the switch does: a row
+    // that draws anything is hidden, a hidden one shows what it had
+    // (view::LastShown).
+    function clickEye() {
+        row.rows.clickEye(row.index);
     }
     // Asks the model to open the row's group, or to close it.
     function open(on: bool) {
@@ -89,15 +91,15 @@ Item {
 
     Accessible.role: Accessible.TreeItem
     Accessible.name: [row.label, row.country, row.spoken, row.countShown ? row.countText : "", row.expandable ? (row.expanded ? qsTr("expanded") : qsTr("collapsed")) : ""].filter(part => part !== "").join(", ")
-    Accessible.description: qsTr("level %1").arg(row.depth + 1)
+    Accessible.description: (row.anyShown ? qsTr("level %1, Space hides it") : qsTr("level %1, Space shows it")).arg(row.depth + 1)
     Accessible.checkable: true
     Accessible.checked: row.allShown
     Accessible.checkStateMixed: row.coverage === NetworkTreeListModel.PartlyShown
     Accessible.selected: row.current
     // A screen reader's toggle flips the eye or switch, its press does what a
     // click on the row does; a type has only the switch.
-    Accessible.onToggleAction: row.show(!row.allShown)
-    Accessible.onPressAction: row.expandable ? row.open(!row.expanded) : row.show(!row.allShown)
+    Accessible.onToggleAction: row.clickEye()
+    Accessible.onPressAction: row.expandable ? row.open(!row.expanded) : row.clickEye()
 
     Rectangle {
         anchors.fill: parent
@@ -230,13 +232,19 @@ Item {
                 fillsWhenChecked: true
                 focusPolicy: Qt.NoFocus
                 glyph: row.anyShown ? Icons.visibility : Icons.visibility_off
-                text: row.isRegion ? qsTr("Show the networks of %1").arg(row.label) : qsTr("Show %1 stations").arg(row.label)
+                // What a click does.
+                text: {
+                    if (row.isRegion)
+                        return (row.anyShown ? qsTr("Hide the networks of %1") : qsTr("Show the networks of %1")).arg(row.label);
+                    return (row.anyShown ? qsTr("Hide %1 stations") : qsTr("Show %1 stations")).arg(row.label);
+                }
                 Accessible.ignored: true
-                onToggled: row.show(eye.checked)
-
-                // Not a plain binding, which a click would break.
-                Binding {
-                    eye.checked: row.allShown
+                checked: row.allShown
+                // The click has checked it, which hiding a row that was partly
+                // shown would leave so: what it is bound to stays false.
+                onToggled: {
+                    row.clickEye();
+                    eye.checked = Qt.binding(() => row.allShown);
                 }
             }
 
@@ -248,7 +256,7 @@ Item {
                 visible: row.isType
                 focusPolicy: Qt.NoFocus
                 Accessible.ignored: true
-                onToggled: row.show(typeSwitch.checked)
+                onToggled: row.clickEye()
 
                 Binding {
                     typeSwitch.checked: row.allShown

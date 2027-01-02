@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "mov/view/group_states.hpp"
+#include "mov/view/last_shown.hpp"
 #include "mov/view/network_tree.hpp"
 
 namespace mov::app {
@@ -133,9 +134,11 @@ class NetworkTreeListModel : public QAbstractListModel {
   using EditGroups = std::function<void(view::GroupStates)>;
 
   /// `tree` with `shown` and no counts; the groups at their defaults until
-  /// set_saved_groups.
+  /// set_saved_groups. `defaults` are the types on by default, in every region
+  /// (view::LastShown).
   NetworkTreeListModel(view::NetworkTree tree, view::ShownTypes shown,
-                       EditShown on_edit, QObject* parent = nullptr);
+                       view::ShownTypes defaults, EditShown on_edit,
+                       QObject* parent = nullptr);
   NetworkTreeListModel(const NetworkTreeListModel&) = delete;
   NetworkTreeListModel& operator=(const NetworkTreeListModel&) = delete;
   NetworkTreeListModel(NetworkTreeListModel&&) = delete;
@@ -171,10 +174,10 @@ class NetworkTreeListModel : public QAbstractListModel {
     return tree_.has_region_level();
   }
 
-  /// The user flipped the eye or switch of `row` to `on`: passes the shown
-  /// types that makes (NetworkTree::with_node) to the editor. An index
-  /// that is not a row is ignored, as in every call below.
-  Q_INVOKABLE void setShown(int row, bool on);
+  /// The user clicked the eye or switch of `row`: passes the shown types that
+  /// makes (view::LastShown::clicked) to the editor. An index that is not a
+  /// row is ignored, as in every call below.
+  Q_INVOKABLE void clickEye(int row);
   /// Opens or closes the group at `row`; a type row is ignored.
   Q_INVOKABLE void setExpanded(int row, bool open);
   /// Opens `row`'s group and every group beside it (the `*` key).
@@ -225,6 +228,7 @@ class NetworkTreeListModel : public QAbstractListModel {
   [[nodiscard]] QVariant row_data(const Row& at, int role) const;
   view::NetworkTree tree_;
   view::ShownTypes shown_;
+  view::LastShown last_shown_;
   TreeCounts counts_;
   view::GroupStates saved_;
   /// While a filter is typed: the groups the rows follow.

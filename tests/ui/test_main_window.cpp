@@ -858,7 +858,7 @@ TEST_CASE("Screenshots of the open Data panel",
       [&] { return state.projectLayers()->count() == 1; }, 30s));
   mov::app::NetworkTreeListModel& rows = *state.stationLayers()->network_tree();
   // NDBC's eye, over its two types.
-  rows.setShown(rows.rowCount(QModelIndex{}) - 3, false);
+  rows.clickEye(rows.rowCount(QModelIndex{}) - 3);
   shoot_all("data-panel-project");
 }
 

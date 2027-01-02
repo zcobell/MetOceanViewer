@@ -217,9 +217,9 @@ struct TreeRig {
   explicit TreeRig(view::NetworkList networks,
                    std::optional<view::CountryCode> home)
       : tree{std::move(networks), home, fold},
-        shown{tree.start_shown(
-            view::ShownTypes{std::vector<bool>(tree.type_count(), true)})},
-        model{tree, shown,
+        all{std::vector<bool>(tree.type_count(), true)},
+        shown{tree.start_shown(all)},
+        model{tree, shown, all,
               [this](view::ShownTypes next) { apply(std::move(next)); }} {}
 
   [[nodiscard]] int row(const char* label) const {
@@ -253,6 +253,8 @@ struct TreeRig {
   }
 
   view::NetworkTree tree;
+  /// The types on by default: every one.
+  view::ShownTypes all;
   view::ShownTypes shown;
   mov::app::TreeCounts counts;
   bool counted = false;
@@ -364,7 +366,7 @@ TEST_CASE("What a screen reader hears of a region's row", "[ui][tree]") {
   CHECK(row_name(harness, home) ==
         QStringLiteral("North America, shown, 5 networks, expanded"));
   CHECK(accessible_description(*row_item(harness, home)) ==
-        QStringLiteral("level 1"));
+        QStringLiteral("level 1, Space hides it"));
   const QAccessibleInterface* const node =
       QAccessible::queryAccessibleInterface(row_item(harness, home));
   REQUIRE(node != nullptr);
@@ -400,8 +402,27 @@ TEST_CASE("The region tree's eyes and keys", "[ui][tree]") {
     }
     CHECK_FALSE(rig.shows_type("geonet.tide"));
     CHECK(eye->property("checked").toBool());
+    CHECK(eye->property("text").toString() ==
+          QStringLiteral("Hide the networks of Europe"));
     harness.click(*eye);
     CHECK_FALSE(rig.shows_type("uk_ea.river"));
+  }
+
+  SECTION(
+      "the eye of a region that is partly shown hides it, then gives back "
+      "what it showed") {
+    rig.show("Europe", true);
+    rig.show_type("kartverket.predictions", false);
+    QQuickItem* const eye = item_in(*row_item(harness, europe), "eye");
+    harness.click(*eye);
+    CHECK_FALSE(rig.shows_type("kartverket.tide"));
+    CHECK_FALSE(eye->property("checked").toBool());
+    CHECK(accessible_description(*row_item(harness, europe)) ==
+          QStringLiteral("level 1, Space shows it"));
+    harness.click(*eye);
+    CHECK(rig.shows_type("kartverket.tide"));
+    CHECK_FALSE(rig.shows_type("kartverket.predictions"));
+    CHECK_FALSE(eye->property("checked").toBool());
   }
 
   SECTION("a type off: its region's eye is not filled") {
@@ -583,7 +604,7 @@ TEST_CASE("Screenshots of the network tree", "[ui][tree][screenshot]") {
     REQUIRE(harness.show());
     NetworkTreeListModel& rows = *layers.network_tree();
     const int ndbc = row_labelled(rows, "NDBC");
-    rows.setShown(row_labelled(rows, "Fixed stations"), false);
+    rows.clickEye(row_labelled(rows, "Fixed stations"));
     rows.setExpanded(ndbc, false);
     CHECK(row_item(harness, ndbc)->property("caption").toString() ==
           QStringLiteral("Fixed stations off"));

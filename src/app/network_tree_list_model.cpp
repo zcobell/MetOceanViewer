@@ -26,6 +26,7 @@
 #include "mov/core/overloaded.hpp"
 #include "mov/view/group_states.hpp"
 #include "mov/view/in_view.hpp"
+#include "mov/view/last_shown.hpp"
 #include "mov/view/network_table.hpp"
 #include "mov/view/network_tree.hpp"
 
@@ -98,10 +99,12 @@ template <class Row>
 
 NetworkTreeListModel::NetworkTreeListModel(view::NetworkTree tree,
                                            view::ShownTypes shown,
+                                           view::ShownTypes defaults,
                                            EditShown on_edit, QObject* parent)
     : QAbstractListModel{parent},
       tree_{std::move(tree)},
       shown_{std::move(shown)},
+      last_shown_{std::move(defaults)},
       rows_{rows_now()},
       on_edit_{std::move(on_edit)} {}
 
@@ -124,6 +127,7 @@ void NetworkTreeListModel::set_groups(view::GroupStates groups) {
 }
 
 void NetworkTreeListModel::update(view::ShownTypes shown, TreeCounts counts) {
+  last_shown_.follow(tree_, shown_, shown);
   shown_ = std::move(shown);
   counts_ = std::move(counts);
   rebuild();
@@ -182,9 +186,9 @@ std::optional<view::NodeIndex> NetworkTreeListModel::node_at(int row) const {
   return rows_[static_cast<std::size_t>(row)].row.node;
 }
 
-void NetworkTreeListModel::setShown(int row, bool on) {
+void NetworkTreeListModel::clickEye(int row) {
   if (const auto node = node_at(row)) {
-    on_edit_(tree_.with_node(shown_, *node, on));
+    on_edit_(last_shown_.clicked(tree_, *node, shown_));
   }
 }
 

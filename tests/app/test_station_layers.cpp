@@ -334,8 +334,8 @@ TEST_CASE("a switch shows and hides types, and the counts follow",
   NetworkTreeListModel& rows = *layers.network_tree();
   const ChangeLog log{rows};
 
-  // The user switches the predictions on (QML: rows.setShown(row, true)).
-  rows.setShown(row_of(DS::noaa_coops, ST::coops_predictions), true);
+  // The user switches the predictions on.
+  rows.clickEye(row_of(DS::noaa_coops, ST::coops_predictions));
   CHECK(shown_changes == 1);
   CHECK(layers.shown().contains(ST::coops_predictions));
   CHECK(layers.shownTypes() ==
@@ -355,12 +355,12 @@ TEST_CASE("a switch shows and hides types, and the counts follow",
                                            NetworkTreeListModel::SpokenRole});
 
   // The same again changes nothing.
-  rows.setShown(row_of(DS::noaa_coops, ST::coops_predictions), true);
+  layers.set_shown(layers.shown());
   CHECK(shown_changes == 1);
   CHECK(log.changes.size() == 2);
 
-  // CO-OPS's switch off: all its types.
-  rows.setShown(row_of(DS::noaa_coops), false);
+  // CO-OPS's eye: it draws, so all its types go off.
+  rows.clickEye(row_of(DS::noaa_coops));
   CHECK(shown_changes == 2);
   CHECK((layers.shown() & mov::test::types_of(DS::noaa_coops)).empty());
   CHECK(known_counts<Coops>(layers).drawn == 0);
@@ -369,8 +369,8 @@ TEST_CASE("a switch shows and hides types, and the counts follow",
         NetworkTreeListModel::Coverage::Hidden);
 
   // Not a row: ignored.
-  rows.setShown(-1, true);
-  rows.setShown(10, true);
+  rows.clickEye(-1);
+  rows.clickEye(10);
   CHECK(shown_changes == 2);
 }
 
@@ -474,11 +474,20 @@ TEST_CASE("the shown types are the user's, remembered", "[app][layers]") {
   rig.settings.update([](mov::view::UserSettings& s) {
     s.remembered.network_types.emplace("uk-ea.tide", false);
   });
-  rig.state->stationLayers()->network_tree()->setShown(
-      row_of(DS::ndbc, ST::ndbc_fixed), false);
+  rig.state->stationLayers()->network_tree()->clickEye(
+      row_of(DS::ndbc, ST::ndbc_fixed));
   const mov::view::TypeStates& now =
       rig.settings.current().remembered.network_types;
   CHECK_FALSE(now.at("ndbc.fixed"));
   CHECK(now.at("ndbc.buoy"));
   CHECK_FALSE(now.at("uk-ea.tide"));
+}
+
+TEST_CASE("CO-OPS' eye leaves the predictions off", "[app][layers]") {
+  StationLayers layers;
+  NetworkTreeListModel& rows = *layers.network_tree();
+  rows.clickEye(row_of(DS::noaa_coops));
+  CHECK((layers.shown() & mov::test::types_of(DS::noaa_coops)).empty());
+  rows.clickEye(row_of(DS::noaa_coops));
+  CHECK(layers.shown() == mov::view::default_shown_types);
 }
