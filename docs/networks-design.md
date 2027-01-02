@@ -593,7 +593,7 @@ need not wait for it. Test: two hosts, one that never answers; the other's tasks
 
 #### A network only on demand
 
-Japan's rivers would need it (§3.8), and no other network here. It lands in N3a **only if the owner keeps that
+Japan's rivers would need it (§3.8), and no other network here. It lands in N3a **only if the owner asks for that
 network**. It can also come later without touching the others, as the member has a default:
 
 ```cpp
@@ -1055,7 +1055,7 @@ Japan is a region of its own in the Data panel.
   download and stopped there. Whether the page of a single station has something simpler I did not find out.
 - **What it would give** (from the site's pages): level, rain and discharge; 10-minute values of the last week,
   marked provisional; checked values later.
-- **So**: leave it out of 5.0, and offer no scraped substitute. If the owner keeps it, N17 starts with the
+- **So**: leave it out of 5.0, and offer no scraped substitute. The owner has left it out for now. Should it return, N17 starts with the
   single station's page, and §2.3 has what "only on demand" needs.
 
 **Missing against NOAA and USGS:** rivers; values more often than hourly; anything of today.
@@ -1081,7 +1081,7 @@ Sizes: S one sitting for an agent, M a few, L several with a review round betwee
 | N11 | South Australia: CSV export, station list by POST, choice of series | M | N7 | same |
 | N12 | Queensland tides (CKAN) | S | N7 | same |
 | N13 | Western Australia tides, after 5.0 | S | N7 | same |
-| N17 | Japan: rivers. **Advised against**; only if the owner keeps it, with §2.3's "only on demand" | M | N16 | same |
+| N17 | Japan: rivers. **Left out for now** (owner); would come with §2.3's "only on demand" | M | N16 | same |
 | N14 | End: schemas and docs checked, package size, live tests | S | each release group | architecture-clarity-reviewer, documentation-reviewer, prose-editor |
 
 N5 and N6 (Kartverket, PEGELONLINE) are now part of N3a and N3b. N11 and N12 were the New Zealand councils and
@@ -1196,8 +1196,8 @@ before a `KeepsDays` limit.
 - The Data panel groups networks by region: North America, Europe, Australia and New Zealand, Japan. The home
   region comes first, and the home country first in it.
 - Canada's rivers and Japan's tides are built, after the UK. Canada's tides are not.
-- Japan's rivers: one gauge at a time, when the user picks it; never in Compare all stations, which says so; the
-  station list with the release; a session loads such a gauge only when the user opens it.
+- Japan's rivers are left out for now. No dependable way to fetch one gauge was found: the download is a form with
+  a token and a queue, and the site asks for no collection by tools (§3.8).
 - Nobody writes to an agency. What an agency's published terms do not allow is not built.
 - No request goes to bom.gov.au or linz.govt.nz. When any site answers with a block or a request to stop, we
   stop for that site at once.
@@ -1206,6 +1206,3 @@ Open, with what happens without an answer:
 
 1. **"Australia" in 5.0 is Queensland, Victoria and South Australia.** *Recommendation:* name the three states in
    the panel and the release notes. *Without an answer:* that.
-2. **Japan's rivers.** The decision above was made before the site was read. It asks that nobody fetch
-   automatically, and its download is a form with a token (§3.8). *Recommendation:* leave them out of 5.0.
-   *Without an answer:* N17 and "only on demand" are not started.
