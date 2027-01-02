@@ -126,6 +126,8 @@ void LocalHttpServer::on_connection() {
           const QPointer<QTcpSocket> guard{socket};
           auto pieces = std::make_shared<std::vector<QByteArray>>(reply.chunks);
           auto next = std::make_shared<std::size_t>(0);
+          // Its parent, the socket, deletes it.
+          // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
           auto* timer = new QTimer(socket);
           timer->setInterval(reply.chunk_delay);
           QObject::connect(timer, &QTimer::timeout, socket,

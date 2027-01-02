@@ -95,7 +95,8 @@ struct State {
 
 [[nodiscard]] std::optional<std::int64_t> integer_header(
     const QByteArray& value) {
-  const std::string_view text = view(value.trimmed());
+  const QByteArray trimmed = value.trimmed();  // the view's: it must outlive it
+  const std::string_view text = view(trimmed);
   std::int64_t out = 0;
   const auto [end, ec] =
       std::from_chars(text.data(), text.data() + text.size(), out);

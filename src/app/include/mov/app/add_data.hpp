@@ -457,6 +457,10 @@ class AddData : public ToastSource {
   void commit_in_order();
   /// Starts the waiting reads of text while there are free slots.
   void admit_waiting();
+  /// File `key`, which is known to be in the list: the application ends, with
+  /// the key, where it is not. Good until the next signal, as
+  /// AddFileListModel::find.
+  [[nodiscard]] AddFile& file_of(std::uint64_t key);
   /// Whether file `key` is still there, and at its stage `stage`.
   [[nodiscard]] bool is_at(std::uint64_t key, std::uint64_t stage) const;
   /// The stage `stage` of file `key` runs: it is `status` now, and its watchdog

@@ -216,7 +216,11 @@ std::expected<void, FileError> copy_permissions(
 // ---- the text stream -------------------------------------------------------
 
 struct FileCloser {
-  void operator()(std::FILE* file) const noexcept { std::fclose(file); }
+  void operator()(std::FILE* file) const noexcept {
+    // The unique_ptr that calls this owns it.
+    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
+    std::fclose(file);
+  }
 };
 using FilePtr = std::unique_ptr<std::FILE, FileCloser>;
 
@@ -243,8 +247,9 @@ std::expected<FilePtr, std::error_code> open_exclusive(
   if (const errno_t err = ::_wfopen_s(&raw, temp.c_str(), L"wbx"); err != 0) {
     return std::unexpected{std::error_code{err, std::generic_category()}};
   }
+  FilePtr file{raw};
 #else
-  std::FILE* raw = nullptr;
+  FilePtr file;
   if (mode == NewFile::owner_only) {
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg): open(2)
     const int fd = ::open(temp.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC,
@@ -256,22 +261,22 @@ std::expected<FilePtr, std::error_code> open_exclusive(
     // 0400). The file is ours from here: a failure removes it.
     errno = 0;
     if (::fchmod(fd, S_IRUSR | S_IWUSR) == 0) {
-      raw = ::fdopen(fd, "wb");
+      file = FilePtr{::fdopen(fd, "wb")};
     }
-    if (raw == nullptr) {
+    if (file == nullptr) {
       const std::error_code ec = errno_code();
       static_cast<void>(::close(fd));
       static_cast<void>(::unlink(temp.c_str()));
       return std::unexpected{ec};
     }
   } else {
-    raw = std::fopen(temp.c_str(), "wbx");
+    file = FilePtr{std::fopen(temp.c_str(), "wbx")};
   }
 #endif
-  if (raw == nullptr) {
+  if (file == nullptr) {
     return std::unexpected{errno_code()};
   }
-  return FilePtr{raw};
+  return file;
 }
 
 // Closes the file now, to see its error (the last buffered bytes reach the

@@ -22,6 +22,7 @@ Statistics statistics_of(const StatisticsSubject& subject) {
   Statistics made{
       .each = {},
       .at_same_times = {},
+      .notations = {},
       .tiles = view::tiles_of(subject.shown->series, subject.within),
       .gauge_tiles = {}};
   if (not subject.compared) {
@@ -43,6 +44,14 @@ Statistics statistics_of(const StatisticsSubject& subject) {
                                        subject.within);
           }));
   made.at_same_times = view::at_same_times(made.each);
+  made.notations = core::to_vector(
+      at.runs | std::views::transform([&at](const ComparedSeries& s) {
+        const view::ShownSeries* const observed =
+            view::observed_series(*at.gauge, s.against);
+        return observed != nullptr
+                   ? observed->notation()
+                   : view::LabelNotation{view::FixedNotation{.decimals = 0}};
+      }));
   made.gauge_tiles = view::tiles_of(at.gauge->series, subject.within);
   return made;
 }

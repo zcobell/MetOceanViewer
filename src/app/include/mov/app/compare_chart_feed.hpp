@@ -84,9 +84,14 @@ struct CompareChartSources {
 /// **The runs' measures.** Under one of a run each member's line is of the
 /// run's station that has it as its gauge (MemberRuns): the run's own series,
 /// in the run's style, or that less the observations. They are made on the
-/// pool, so the chart keeps the lines of the measure before until the first
-/// ones are there. When the run goes, or is no run any more, the measure is
-/// Observed again.
+/// pool, so the chart keeps the lines of the measure before until they are
+/// there. When the run goes, or is no run any more, the measure is Observed
+/// again.
+///
+/// With another shift, or newer data, the lines that the chart has stay until
+/// the new ones are made, so that it never blinks. Another measure is not drawn
+/// from what is out of date by then: the chart keeps the measure before for
+/// that time, too.
 ///
 /// **The chart spans** the set's range, not all that its lines have: a file's
 /// data can lie years from it (Elsewhere), and would press all the others into
@@ -146,7 +151,7 @@ class CompareChartFeed : public QObject {
   /// Those that can be set now (view::measures).
   [[nodiscard]] std::vector<view::Measure> measures() const;
   /// The measure that the chart's lines are of: measure(), but for the moment
-  /// that a run's first lines take.
+  /// that a run's lines take to be made.
   [[nodiscard]] const view::Measure& charted_measure() const noexcept;
 
   /// The row of member `id` under measure(); nullopt when it is not in the set.
@@ -161,8 +166,8 @@ class CompareChartFeed : public QObject {
   [[nodiscard]] bool units_are_changing() const;
 
  Q_SIGNALS:
-  /// measure() is another one. The chart has its lines, but for a run's first
-  /// ones, which come with standingsChanged.
+  /// measure() is another one. The chart has its lines, unless
+  /// charted_measure() is still the one before.
   void measureChanged();
   /// measures() are others.
   void measuresChanged();
@@ -189,9 +194,9 @@ class CompareChartFeed : public QObject {
 
   /// Whether the chart keeps the lines that it has, as lines() tells.
   [[nodiscard]] bool keeps_lines() const;
-  /// The lines to show now, in slot order: held_lines while a run's first lines
-  /// are made, and while the units change, or none then if they are of another
-  /// measure; else drawn_lines.
+  /// The lines to show now, in slot order: held_lines while those of another
+  /// measure are made, and while the units change, or none then if they are of
+  /// another measure; else drawn_lines.
   [[nodiscard]] std::vector<ChartSeries> lines() const;
   /// The members' lines under the measure, as they are now.
   [[nodiscard]] std::vector<ChartSeries> drawn_lines() const;
