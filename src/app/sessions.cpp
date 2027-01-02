@@ -533,7 +533,9 @@ void Sessions::on_written(std::uint64_t generation, WorkNow written,
   // Then its end was told when it was stopped.
   const bool stopped = run->stop->load();
   progress_timer_->stop();
-  const End end = end_save(run->path, std::move(written), result);
+  // A copy: whoever hears of the end may start another run in this one's place.
+  const std::filesystem::path path = run->path;
+  const End end = end_save(path, std::move(written), result);
   finish(generation);
   tell_busy();
   if (not stopped) {

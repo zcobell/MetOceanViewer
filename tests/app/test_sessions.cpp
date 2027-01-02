@@ -713,6 +713,39 @@ TEST_CASE("one is saved or opened at a time", "[app][sessions]") {
   CHECK(rig.state->projectLayers()->count() == 2);
 }
 
+TEST_CASE("a save can start while the end of a cancelled one is told",
+          "[app][sessions]") {
+  Rig rig;
+  add_table(*rig.state->projectLayers(), run_table(), QStringLiteral("a.nc"));
+  const auto first = rig.files / "the first of two files.movs";
+  const auto second = rig.files / "the second of two files.movs";
+  std::vector<std::filesystem::path> used;
+  QObject::connect(
+      rig.sessions, &Sessions::fileUsed, rig.sessions,
+      [&used](const std::filesystem::path& path) { used.push_back(path); });
+  std::vector<Sessions::SaveStart> starts;
+  QObject::connect(rig.sessions, &Sessions::fileChanged, rig.sessions, [&] {
+    if (starts.empty()) {
+      starts.push_back(rig.sessions->save_as(second));
+    }
+  });
+  REQUIRE(rig.sessions->save_as(first) == Sessions::SaveStart::started);
+  // It is written, and nobody has heard of that yet: too late to cancel it.
+  const auto patience = std::chrono::steady_clock::now() + 30s;
+  while (QThreadPool::globalInstance()->activeThreadCount() != 0 and
+         std::chrono::steady_clock::now() < patience) {
+    std::this_thread::yield();
+  }
+  REQUIRE(std::filesystem::exists(first));
+  rig.sessions->cancel();
+  REQUIRE(mov::test::drive_until([&used] { return used.size() == 2; }, 30s));
+  CHECK(starts == std::vector{Sessions::SaveStart::started});
+  CHECK(used == std::vector{first, second});
+  REQUIRE(rig.settle());
+  CHECK(rig.sessions->file() ==
+        app::SessionFileState{app::SavedIn{.path = second}});
+}
+
 TEST_CASE("an error leaves the file, and the changes unsaved",
           "[app][sessions]") {
   Rig rig;
