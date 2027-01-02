@@ -80,10 +80,10 @@ Research on the candidate networks is in `research/gauge-networks.md`.
    gives each station its own pane for it unless the series names a datum. A generic quantity that
    cannot be a height goes in `core::detail::datum_free_tokens` (`quantity.hpp`), after a check of
    the network's official description of it.
-    A datum that core has not: an enumerator at the end of `VerticalDatum` with its token, its
-    `label` and its answer in `comparable_across_stations` (`datum.hpp`); `view::datum_choices` if it
-    is comparable (**[compile]**); and, like a provider token, the docs and schemas of item 10, whose
-    tests compare the lists.
+   A datum that core has not: an enumerator at the end of `VerticalDatum` with its token, its
+   `label` and its answer in `comparable_across_stations` (`datum.hpp`); `view::datum_choices` if it
+   is comparable (**[compile]**); and, like a provider token, the docs and schemas of item 10, whose
+   tests compare the lists.
 10. **[unchecked]** The format docs and schemas that list provider tokens:
     `station-catalog.md` §4 and §6 and `schemas/station-catalog-v1.schema.json` (the
     `provider` enum and the block), `series-json.md` §4 and `schemas/series-v1.schema.json`
