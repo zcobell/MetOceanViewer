@@ -368,6 +368,18 @@
             },
             "CD": {
               "$ref": "#/$defs/height"
+            },
+            "AHD": {
+              "$ref": "#/$defs/height"
+            },
+            "TP": {
+              "$ref": "#/$defs/height"
+            },
+            "CGVD28": {
+              "$ref": "#/$defs/height"
+            },
+            "CGVD2013": {
+              "$ref": "#/$defs/height"
             }
           }
         }

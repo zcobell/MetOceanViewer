@@ -115,7 +115,7 @@ optional; an absent member is the default.
 | `air_gap` | boolean | `false` | An active `AIR GAP` sensor (the bridges of the air-gap list). |
 | `predictions` | token | `none` | From the tide-prediction list: `any_interval` (a harmonic station, type R), `hilo_only` (a subordinate station, type S, which serves high and low waters only), `none` (not in the list). Not the station's `tidal` flag (providers-design §1.1). |
 | `datums_offered` | array of tokens | `[]` | The datums the data API serves at the station that the core can name: `MHHW`, `MHW`, `MTL`, `MSL`, `MLW`, `MLLW`, `NAVD88`, `STND`, `IGLD85` (decision 32: never `NGVD29`). A station with an observed series also serves STND, listed or not; one without serves exactly these when it has `datums`, and MSL alone when it has none (`core::serves`; section 10). |
-| `datums` | object | absent | The station's datum table: heights in meters above its MSL, keyed by the core datum tokens (`MHHW`, `MHW`, `MTL`, `MLW`, `MLLW`, `NAVD88`, `NGVD29`, `IGLD85`, `STND`, `HAT`, `LAT`, `DTL`, `ODN`, `NHN`, `NN`, `NN2000`, `CD`; the last five are not yet numbered, §9). `MSL` is the pivot: absent, or exactly 0. Absent when the station's `datums.json` failed or listed no MSL (the Great Lakes stations); a writer MUST NOT write a table that has no MSL here. |
+| `datums` | object | absent | The station's datum table: heights in meters above its MSL, keyed by the core datum tokens (`MHHW`, `MHW`, `MTL`, `MLW`, `MLLW`, `NAVD88`, `NGVD29`, `IGLD85`, `STND`, `HAT`, `LAT`, `DTL`, `ODN`, `NHN`, `NN`, `NN2000`, `CD`, `AHD`, `TP`, `CGVD28`, `CGVD2013`; the last nine are not yet numbered, §9). `MSL` is the pivot: absent, or exactly 0. Absent when the station's `datums.json` failed or listed no MSL (the Great Lakes stations); a writer MUST NOT write a table that has no MSL here. |
 
 A token array lists each token at most once (at most 64 elements). Tokens are case-sensitive.
 
@@ -166,7 +166,8 @@ then always gives the same bytes:
   series by parameter, statistic and sublocation (none first), then by the day the epoch begins
   (unknown first), then by id. Token arrays in the order the tables list the tokens (the core
   enumerator order); datum heights in the order `MHHW`, `MHW`, `MTL`, `MLW`, `MLLW`, `NAVD88`,
-  `NGVD29`, `IGLD85`, `STND`, `HAT`, `LAT`, `DTL`, `ODN`, `NHN`, `NN`, `NN2000`, `CD`.
+  `NGVD29`, `IGLD85`, `STND`, `HAT`, `LAT`, `DTL`, `ODN`, `NHN`, `NN`, `NN2000`, `CD`, `AHD`, `TP`, `CGVD28`,
+  `CGVD2013`.
 - **Absent defaults.** Empty arrays, `false`, `none`, empty NDBC texts, an empty parameter
   name and an absent table are left out (C4); `name` is always written.
 - **Numbers.** Positions rounded to 1e-6 degrees (about 0.1 m), heights and elevations to
@@ -273,8 +274,8 @@ The schema describes 1.0 in full; its `version` pattern accepts every 1.x, so a 
 tell a wrong major from a newer minor. A newer-minor file usually fails the 1.0 schema's
 `additionalProperties`; that is expected. Writers write the newest version they implement.
 
-**Not yet numbered:** the reader and the schema take `ODN`, `NHN`, `NN`, `NN2000` and `CD` as members
-of `datums` in files that say `1.0`. No catalog has one, since CO-OPS lists none of them. The minor
+**Not yet numbered:** the reader and the schema take `ODN`, `NHN`, `NN`, `NN2000`, `CD`, `AHD`, `TP`,
+`CGVD28` and `CGVD2013` as members of `datums` in files that say `1.0`. No catalog has one, since CO-OPS lists none of them. The minor
 version that the new gauge networks bring takes them in.
 
 ---

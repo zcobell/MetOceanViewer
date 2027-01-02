@@ -28,7 +28,9 @@ inline constexpr std::array datum_choices{
     core::VerticalDatum::dtl,    core::VerticalDatum::mhw,
     core::VerticalDatum::mhhw,   core::VerticalDatum::hat,
     core::VerticalDatum::odn,    core::VerticalDatum::nhn,
-    core::VerticalDatum::nn,     core::VerticalDatum::nn2000};
+    core::VerticalDatum::nn,     core::VerticalDatum::nn2000,
+    core::VerticalDatum::ahd,    core::VerticalDatum::tp,
+    core::VerticalDatum::cgvd28, core::VerticalDatum::cgvd2013};
 // A session or a file can name any of them, and then the menu must show it.
 static_assert(std::ranges::all_of(
     core::Enumerators<core::VerticalDatum>::values,

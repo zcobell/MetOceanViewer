@@ -39,7 +39,9 @@ constexpr std::array all_datums{
     VerticalDatum::msl,    VerticalDatum::mlw,    VerticalDatum::mllw,
     VerticalDatum::navd88, VerticalDatum::ngvd29, VerticalDatum::igld85,
     VerticalDatum::stnd,   VerticalDatum::odn,    VerticalDatum::nhn,
-    VerticalDatum::nn,     VerticalDatum::nn2000, VerticalDatum::cd};
+    VerticalDatum::nn,     VerticalDatum::nn2000, VerticalDatum::cd,
+    VerticalDatum::ahd,    VerticalDatum::tp,     VerticalDatum::cgvd28,
+    VerticalDatum::cgvd2013};
 
 }  // namespace
 

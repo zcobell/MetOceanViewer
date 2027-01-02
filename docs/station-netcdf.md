@@ -449,11 +449,13 @@ coordinates. xarray promotes the byte status flag to float32 because of its `_Fi
 `vertical_datum` (variable attribute, `water_level*` and generic `value` quantities) holds the `VerticalDatum` enum token, upper case:
 `MLLW`, `MLW`, `MSL`, `MTL`, `MHW`, `MHHW`, `NGVD29`, `NAVD88`, `IGLD85`, `STND` (station/gauge datum), `HAT`, `LAT` and `DTL`
 (highest and lowest astronomical tide and diurnal tide level, from harmonics files; `docs/harmonics-engine.md` §2.7), and `ODN`
-(Ordnance Datum Newlyn), `NHN` (Normalhöhennull), `NN` (Normalnull), `NN2000` (Normal Null 2000, Norway) and `CD` (chart datum as
-the agency defines it; not one surface from station to station), which are not yet numbered (§13). A CF
+(Ordnance Datum Newlyn), `NHN` (Normalhöhennull), `NN` (Normalnull), `NN2000` (Normal Null 2000, Norway), `CD` (chart datum as
+the agency defines it; not one surface from station to station), `AHD` (Australian Height Datum), `TP` (Tokyo Peil, Japan), `CGVD28` and
+`CGVD2013` (Canadian Geodetic Vertical Datum of 1928 and 2013), which are not yet numbered (§13). A CF
 `geopotential_datum_name` or `vertical_datum` long name maps onto them too ("Highest Astronomical Tide", "Lowest Astronomical
 Tide", "Diurnal Tide Level"), and so do the names of the other countries' datums: "Ordnance Datum Newlyn" and "Norway Normal Null 2000"
-(EPSG datums 5101 and 1096; also "Normal Null 2000"), "Normalhöhennull" or "Normalhoehennull", "Normalnull" and "Chart Datum". EPSG has
+(EPSG datums 5101 and 1096; also "Normal Null 2000"), "Normalhöhennull" or "Normalhoehennull", "Normalnull", "Chart Datum", "Australian Height Datum", "Tokyo Peil" and "Canadian
+Geodetic Vertical Datum of 1928" and "of 2013". EPSG has
 no datum of the names NHN and NN, but the leveling networks that realize them ("Deutsches Haupthoehennetz 1992", "2016"), which differ by
 centimeters and are not taken for either. Nor is the chart datum of a named country ("Norwegian Chart Datum"). The enum in `core` (`VerticalDatum`) is authoritative; no datum is
 represented by **omitting** the attribute, never by `"none"`. A generic USGS parameter known not to be a height (`core::detail::datum_free_tokens`: `usgs_63680` turbidity, `usgs_00400` pH and others) carries none, like `wind_speed`. Unknown token on read => warning `W-DATUM-UNKNOWN`, datum treated as unspecified (no guessing; the text is kept in
@@ -709,7 +711,8 @@ Minor versions:
   1.1. The plan's sketch, `cell_methods = "time: <mean|minimum|maximum|point> (interval: 1
   day)"`, was not adopted: CF §7.3.2's `interval` is the spacing of the data the statistic was
   computed from, not the cell, and `point` would call a daily statistic an instant (§16.1).
-- **Not yet numbered**: the `vertical_datum` tokens `ODN`, `NHN`, `NN`, `NN2000` and `CD` (§10.2).
+- **Not yet numbered**: the `vertical_datum` tokens `ODN`, `NHN`, `NN`, `NN2000`, `CD`, `AHD`, `TP`,
+  `CGVD28` and `CGVD2013` (§10.2).
   They are read and written in files that say 1.1, and a 1.1 reader without them warns
   (`W-DATUM-UNKNOWN`) and has no datum there. The minor version that the new gauge networks bring
   takes them in. No release has written a file.

@@ -286,7 +286,8 @@ does not know. A **minor** version only adds. Line 1 stays as it is in all versi
   measures and so on) are those of the minor version: one more of any is a new one. So are the
   quantities in `stated.quantity` and in the `column` of an NDBC station, and there alone: as the
   `quantity` of a column, a token that is not known is the file's own, in any version.
-  **Not yet numbered:** the datums `ODN`, `NHN`, `NN`, `NN2000` and `CD` are read and written in
+  **Not yet numbered:** the datums `ODN`, `NHN`, `NN`, `NN2000`, `CD`, `AHD`, `TP`, `CGVD28` and
+  `CGVD2013` are read and written in
   files that say `1.0`. The minor version that the new gauge networks bring takes them in, and then
   a file that has one says so. No release has written a 1.0 file. `picked_datum` and the `datum` of
   a CO-OPS station are CO-OPS' own nine and never one of these.

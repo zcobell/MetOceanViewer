@@ -368,7 +368,7 @@ listed (it is 0 by definition). 1.0 tokens:
 | `STND` | Station (gauge) datum |
 
 The list is closed for 1.0: the datums that the program has gained since (`ODN`, `NHN`, `NN`,
-`NN2000`, `CD`) are no tokens of this format until a later minor takes them (§11).
+`NN2000`, `CD`, `AHD`, `TP`, `CGVD28`, `CGVD2013`) are no tokens of this format until a later minor takes them (§11).
 
 - A datum height is a fixed number. Height *differences* such as NOAA `GT`, `MN`, `DHQ`, `DLQ` and
   the intervals `HWI`/`LWI` are not datums and MUST NOT appear.

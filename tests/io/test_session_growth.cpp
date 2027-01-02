@@ -157,7 +157,7 @@ TEST_CASE("the words of version 1.0", "[io][session]") {
                  [](core::VerticalDatum d) { return core::to_string(d); }) ==
         Words{"MHHW", "MHW", "MTL", "MSL", "MLW", "MLLW", "NAVD88", "NGVD29",
               "IGLD85", "STND", "HAT", "LAT", "DTL", "ODN", "NHN", "NN",
-              "NN2000", "CD"});
+              "NN2000", "CD", "AHD", "TP", "CGVD28", "CGVD2013"});
   CHECK(words_of(core::coops::every_datum, catalog::datum_token) ==
         Words{"MHHW", "MHW", "MTL", "MSL", "MLW", "MLLW", "NAVD88", "STND",
               "IGLD85"});
