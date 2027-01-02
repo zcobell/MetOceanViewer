@@ -617,6 +617,12 @@ them." What follows from it, each from the one fact and none by the network's na
 | Station list | from the release's snapshot; the app never refreshes it |
 | CLI | one station a call; more, or a run, is an error with the text |
 
+**A surface is a series' zero, not a station's.** Today a chart axis (`view/axis_key.hpp`, `StationDatum`) and the
+residual (`view/series_ops.cpp`) take two series of one station on `STND` or `CD` as one surface. With two zeros
+at a station (the UK's `Stage` and `Downstream Stage`, GeoNet's two sensors, Japan's observed and predicted levels)
+that puts them on one axis and subtracts one from the other. N3a gives both the series' zero as the identity,
+with a test for each: two zeros, two axes, and no residual.
+
 ### 2.4 Ids, escaping, file names
 
 Written once, for every network:
@@ -1083,7 +1089,7 @@ the Bureau, which are dropped; the numbers now stand for other work.
 
 N10 has one file more than the template: `io/json/hydstra.cpp`, which both its networks use.
 
-**N1 is being built now. Nothing in it must change.** A `DatumTable` stays one zero's heights; one per
+**N1 is built.** A `DatumTable` stays one zero's heights; one per
 series, and the times they hold from, are N3a's `Zero` around it. N3a relies on two things that §2.1 already
 gives: `from_heights(native, {})` makes a table that knows only `native`, and `comparable_across_stations`
 is false for `cd`.
