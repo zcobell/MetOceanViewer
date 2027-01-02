@@ -115,6 +115,11 @@ struct ObservedChoice {
                          const ObservedChoice&) = default;
 };
 
+/// `choice` without the prediction that CO-OPS sends with a measured level: the
+/// same values of the same gauge, in half of the requests. For who shows no
+/// prediction.
+[[nodiscard]] ObservedChoice measured_alone(const ObservedChoice& choice);
+
 /// A CO-OPS product that has a series.
 struct CoopsObservedRow {
   GaugeSeries series;

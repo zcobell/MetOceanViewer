@@ -323,7 +323,7 @@ std::vector<SeriesInput> all_inputs(const RawSeries& raw) {
 namespace {
 
 /// Whether `raw` has a series for which `is_it` holds. An answer can be large:
-/// its series are looked at where they are.
+/// its series are looked at where they are, in turn until one has it.
 [[nodiscard]] bool any_series(const RawSeries& raw, const auto& is_it) {
   const auto in_coops = core::Overloaded{
       [&](const core::TimeSeries& one) { return is_it(one); },
@@ -354,6 +354,15 @@ namespace {
 }
 
 }  // namespace
+
+std::size_t samples_in(const RawSeries& raw) {
+  std::size_t samples = 0;
+  static_cast<void>(any_series(raw, [&samples](const core::TimeSeries& series) {
+    samples += series.samples().size();
+    return false;  // on to the next
+  }));
+  return samples;
+}
 
 bool has_value_of(const AnswerSource& answer,
                   const core::QuantityId& quantity) {

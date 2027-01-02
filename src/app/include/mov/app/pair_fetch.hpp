@@ -11,6 +11,7 @@
 
 #include "mov/app/clock.hpp"
 #include "mov/app/data_state.hpp"
+#include "mov/app/pair_question.hpp"
 #include "mov/app/run_pairs.hpp"
 #include "mov/app/saved_answers.hpp"
 #include "mov/app/station_fetch.hpp"
@@ -18,24 +19,16 @@
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/time.hpp"
+#include "mov/fetch/policy.hpp"
 #include "mov/providers/chain.hpp"
-#include "mov/view/observed_choice.hpp"
-#include "mov/view/pairing.hpp"
 #include "mov/view/query_state.hpp"
 
 namespace mov::app {
 
-/// What is asked of the gauge beside a run's station.
-struct PairQuestion {
-  view::ObservedChoice choice;
-  /// What an answer must have a value of, to be one: a gauge that measured
-  /// nothing can send its prediction alone.
-  view::SeriesOfGauge series;
-  core::TimeRange range;
-  /// Whether both ask the same of one gauge over one time. What nobody asks its
-  /// network for, as a buoy's column, tells no two apart.
-  friend bool operator==(const PairQuestion& a, const PairQuestion& b);
-};
+/// Whether the open session has the answer to `question`, or to what is asked
+/// in its place: then PairFetch sends nothing.
+[[nodiscard]] bool is_saved(const PairQuestion& question,
+                            const SavedAnswers& saved, core::Time now);
 
 /// Nothing is asked.
 struct NotAsked {
@@ -77,9 +70,12 @@ class PairFetch : public QObject {
   Q_OBJECT
 
  public:
-  /// Each must outlive the object.
+  /// Each must outlive the object. `priority` is that of what the user waits
+  /// for unless many gauges are asked at once.
   PairFetch(FetchProviders providers, SavedAnswers& saved, const Clock& clock,
-            TimerSource& timers, QObject* parent = nullptr);
+            TimerSource& timers,
+            fetch::Priority priority = fetch::Priority::interactive,
+            QObject* parent = nullptr);
   PairFetch(const PairFetch&) = delete;
   PairFetch& operator=(const PairFetch&) = delete;
   PairFetch(PairFetch&&) = delete;

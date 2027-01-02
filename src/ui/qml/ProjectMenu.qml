@@ -29,6 +29,7 @@ Menu {
         Rename,
         Units,
         Shift,
+        CompareAll,
         Classes,
         ScatterPlot,
         ExportMarks
@@ -180,6 +181,13 @@ Menu {
         onTriggered: menu.actionRequested(ProjectMenu.Shift)
     }
     MenuSeparator {}
+    MenuRow {
+        objectName: "compareAll"
+        visible: menu.isModel
+        glyph: Icons.compare_arrows
+        text: qsTr("Compare all stations…")
+        onTriggered: menu.actionRequested(ProjectMenu.CompareAll)
+    }
     MenuRow {
         objectName: "zoomTo"
         glyph: Icons.recenter

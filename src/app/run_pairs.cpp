@@ -21,6 +21,13 @@
 
 namespace mov::app {
 
+void note_without(view::PairingInputs& inputs, const HasNone& answered) {
+  std::vector<core::TimeRange>& times = inputs.without[answered.series];
+  if (not std::ranges::contains(times, answered.range)) {
+    times.push_back(answered.range);
+  }
+}
+
 RunPairs::RunPairs(const ProjectLayerListModel& layers,
                    const StationLayers& networks, QObject* parent)
     : QObject{parent}, layers_{&layers}, networks_{&networks} {
@@ -96,10 +103,7 @@ void RunPairs::set_default_tolerance(view::PairingTolerance tolerance) {
 
 void RunPairs::note_without(const HasNone& answered) {
   view::PairingInputs next = inputs_;
-  std::vector<core::TimeRange>& times = next.without[answered.series];
-  if (not std::ranges::contains(times, answered.range)) {
-    times.push_back(answered.range);
-  }
+  app::note_without(next, answered);
   set(std::move(next));
 }
 

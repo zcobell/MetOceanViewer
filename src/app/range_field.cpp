@@ -15,19 +15,17 @@
 #include <QtCore/QtTypes>
 #include <chrono>
 #include <cstddef>
-#include <cstdint>
-#include <expected>
 #include <optional>
 #include <ranges>
 #include <utility>
 
 #include "mov/app/clock.hpp"
 #include "mov/app/display_setting.hpp"
+#include "mov/app/instant_text.hpp"
 #include "mov/app/to_qstring.hpp"
 #include "mov/app/zone_offsets.hpp"
 #include "mov/core/provider/query.hpp"
 #include "mov/core/time.hpp"
-#include "mov/view/civil_time.hpp"
 #include "mov/view/history_limit.hpp"
 #include "mov/view/query_state.hpp"
 #include "mov/view/range_preset.hpp"
@@ -66,36 +64,6 @@ namespace {
 /// What the field reads of files' data while there are none on the chart.
 [[nodiscard]] QString times_of_files() {
   return QStringLiteral("Times from file");
-}
-
-/// Why a date field's text gives no instant.
-enum class TextProblem : std::uint8_t {
-  not_a_time,
-  skipped,  ///< the clocks skip it: the hour lost in spring
-};
-
-/// The instant `text` names in `zone`, in milliseconds since the epoch. Of a
-/// time that comes twice (the hour repeated in autumn) it is the first: Qt
-/// reads a doubtful time as one from before the change.
-[[nodiscard]] std::expected<qint64, TextProblem> read_instant(
-    const QString& text, const QTimeZone& zone) {
-  const auto wall = view::parse_civil_time(text.toStdString());
-  if (not wall) {
-    return std::unexpected{TextProblem::not_a_time};
-  }
-  const auto minutes = wall->time_of_day.count();
-  constexpr int minutes_per_hour = 60;
-  const QDate date{static_cast<int>(wall->date.year()),
-                   static_cast<int>(static_cast<unsigned>(wall->date.month())),
-                   static_cast<int>(static_cast<unsigned>(wall->date.day()))};
-  const QTime time{static_cast<int>(minutes / minutes_per_hour),
-                   static_cast<int>(minutes % minutes_per_hour)};
-  const QDateTime t{date, time, zone};
-  // Qt moves a time in the gap past it.
-  if (not t.isValid() or t.date() != date or t.time() != time) {
-    return std::unexpected{TextProblem::skipped};
-  }
-  return t.toMSecsSinceEpoch();
 }
 
 }  // namespace
@@ -340,22 +308,13 @@ QStringList RangeField::presetSpans() const {
 }
 
 QVariant RangeField::parseInstant(const QString& text) const {
-  const auto ms = read_instant(text, display_->time_zone());
-  return ms ? QVariant{*ms} : QVariant{};
+  const auto t = read_instant(text, display_->time_zone());
+  return t ? QVariant{ms_of(*t)} : QVariant{};
 }
 
 QString RangeField::textProblem(const QString& text) const {
-  const auto ms = read_instant(text, display_->time_zone());
-  if (ms) {
-    return {};
-  }
-  switch (ms.error()) {
-    case TextProblem::not_a_time:
-      return QStringLiteral("Not a date and time");
-    case TextProblem::skipped:
-      return QStringLiteral("The clocks skip that time");
-  }
-  std::unreachable();  // the switch is total
+  const auto t = read_instant(text, display_->time_zone());
+  return t ? QString{} : problem_text(t.error());
 }
 
 QString RangeField::boundProblem(qint64 ms) const {
@@ -364,15 +323,8 @@ QString RangeField::boundProblem(qint64 ms) const {
 }
 
 QString RangeField::formatInstant(qint64 ms) const {
-  const QDateTime t = zoned(ms);
-  const QDate d = t.date();
-  const QTime time = t.time();
-  return QString::fromStdString(view::format_civil_time(
-      {.date = std::chrono::year{d.year()} /
-               std::chrono::month{static_cast<unsigned>(d.month())} /
-               std::chrono::day{static_cast<unsigned>(d.day())},
-       .time_of_day = std::chrono::hours{time.hour()} +
-                      std::chrono::minutes{time.minute()}}));
+  return instant_text(core::Time{std::chrono::milliseconds{ms}},
+                      display_->time_zone());
 }
 
 int RangeField::dayOfInstant(qint64 ms) const {
