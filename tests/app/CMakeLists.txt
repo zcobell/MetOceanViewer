@@ -115,7 +115,17 @@ mov_add_test(
         test_zone_offsets.cpp
     # mov_nc_fixtures: Add data's netCDF files of the kinds not read.
     LIBRARIES mov::app mov::test_manual_time mov::test_providers mov_nc_fixtures Qt6::Core
-    PARTS compare_data compare_announcer compare_chart station_fetch selection_fetch export details
+    PARTS
+        compare_data
+        compare_announcer
+        compare_chart
+        station_fetch
+        selection_fetch
+        export
+        details
+        sessions
+        session_commands
+        all_stations
 )
 mov_enforce_layer(mov_app_tests app)
 # The high-water marks' coordinate systems are looked up. The listener points
