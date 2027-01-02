@@ -723,6 +723,26 @@ TEST_CASE("an edit of one layer while others come and go",
   CHECK(features_with(rig.layers, QStringLiteral("hwm_5")) == 4);
 }
 
+TEST_CASE("the classes go to no other layer when theirs goes meanwhile",
+          "[app][marks][classes]") {
+  Rig rig;
+  const view::LayerId other =
+      add_marks(rig.layers, QStringLiteral("Other"), five_marks());
+  const core::ErrorClasses before = rig.classes();
+  rig.form.open(LayerKey{rig.id});
+  rig.form.limits()->type(6, QStringLiteral("2"));
+  rig.form.setForNewLayers(true);
+  QObject::connect(&rig.settings, &mov::app::SettingsStore::changed,
+                   &rig.layers, [&rig] { rig.layers.remove(0); });
+  CHECK(rig.form.apply());
+  REQUIRE(rig.layers.count() == 1);
+  let_the_pool_answer();
+  CHECK(marks_of(*rig.layers.find(other))->classes() == before);
+  CHECK(marks_of(*rig.layers.find(other))->payload().classes() == before);
+  CHECK(rig.settings.current().preferences.hwm_classes !=
+        view::UserSettings{}.preferences.hwm_classes);
+}
+
 TEST_CASE("classes that could not be had are taken back, with a toast",
           "[app][marks][classes]") {
   Rig rig;
