@@ -30,10 +30,12 @@
 #include "mov/fetch/limits.hpp"
 #include "mov/fetch/machine.hpp"
 #include "mov/fetch/policy.hpp"
+#include "mov/io/wire/origin.hpp"
 #include "mov/providers/data_providers.hpp"
 #include "mov/providers/detail/same_origin.hpp"
 #include "mov/providers/qnam_transport.hpp"
 #include "mov/providers/update_check.hpp"
+#include "mov/providers/url.hpp"
 #include "mov/test/fixture.hpp"
 #include "mov/test/providers/provider_test_support.hpp"
 #include "mov/test/qt_drive.hpp"
@@ -169,6 +171,24 @@ TEST_CASE("a response carries its status, body and headers",
   CHECK(seen.headers.at("if-none-match") == "W/\"old\"");
   CHECK(not seen.target.contains("k3y"));
   CHECK(transport.live_replies() <= 1);
+}
+
+TEST_CASE("an encoded slash reaches the server encoded", "[providers][qnam]") {
+  const LocalHttpServer server{
+      [](const ReceivedRequest&) { return ServerReply{.body = "ok"}; }};
+  QUrl url = mov::providers::to_qurl(
+      mov::io::wire::Composed{.origin = fetch::Origin::ndbc,
+                              .path = "/id/stations",
+                              .segments = {"SU37/63", "a b"},
+                              .query = {}});
+  url.setScheme(QStringLiteral("http"));
+  url.setHost(QStringLiteral("127.0.0.1"));
+  url.setPort(server.port());
+  QnamTransport transport;
+  const Completion c = exchange(transport, get(url));
+  REQUIRE(response(c) != nullptr);
+  REQUIRE(server.requests().size() == 1);
+  CHECK(server.requests().front().target == "/id/stations/SU37%2F63/a%20b");
 }
 
 TEST_CASE("the body's bytes are reported as they arrive, before the completion",

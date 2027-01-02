@@ -6,6 +6,7 @@
 #include <QByteArray>
 #include <QString>
 #include <QUrl>
+#include <string>
 #include <string_view>
 #include <variant>
 
@@ -16,22 +17,30 @@ namespace mov::providers {
 
 namespace {
 
-[[nodiscard]] QByteArray encoded(std::string_view text) {
+/// `text` percent-encoded but for RFC 3986's unreserved characters and those
+/// of `kept`; a space is %20, never `+`.
+[[nodiscard]] QByteArray encoded(std::string_view text,
+                                 const QByteArray& kept) {
   return QUrl::toPercentEncoding(
       QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size())),
-      QByteArrayLiteral(",:/"));
+      kept);
 }
 
 [[nodiscard]] QUrl composed(const io::wire::Composed& c) {
+  const QByteArray readable = QByteArrayLiteral(",:/");
   QByteArray url;
   url.append(io::wire::base(c.origin));
-  url.append(encoded(c.path));
+  url.append(encoded(c.path, readable));
+  for (const std::string& segment : c.segments) {
+    url.append('/');
+    url.append(encoded(segment, {}));
+  }
   char separator = '?';
   for (const io::wire::QueryParam& p : c.query) {
     url.append(separator);
-    url.append(encoded(p.name));
+    url.append(encoded(p.name, readable));
     url.append('=');
-    url.append(encoded(p.value));
+    url.append(encoded(p.value, readable));
     separator = '&';
   }
   return QUrl::fromEncoded(url, QUrl::StrictMode);

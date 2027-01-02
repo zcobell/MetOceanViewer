@@ -32,7 +32,12 @@ struct QueryParam {
 /// byte for byte.
 struct Composed {
   Origin origin;
+  /// Each `/` in it parts two segments: for text of the app's own.
   std::string path;
+  /// The segments after `path`, each one name whatever it holds: a `/` in one
+  /// is encoded. A station id that may hold one goes here. Not "." or "..",
+  /// which mean a place in the path however they are written.
+  std::vector<std::string> segments{};
   std::vector<QueryParam> query;
   friend bool operator==(const Composed&, const Composed&) = default;
 };
