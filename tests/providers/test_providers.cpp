@@ -28,8 +28,10 @@
 #include "mov/core/provider/query.hpp"
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/quantity.hpp"
+#include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
 #include "mov/core/version.hpp"
+#include "mov/core/windows.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/fetch/spec/coops.hpp"
 #include "mov/fetch/spec/github.hpp"
@@ -250,6 +252,56 @@ TEST_CASE("USGS: daily values are local days, never instants (D34)",
   REQUIRE(*r);
   REQUIRE(std::holds_alternative<core::DailySeries>((*r)->value.data));
   CHECK(std::get<core::DailySeries>((*r)->value.data).size() == 10);
+}
+
+TEST_CASE("USGS: the latest data are kept under their span",
+          "[providers][usgs][cassette][cache]") {
+  // Asked again when its dates are others; the cassette has one answer.
+  const core::Latest latest{.span =
+                                core::WindowSpan::of<10, std::chrono::days>()};
+  const auto asked_twice = [&latest](const char* name, core::Time now,
+                                     const cu::Request& first,
+                                     const cu::Request& second) {
+    const auto cassette = Cassette::load(name);
+    auto fake =
+        fake_network(cassette.script(),
+                     NetworkOptions{.clock_start = now, .update_interval = 1h});
+    UsgsProvider provider{*fake.network};
+    const auto once = finish(provider.fetch(first, {.latest = latest}));
+    REQUIRE(once);
+    REQUIRE(*once);
+    const auto again = finish(provider.fetch(second, {.latest = latest}));
+    check_used_up(cassette);
+    REQUIRE(again);
+    REQUIRE(*again);
+    CHECK((*again)->value == (*once)->value);
+    CHECK((*again)->cached_at.has_value());
+  };
+  SECTION("daily values") {
+    const auto ending = [](std::chrono::day end) {
+      const std::chrono::local_days last{std::chrono::year{2026} /
+                                         std::chrono::September / end};
+      return cu::Daily{
+          .station = station<core::provider::Usgs>("USGS-01646500"),
+          .series = cu::DailyByParameter{.parameter =
+                                             *cu::ParameterCode::make("00060"),
+                                         .statistic = cu::StatisticId::mean()},
+          .days = *core::DayRange::make(last - std::chrono::days{10}, last)};
+    };
+    asked_twice("usgs_daily", at(2026y / 9 / 11, 6h),
+                ending(std::chrono::day{11}), ending(std::chrono::day{12}));
+  }
+  SECTION("instantaneous values") {
+    const auto from = [](core::Time begin) {
+      return cu::Continuous{
+          .station = station<core::provider::Usgs>("USGS-01646500"),
+          .series =
+              cu::ByParameter{.parameter = *cu::ParameterCode::make("00060")},
+          .range = span(begin, begin + 2h)};
+    };
+    asked_twice("usgs_continuous", at(2026y / 10 / 1, 2h),
+                from(at(2026y / 10 / 1)), from(at(2026y / 10 / 1, 3min)));
+  }
 }
 
 TEST_CASE("USGS: a site of several sublocations is AmbiguousSeries",

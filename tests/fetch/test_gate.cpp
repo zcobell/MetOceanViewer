@@ -50,11 +50,11 @@ TEST_CASE("a host admits up to max_in_flight, then on release",
   CHECK(gate.enqueue(ticket(0, 2, Origin::usgs), t0) ==
         std::vector<Admit>{admit(0, 2)});
   CHECK(gate.enqueue(ticket(0, 3, Origin::usgs), t0).empty());  // 2 in flight
-  CHECK(gate.queued(Host::usgs) == 1);
+  CHECK(gate.queued(host_of(Origin::usgs)) == 1);
   CHECK_FALSE(gate.next_wake());  // waits for a release, not the clock
   CHECK(gate.release(JobId{.value = 0}, ExchangeId{.value = 1}, t0) ==
         std::vector<Admit>{admit(0, 3)});
-  CHECK(gate.in_flight(Host::usgs) == 2);
+  CHECK(gate.in_flight(host_of(Origin::usgs)) == 2);
 }
 
 TEST_CASE("starts are spaced and the gate says when to tick", "[fetch][gate]") {
@@ -179,25 +179,25 @@ TEST_CASE("no class starves behind interactive work without an end",
 TEST_CASE("a host is held only while its server asked for quiet",
           "[fetch][gate]") {
   OriginGate gate{KeyPresence::none};
-  CHECK(gate.held_for(Host::coops) == milliseconds{0});
+  CHECK(gate.held_for(host_of(Origin::coops_data)) == milliseconds{0});
   CHECK(
       gate.cool_down(Origin::coops_data, milliseconds{9000}, PauseFrom::us, t0)
           .empty());
-  CHECK(gate.held_for(Host::coops) == milliseconds{0});
+  CHECK(gate.held_for(host_of(Origin::coops_data)) == milliseconds{0});
   CHECK(gate.cool_down(Origin::coops_metadata, milliseconds{5000},
                        PauseFrom::server, t0)
             .empty());
-  CHECK(gate.held_for(Host::coops) == milliseconds{5000});
-  CHECK(gate.held_for(Host::usgs) == milliseconds{0});
+  CHECK(gate.held_for(host_of(Origin::coops_data)) == milliseconds{5000});
+  CHECK(gate.held_for(host_of(Origin::usgs)) == milliseconds{0});
   // A shorter one does not end the longer one.
   CHECK(gate.cool_down(Origin::coops_data, milliseconds{1000},
                        PauseFrom::server, t0)
             .empty());
   CHECK(gate.tick(t0 + milliseconds{4999}).empty());
-  CHECK(gate.held_for(Host::coops) == milliseconds{1});
+  CHECK(gate.held_for(host_of(Origin::coops_data)) == milliseconds{1});
   CHECK(gate.tick(t0 + milliseconds{5000}).empty());
   // Our own pause goes on.
-  CHECK(gate.held_for(Host::coops) == milliseconds{0});
+  CHECK(gate.held_for(host_of(Origin::coops_data)) == milliseconds{0});
 }
 
 // The fetch that was refused reports the server's own number; the host is
@@ -223,17 +223,17 @@ TEST_CASE("no answer closes a host for more than an hour",
   REQUIRE(pause >= std::chrono::hours{24});
   OriginGate gate{KeyPresence::none};
   CHECK(gate.cool_down(Origin::ndbc, pause, PauseFrom::server, t0).empty());
-  CHECK(gate.held_for(Host::ndbc) == longest_host_pause);
+  CHECK(gate.held_for(host_of(Origin::ndbc)) == longest_host_pause);
   CHECK(gate.enqueue(ticket(1, 1, Origin::ndbc), t0).empty());
   CHECK(gate.next_wake() == t0 + longest_host_pause);
   CHECK(gate.tick(t0 + longest_host_pause - milliseconds{1}).empty());
   CHECK(gate.tick(t0 + longest_host_pause) == std::vector<Admit>{admit(1, 1)});
-  CHECK(gate.held_for(Host::ndbc) == milliseconds{0});
+  CHECK(gate.held_for(host_of(Origin::ndbc)) == milliseconds{0});
   // The server still means it.
   CHECK(gate.cool_down(Origin::ndbc, pause, PauseFrom::server,
                        t0 + longest_host_pause)
             .empty());
-  CHECK(gate.held_for(Host::ndbc) == longest_host_pause);
+  CHECK(gate.held_for(host_of(Origin::ndbc)) == longest_host_pause);
 }
 
 TEST_CASE("a class that left the gate leaves no turn behind",
@@ -275,8 +275,8 @@ TEST_CASE("the two CO-OPS origins share one host's places", "[fetch][gate]") {
   CHECK(
       gate.enqueue(ticket(1, 3, Origin::coops_metadata), t0 + milliseconds{400})
           .empty());
-  CHECK(gate.in_flight(Host::coops) == 2);
-  CHECK(gate.queued(Host::coops) == 1);
+  CHECK(gate.in_flight(host_of(Origin::coops_data)) == 2);
+  CHECK(gate.queued(host_of(Origin::coops_data)) == 1);
 }
 
 TEST_CASE("CO-OPS starts are spaced across its two origins", "[fetch][gate]") {
@@ -352,8 +352,8 @@ TEST_CASE("a key changes the USGS limit and keeps queues and cool-downs",
   for (std::uint32_t i = 1; i <= 4; ++i) {
     static_cast<void>(gate.enqueue(ticket(1, i, Origin::usgs), t0));
   }
-  CHECK(gate.in_flight(Host::usgs) == 2);
-  CHECK(gate.queued(Host::usgs) == 2);
+  CHECK(gate.in_flight(host_of(Origin::usgs)) == 2);
+  CHECK(gate.queued(host_of(Origin::usgs)) == 2);
   // A key admits two more at once: the queue is kept, not rebuilt.
   CHECK(gate.set_key(KeyPresence::present, t0) ==
         std::vector<Admit>{admit(1, 3), admit(1, 4)});
@@ -363,5 +363,5 @@ TEST_CASE("a key changes the USGS limit and keeps queues and cool-downs",
   static_cast<void>(gate.enqueue(ticket(1, 5, Origin::usgs), t0));
   CHECK(gate.set_key(KeyPresence::none, t0).empty());
   CHECK(gate.release(JobId{.value = 1}, ExchangeId{.value = 1}, t0).empty());
-  CHECK(gate.queued(Host::usgs) == 1);
+  CHECK(gate.queued(host_of(Origin::usgs)) == 1);
 }

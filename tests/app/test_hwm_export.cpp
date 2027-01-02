@@ -38,6 +38,7 @@
 #include "mov/core/hwm.hpp"
 #include "mov/core/stop_token.hpp"
 #include "mov/io/hwm_file.hpp"
+#include "mov/test/global_pool.hpp"
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/scratch_dir.hpp"
 #include "mov/view/export.hpp"
@@ -192,6 +193,7 @@ TEST_CASE("the plot that is open is saved as an image", "[app][hwm][export]") {
 TEST_CASE("nothing is proposed of a layer that is gone, nor while one saves",
           "[app][hwm][export]") {
   const ScratchDir dir;
+  mov::test::GlobalPool pool{1};
   Rig rig;
   const view::LayerId id =
       add_marks(rig.projects, QStringLiteral("Ivan"), spread_marks());
@@ -202,12 +204,14 @@ TEST_CASE("nothing is proposed of a layer that is gone, nor while one saves",
   // Its save dialog is open.
   CHECK(rig.files.proposeMarks(id).isEmpty());
   CHECK(rig.files.proposePlot(PlotFormat::Png).isEmpty());
+  pool.hold(1);
   rig.saver.saveTo(url_of(dir / "first.csv"));
   REQUIRE(rig.saver.busy());
   CHECK(rig.files.proposeMarks(id).isEmpty());
   CHECK(rig.files.proposePlot(PlotFormat::Png).isEmpty());
   // Not even its page was made.
   CHECK(rig.asked.empty());
+  pool.release();
   REQUIRE(mov::test::drive_until([&] { return not rig.saver.busy(); }, 60s));
   // The one that ran is not harmed by its layer's going.
   const QUrl second = rig.files.proposeMarks(id);

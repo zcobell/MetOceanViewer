@@ -530,7 +530,8 @@ each rule is what it is, and what revision 2 had instead, is Appendix B §4.8–
 
 | Header (`src/io/include/mov/io/`) | Contents |
 |---|---|
-| `wire/origin.hpp` | `Origin`, `base`, `QueryParam`, `Composed`, `Verbatim`, `LinkError`, `Target`, `origin_of` |
+| `wire/origin_table.hpp` | `Origin`, `OriginRow`, `origin_table`, `row_of`, `base`, `host_name`, `takes_usgs_key` |
+| `wire/origin.hpp` | `QueryParam`, `PathSegment`, `SegmentError`, `Composed`, `Verbatim`, `LinkError`, `Target`, `origin_of` |
 | `wire/service.hpp` | `ServiceErrc`, `ServiceError`, `NoData`, `Payload`, `BodyClass`, `is_service_refusal` |
 | `wire/body.hpp` | `check_json_depth`, `max_json_depth`, `sniff_markup` |
 | `wire/coops.hpp` | CO-OPS targets, body classification, `read_data`, the station-list and datums parsers |
@@ -544,28 +545,38 @@ each rule is what it is, and what revision 2 had instead, is Appendix B §4.8–
 | `series_json.hpp`, `daily_at_station.hpp`, `export_format.hpp` | the series JSON writer; the daily writers' input; `accepts_daily` |
 
 The headers under `detail/` are io's own: `json.hpp` (the JSON reader, §4.2),
-`coops_json.hpp`, `usgs_json.hpp`, `ndbc_xml.hpp` (the subset scanner, §4.5),
+`coops_json.hpp`, `usgs_json.hpp`, `xml_scan.hpp` (the XML scanner, §4.5), `ndbc_xml.hpp`,
 `json_write.hpp` and `station_catalog_text.hpp`. Only `src/io/json/` includes nlohmann
 and only `src/io/gzip.cpp` includes zlib (§2.2).
 
 ### 4.1 Origins and targets
 
-| `Origin` | `base(origin)` |
-|---|---|
-| `coops_data`, `coops_metadata` | `https://api.tidesandcurrents.noaa.gov` |
-| `usgs` | `https://api.waterdata.usgs.gov` |
-| `ndbc` | `https://www.ndbc.noaa.gov` |
-| `github` | `https://api.github.com` |
+| `Origin` | `base(origin)` | A 404 | A 400 |
+|---|---|---|---|
+| `coops_data`, `coops_metadata` | `https://api.tidesandcurrents.noaa.gov` | `fail` | `read_body` |
+| `usgs` | `https://api.waterdata.usgs.gov` | `fail` | `fail` |
+| `ndbc` | `https://www.ndbc.noaa.gov` | `absent` | `fail` |
+| `github` | `https://api.github.com` | `fail` | `fail` |
 
-The two CO-OPS origins share a host and are separate origins for fetch's policies
-(§5.3).
+Everything that differs between origins is in the origin's row of `origin_table`: these columns,
+its name in messages, the host's limits (§5.3) and the service's update interval (§6.5). The rest
+of the app reads the row, so a new origin is its enumerator, its name in `is_last` and its row;
+static_asserts beside the table check it. The two CO-OPS origins share a host, so their rows must
+have the same limits.
+
+Every origin is https: a row with another base does not compile.
 
 `Target = variant<Composed, Verbatim>` is what one exchange asks for.
 
-- **`Composed{origin, path, query}`** is a request the app composes: an absolute path
-  and `QueryParam{name, value}`s, unencoded and in a fixed order, so a recorded
-  exchange matches byte for byte. The Qt edge percent-encodes it
-  (`mov/providers/url.hpp`).
+- **`Composed{origin, path, segments, query}`** is a request the app composes: an
+  absolute path, segments after it, and `QueryParam{name, value}`s, unencoded and in a
+  fixed order, so a recorded exchange matches byte for byte. The Qt edge
+  percent-encodes it (`mov/providers/url.hpp`). `,`, `:` and `/` stay as they are in
+  the path and the query. A `PathSegment` is one name: a `/` in it is sent as `%2F`, so an id
+  that may hold one (`SU37/63`) goes there and never into `path`. `PathSegment::make` refuses an
+  empty text (`SegmentError::empty`) and `.` and `..` (`dots`), which mean a place in the path;
+  `%2E` is three characters and is sent as `%252E`. A space is `%20` everywhere, never `+`, and
+  bytes that are not UTF-8 are encoded as they are.
 - **`Verbatim`** is a link the server handed out (a USGS page's `next`), sent as
   received. `Verbatim::make(origin, pinned_path, url) -> expected<Verbatim, LinkError>`
   accepts only `base(origin)` followed by exactly `pinned_path`, so a page can send
@@ -949,16 +960,23 @@ fetch handles before any body is read (§5.3).
 
 ### 4.5 `activestations.xml`
 
-`read_active_stations(text, ctx)` uses a strict subset scanner, not an XML parser, so
-the parser stays in io, Qt-free and fuzzed (D21). It accepts an optional byte order
-mark and XML declaration (version 1.0, encoding UTF-8), comments and white space, and
-one `stations` element holding only self-closing `station` elements. Attribute values
-are quoted, with the five predefined entities and character references; a literal tab,
-CR or LF in a value is refused, because XML would normalize it. Anything else (a DTD,
-CDATA, a processing instruction, text, another element, nesting, a namespace, invalid
-UTF-8) is `ParseError{corrupt_record}`, so a format change fails closed and the live
-job notices. The exact grammar is in `detail/ndbc_xml.hpp`. Whatever the scanner
+**The scanner.** `detail::xml::Scanner` (`detail/xml_scan.hpp`, which has the exact grammar)
+reads the XML of every network that sends any. It is a pull scanner of a strict subset, not an XML
+parser, so it stays in io, Qt-free and fuzzed (D21). `next()` gives one event at a time: `Start` (name and
+attributes), `End`, `Text` (not for white space alone) and `Finished`; `skip()` goes past the
+element of the last `Start`. It accepts an optional
+byte order mark and XML declaration (version 1.0, encoding UTF-8), comments, nested elements,
+text, and quoted attribute values, with the five predefined entities and character references.
+It refuses everything else with `ParseError{corrupt_record}` at its place: a DTD, and with it
+every other entity; CDATA; a processing instruction; a namespace; invalid UTF-8; a literal tab,
+CR or LF in an attribute value, which XML would normalize. Deeper than 16 elements, more than 64
+attributes on one, or a text over the body cap (64 MiB) is `too_large`. The error of a body that
+was cut short says that the text ends there. Whatever the scanner
 accepts, `QXmlStreamReader` reads the same way: a `qt` test checks it (§10.4).
+
+`read_active_stations(text, ctx)` takes from it only one `stations` element of empty `station`
+elements; text, another element or nesting is `corrupt_record` too, so a format change fails
+closed and the live job notices.
 
 Stations are read by attribute name into `StationRecord{station, caps, feeds}`;
 unknown attributes are ignored.
@@ -1072,8 +1090,8 @@ the map. Where the build differs from revision 2, and why: Appendix B, §5.7.
 
 | Header (`src/fetch/include/mov/fetch/`) | Holds |
 |---|---|
-| `origin.hpp` | `Origin` (io's) and `every_origin` |
-| `policy.hpp` | `TransportErrc`, `Verdict`, the three `classify` overloads, `reads_body`, `KeyPresence`, `Priority`, `Host`, `host_of`, `HostPolicy`, `policy(Host, KeyPresence)` (§5.3) |
+| `origin.hpp` | `Origin` (io's) and `every_origin`, from its table |
+| `policy.hpp` | `TransportErrc`, `Verdict`, the three `classify` overloads, `reads_body`, `KeyPresence`, `Priority`, `Host`, `host_of`, `every_host`, `HostPolicy`, `policy(Host, KeyPresence)` (§5.3) |
 | `retry.hpp` | `Jitter`, `RetryPolicy`, `backoff`, `retry_after`, `parse_http_date`, `format_imf_fixdate` (§5.3) |
 | `limits.hpp` | `ExchangeLimits`, `ThroughputCheck` (§5.3) |
 | `gate.hpp` | `OriginGate`, `JobId`, `Ticket`, `Admit` (§5.3) |
@@ -1240,10 +1258,11 @@ and total:
 | Input | `Verdict` |
 |---|---|
 | HTTP 2xx | `accept`: the body is parsed |
-| HTTP 400 from `coops_data` or `coops_metadata` | `refusal` (decision 40): the body is parsed for the refusal it states |
+| HTTP 400 where the origin's row says `read_body` (CO-OPS) | `refusal` (decision 40): the body is parsed for the refusal it states |
 | HTTP 429 | `cool_down`: the origin waits, then the exchange is retried |
 | HTTP 500, 502, 503, 504 | `retry` |
-| HTTP 404 from `ndbc` | `absent`: the file does not exist |
+| HTTP 404 where the row says `absent` (NDBC) | `absent`: the file does not exist |
+| HTTP 404 where the row says `read_body` (none yet) | `absent_or_refusal`: the body is parsed. A parse that gives `Absent` makes the exchange absent; a refusal decides as at a 400; for anything else, data included, the unit fails `HttpError` with the 404 |
 | any other status (a 3xx too: redirects are the transport's) | `fail`, without its body being read |
 | `TransportErrc` `inactivity_timeout`, `too_slow`, `connection_refused`, `connection_closed` | `retry` |
 | `TransportErrc` `host_not_found`, `tls`, `redirect_refused`, `body_too_large`, `other` | `fail` |
@@ -1311,7 +1330,8 @@ What a pause does to the fetches that need the host (`PauseFrom` says who asked 
   until the app is started again. The fetch that was refused still reports the server's number.
   After the hour one request goes out, and a server that still means it says so again.
 
-**Host limits.** Admission is per server: `host_of(Origin) -> Host`, and
+**Host limits.** Admission is per server: `host_of(Origin) -> Host` goes by the server's name in
+the origins' rows (§4.1), which also hold the limits, and
 `policy(Host, KeyPresence) -> HostPolicy{max_in_flight, min_spacing}`, across every job
 and every origin of the host. The two CO-OPS origins are one host
 (api.tidesandcurrents.noaa.gov): they share its places and spacing, a 429 from either
@@ -1320,10 +1340,10 @@ pauses both, and an interactive `coops_data` ticket goes ahead of a background
 
 | Host | Origins | `max_in_flight` | `min_spacing` |
 |---|---|---|---|
-| `coops` | `coops_data`, `coops_metadata` | 2 | 200 ms |
-| `usgs` | `usgs` | 2 without a key, 4 with one | 0 |
-| `ndbc` | `ndbc` | 1 | 250 ms |
-| `github` | `github` | 1 | 0 |
+| `api.tidesandcurrents.noaa.gov` | `coops_data`, `coops_metadata` | 2 | 200 ms |
+| `api.waterdata.usgs.gov` | `usgs` | 2 without a key, 4 with one | 0 |
+| `www.ndbc.noaa.gov` | `ndbc` | 1 | 250 ms |
+| `api.github.com` | `github` | 1 | 0 |
 
 **`OriginGate`** (`gate.hpp`) applies them, per host: a second pure state machine, which the
 `Network` drives (§6.3). Every call takes `now` and returns the exchanges to start
@@ -1517,6 +1537,7 @@ their rules. Where the build differs from revision 2, and why: Appendix B, §6.1
 | `data_providers.hpp` | `CoopsProvider`, `UsgsProvider`, `NdbcProvider`, their values, `Fetcher`; the consumer rules of §6.4 |
 | `take_finished.hpp` | `take_finished`: how a continuation moves its result out (§6.4) |
 | `catalog.hpp` | `CatalogBuilder`, `CatalogStore`, `Loaded`, `CatalogRefresh`, `RefreshStop`, `Refreshed`, `Accepted`, `RefreshProblem` (§6.7) |
+| `forward_clock.hpp` | `ForwardClock`, `ClockSources` (§6.1, Clock) |
 | `chain.hpp` | `Head`, `keep`, `KeptChain`: how an owner keeps and stops a fetch (§6.4) |
 | `progress.hpp` | `ProgressView`, `ProgressWatch`: a fetch's progress, read-only (§6.4) |
 | `serial_queue.hpp`, `guarded.hpp` | `SerialQueue`, `Posted`, `TaskStop` (one task at a time on a thread of its own; `docs/gui-design.md` §3.4); `run_guarded`: a task's throw becomes a value (over `fetch::guarded` and `Thrown`, `mov/fetch/thrown.hpp`) |
@@ -1538,6 +1559,7 @@ struct FetchOptions {
   std::optional<std::chrono::milliseconds> timeout;  // from the fetch's start
   std::optional<fetch::RetryPolicy> retry;           // the Network's when absent
   CacheUse cache = CacheUse::read;                   // or renew (§6.5)
+  std::optional<core::Latest> latest;                // the span, if the range is the latest one (§6.5)
 };
 
 struct NetworkOptions {
@@ -1546,6 +1568,8 @@ struct NetworkOptions {
   std::size_t cache_bytes = std::size_t{256} << 20;  // either bound 0: no cache
   std::size_t cache_entries = 64;
   std::optional<core::Time> clock_start;             // replays and tests
+  ClockSources clock_sources;                        // tests: what the clock reads
+  std::optional<std::chrono::milliseconds> update_interval;  // tests: in place of the origins' (§6.5)
 };
 
 class Network final : public QObject {
@@ -1563,15 +1587,22 @@ per command, on the main thread (§9.2). It owns, in destruction order: the jobs
 (shut down first), the result cache, the origin gate, the API key, the transport
 (last).
 
-- **Clock.** `now()` is `clock_start`, or the system clock read once at construction,
-  plus the steady clock's elapsed time. The gate and the machines see only it, so a
-  wall-clock step cannot stretch a cool-down or fire a timeout.
+- **Clock.** `now()` is a `ForwardClock` (`forward_clock.hpp`), which the app's clock is too:
+  `clock_start`, or the system clock at construction, plus the steady clock's elapsed time. Linux's
+  steady clock (`CLOCK_MONOTONIC`) stands still while the computer sleeps; those of macOS and
+  Windows go on. So when the wall clock has gone more than 5 s further than the steady one, the
+  readings go forward by the difference. They never go back. The gate and the machines see only
+  this clock, so a wall clock that is set back stretches no cool-down.
+  One that is set ahead looks like a sleep: the readings follow it, a cool-down and a timeout end
+  early, and when it is set back they stay ahead until it has caught up with them or the program is
+  started again.
   `FetchOptions::timeout` becomes the machine's deadline (`now() + timeout`) when the
   fetch starts. A fixed `clock_start` makes NDBC's plans, which depend on `now`,
   replayable.
 - **Key.** `set_usgs_key` stores the key and calls `OriginGate::set_key`. The key is
-  attached to a request when the URL's origin (`io::wire::origin_of`) is USGS, and to
-  no other; a `Q_ASSERT` checks that the spec's origin agrees.
+  attached to a request when the row of the URL's origin (`io::wire::origin_of`) has
+  `Credential::usgs_key` (`takes_usgs_key`), which a static_assert allows for the USGS API's host
+  only; a `Q_ASSERT` checks that the spec's origin agrees.
 - **User agent.** `MetOceanViewer/<version> (+https://github.com/zcobell/MetOceanViewer)`,
   on every request.
 
@@ -1638,7 +1669,7 @@ thread only:
 |---|---|
 | Ownership | each `QNetworkReply` is unparented and owned by its exchange alone (B23) |
 | Abort | cuts the handlers and deletes the reply at once; a completion already posted is dropped at delivery. Only a finished reply is deleted later (it is inside its own signal) |
-| Redirects (N B2) | `UserVerifiedRedirectPolicy`, at most 3; followed only to the request's own scheme, host and port (`detail::same_origin`), else `redirect_refused` before a byte is sent there. Every request is https, so only to the same https origin. Under Qt's default policy raw headers, the key included, follow redirects to any origin (§1.5) |
+| Redirects (N B2) | `UserVerifiedRedirectPolicy`, at most 3; followed only to the request's own scheme, host and port (`detail::same_origin`), else `redirect_refused` before a byte is sent there. So never from https to http, and never to another server. Under Qt's default policy raw headers, the key included, follow redirects to any origin (§1.5) |
 | Timeouts | `setTransferTimeout(inactivity)`; `fetch::ThroughputCheck` judges the decompressed bytes at every `readyRead` and at the final read (`too_slow`, `body_too_large`) |
 | Body cap (N S4) | `setDecompressedSafetyCheckThreshold(max_body_bytes)`. Qt's refusal of a compressed body (`UnknownContentError`, 299, with `Content-Encoding`) is `body_too_large` only for a status whose body the machine reads (`fetch::reads_body`): Qt reports statuses it has no error for, a 429 among them, as 299 too, and those are responses |
 | Status and errors | any reply with an HTTP status is a `Response` for the machine to classify; a network-level error (Qt's 1 to 199) wins over a status already received, because the body is cut |
@@ -1978,16 +2009,26 @@ disk (EX #14). The three data fetches and `UsgsProvider::series` use it; catalog
 and the update check do not.
 
 - **Keys** are requests, compared with `==` in a linear scan: requests are regular but
-  neither ordered nor hashed, and at most 64 entries make the scan cheap.
-- **Bounds.** Least recently used out first, by `cache_bytes` (256 MiB of estimated
-  size: 1 KiB an entry plus 24 B a sample) and `cache_entries` (64). Either bound 0
-  turns the cache off, as the CLI does. A value larger than the whole cache is not
-  kept.
+  neither ordered nor hashed, and at most 64 entries make the scan cheap. A request for the latest
+  data (`FetchOptions::latest`) of a network with an update interval is keyed by its span and not by
+  its instants, which are others every minute.
+- **Bounds.** What is too old to answer goes first, then the least recently used, by
+  `cache_bytes` (256 MiB of estimated size: 1 KiB an entry plus 24 B a sample) and
+  `cache_entries` (64). Either bound 0 turns the cache off, as the CLI does. A value
+  larger than the whole cache is not kept.
 - **What is cached.** A complete success only: a result whose trail has `UnitFailed` or
   `ChainStopped` (`fetch::lost_units`) is not. A request whose range ends within 2
   hours of now is not either (its data is still arriving); a daily request's end is
   the end of its last day in UTC plus 12 h, since UTC−12 is the westernmost offset in
   use. `series` results are always cacheable.
+- **Update interval.** A network whose row in `origin_table` has an `update_interval` is not asked
+  twice for the same request within it: every complete result is kept, also one whose range
+  reaches now, and answers until it is that old (`detail::CacheTerm`). That holds for
+  `CacheUse::renew` too, since the service has nothing newer. CO-OPS, USGS, NDBC and GitHub have
+  0, which turns the rule off. The selected station's fetch says when its range is the latest one;
+  Compare asks for the instants that all its stations share, so there only an equal range repeats.
+- **Equal requests in flight** are both sent. The result of the one that was asked for later is
+  kept, whichever ends first.
 - **No copy on the `Network`'s thread.** The job's merge task copies the final value on
   the pool, and only when the cache would keep it (the bounds are read on the
   `Network`'s thread before the task starts). `Finish` inserts a
@@ -2004,11 +2045,12 @@ and the update check do not.
   and finishes it, so the parked copy is skipped too.
 - **A hit's trail** says what the data says (io warnings, `PartlyAbsent`, `FellBack`),
   not what the first fetch cost: no stats, `Retried` or `CooledDown`.
-- **`CacheUse::renew`** passes the cache over for reading: the fetch always sends. Its result
+- **`CacheUse::renew`** passes the cache over for reading: the fetch sends, unless the kept result
+  is younger than the update interval. Its result
   replaces the one kept; when it fails, that one stays. The app's Refresh and Retry use it.
-- **A hit is as old as its data.** `Fetched::cached_at` is when the value came from the
-  network, by the `Network`'s clock; it is empty for one that has just come. The app's
-  "Updated 2 h ago" is of that time.
+- **A hit is as old as its request.** `Fetched::cached_at` is when the value was asked of
+  the network, by the `Network`'s clock, since what the service got later may not be in
+  it; it is empty for one that has just come. The app's "Updated 2 h ago" is of that time.
 
 ### 6.6 USGS site metadata
 
@@ -2437,7 +2479,8 @@ stable code to each (`fetch.<error>`, `fetch.<warning>`, `warning.<code>`, …;
 | Order and partial results (`test_network.cpp`) | completions out of order with the result in plan order; a lenient fetch with a parse error (`--partial`); a timeout ending a hung fetch |
 | Cancellation (`test_network.cpp`, `test_job_tasks.cpp`) | **`cancelChain()` on a two-level continuation reaches the job and aborts its exchange; `cancel()` on the continuation does not** (pins §1.5); cancel before send, during send, during a parse, during a merge, after finish; a cancelled fetch never starts its queued exchanges; a destroyed `Network` cancels its jobs before its transport, also with a parse in flight |
 | Origin gate | a 429 cools the origin down for every job; background work waits for interactive work |
-| Result cache | a hit gives a copy of its own; a lenient result that lost a unit, and a range that ends near now, are not cached |
+| Result cache | a hit gives a copy of its own; a lenient result that lost a unit, and a range that ends near now, are not cached; how long a result answers a read and a renewal, with and without an update interval; the latest hour asked for again some minutes later; the later of two equal requests in flight is kept (`test_job_tasks.cpp`, `test_network.cpp`) |
+| Clock (`test_forward_clock.cpp`) | moves with the steady clock; forward after a sleep that stopped it; a wall clock set back, set ahead, and ahead and back |
 | Secrets | the key goes to USGS only and never into a URL; nothing a fetch logs names a URL or the key (L11) |
 | Catalog store (`test_catalog_store.cpp`) | the builds; snapshot or newer valid cache; a future-dated cache and another provider's; every `RefreshProblem`; a failed cache write; a clock behind the snapshot's build; a refresh stopped during the build (the exchange aborted, `settled` cancelled) and after it (the outcome still arrives); a default `RefreshStop`; the current catalog shared, not copied |
 | Chains (`test_chain.cpp`) | `KeptChain::cancel` on an unfinished chain (reaches the head) and on a finished one (head untouched), twice, default and moved-from; Qt runs a same-thread stage of a finished head inside `keep()`; a chain kept on a finished, released head cancels and returns (the 6.11.3 hang, deterministic: a regression is ctest's timeout); the QTBUG-151272 check from Qt 6.12; a cache hit finishes on the `Network`'s thread. With the global pool parked (one thread, held by a gate task) so the order is fixed: 50 reselections of a cache hit before any copy cost one copy, delivered once; a hit cancelled before its copy is not copied and gets no result; a `Network` destroyed first cancels and finishes the hit at once and its copy is skipped. Hidden `[stress]` cases, run as the ctest `mov_providers_stress`: a job's chain and a cache hit's, reselected 400 times at random points (0-3 ms apart, some twice in a turn), with no cancelled chain delivering and no job or exchange left |
@@ -2473,6 +2516,7 @@ then the deferred deletions flushed (`flush_deferred_deletes`).
 | `fuzz_usgs_catalog` (1-byte reader prefix) | ids pass `StationId<Usgs>` unchanged; `ValidRange` ordered; rows plus `series_skipped` never exceed the features |
 | `fuzz_ndbc_stdmet` (1-byte file-kind prefix) | columns equal the recognized header tokens; masked counts plus `MM` words bound Missing; no present sample equals its column's 9-filled value |
 | `fuzz_ndbc_active_stations` | the subset is closed: an accepted document rewritten canonically scans to the same attributes. `mov_io_ndbc_xml_reference_tests` (label `qt`) checks the seeds and mutants against `QXmlStreamReader` |
+| `fuzz_xml_scan` | events nest within the depth cap and end in `Finished` or an error that stays; an accepted document rewritten from its events scans to the same events; an element skipped leaves the events after its end. `mov_io_xml_scan_reference_tests` (label `qt`) checks the seeds and mutants against `QXmlStreamReader` |
 | `fuzz_gunzip` (HE §6.7; 1-byte mode prefix) | output within the cap; only `GzipError`; an accepted body plus a byte is `trailing_bytes` at the old end; compress-then-inflate is the identity |
 | `fuzz_json_depth` | the pre-scan's verdict equals a reference depth count; nothing deeper reaches nlohmann |
 | `fuzz_station_catalog` | `parse(format(c)) == c` with no warning, and `format` is idempotent |
@@ -3117,7 +3161,7 @@ bodies (`tests/fetch/test_spec_*.cpp`, pure), the providers over a
 | Abort | `QnamExchange::abort` cuts the handlers and deletes the reply at once; only `on_finished` (inside the reply's signal) defers the delete. A completion already posted when an abort lands is dropped at delivery | Nothing of an aborted exchange waits for the event loop (Bryce 7; the destroy-mid-flight test runs under asan-qt). |
 | The gate is released when a completion arrives | After the machine has seen the completion | A 429's `CoolDown` reaches the gate before the next exchange to that origin is admitted (the tests' two jobs on NDBC). |
 | `OriginGate` keyed by `KeyPresence` | `set_usgs_key` calls `OriginGate::set_key`: queues, tickets in flight and cool-downs stay, and the new limits apply at once | Rebuilding the gate when idle could wait forever and dropped pending cool-downs (P7 review). |
-| The Network's clock | `now()` is the system clock (or `clock_start`) read once at construction plus the steady clock's elapsed time; the gate and the machines see only it. `FetchOptions::timeout` (milliseconds) becomes the machine's deadline at the fetch's start | A wall-clock step cannot stretch a cool-down or fire a timeout (Bryce 2). |
+| The Network's clock | `now()` is the system clock (or `clock_start`) at construction plus the steady clock's elapsed time, and what a sleep of the computer took from that (§6.1); the gate and the machines see only it. `FetchOptions::timeout` (milliseconds) becomes the machine's deadline at the fetch's start | A wall clock that is set back cannot stretch a cool-down (Bryce 2). |
 | `fetch(Request, Priority)` | `fetch(Request, FetchOptions{priority, strictness, timeout, retry})`; `NetworkOptions::clock_start`; `RetryPolicy::single_attempt()` (named, `static_assert`ed against `make`) | The CLI needs `--partial` and `--timeout` (P9b); the update check makes one attempt. A fixed clock start makes NDBC's plans (which depend on `now`) replayable. |
 | `CoopsResult = variant<TimeSeries, ObsVsPred, WindSeries>` | `fetch::coops::Result = variant<TimeSeries, ObsVsPred, PartialPair{present, PairHalf missing}, WindSeries>`, mirroring `core::coops::shape()`; a pair whose one half had no data in any window is a `PartialPair` (with `PartlyAbsent` per window) | Core has no wind type; an `ObsVsPred` cannot hold a missing half, and a bare `TimeSeries` would hide that it is half of a pair (Ben 2). |
 | `NdbcProvider::Value` a one-station `StationTable` | `AtStation<StationId<Ndbc>, io::Part>`, keyed by quantity. `UsgsProvider::series` gives a `core::usgs::SeriesSet` (a repeated id fails `DuplicateSeries`); `DataSpecOf<C>` maps a USGS request to its stage-2 spec, with no default | A `StationTable` needs the station's name and position, which the request does not carry; the app joins the catalog entry. |

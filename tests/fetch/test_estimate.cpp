@@ -75,8 +75,9 @@ TEST_CASE("a fetch starts with a request for each window or file",
 }
 
 TEST_CASE("how long many requests take, roughly", "[fetch][estimate]") {
-  using mov::fetch::Host;
+  using mov::fetch::host_of;
   using mov::fetch::KeyPresence;
+  using mov::fetch::Origin;
   using mov::fetch::RequestsByHost;
   using mov::fetch::rough_duration;
   using namespace std::chrono_literals;
@@ -84,12 +85,12 @@ TEST_CASE("how long many requests take, roughly", "[fetch][estimate]") {
   CHECK(mov::fetch::requests_in(all) == 0);
   CHECK(rough_duration(all, KeyPresence::none) == 0ms);
   // CO-OPS: 200 ms between two.
-  requests_to(all, Host::coops) = 1'200;
+  requests_to(all, host_of(Origin::coops_data)) = 1'200;
   CHECK(rough_duration(all, KeyPresence::none) == 4min);
   // The others are asked meanwhile, and the slowest decides.
-  requests_to(all, Host::ndbc) = 300;
+  requests_to(all, host_of(Origin::ndbc)) = 300;
   CHECK(rough_duration(all, KeyPresence::none) == 4min);
-  requests_to(all, Host::usgs) = 3'000;
+  requests_to(all, host_of(Origin::usgs)) = 3'000;
   CHECK(rough_duration(all, KeyPresence::none) == 10min);
   CHECK(rough_duration(all, KeyPresence::present) == 5min);
   CHECK(mov::fetch::requests_in(all) == 4'500);

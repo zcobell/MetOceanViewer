@@ -745,8 +745,9 @@ the measure is Observed again.
   the gauge, without a value where the run has none near. A run's own station gives its own series
   under Model.
 - `MemberRuns`, in `app`, has those lines for each member, made on the pool, and `CompareChartFeed`
-  draws them. The chart keeps the measure before until a run's first lines are there. With another
-  shift, newer data or other units the lines stay until the new ones come. `standing_of` of the feed,
+  draws them. The chart keeps the measure before until a run's lines are there. With another
+  shift, newer data or other units the lines stay until the new ones come, and another measure is not
+  drawn from them meanwhile. `standing_of` of the feed,
   not of `CompareData`, is what a row shows.
 - A Model line is the run's: its style, and in an export the run's station and source. A difference
   belongs to the gauge. All differences of a length share a pane, as they have one quantity.

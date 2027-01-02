@@ -79,6 +79,15 @@ inline constexpr bool is_finish_v = false;
 template <class T>
 inline constexpr bool is_finish_v<Finish<T>> = true;
 
+/// A 404 whose body says what it means, which no origin in use has: some
+/// scripts give it to every origin.
+[[nodiscard]] constexpr Verdict read_every_404(Origin origin,
+                                               int status) noexcept {
+  constexpr int not_found = 404;
+  return status == not_found ? Verdict::absent_or_refusal
+                             : classify(origin, status);
+}
+
 /// Options drawn from two script bytes.
 [[nodiscard]] inline Options options_from(ScriptBytes& bytes) {
   const std::uint8_t mode = bytes.take();
@@ -96,6 +105,9 @@ inline constexpr bool is_finish_v<Finish<T>> = true;
   o.ids = detail::IdAccess::at(id_step * ((more >> 2U) & 7U));
   o.priority =
       ((more >> 5U) & 1U) != 0 ? Priority::background : Priority::interactive;
+  if (((more >> 6U) & 1U) != 0) {
+    o.judge = &read_every_404;
+  }
   return o;
 }
 
@@ -421,8 +433,8 @@ class Driver {
     }
     std::optional<ExpectedCool> cool;
     if (const auto* r = std::get_if<Response>(&outcome)) {
-      const Verdict v = classify(origin, r->status);
-      if (v == Verdict::accept or v == Verdict::refusal) {
+      const Verdict v = options_.judge(origin, r->status);
+      if (reads_body(v)) {
         answered_ok_.insert(id);
         if (r->rate_remaining and *r->rate_remaining <= 0) {
           cool = ExpectedCool{

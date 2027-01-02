@@ -289,9 +289,12 @@ class StationFetch : public QObject {
   /// becomes sent(). `cache` is how each of its steps uses the providers'
   /// cache. With a `budget`, which must outlive the fetch, each step is sent
   /// only when that has its requests left; else the fetch ends HeldBack.
+  /// `latest` is the span, when the request's range is the latest at `now`
+  /// (providers::FetchOptions::latest).
   void start(view::EditedRequest request, core::Time now,
              providers::CacheUse cache = providers::CacheUse::read,
-             RequestBudget* budget = nullptr);
+             RequestBudget* budget = nullptr,
+             std::optional<core::Latest> latest = std::nullopt);
   /// Stops the fetch in flight, if one is, without an outcome, and moves
   /// to a new generation.
   void stop();
@@ -394,6 +397,7 @@ class StationFetch : public QObject {
   const Clock* clock_;
   /// Of the fetch in flight.
   providers::CacheUse cache_ = providers::CacheUse::read;
+  std::optional<core::Latest> latest_;
   /// Null for one that the user asked for.
   RequestBudget* budget_ = nullptr;
   /// The fetch in flight, whichever stage (§3.4 rule 2).

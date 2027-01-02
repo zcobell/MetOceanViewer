@@ -124,6 +124,8 @@ class QtKeychain final : public Keychain {
   // themselves: plan §7's "no new" allows a QObject made with its parent.
   void read(QObject& host, const QString& account, Done done) override {
     require_keychain_thread(host);
+    // It deletes itself, or its parent, `host`, does.
+    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
     auto* job = new QKeychain::ReadPasswordJob(service_, &host);
     start(*job, account, std::move(done), read_answer);
   }
@@ -131,6 +133,8 @@ class QtKeychain final : public Keychain {
   void write(QObject& host, const QString& account, const Secret& secret,
              Done done) override {
     require_keychain_thread(host);
+    // It deletes itself, or its parent, `host`, does.
+    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
     auto* job = new QKeychain::WritePasswordJob(service_, &host);
     job->setTextData(QString::fromUtf8(QByteArrayView{secret.reveal()}));
     start(*job, account, std::move(done), answer_of);
@@ -138,6 +142,8 @@ class QtKeychain final : public Keychain {
 
   void remove(QObject& host, const QString& account, Done done) override {
     require_keychain_thread(host);
+    // It deletes itself, or its parent, `host`, does.
+    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
     auto* job = new QKeychain::DeletePasswordJob(service_, &host);
     start(*job, account, std::move(done), answer_of);
   }

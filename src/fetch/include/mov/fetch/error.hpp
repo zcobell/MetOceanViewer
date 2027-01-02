@@ -377,8 +377,8 @@ template <class T>
 struct Fetched {
   T value;
   Trail trail;
-  /// When the value came from the network, if it was kept since then; nullopt
-  /// for one that has just come.
+  /// When the value was asked of the network, if it was kept since then;
+  /// nullopt for one that has just come.
   std::optional<core::Time> cached_at = std::nullopt;
   friend bool operator==(const Fetched&, const Fetched&) = default;
 };

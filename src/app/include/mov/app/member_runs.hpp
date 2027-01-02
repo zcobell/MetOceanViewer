@@ -85,8 +85,9 @@ class MemberRuns : public QObject {
   [[nodiscard]] const MemberRun* of(MemberId id) const;
   /// Whether some lines are still in the units before their member's.
   [[nodiscard]] bool units_are_changing() const;
-  /// Whether some member's first lines are being made.
-  [[nodiscard]] bool first_on_their_way() const;
+  /// Whether some member's lines are being made: its first ones, or those that
+  /// take the place of what of() has.
+  [[nodiscard]] bool on_their_way() const;
 
  Q_SIGNALS:
   /// Lines came from the pool.

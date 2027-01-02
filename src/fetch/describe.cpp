@@ -384,20 +384,7 @@ static_assert(in_order(warning_codes, WarningCode::session_datum_dropped));
 // -------------------------
 
 [[nodiscard]] std::string_view origin_name(io::wire::Origin o) {
-  using io::wire::Origin;
-  switch (o) {
-    case Origin::coops_data:
-      return "NOAA CO-OPS data API";
-    case Origin::coops_metadata:
-      return "NOAA CO-OPS metadata API";
-    case Origin::usgs:
-      return "USGS Water Data API";
-    case Origin::ndbc:
-      return "NDBC";
-    case Origin::github:
-      break;
-  }
-  return "GitHub";
+  return io::wire::row_of(o).name;
 }
 
 [[nodiscard]] std::string_view transport_text(TransportErrc c) {

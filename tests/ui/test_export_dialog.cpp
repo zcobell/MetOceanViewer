@@ -183,7 +183,8 @@ struct ExportRig {
 };
 
 /// Starts an export of the chart to `file`. Its first task runs on the global
-/// pool, so while a GlobalPool holds that it stays under way.
+/// pool, so while a GlobalPool holds that it stays under way. The caller holds
+/// it: an export on a fast disk can be over before this looks at it.
 void start_export(
     ExportRig& rig, const std::filesystem::path& file,
     mov::app::Export::Format format = mov::app::Export::Format::Csv) {
@@ -1414,7 +1415,11 @@ struct SaveRig : ExportRig {
     REQUIRE(shell.shell().setProperty("withSaveDialog", true));
     // The next file is proposed beside the last one: in `dir`, not in the
     // user's documents.
-    start_export(*this, dir.path() / "first.csv");
+    {
+      GlobalPool pool{1};
+      pool.hold(1);
+      start_export(*this, dir.path() / "first.csv");
+    }
     finish();
   }
 

@@ -3,9 +3,11 @@
 
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
+#include <optional>
 
 #include "mov/app/clock.hpp"
 #include "mov/core/time.hpp"
+#include "mov/test/providers/manual_clocks.hpp"
 
 using namespace std::chrono_literals;
 using mov::app::SteadyWallClock;
@@ -29,7 +31,7 @@ TEST_CASE("A SteadyWallClock starts at the reading it is given",
   CHECK(second - start < 1h);
 }
 
-TEST_CASE("A SteadyWallClock without a start reads the system clock once",
+TEST_CASE("A SteadyWallClock without a start starts at the system clock",
           "[app][clock]") {
   const auto before = std::chrono::time_point_cast<std::chrono::milliseconds>(
       std::chrono::system_clock::now());
@@ -37,4 +39,12 @@ TEST_CASE("A SteadyWallClock without a start reads the system clock once",
   const mov::core::Time reading = clock.now();
   CHECK(reading >= before);
   CHECK(reading - before < 1h);
+}
+
+TEST_CASE("After the computer slept a SteadyWallClock tells the time of day",
+          "[app][clock]") {
+  mov::test::providers::ManualClocks clocks{start};
+  const SteadyWallClock clock{std::nullopt, clocks.sources()};
+  clocks.suspend(8h);
+  CHECK(clock.now() == start + 8h);
 }

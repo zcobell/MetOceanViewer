@@ -530,6 +530,8 @@ TEST_CASE("A dialog the Shell does not know holds the keys and the menu bar",
   // One that goes while it is open leaves nothing behind.
   REQUIRE(QMetaObject::invokeMethod(stranger, "open"));
   REQUIRE(wait_until_opened(*stranger));
+  // Its parent would delete it only later.
+  // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
   delete stranger;
   CHECK(entry_enabled());
 }

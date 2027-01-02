@@ -1209,3 +1209,44 @@ TEST_CASE("Fetch asks for what a saved answer did not reach",
   }
   check_clean(rig);
 }
+
+TEST_CASE("a station selected again has its latest data until the update",
+          "[app][selection_fetch]") {
+  // The instants of "the latest days" are others by then. The Network's clock
+  // goes on by itself, for the host's spacing, and the test moves it further.
+  const auto passed = std::make_shared<std::chrono::milliseconds>(0);
+  const auto steady = [passed] {
+    return std::chrono::steady_clock::now() + *passed;
+  };
+  Rig rig{answer,
+          NetworkOptions{
+              .clock_sources =
+                  {.wall =
+                       [steady, start = steady()] {
+                         return test_now() +
+                                std::chrono::floor<std::chrono::milliseconds>(
+                                    steady() - start);
+                       },
+                   .steady = steady},
+              .update_interval = 15min}};
+  const auto pass = [&](std::chrono::minutes time) {
+    *passed += time;
+    rig.time.advance(time);
+  };
+  const auto ask = [&] {
+    rig.select(pensacola());
+    REQUIRE(rig.settle());
+    REQUIRE(rig.record.last<Fetched>() != nullptr);
+  };
+  ask();
+  const std::size_t once = rig.sent();
+  CHECK(once > 0);
+  rig.selection.clear();
+  pass(3min);
+  ask();
+  CHECK(rig.sent() == once);
+  rig.selection.clear();
+  pass(12min);
+  ask();
+  CHECK(rig.sent() == 2 * once);
+}

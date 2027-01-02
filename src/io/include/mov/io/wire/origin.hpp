@@ -12,37 +12,13 @@
 #include <variant>
 #include <vector>
 
+#include "mov/io/wire/origin_table.hpp"
+
 /// What the app sends to the web services, as values
-/// (docs/providers-design.md section 4.1): the origins it talks to and the
-/// requests it composes. Nothing here encodes a URL; the Qt edge does that.
+/// (docs/providers-design.md section 4.1): the requests it composes and the
+/// links it follows, each to an origin of origin_table.hpp. Nothing here
+/// encodes a URL; the Qt edge does that.
 namespace mov::io::wire {
-
-/// A scheme, host and port the app talks to; every one is https. The two
-/// CO-OPS origins share a host but are distinct origins for the fetch
-/// policies (the data API and the metadata API).
-enum class Origin : std::uint8_t {
-  coops_data,
-  coops_metadata,
-  usgs,
-  ndbc,
-  github
-};
-
-/// The origin as "https://host": no port (443), no trailing slash.
-[[nodiscard]] constexpr std::string_view base(Origin origin) noexcept {
-  switch (origin) {
-    case Origin::coops_data:
-    case Origin::coops_metadata:
-      return "https://api.tidesandcurrents.noaa.gov";
-    case Origin::usgs:
-      return "https://api.waterdata.usgs.gov";
-    case Origin::ndbc:
-      return "https://www.ndbc.noaa.gov";
-    case Origin::github:
-      break;
-  }
-  return "https://api.github.com";
-}
 
 /// One query parameter, unencoded: the Qt edge percent-encodes it.
 struct QueryParam {
@@ -51,12 +27,51 @@ struct QueryParam {
   friend bool operator==(const QueryParam&, const QueryParam&) = default;
 };
 
+/// Why a text is not one segment of a path.
+enum class SegmentError : std::uint8_t {
+  /// Two slashes in a row, which a server may read as one.
+  empty,
+  /// "." or "..": they mean a place in the path, however they are written, and
+  /// are taken out of a URL before it is sent.
+  dots,
+};
+
+/// One name in a path, whatever it holds: a `/` in it is encoded, and so is a
+/// `%`, so that "%2E" is those three characters and not a dot.
+class PathSegment {
+ public:
+  [[nodiscard]] static std::expected<PathSegment, SegmentError> make(
+      std::string text) {
+    if (text.empty()) {
+      return std::unexpected{SegmentError::empty};
+    }
+    if (text == "." or text == "..") {
+      return std::unexpected{SegmentError::dots};
+    }
+    return PathSegment{std::move(text)};
+  }
+
+  /// Unencoded.
+  [[nodiscard]] const std::string& text() const& noexcept { return text_; }
+  const std::string& text() && = delete;
+
+  friend bool operator==(const PathSegment&, const PathSegment&) = default;
+
+ private:
+  explicit PathSegment(std::string text) noexcept : text_{std::move(text)} {}
+
+  std::string text_;
+};
+
 /// A request the app composes: an absolute path on `origin` and its
 /// parameters, unencoded and in a fixed order, so a recorded exchange matches
 /// byte for byte.
 struct Composed {
   Origin origin;
+  /// Each `/` in it parts two segments: for text of the app's own.
   std::string path;
+  /// The segments after `path`. A station id that may hold a `/` goes here.
+  std::vector<PathSegment> segments{};
   std::vector<QueryParam> query;
   friend bool operator==(const Composed&, const Composed&) = default;
 };

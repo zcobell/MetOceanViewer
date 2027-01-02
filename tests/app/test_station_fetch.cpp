@@ -304,7 +304,11 @@ class Member {
     return station_;
   }
   /// Destroys the fetch now (outside its signals, where that is allowed).
-  void reset() { delete std::exchange(fetch_, nullptr); }
+  void reset() {
+    // Its parent, owner_, would delete it only later.
+    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
+    delete std::exchange(fetch_, nullptr);
+  }
 
   /// What the sink was given, each call.
   struct Adoption {

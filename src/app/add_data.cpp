@@ -565,12 +565,17 @@ void AddData::add(int row) {
     return;
   }
   run_.added(file);
-  files_.find(key)->held = false;
+  file_of(key).held = false;
   // Before the read, whose first change moves the pane on.
   if (row == selected_.row()) {
     selected_.release();
   }
-  read(key, *plan);
+  // Whoever hears that the pane moved on can close the dialog, and the file
+  // goes with it: nothing of it is pending yet.
+  if (const AddFile* const still = files_.find(key);
+      still != nullptr and still->status == AddStatus::needs_options) {
+    read(key, *plan);
+  }
 }
 
 void AddData::addAll() {
@@ -589,8 +594,10 @@ void AddData::addAll() {
     return is_complete(file) and not goes(file);
   });
   std::ranges::for_each(held, [this](std::uint64_t key) {
-    files_.find(key)->held = true;
-    files_.changed(key);
+    if (AddFile* const waits = files_.find(key)) {
+      waits->held = true;
+      files_.changed(key);
+    }
   });
   std::ranges::for_each(ready, [this](std::uint64_t key) {
     if (const auto row = files_.row_of(key)) {
@@ -714,9 +721,18 @@ int AddData::problemCount() const {
 
 // ---- The stages ----
 //
-// A stage changes its file through files_.find() and redraws it last
+// A stage changes its file through file_of() and redraws it last
 // (set_status, finish): a signal can change the list, so no AddFile* is
 // held across one.
+
+AddFile& AddData::file_of(std::uint64_t key) {
+  AddFile* const file = files_.find(key);
+  if (file == nullptr) {
+    qFatal("AddData: no file %llu in the list",
+           static_cast<unsigned long long>(key));
+  }
+  return *file;
+}
 
 bool AddData::is_at(std::uint64_t key, std::uint64_t stage) const {
   const AddFile* const file = files_.find(key);
@@ -728,11 +744,11 @@ template <class V, class OnValue>
 void AddData::follow_on_queue(std::uint64_t key,
                               const providers::Posted<QueuedRead<V>>& posted,
                               AddStatus running, OnValue on_value) {
-  AddFile* const file = files_.find(key);
-  const std::uint64_t stage = ++file->stage;
-  file->queued_stop = posted.stop;
-  file->queued_future = QFuture<void>{posted.result};
-  file->on_queue = true;
+  AddFile& file = file_of(key);
+  const std::uint64_t stage = ++file.stage;
+  file.queued_stop = posted.stop;
+  file.queued_future = QFuture<void>{posted.result};
+  file.on_queue = true;
   watch(
       *this, posted.result,
       [this, key, stage, running] { on_running(key, stage, running); },
@@ -741,10 +757,10 @@ void AddData::follow_on_queue(std::uint64_t key,
         if (not is_at(key, stage)) {
           return;  // cancelled, or the list let it go
         }
-        AddFile* const f = files_.find(key);
-        f->watchdog.reset();
-        f->on_queue = false;
-        f->not_responding = false;
+        AddFile& f = file_of(key);
+        f.watchdog.reset();
+        f.on_queue = false;
+        f.not_responding = false;
         if (future.isCanceled()) {
           finish(key, AddStatus::cancelled, QString{});
           return;
@@ -757,18 +773,18 @@ void AddData::follow_on_queue(std::uint64_t key,
 template <class Work, class OnStart, class OnValue, class OnEnd>
 void AddData::run_on_pool(std::uint64_t key, Work work, OnStart on_start,
                           OnValue on_value, OnEnd on_end) {
-  AddFile* const file = files_.find(key);
-  const std::uint64_t stage = ++file->stage;
-  file->pool_stop = std::make_shared<std::atomic<bool>>(false);
+  AddFile& file = file_of(key);
+  const std::uint64_t stage = ++file.stage;
+  file.pool_stop = std::make_shared<std::atomic<bool>>(false);
   watch(
-      *this, start_on_global_pool(std::move(work), file->pool_stop),
+      *this, start_on_global_pool(std::move(work), file.pool_stop),
       [on_start = std::move(on_start), stage] { on_start(stage); },
       [this, key, stage, on_value = std::move(on_value),
        on_end = std::move(on_end)](auto future) {
         if (is_at(key, stage)) {
-          AddFile* const f = files_.find(key);
-          f->watchdog.reset();
-          f->not_responding = false;
+          AddFile& f = file_of(key);
+          f.watchdog.reset();
+          f.not_responding = false;
           on_value(providers::take_finished(future));
         }
         on_end();
@@ -776,7 +792,7 @@ void AddData::run_on_pool(std::uint64_t key, Work work, OnStart on_start,
 }
 
 void AddData::detect(std::uint64_t key) {
-  follow_on_queue(key, queue_.detect(path_of(*files_.find(key))),
+  follow_on_queue(key, queue_.detect(path_of(file_of(key))),
                   AddStatus::detecting,
                   [this, key](const QueuedRead<io::FileDetection>& detected) {
                     on_detected(key, detected);
@@ -790,7 +806,7 @@ void AddData::on_detected(std::uint64_t key,
     return;
   }
   const io::FileType kind = io::file_type_of(*detected);
-  files_.find(key)->kind = kind;
+  file_of(key).kind = kind;
   const view::FileKindInfo& info = view::file_kind(kind);
   switch (info.route) {
     case view::AddRoute::read_netcdf:
@@ -818,7 +834,7 @@ void AddData::on_detected(std::uint64_t key,
 }
 
 void AddData::open_session(std::uint64_t key) {
-  const AddFile& file = *files_.find(key);
+  const AddFile& file = file_of(key);
   if (not file.alone) {
     finish(key, AddStatus::not_alone,
            QStringLiteral("A session takes the place of what is open. Open it "
@@ -876,11 +892,11 @@ std::expected<AddData::FileRead, io::Error> AddData::read_file(
 }
 
 void AddData::ask(std::uint64_t key, view::AddForm form) {
-  AddFile* const file = files_.find(key);
-  file->form = std::move(form);
-  file->asked = true;
-  file->seen = false;
-  file->held = false;
+  AddFile& file = file_of(key);
+  file.form = std::move(form);
+  file.asked = true;
+  file.seen = false;
+  file.held = false;
   finish(key, AddStatus::needs_options, QString{});
 }
 
@@ -891,7 +907,7 @@ void AddData::inspect(std::uint64_t key, view::AddRoute route) {
     on_inspected(key, std::move(form));
   };
   const view::RunAnswers proposed = run_.proposed();
-  std::filesystem::path path = path_of(*files_.find(key));
+  std::filesystem::path path = path_of(file_of(key));
   if (route == view::AddRoute::inspect_netcdf) {
     follow_on_queue(key,
                     queue_.look([path = std::move(path),
@@ -918,7 +934,7 @@ void AddData::on_inspected(std::uint64_t key, QueuedRead<view::RunForm> found) {
     on_failed(key, found.error());
     return;
   }
-  const AddFile& file = *files_.find(key);
+  const AddFile& file = file_of(key);
   if (const auto* const before =
           file.form ? std::get_if<view::RunForm>(&*file.form) : nullptr) {
     // Looked into again: the user looks again too.
@@ -930,7 +946,7 @@ void AddData::on_inspected(std::uint64_t key, QueuedRead<view::RunForm> found) {
     ask(key, run_.shared_with(*found));
     return;
   }
-  files_.find(key)->form = *std::move(found);
+  file_of(key).form = *std::move(found);
   read(key, *plan);
 }
 
@@ -938,7 +954,7 @@ void AddData::on_pane_changed() {
   const AddFile* const shown = selected_.file();
   if (dialog_open_ and shown != nullptr and
       shown->status == AddStatus::needs_options) {
-    files_.find(shown->key)->seen = true;
+    file_of(shown->key).seen = true;
   }
 }
 
@@ -951,10 +967,10 @@ void AddData::read(std::uint64_t key, const view::LayerPlan& plan) {
 }
 
 void AddData::read_on_queue(std::uint64_t key, const view::LayerPlan& plan) {
-  const AddFile* const file = files_.find(key);
+  const AddFile& file = file_of(key);
   follow_on_queue(
       key,
-      queue_.read([path = path_of(*file), plan](const io::ReadContext& ctx) {
+      queue_.read([path = path_of(file), plan](const io::ReadContext& ctx) {
         return read_file(plan, path, ctx);
       }),
       AddStatus::reading, [this, key, plan](QueuedRead<FileRead> read) {
@@ -979,7 +995,7 @@ void AddData::start_on_pool(std::uint64_t key, const view::LayerPlan& plan) {
   ++running_reads_;
   run_on_pool(
       key,
-      [path = path_of(*files_.find(key)), plan](const io::ReadContext& ctx) {
+      [path = path_of(file_of(key)), plan](const io::ReadContext& ctx) {
         return read_file(plan, path, ctx);
       },
       [](std::uint64_t /*stage*/) {},
@@ -1001,7 +1017,7 @@ void AddData::on_failed(std::uint64_t key, const ReadError& error) {
     finish(key, AddStatus::cancelled, QString{});
     return;
   }
-  const AddFile& file = *files_.find(key);
+  const AddFile& file = file_of(key);
   const auto* const run =
       file.form ? std::get_if<view::RunForm>(&*file.form) : nullptr;
   const auto* const of_file = std::get_if<io::Error>(&error);
@@ -1032,15 +1048,15 @@ void AddData::on_read(std::uint64_t key, const view::LayerPlan& plan,
     on_failed(key, read.error());
     return;
   }
-  AddFile* const file = files_.find(key);
-  file->warnings = read->warnings.size();
-  file->message = warnings_text(read->warnings);
+  AddFile& file = file_of(key);
+  file.warnings = read->warnings.size();
+  file.message = warnings_text(read->warnings);
   std::visit(
       core::Overloaded{
           [&](StationsOfKind stations) {
             build(
                 key, plan,
-                [id = file->layer,
+                [id = file.layer,
                  stations = std::move(stations)]() mutable noexcept {
                   return build_station_content(id, stations.kind,
                                                std::move(stations.table));
@@ -1052,7 +1068,7 @@ void AddData::on_read(std::uint64_t key, const view::LayerPlan& plan,
           [&](HwmRead marks) {
             build(
                 key, plan,
-                [id = file->layer, name = file->name.toStdString(),
+                [id = file.layer, name = file.name.toStdString(),
                  marks = std::move(marks)]() mutable noexcept {
                   return HwmLayer::make(id,
                                         {.file = std::move(name),
@@ -1068,9 +1084,9 @@ void AddData::on_read(std::uint64_t key, const view::LayerPlan& plan,
 template <class Make, class OnMade>
 void AddData::build(std::uint64_t key, const view::LayerPlan& plan, Make make,
                     OnMade on_made) {
-  AddFile* const file = files_.find(key);
-  const std::uint64_t stage = ++file->stage;
-  file->building = true;
+  AddFile& file = file_of(key);
+  const std::uint64_t stage = ++file.stage;
+  file.building = true;
   // It keeps the place of its read.
   const bool has_slot = not view::reads_netcdf(plan);
   if (has_slot) {
@@ -1110,9 +1126,9 @@ void AddData::on_stations(std::uint64_t key, const view::LayerPlan& plan,
 }
 
 void AddData::on_built(std::uint64_t key, BuiltLayer built) {
-  AddFile* const file = files_.find(key);
-  file->building = false;
-  file->built = std::move(built);
+  AddFile& file = file_of(key);
+  file.building = false;
+  file.built = std::move(built);
   files_.changed(key);
   after_end();
 }
@@ -1126,14 +1142,14 @@ void AddData::commit_in_order() {
       return;
     }
     const std::uint64_t key = next->key;
-    AddFile* const file = files_.find(key);
-    std::optional<BuiltLayer> built = std::exchange(file->built, std::nullopt);
+    AddFile& file = file_of(key);
+    std::optional<BuiltLayer> built = std::exchange(file.built, std::nullopt);
     if (not built) {
       return;  // the first file under way is not built yet
     }
-    const QString name = file->name;
-    QString message = file->message;
-    const std::size_t warnings = file->warnings;
+    const QString name = file.name;
+    QString message = file.message;
+    const std::size_t warnings = file.warnings;
     // The file ends first: the layer's signals find it added.
     end(key, AddStatus::added, std::move(message), warnings);
     std::visit(core::Overloaded{[&](StationLayer stations) {
@@ -1163,10 +1179,10 @@ void AddData::on_running(std::uint64_t key, std::uint64_t stage,
   if (not is_at(key, stage)) {
     return;
   }
-  AddFile* const file = files_.find(key);
-  file->watchdog =
+  AddFile& file = file_of(key);
+  file.watchdog =
       timers_.make_timer([this, key, stage] { on_watchdog(key, stage); });
-  file->watchdog->start(not_responding);
+  file.watchdog->start(not_responding);
   set_status(key, status);
 }
 
@@ -1174,10 +1190,10 @@ void AddData::on_watchdog(std::uint64_t key, std::uint64_t stage) {
   if (not is_at(key, stage)) {
     return;
   }
-  AddFile* const file = files_.find(key);
-  file->not_responding = true;
-  const bool on_queue = file->on_queue;
-  const QFuture<void> task = file->queued_future;
+  AddFile& file = file_of(key);
+  file.not_responding = true;
+  const bool on_queue = file.on_queue;
+  const QFuture<void> task = file.queued_future;
   files_.changed(key);
   if (on_queue) {
     on_queue_blocked(key, task);

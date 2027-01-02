@@ -33,8 +33,11 @@
 
 #include "mov/core/provider/coops.hpp"
 #include "mov/core/provider/ndbc.hpp"
+#include "mov/core/provider/query.hpp"
 #include "mov/core/provider/usgs.hpp"
+#include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
+#include "mov/core/windows.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/fetch/policy.hpp"
 #include "mov/providers/api_key.hpp"
@@ -42,6 +45,7 @@
 #include "mov/test/fixture.hpp"
 #include "mov/test/must.hpp"
 #include "mov/test/providers/fake_transport.hpp"
+#include "mov/test/providers/manual_clocks.hpp"
 #include "mov/test/providers/provider_test_support.hpp"
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/scratch_dir.hpp"
@@ -344,13 +348,13 @@ TEST_CASE("a cached result says when it came from the network",
 TEST_CASE("a fetch that renews a cached result sends, and replaces it",
           "[providers][network][cache]") {
   bool broken = false;
-  const core::Time start = at(2026y / 11 / 1);
+  ManualClocks clocks{at(2026y / 11 / 1)};
   auto fake = fake_network(
       [&broken](const HttpRequest& r) {
         return broken ? FakeResponse{.what = FakeAnswer{.status = 404}}
                       : ok(coops_body(r));
       },
-      NetworkOptions{.clock_start = start});
+      NetworkOptions{.clock_sources = clocks.sources()});
   CoopsProvider provider{*fake.network};
   const auto request =
       one_minute(span(at(2026y / 10 / 1), at(2026y / 10 / 1, 10min)));
@@ -364,6 +368,7 @@ TEST_CASE("a fetch that renews a cached result sends, and replaces it",
   REQUIRE(before);
   REQUIRE(before->cached_at);
   REQUIRE(fake.log->requests.size() == 1);
+  clocks.pass(1s);
 
   SECTION("in vain: the older one stays") {
     broken = true;
@@ -432,6 +437,147 @@ TEST_CASE("a range that ends near now is not cached",
   REQUIRE(finish(provider.fetch(request)));
   REQUIRE(finish(provider.fetch(request)));
   CHECK(fake.log->requests.size() == 2);
+}
+
+namespace {
+
+/// The latest hour before now, as the app asks for it: the instants of its
+/// request are those of the minute it is made in.
+template <class Provider>
+auto latest_hour(Provider& provider, core::Time now, FetchOptions options,
+                 auto with_range) {
+  constexpr core::Latest latest{core::WindowSpan::of<1, std::chrono::hours>()};
+  options.latest = latest;
+  auto r = finish(
+      provider.fetch(with_range(must(core::range_at(latest, now))), options));
+  REQUIRE(r);
+  REQUIRE(*r);
+  return **std::move(r);
+}
+
+}  // namespace
+
+TEST_CASE("the latest hour is asked for once per update of the service",
+          "[providers][network][cache]") {
+  ManualClocks clocks{at(2026y / 11 / 1, 6h)};
+  auto fake =
+      fake_network([](const HttpRequest& r) { return ok(coops_body(r)); },
+                   NetworkOptions{.clock_sources = clocks.sources(),
+                                  .update_interval = 15min});
+  CoopsProvider provider{*fake.network};
+  const auto sent = [&] { return fake.log->requests.size(); };
+  core::Time now = at(2026y / 11 / 1, 6h);
+  const auto pass = [&](std::chrono::minutes time) {
+    clocks.pass(time);
+    now += time;
+  };
+  const auto fetch = [&](CacheUse use = CacheUse::read) {
+    return latest_hour(provider, now, {.cache = use}, one_minute);
+  };
+  const auto first = fetch();
+  CHECK(sent() == 1);
+
+  SECTION("minutes later, by a read and by a renewal") {
+    pass(3min);
+    const auto second = fetch();
+    CHECK(sent() == 1);
+    CHECK(second.cached_at == at(2026y / 11 / 1, 6h));
+    CHECK(second.value == first.value);
+    CHECK(fetch(CacheUse::renew).cached_at == second.cached_at);
+    CHECK(sent() == 1);
+  }
+  SECTION("after the update") {
+    pass(15min);
+    CHECK(fetch().cached_at == std::nullopt);
+    CHECK(sent() == 2);
+    // The new answer took the old one's place.
+    pass(14min);
+    CHECK(fetch().cached_at == at(2026y / 11 / 1, 6h + 15min));
+    CHECK(sent() == 2);
+  }
+  // Between two requests the host's spacing passes: the clock is the test's.
+  SECTION("another span, product or station is another question") {
+    pass(3min);
+    FetchOptions two_hours{
+        .latest = core::Latest{core::WindowSpan::of<2, std::chrono::hours>()}};
+    const auto range = must(core::range_at(*two_hours.latest, now));
+    REQUIRE(finish(provider.fetch(one_minute(range), two_hours)));
+    CHECK(sent() == 2);
+    pass(1min);
+    static_cast<void>(latest_hour(provider, now, {}, [](core::TimeRange r) {
+      auto request = one_minute(r);
+      request.station = station<core::provider::Coops>("8729210");
+      return request;
+    }));
+    CHECK(sent() == 3);
+    pass(1min);
+    static_cast<void>(latest_hour(provider, now, {}, [](core::TimeRange r) {
+      auto request = one_minute(r);
+      request.product = cc::AirGap{};
+      return request;
+    }));
+    CHECK(sent() == 4);
+  }
+  SECTION("the same instants as a range of their own are another question") {
+    clocks.pass(1s);
+    REQUIRE(finish(provider.fetch(one_minute(span(now - 1h, now)))));
+    CHECK(sent() == 2);
+  }
+}
+
+TEST_CASE("without an update interval the latest hour is always asked for",
+          "[providers][network][cache]") {
+  ManualClocks clocks{at(2026y / 11 / 1, 6h)};
+  auto fake =
+      fake_network([](const HttpRequest& r) { return ok(coops_body(r)); },
+                   NetworkOptions{.clock_sources = clocks.sources()});
+  CoopsProvider provider{*fake.network};
+  for (int i = 0; i < 2; ++i) {
+    static_cast<void>(
+        latest_hour(provider, at(2026y / 11 / 1, 6h), {}, one_minute));
+    clocks.pass(1s);  // the host's spacing
+  }
+  CHECK(fake.log->requests.size() == 2);
+}
+
+TEST_CASE("a kept result is as old as its request, not as its last byte",
+          "[providers][network][cache]") {
+  ManualClocks clocks{at(2026y / 11 / 1)};
+  auto fake = fake_network(
+      [](const HttpRequest&) { return FakeResponse{.when = Hang{}}; },
+      NetworkOptions{.clock_sources = clocks.sources()});
+  CoopsProvider provider{*fake.network};
+  const auto request =
+      one_minute(span(at(2026y / 10 / 1), at(2026y / 10 / 1, 10min)));
+  auto slow = raw(provider.fetch(request));
+  REQUIRE(mov::test::drive_until([&] { return fake.transport->hanging() == 1; },
+                                 30s));
+  clocks.pass(10min);
+  REQUIRE(fake.transport->complete(QStringLiteral("datagetter"),
+                                   ok(coops_body(fake.log->requests.front()))));
+  REQUIRE(finish(slow));
+  const auto hit = finish(provider.fetch(request));
+  REQUIRE(hit);
+  REQUIRE(*hit);
+  CHECK((*hit)->cached_at == at(2026y / 11 / 1));
+}
+
+TEST_CASE("after the computer slept a range that was new is over",
+          "[providers][network][cache][clock]") {
+  // The steady clock stood still meanwhile, as Linux's does.
+  ManualClocks clocks{at(2026y / 11 / 1, 6h)};
+  auto fake =
+      fake_network([](const HttpRequest& r) { return ok(coops_body(r)); },
+                   NetworkOptions{.clock_sources = clocks.sources()});
+  CoopsProvider provider{*fake.network};
+  const auto request =
+      one_minute(span(at(2026y / 11 / 1, 5h), at(2026y / 11 / 1, 6h)));
+  clocks.suspend(8h);
+  REQUIRE(finish(provider.fetch(request)));
+  const auto hit = finish(provider.fetch(request));
+  REQUIRE(hit);
+  REQUIRE(*hit);
+  CHECK((*hit)->cached_at == at(2026y / 11 / 1, 14h));
 }
 
 TEST_CASE("the API key goes to USGS only, never into a URL",
