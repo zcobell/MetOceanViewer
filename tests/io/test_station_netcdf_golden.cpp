@@ -69,9 +69,9 @@ TEST_CASE("without_app_version hides only the application version",
     CAPTURE(version);
     CHECK(mov::test::ncgen::without_app_version(
               "2026-10-06T12:00:00Z: created by MetOceanViewer " + version +
-              " (station-timeseries 1.1)") ==
+              " (station-timeseries 1.2)") ==
           "2026-10-06T12:00:00Z: created by MetOceanViewer X.Y.Z "
-          "(station-timeseries 1.1)");
+          "(station-timeseries 1.2)");
   }
 }
 

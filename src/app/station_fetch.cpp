@@ -142,7 +142,7 @@ void StationFetch::dispatch(view::EditedRequest request, core::Time now,
               start_series(first.station);
             }
           },
-          [this, step, now](const core::ProviderRequest& provider_request) {
+          [this, step, now](const core::AppRequest& provider_request) {
             if (may_send(fetch::first_requests(provider_request, now))) {
               start_data(provider_request, step);
             }
@@ -221,8 +221,7 @@ void StationFetch::on_series(
   dispatch(std::move(request), now, FetchStep{.number = 2, .count = 2});
 }
 
-void StationFetch::start_data(const core::ProviderRequest& request,
-                              FetchStep step) {
+void StationFetch::start_data(const core::AppRequest& request, FetchStep step) {
   if (not begin_stage(step)) {
     return;
   }

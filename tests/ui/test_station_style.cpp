@@ -31,6 +31,7 @@
 #include <utility>
 
 #include "mov/core/hwm.hpp"
+#include "mov/core/provider/networks.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
 #include "mov/test/must.hpp"
@@ -141,7 +142,7 @@ TEST_CASE("types_of reads type tokens and ignores the rest",
              QStringLiteral("no-such-type"), QStringLiteral("stream")}) ==
         (TypeSet{StationType::usgs_stream} | TypeSet{StationType::ndbc_buoy}));
   const TypeSet all = mov::ui::types_of(every_type);
-  for (const StationType type : mov::core::every_station_type) {
+  for (const StationType type : mov::core::app_station_types) {
     CHECK(all.contains(type));
   }
 }

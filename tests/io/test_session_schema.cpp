@@ -51,8 +51,8 @@ TEST_CASE("the session schema's enums are the reader's tokens",
                           return std::string{row.token};
                         })));
   // Every source, in order.
-  const auto sources =
-      std::views::iota(0U, static_cast<unsigned>(core::DataSource::user) + 1U);
+  const auto sources = std::views::iota(
+      0U, static_cast<unsigned>(core::DataSource::sa_water) + 1U);
   CHECK(at("station/properties/network/enum").get<std::vector<std::string>>() ==
         core::to_vector(sources | std::views::transform([](unsigned source) {
                           return std::string{core::to_token(

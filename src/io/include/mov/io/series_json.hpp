@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
-// Series as JSON, format `metoceanviewer-series` 1.0 (docs/series-json.md):
+// Series as JSON, format `metoceanviewer-series` 1.1 (docs/series-json.md):
 // the CLI's `--format json` (docs/providers-design.md section 4.7,
 // v5-extras #6). Write-only: MetOceanViewer reads series from station
 // netCDF, IMEDS and CSV, not from this format.

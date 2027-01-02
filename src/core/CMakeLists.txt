@@ -38,6 +38,9 @@ target_sources(mov_core PRIVATE daily_series.cpp provider_usgs.cpp)
 # (docs/gui-design.md sections 4.7 and 5.2).
 target_sources(mov_core PRIVATE query.cpp station_type.cpp)
 
+# The networks of plain gauges: what they share, and their ids in file names.
+target_sources(mov_core PRIVATE gauge.cpp file_name.cpp)
+
 # Map geometry (docs/gui-design.md section 5.3): Web Mercator, the point
 # index, great-circle distance and the search by it.
 target_sources(mov_core PRIVATE mercator.cpp point_index.cpp great_circle.cpp nearest_on_ground.cpp)

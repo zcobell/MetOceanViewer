@@ -10,6 +10,7 @@
 #include <expected>
 #include <vector>
 
+#include "mov/core/provider/networks.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/io/geojson.hpp"
 
@@ -35,17 +36,17 @@ TEST_CASE("every station-type token is a property name other than active",
         return made.has_value() and made->view() == row.token and
                made->view() != "active";
       }));
-  // So every type and `active` make one schema.
+  // So every type on the map and `active` make one schema.
   STATIC_REQUIRE([] {
     std::vector<PropertyName> names;
-    names.reserve(core::station_type_table.size() + 1);
-    for (const core::StationTypeInfo& row : core::station_type_table) {
-      names.push_back(*PropertyName::make(row.token));
+    names.reserve(core::app_station_types.size() + 1);
+    for (const core::StationType type : core::app_station_types) {
+      names.push_back(*PropertyName::make(core::to_token(type)));
     }
     names.push_back(*PropertyName::make("active"));
     const auto schema = PropertySchema::make(names);
     return schema.has_value() and
-           schema->names().size() == core::station_type_table.size() + 1;
+           schema->names().size() == core::app_station_types.size() + 1;
   }());
 }
 

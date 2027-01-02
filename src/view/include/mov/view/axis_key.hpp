@@ -11,6 +11,7 @@
 
 #include "mov/core/datum.hpp"
 #include "mov/core/meta.hpp"
+#include "mov/core/provider/networks.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/type_list.hpp"
 #include "mov/core/units.hpp"
@@ -33,8 +34,7 @@ namespace mov::view {
 /// of the others, and their values were written alike: the layer. A network's
 /// stations are answers of their own: the station.
 using AxisSource = core::apply_types<
-    core::append_types<core::map_types<io::CatalogProviders, CatalogRef>,
-                       LayerId>,
+    core::append_types<core::map_types<core::AppNetworks, CatalogRef>, LayerId>,
     std::variant>;
 
 /// The quantity has no datum: wind, a residual, a USGS turbidity.

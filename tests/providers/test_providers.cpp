@@ -24,6 +24,8 @@
 #include "mov/core/ascii.hpp"
 #include "mov/core/daily_series.hpp"
 #include "mov/core/provider/coops.hpp"
+#include "mov/core/provider/gauge.hpp"
+#include "mov/core/provider/kartverket.hpp"
 #include "mov/core/provider/ndbc.hpp"
 #include "mov/core/provider/query.hpp"
 #include "mov/core/provider/usgs.hpp"
@@ -38,6 +40,7 @@
 #include "mov/fetch/spec/wire.hpp"
 #include "mov/io/wire/service.hpp"
 #include "mov/providers/data_providers.hpp"
+#include "mov/providers/gauge_provider.hpp"
 #include "mov/providers/update_check.hpp"
 #include "mov/test/must.hpp"
 #include "mov/test/providers/cassette.hpp"
@@ -63,7 +66,7 @@ concept has_provider = requires { typename ProviderFor<R>; };
 
 }  // namespace
 
-TEST_CASE("each request has one data provider, in DataProviders' order",
+TEST_CASE("each request has one data provider, in the networks' order",
           "[providers]") {
   STATIC_REQUIRE(
       std::is_same_v<ProviderFor<mov::core::coops::Request>, CoopsProvider>);
@@ -71,8 +74,12 @@ TEST_CASE("each request has one data provider, in DataProviders' order",
       std::is_same_v<ProviderFor<mov::core::usgs::Request>, UsgsProvider>);
   STATIC_REQUIRE(
       std::is_same_v<ProviderFor<mov::core::ndbc::StdMet>, NdbcProvider>);
+  using Kartverket = mov::core::provider::Kartverket;
   STATIC_REQUIRE(
-      std::is_same_v<DataProviderRefs,
+      std::is_same_v<ProviderFor<mov::core::gauge::Request<Kartverket>>,
+                     GaugeProvider<Kartverket>>);
+  STATIC_REQUIRE(
+      std::is_same_v<AppProviderRefs,
                      std::tuple<std::reference_wrapper<CoopsProvider>,
                                 std::reference_wrapper<UsgsProvider>,
                                 std::reference_wrapper<NdbcProvider>>>);
@@ -86,8 +93,8 @@ TEST_CASE("each request has one data provider, in DataProviders' order",
   CoopsProvider coops{*fake.network};
   UsgsProvider usgs{*fake.network};
   NdbcProvider ndbc{*fake.network};
-  const DataProviderRefs refs{coops, usgs, ndbc};
-  const mov::core::ProviderRequest request = core::ndbc::StdMet{
+  const AppProviderRefs refs{coops, usgs, ndbc};
+  const mov::core::AppRequest request = core::ndbc::StdMet{
       .station = station<core::provider::Ndbc>("41002"),
       .range = span(at(2026y / 9 / 30, 22h), at(2026y / 10 / 1, 2h))};
   const bool to_ndbc = std::visit(
@@ -101,8 +108,8 @@ TEST_CASE("each request has one data provider, in DataProviders' order",
   CoopsProvider other_coops{*fake.network};
   UsgsProvider other_usgs{*fake.network};
   NdbcProvider other_ndbc{*fake.network};
-  DataProviderRefs rebound = refs;
-  rebound = DataProviderRefs{other_coops, other_usgs, other_ndbc};
+  AppProviderRefs rebound = refs;
+  rebound = AppProviderRefs{other_coops, other_usgs, other_ndbc};
   CHECK(&provider<CoopsProvider>(rebound) == &other_coops);
   CHECK(&provider<NdbcProvider>(refs) == &ndbc);
 }

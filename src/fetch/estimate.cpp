@@ -25,17 +25,6 @@ namespace {
 namespace cc = core::coops;
 using std::chrono::minutes;
 
-/// ceil(length of `range` / `cadence`), the samples of one column.
-std::uint64_t samples_over(core::TimeRange range, minutes cadence) noexcept {
-  // end > begin, so the unsigned difference is the length (no overflow).
-  const auto length =
-      static_cast<std::uint64_t>(range.end().time_since_epoch().count()) -
-      static_cast<std::uint64_t>(range.begin().time_since_epoch().count());
-  const auto step = static_cast<std::uint64_t>(
-      std::chrono::duration_cast<core::Time::duration>(cadence).count());
-  return ((length - 1) / step) + 1;
-}
-
 /// The columns a CO-OPS product fetches.
 std::uint64_t columns_of(const cc::Product& product) noexcept {
   switch (cc::shape(product)) {
@@ -54,6 +43,17 @@ constexpr minutes ndbc_cadence{10};
 constexpr minutes usgs_cadence{1};
 
 }  // namespace
+
+std::uint64_t samples_over(core::TimeRange range,
+                           std::chrono::seconds cadence) noexcept {
+  // end > begin, so the unsigned difference is the length (no overflow).
+  const auto length =
+      static_cast<std::uint64_t>(range.end().time_since_epoch().count()) -
+      static_cast<std::uint64_t>(range.begin().time_since_epoch().count());
+  const auto step = static_cast<std::uint64_t>(
+      std::chrono::duration_cast<core::Time::duration>(cadence).count());
+  return ((length - 1) / step) + 1;
+}
 
 std::uint64_t estimated_samples(const core::coops::Request& request) noexcept {
   return saturating_multiply(
@@ -76,8 +76,7 @@ std::uint64_t estimated_samples(const core::ndbc::StdMet& request) noexcept {
                              ndbc_columns);
 }
 
-std::size_t first_requests(const core::ProviderRequest& request,
-                           core::Time now) {
+std::size_t first_requests(const core::AppRequest& request, core::Time now) {
   const auto count = [](const auto& planned) {
     return planned ? planned->size() : std::size_t{0};
   };

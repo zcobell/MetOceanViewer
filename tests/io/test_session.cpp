@@ -397,7 +397,7 @@ TEST_CASE("the runs that are compared with the predicted tide",
   }
   SECTION("go with their layer") {
     const auto newer = parse(as_version(
-        with_first(text, R"("role":"model")", R"("role":"forecast")"), "1.1"));
+        with_first(text, R"("role":"model")", R"("role":"forecast")"), "1.2"));
     REQUIRE(newer.has_value());
     CHECK(newer->value == without_its_run());
   }
@@ -496,7 +496,7 @@ TEST_CASE("the version says whether a file can be read", "[io][session]") {
               {.code = WarningCode::minor_newer, .subject = "1.7"}});
   }
   SECTION("something that one must know to read it") {
-    const std::string version = GENERATE("1.0", "1.1");
+    const std::string version = GENERATE("1.0", "1.2");
     const auto read = parse(with(as_version(text, version), R"("requires":[])",
                                  R"("requires":["binary-series"])"));
     REQUIRE(refusal_of(read) == FormatErrc::unsupported_feature);
@@ -539,7 +539,7 @@ TEST_CASE("a member that is not known", "[io][session]") {
     CHECK(must(damage_of(parse(text))).code == ParseErrc::bad_member);
   }
   SECTION("is ignored, and said, in a newer one") {
-    const auto read = parse(as_version(text, "1.1"));
+    const auto read = parse(as_version(text, "1.2"));
     REQUIRE(read.has_value());
     CHECK(read->value == make::full());
     REQUIRE(read->warnings.size() == 2);
@@ -555,7 +555,7 @@ TEST_CASE("a line that is not known", "[io][session]") {
                R"({"notes":["a","b"]})");
   CHECK(damage_of(parse(joined(lines))) ==
         Damage{.code = ParseErrc::bad_member, .line = at + 1});
-  const auto read = parse(as_version(joined(lines), "1.1"));
+  const auto read = parse(as_version(joined(lines), "1.2"));
   REQUIRE(read.has_value());
   CHECK(read->value == make::full());
   CHECK(has(read->warnings, WarningCode::newer_content_ignored, "notes"));
@@ -585,7 +585,7 @@ TEST_CASE("a layer whose settings do not fit its columns is left out",
       Case{"value: not_finite", R"({"raise_m":-0.5})",
            R"({"raise_m":1.7e308})"});
   CAPTURE(c.what);
-  const std::string_view version = GENERATE("1.0", "1.1");
+  const std::string_view version = GENERATE("1.0", "1.2");
   const auto read =
       parse(as_version(with(written(make::full()), c.is, c.becomes), version));
   REQUIRE(read.has_value());
@@ -636,7 +636,7 @@ TEST_CASE("a layer with a word that is not known is left out",
   CHECK(damage_of(parse(text)) ==
         Damage{.code = ParseErrc::bad_member, .line = 2});
 
-  const auto read = parse(as_version(text, "1.1"));
+  const auto read = parse(as_version(text, "1.2"));
   REQUIRE(read.has_value());
   CHECK(has(read->warnings, WarningCode::session_layer_dropped, "Ike, run 3"));
   CHECK(has(read->warnings, WarningCode::session_measure_replaced,
@@ -657,7 +657,7 @@ TEST_CASE("a kind of layer that is not known is left out with its lines",
   lines.emplace_back(R"({"track":{"layer":0,"lon":[1,2,3]}})");
   CHECK(damage_of(parse(joined(lines))) ==
         Damage{.code = ParseErrc::bad_member, .line = 2});
-  const auto read = parse(as_version(joined(lines), "1.1"));
+  const auto read = parse(as_version(joined(lines), "1.2"));
   REQUIRE(read.has_value());
   CHECK(read->value == make::smallest());
   CHECK(has(read->warnings, WarningCode::session_layer_dropped, "Track"));
@@ -666,7 +666,7 @@ TEST_CASE("a kind of layer that is not known is left out with its lines",
     lines.back() = R"({"axis":[[0,1,1]]})";
     lines.emplace_back(
         R"({"series":{"layer":0,"station":0,"column":0,"axis":0,"value":[1]}})");
-    CHECK(parse(as_version(joined(lines), "1.1")).has_value());
+    CHECK(parse(as_version(joined(lines), "1.2")).has_value());
   }
 }
 
@@ -676,7 +676,7 @@ TEST_CASE("a station of a network that is not known", "[io][session]") {
     const auto read = parse(
         as_version(with(text, R"("shown":false,"station":{"network":"usgs")",
                         R"("shown":false,"station":{"network":"bom")"),
-                   "1.1"));
+                   "1.2"));
     REQUIRE(read.has_value());
     CHECK(has(read->warnings, WarningCode::session_station_dropped,
               "USGS-07374000"));
@@ -689,7 +689,7 @@ TEST_CASE("a station of a network that is not known", "[io][session]") {
     const auto read =
         parse(as_version(with(text, R"("selected":{"network":"noaa_coops")",
                               R"("selected":{"network":"bom")"),
-                         "1.1"));
+                         "1.2"));
     REQUIRE(read.has_value());
     CHECK(
         has(read->warnings, WarningCode::session_selection_dropped, "8761724"));
@@ -701,7 +701,7 @@ TEST_CASE("a station of a network that is not known", "[io][session]") {
     const auto read =
         parse(as_version(with(text, R"("with":{"network":"noaa_coops")",
                               R"("with":{"network":"bom")"),
-                         "1.1"));
+                         "1.2"));
     REQUIRE(read.has_value());
     SessionFile expected = make::full();
     expected.work.pairing.manual.erase(expected.work.pairing.manual.begin());
@@ -714,7 +714,7 @@ TEST_CASE("a station of a network that is not known", "[io][session]") {
                         R"("station":{"network":"usgs","id":"USGS-07374000",)"
                         R"("parameter":"00065","sublocation":"Lock"},"at":)",
                         R"("station":{"network":"bom","id":"1"},"at":)"),
-                   "1.1"));
+                   "1.2"));
     REQUIRE(read.has_value());
     CHECK(has(read->warnings, WarningCode::session_answer_dropped, ""));
     SessionFile expected = make::full();
@@ -725,7 +725,7 @@ TEST_CASE("a station of a network that is not known", "[io][session]") {
     const auto read = parse(
         as_version(with_first(text, R"("epsg":26915},"network":"noaa_coops")",
                               R"("epsg":26915},"network":"bom")"),
-                   "1.1"));
+                   "1.2"));
     REQUIRE(read.has_value());
     const auto& layer =
         std::get<io::SessionStations>(read->value.work.layers.at(0).data);
@@ -739,7 +739,7 @@ TEST_CASE("a product, a measure or a unit system that is not known",
   SECTION("a product") {
     const auto read = parse(as_version(
         with_first(text, R"("product":"water_level")", R"("product":"waves")"),
-        "1.1"));
+        "1.2"));
     REQUIRE(read.has_value());
     CHECK(has(read->warnings, WarningCode::session_station_dropped, "8761724"));
   }
@@ -748,14 +748,14 @@ TEST_CASE("a product, a measure or a unit system that is not known",
         with_first(text, R"("interval":"6m")", R"("interval":"7m")");
     CHECK(damage_of(parse(wrong)) ==
           Damage{.code = ParseErrc::bad_member, .line = 2});
-    CHECK(parse(as_version(wrong, "1.1")).has_value());
+    CHECK(parse(as_version(wrong, "1.2")).has_value());
   }
   SECTION("a kind of file says nothing") {
     const std::string later =
         with(text, R"("kind":"adcirc_netcdf")", R"("kind":"grib")");
     CHECK(damage_of(parse(later)) ==
           Damage{.code = ParseErrc::bad_member, .line = 2});
-    const auto read = parse(as_version(later, "1.1"));
+    const auto read = parse(as_version(later, "1.2"));
     REQUIRE(read.has_value());
     CHECK(has(read->warnings, WarningCode::newer_content_ignored,
               "work.layers[].stations.kind=grib"));
@@ -769,7 +769,7 @@ TEST_CASE("a product, a measure or a unit system that is not known",
         with(text, R"("line":"long_dashes")", R"("line":"wavy")");
     CHECK(damage_of(parse(later)) ==
           Damage{.code = ParseErrc::bad_member, .line = 2});
-    const auto read = parse(as_version(later, "1.1"));
+    const auto read = parse(as_version(later, "1.2"));
     REQUIRE(read.has_value());
     CHECK(has(read->warnings, WarningCode::newer_content_ignored,
               "work.layers[].stations.line=wavy"));
@@ -783,7 +783,7 @@ TEST_CASE("a product, a measure or a unit system that is not known",
         with(text, R"("picked_datum":"MLLW")", R"("picked_datum":"MARS")");
     CHECK(damage_of(parse(later)) ==
           Damage{.code = ParseErrc::bad_member, .line = 2});
-    const auto read = parse(as_version(later, "1.1"));
+    const auto read = parse(as_version(later, "1.2"));
     REQUIRE(read.has_value());
     CHECK(has(read->warnings, WarningCode::newer_content_ignored,
               "view.picked_datum=MARS"));
@@ -792,7 +792,7 @@ TEST_CASE("a product, a measure or a unit system that is not known",
   SECTION("a measure is the observations") {
     const auto read = parse(as_version(
         with(text, R"("of":"model_minus_observed")", R"("of":"spectrum")"),
-        "1.1"));
+        "1.2"));
     REQUIRE(read.has_value());
     CHECK(must(read->value.work.compare).measure ==
           io::SessionMeasure{io::SeriesMeasure::observed});
@@ -801,7 +801,7 @@ TEST_CASE("a product, a measure or a unit system that is not known",
   }
   SECTION("a unit system is none") {
     const auto read = parse(as_version(
-        with(text, R"("units":"english")", R"("units":"nautical")"), "1.1"));
+        with(text, R"("units":"english")", R"("units":"nautical")"), "1.2"));
     REQUIRE(read.has_value());
     CHECK_FALSE(read->value.display.units.has_value());
     CHECK(has(read->warnings, WarningCode::newer_content_ignored,
@@ -1144,7 +1144,7 @@ TEST_CASE("a value that no session has", "[io][session]") {
   CHECK(must(damage_of(read)).code == c.code);
   // Newer or not: it is damage, no news.
   CHECK_FALSE(
-      parse(as_version(with(written(make::full()), c.from, c.to), "1.1"))
+      parse(as_version(with(written(make::full()), c.from, c.to), "1.2"))
           .has_value());
 }
 

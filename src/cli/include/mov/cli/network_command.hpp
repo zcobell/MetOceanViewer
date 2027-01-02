@@ -10,22 +10,31 @@
 
 #pragma once
 
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <optional>
+#include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <variant>
 #include <vector>
 
+#include "mov/core/datum.hpp"
 #include "mov/core/geo.hpp"
 #include "mov/core/provider/coops.hpp"
+#include "mov/core/provider/gauge.hpp"
+#include "mov/core/provider/ndbc.hpp"
+#include "mov/core/provider/network.hpp"
+#include "mov/core/provider/networks.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/time.hpp"
+#include "mov/core/type_list.hpp"
 #include "mov/core/unit_system.hpp"
 #include "mov/core/units.hpp"
 #include "mov/core/windows.hpp"
@@ -65,9 +74,22 @@ using Output = std::variant<FileOutput, StdoutOutput>;
 
 // ---- selections -------------------------------------------------------------
 
-/// The providers of `fetch` and `stations`, in the order of their words
-/// (coops, usgs, ndbc).
-enum class ProviderName : std::uint8_t { coops, usgs, ndbc };
+/// The word that names a network on the command line: its token, and "coops"
+/// for short.
+[[nodiscard]] constexpr std::string_view network_word(
+    core::DataSource network) noexcept {
+  return network == core::DataSource::noaa_coops ? "coops"
+                                                 : core::to_token(network);
+}
+
+/// The words of the networks the program serves, in the order of
+/// core::Networks.
+inline constexpr auto network_words = []<class... P>(core::TypeList<P...>) {
+  return std::array{network_word(P::source)...};
+}(core::Networks{});
+
+/// network_words for a sentence: "coops, usgs or ndbc".
+[[nodiscard]] std::string network_choices();
 
 /// `--bbox W,S,E,N` in degrees: west < east within [-180, 180], south <
 /// north within [-90, 90]; edges included. A box does not cross the
@@ -207,7 +229,50 @@ struct NdbcFetch {
   friend bool operator==(const NdbcFetch&, const NdbcFetch&) = default;
 };
 
-using FetchTarget = std::variant<CoopsFetch, UsgsFetch, NdbcFetch>;
+/// What a plain gauge network is asked for.
+template <core::PlainGauge P>
+struct GaugeFetch {
+  Selection<P> selection;
+  /// As the others': an area's candidates.
+  core::TypeSet types = core::every_type_of<P>();
+  /// `--series`, by the network's keys; absent: each station's first.
+  std::optional<core::gauge::SeriesKeys> series{};
+  /// `--datum`: the heights on this one; absent: as the network gives them.
+  std::optional<core::VerticalDatum> datum{};
+  core::TimeRange range;
+  friend bool operator==(const GaugeFetch&, const GaugeFetch&) = default;
+};
+
+namespace detail {
+
+template <class P>
+struct FetchOf;
+template <>
+struct FetchOf<core::provider::Coops> {
+  using type = CoopsFetch;
+};
+template <>
+struct FetchOf<core::provider::Usgs> {
+  using type = UsgsFetch;
+};
+template <>
+struct FetchOf<core::provider::Ndbc> {
+  using type = NdbcFetch;
+};
+template <core::PlainGauge P>
+struct FetchOf<P> {
+  using type = GaugeFetch<P>;
+};
+
+template <class P>
+using FetchFor = typename FetchOf<P>::type;
+
+}  // namespace detail
+
+/// What `fetch` asks for, in the order of core::Networks.
+using FetchTarget =
+    core::apply_types<core::map_types<core::Networks, detail::FetchFor>,
+                      std::variant>;
 
 // ---- options of the network commands ---------------------------------------
 
@@ -254,7 +319,7 @@ inline constexpr std::uint64_t default_max_samples = std::uint64_t{1} << 25;
 /// to standard error. automatic: only when standard error is a terminal.
 enum class ProgressMode : std::uint8_t { never, automatic, always };
 
-/// `metocean-data fetch coops|usgs|ndbc SELECTION ...`.
+/// `metocean-data fetch NETWORK SELECTION ...`.
 struct FetchCommand {
   FetchTarget target;
   /// Where the data goes, or a dry run (which still checks `-o` when given).
@@ -301,16 +366,31 @@ struct ToStdout {
 /// `stations build --provider P -o FILE|-`: the provider's catalog from its
 /// station lists (the snapshot files under data/stations/).
 struct StationsBuild {
-  ProviderName provider;
+  /// One of core::Networks.
+  core::DataSource network;
   std::variant<std::filesystem::path, ToStdout> output;
   friend bool operator==(const StationsBuild&, const StationsBuild&) = default;
 };
 
-using StationsAction = std::variant<
-    StationsList<core::provider::Coops>, StationsList<core::provider::Usgs>,
-    StationsList<core::provider::Ndbc>, StationsShow<core::provider::Coops>,
-    StationsShow<core::provider::Usgs>, StationsShow<core::provider::Ndbc>,
-    StationsBuild>;
+/// `stations networks`: a line for each network, its word and the token that
+/// names its catalog's file.
+struct StationsNetworks {
+  friend constexpr bool operator==(StationsNetworks,
+                                   StationsNetworks) = default;
+};
+
+namespace detail {
+
+template <class... P>
+[[nodiscard]] consteval auto stations_actions(core::TypeList<P...> /*list*/) {
+  return std::type_identity<std::variant<StationsList<P>..., StationsShow<P>...,
+                                         StationsBuild, StationsNetworks>>{};
+}
+
+}  // namespace detail
+
+using StationsAction =
+    typename decltype(detail::stations_actions(core::Networks{}))::type;
 
 struct StationsCommand {
   StationsAction action;

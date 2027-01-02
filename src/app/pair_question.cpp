@@ -117,7 +117,7 @@ view::RequestState pair_request(const view::MemberChoice& asked,
 
 std::size_t requests_of(const PairQuestion& question, core::Time now) {
   return std::visit(
-      core::Overloaded{[now](const core::ProviderRequest& request) {
+      core::Overloaded{[now](const core::AppRequest& request) {
                          return fetch::first_requests(request, now);
                        },
                        [&question](const view::SeriesFirst&) {

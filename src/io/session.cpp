@@ -24,12 +24,15 @@
 
 #include "axis_pool.hpp"
 #include "json_blocks.hpp"
+#include "mov/core/datum.hpp"
 #include "mov/core/finite.hpp"
 #include "mov/core/hwm.hpp"
 #include "mov/core/meta.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/provider/coops.hpp"
 #include "mov/core/provider/query.hpp"
+#include "mov/core/series_settings.hpp"
+#include "mov/core/station.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
@@ -588,5 +591,66 @@ std::expected<void, FormatError> check_session(const SessionFile& session) {
       })
       .and_then([&] { return check_memory(session); });
 }
+
+namespace detail::session {
+
+namespace {
+
+// 1.1 added the datums after DTL and the networks after `user`; enumerators
+// are only ever appended.
+[[nodiscard]] bool is_of_1_1(core::VerticalDatum datum) noexcept {
+  return datum > core::VerticalDatum::dtl;
+}
+[[nodiscard]] bool is_of_1_1(core::DataSource source) noexcept {
+  return source > core::DataSource::user;
+}
+
+template <class T>
+[[nodiscard]] bool has_of_1_1(const std::optional<T>& word) noexcept {
+  return word and is_of_1_1(*word);
+}
+
+[[nodiscard]] bool uses_1_1(const core::ColumnSettings& column) {
+  const auto* const shift =
+      column.shift ? std::get_if<core::Rebase>(&*column.shift) : nullptr;
+  return has_of_1_1(column.stated.datum) or
+         (shift != nullptr and
+          (is_of_1_1(shift->from) or is_of_1_1(shift->onto)));
+}
+
+[[nodiscard]] bool uses_1_1(const SessionLayer& layer) {
+  const auto* const data = std::get_if<SessionStations>(&layer.data);
+  return data != nullptr and
+         (std::ranges::any_of(data->table->schema(),
+                              [](const core::SeriesMeta& meta) {
+                                return has_of_1_1(meta.datum());
+                              }) or
+          std::ranges::any_of(data->settings.columns(),
+                              [](const core::ColumnSettings& column) {
+                                return uses_1_1(column);
+                              }) or
+          std::ranges::any_of(
+              data->table->stations(), [&](core::StationIndex i) {
+                return has_of_1_1(data->table->station(i).source);
+              }));
+}
+
+[[nodiscard]] bool uses_1_1(const SessionAnswer& answer) {
+  return std::ranges::any_of(answer.series, [](const AnswerSeries& s) {
+    return has_of_1_1(s.series->meta().datum());
+  });
+}
+
+}  // namespace
+
+unsigned minor_of(const SessionFile& session) {
+  const auto is_newer = [](const auto& part) { return uses_1_1(part); };
+  return std::ranges::any_of(session.work.layers, is_newer) or
+                 std::ranges::any_of(session.answers, is_newer)
+             ? 1
+             : 0;
+}
+
+}  // namespace detail::session
 
 }  // namespace mov::io

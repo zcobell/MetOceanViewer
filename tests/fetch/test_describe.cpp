@@ -189,7 +189,7 @@ TEST_CASE("labels and warnings are described", "[fetch][describe]") {
         "window [2026-10-01T00:00:00Z, 2026-10-02T00:00:00Z)");
   CHECK(describe(labels[3]) == "NDBC year file 2019");
   CHECK(describe(labels[8]) == "station list part 4");
-  CHECK(describe(labels[9]) == "datums.json of listed station 42");
+  CHECK(describe(labels[9]) == "datums of listed station 42");
   CHECK(describe(labels[10]) == "the latest release");
 
   const f::UnitLabel unit = labels[0];

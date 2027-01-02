@@ -17,10 +17,12 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <variant>
 #include <vector>
 
+#include "load_catalog.hpp"
 #include "mov/cli/describe.hpp"
 #include "mov/cli/network_command.hpp"
 #include "mov/cli/outcome.hpp"
@@ -29,7 +31,9 @@
 #include "mov/cli/station_list.hpp"
 #include "mov/cli/to_command.hpp"
 #include "mov/core/overloaded.hpp"
+#include "mov/core/provider/networks.hpp"
 #include "mov/core/stop_token.hpp"
+#include "mov/core/type_list.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/io/error.hpp"
 #include "mov/io/read_limits.hpp"
@@ -44,10 +48,6 @@
 namespace mov::cli::qt::detail {
 
 namespace {
-
-using core::provider::Coops;
-using core::provider::Ndbc;
-using core::provider::Usgs;
 
 Diagnostic format_problem(const io::FormatError& error) {
   return describe(io::Error{error}, {});
@@ -295,13 +295,25 @@ class BuildSession final : public Session {
   providers::KeptChain pending_;
 };
 
-template <io::CatalogProvider P>
-std::unique_ptr<Session> build_session(
-    RunContext context, StationsBuild build, NetworkRunOptions options,
-    std::function<void(CommandResult)> done) {
-  return std::make_unique<BuildSession<P>>(std::move(context), std::move(build),
-                                           std::move(options), std::move(done));
-}
+// ---- networks ---------------------------------------------------------------
+
+class NetworksSession final : public Session {
+ public:
+  using Session::Session;
+
+  void begin() override {
+    std::string out;
+    core::for_each_type(core::Networks{}, [&out]<class P>() {
+      out += std::format("{} {}\n", network_word(P::source),
+                         core::to_token(P::source));
+    });
+    finish(CommandResult{.outcome = RunOutcome::ok,
+                         .standard_output = std::move(out)});
+  }
+
+ private:
+  void cancel_pending() override {}
+};
 
 }  // namespace
 
@@ -322,19 +334,21 @@ std::unique_ptr<Session> stations_session(
                 std::move(context), std::move(show), catalog, std::move(done));
           },
           [&](StationsBuild& build) -> std::unique_ptr<Session> {
-            switch (build.provider) {
-              case ProviderName::coops:
-                return build_session<Coops>(std::move(context),
-                                            std::move(build), command.network,
-                                            std::move(done));
-              case ProviderName::usgs:
-                return build_session<Usgs>(std::move(context), std::move(build),
-                                           command.network, std::move(done));
-              case ProviderName::ndbc:
-                break;
-            }
-            return build_session<Ndbc>(std::move(context), std::move(build),
-                                       command.network, std::move(done));
+            std::unique_ptr<Session> out;
+            std::ignore = core::any_of_types(core::Networks{}, [&]<class P>() {
+              if (P::source != build.network) {
+                return false;
+              }
+              out = std::make_unique<BuildSession<P>>(
+                  std::move(context), std::move(build), command.network,
+                  std::move(done));
+              return true;
+            });
+            return out;
+          },
+          [&](StationsNetworks) -> std::unique_ptr<Session> {
+            return std::make_unique<NetworksSession>(std::move(context),
+                                                     std::move(done));
           }},
       command.action);
 }

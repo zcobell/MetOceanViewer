@@ -111,9 +111,9 @@ inline constexpr std::array stations_option_table{
 // MetOceanData's spellings (docs/providers-design.md section 9.4).
 inline constexpr std::array fetch_legacy_table{
     LegacySpelling{.name = "-s",
-                   .replacement = "name the provider: fetch coops|usgs|ndbc"},
+                   .replacement = "name the provider: fetch NETWORK"},
     LegacySpelling{.name = "--service",
-                   .replacement = "name the provider: fetch coops|usgs|ndbc"},
+                   .replacement = "name the provider: fetch NETWORK"},
     LegacySpelling{.name = "--boundingbox", .replacement = "use --bbox"},
     LegacySpelling{.name = "--nearest", .replacement = "use --near"},
     LegacySpelling{.name = "--list", .replacement = "use --stations-file"},

@@ -950,7 +950,7 @@ const Ready* CompareData::seed_for(const view::MemberChoice& choice,
         {.range = core::Between{range}, .station = station}, now);
   };
   const view::EditedRequest request = request_of(view::station_choice(choice));
-  const bool same = std::holds_alternative<core::ProviderRequest>(request) and
+  const bool same = std::holds_alternative<core::AppRequest>(request) and
                     request == request_of(shown->request.station);
   return same ? std::get_if<Ready>(&details_->state()) : nullptr;
 }

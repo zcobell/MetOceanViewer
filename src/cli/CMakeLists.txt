@@ -10,6 +10,7 @@
 # Qt-free and built in every preset; the network commands (fetch, stations)
 # join it with the Qt layers.
 
+mov_network_files(network_files network/@.cpp)
 mov_add_module(
     cli
     SOURCES
@@ -29,6 +30,7 @@ mov_add_module(
         station_list.cpp
         terminal.cpp
         to_command.cpp
+        ${network_files}
     PUBLIC_LINK mov::io mov::fetch
 )
 

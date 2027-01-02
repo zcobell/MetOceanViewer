@@ -111,8 +111,8 @@ TEST_CASE("AppServices hands out its services", "[app][services]") {
         dir / "stations");
   // One of each data provider: every fetch's references are to the same
   // ones.
-  const mov::providers::DataProviderRefs refs = services.data_providers();
-  const mov::providers::DataProviderRefs again = services.data_providers();
+  const mov::providers::AppProviderRefs refs = services.data_providers();
+  const mov::providers::AppProviderRefs again = services.data_providers();
   CHECK(&mov::providers::provider<mov::providers::UsgsProvider>(refs) ==
         &mov::providers::provider<mov::providers::UsgsProvider>(again));
   CHECK(&mov::providers::provider<mov::providers::NdbcProvider>(refs) ==

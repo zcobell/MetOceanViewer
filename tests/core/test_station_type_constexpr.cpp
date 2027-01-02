@@ -16,6 +16,7 @@
 
 #include "mov/core/provider/capabilities.hpp"
 #include "mov/core/provider/coops.hpp"
+#include "mov/core/provider/networks.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
 
@@ -105,8 +106,7 @@ TEST_CASE("the type table names each type once, by provider",
   STATIC_REQUIRE(core::name_of(StationType::ndbc_fixed) == "fixed");
 
   // The guard of every_station_type: the last enumerator is its last entry.
-  STATIC_REQUIRE(core::is_last(StationType::ndbc_fixed));
-  STATIC_REQUIRE_FALSE(core::is_last(StationType::coops_water_level));
+  STATIC_REQUIRE_FALSE(core::is_last(StationType::ndbc_fixed));
   STATIC_REQUIRE(core::is_last(core::every_station_type.back()));
 
   STATIC_REQUIRE(core::source_of(StationType::coops_predictions) ==
@@ -169,14 +169,11 @@ TEST_CASE("a station serves something exactly when it has a type",
 
 TEST_CASE("a type token parses back for its provider only",
           "[core][station_type][constexpr]") {
-  STATIC_REQUIRE(std::ranges::all_of(core::every_station_type, [](auto t) {
-    const auto token = core::to_token(t);
-    const auto parsed = core::source_of(t) == DataSource::noaa_coops
-                            ? core::parse_station_type<provider::Coops>(token)
-                        : core::source_of(t) == DataSource::usgs
-                            ? core::parse_station_type<provider::Usgs>(token)
-                            : core::parse_station_type<provider::Ndbc>(token);
-    return parsed == t;
+  STATIC_REQUIRE(core::all_of_types(core::EveryNetwork{}, []<class P>() {
+    return std::ranges::all_of(core::station_types_of<P>(), [](StationType t) {
+      return core::parse_station_type<P>(core::to_token(t)) == t and
+             core::parse_station_type<P>(core::name_of(t)) == t;
+    });
   }));
   // A name parses for its own provider; another provider's type is
   // recognised by its token only.

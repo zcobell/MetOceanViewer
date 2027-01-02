@@ -273,13 +273,8 @@ class Session : public QObject {
 /// system clock.
 [[nodiscard]] core::Time clock_of(const RunnerConfig& config);
 
-/// `file` when given (--catalog), else the store's (the snapshot compiled
-/// in, or the newer cache). Read on the pool; the future is consumed with
-/// then(receiver, ...).
-template <io::CatalogProvider P>
-[[nodiscard]] QFuture<CatalogLoad<P>> load_catalog(
-    QObject* receiver, const RunContext& context,
-    const std::optional<std::filesystem::path>& file);
+/// The day a catalog was made, for a message.
+[[nodiscard]] std::string generated(const io::CatalogHeader& header);
 
 /// What a diagnostic is about: the message's prefix ("station 8729840")
 /// and its subject ("8729840").

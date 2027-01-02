@@ -265,10 +265,10 @@ struct CatalogPart {
   std::uint32_t index;
   friend constexpr bool operator==(CatalogPart, CatalogPart) = default;
 };
-/// A CO-OPS catalog build's datums.json of listed station `index` (0 for
-/// the first, in the order of the station lists' merge). Apart from
-/// CatalogPart so that a refresh tells a lost datums.json, which keeps the
-/// station's table, from a lost station list (decision 89).
+/// A catalog build's request for the datums of listed station `index` (0 for
+/// the first, in the order of the list): CO-OPS' datums.json, or a plain
+/// network's own. Apart from CatalogPart so that a refresh tells lost datums,
+/// which keeps the station's table, from a lost station list.
 struct DatumsPart {
   std::uint32_t index;
   friend constexpr bool operator==(DatumsPart, DatumsPart) = default;
@@ -380,6 +380,10 @@ struct Fetched {
   /// When the value was asked of the network, if it was kept since then;
   /// nullopt for one that has just come.
   std::optional<core::Time> cached_at = std::nullopt;
+  /// From when asking again may bring newer data: until then the service has
+  /// none, and a fetch that is to renew the value gets it again. nullopt when
+  /// the service says nothing about it, or the value is of a past that is over.
+  std::optional<core::Time> newer_from = std::nullopt;
   friend bool operator==(const Fetched&, const Fetched&) = default;
 };
 

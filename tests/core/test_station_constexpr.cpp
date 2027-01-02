@@ -30,15 +30,12 @@ using mov::core::provider::Usgs;
 
 namespace {
 
-constexpr DataSource all_sources[] = {  // NOLINT(modernize-avoid-c-arrays)
-    DataSource::noaa_coops, DataSource::usgs,   DataSource::ndbc,
-    DataSource::harmonics,  DataSource::adcirc, DataSource::dflowfm,
-    DataSource::user};
-
 constexpr bool tokens_round_trip() {
-  return std::ranges::all_of(all_sources, [](DataSource s) {
-    return parse_data_source(to_token(s)) == s;
-  });
+  return std::ranges::all_of(mov::core::detail::data_source_tokens,
+                             [](const auto& row) {
+                               const DataSource s = row.source;
+                               return parse_data_source(to_token(s)) == s;
+                             });
 }
 
 template <class T>
@@ -141,7 +138,7 @@ TEST_CASE("station types are values", "[core][station][constexpr]") {
 
 TEST_CASE("data source tokens round trip", "[core][station][constexpr]") {
   STATIC_REQUIRE(tokens_round_trip());
-  // All seven SN tokens, pinned.
+  // The tokens that files had first, pinned.
   STATIC_REQUIRE(to_token(DataSource::noaa_coops) == "noaa_coops");
   STATIC_REQUIRE(to_token(DataSource::usgs) == "usgs");
   STATIC_REQUIRE(to_token(DataSource::ndbc) == "ndbc");

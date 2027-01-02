@@ -1,4 +1,4 @@
-# Station time-series netCDF, format `station-timeseries` 1.1
+# Station time-series netCDF, format `station-timeseries` 1.2
 
 Normative spec for the single station time-series netCDF format that MetOceanViewer v5 writes
 (plan §6 item 14, §2.2). Readers additionally accept the legacy dialects (legacy-formats.md §5).
@@ -119,7 +119,7 @@ Naming follows CF §2.3 (ASCII letters, digits, underscore; leading letter).
 |---|---|---|---|---|
 | `station_id` | char | `(S, station_id_len)` | yes | `cf_role="timeseries_id"` (CF §9.5), `standard_name="platform_id"`, `long_name="station identifier"`, `_Encoding="utf-8"`. Unique, non-empty. Provider-native id (`"8761724"`, `"USGS-07374000"`). |
 | `station_name` | char | `(S, station_name_len)` | yes | `standard_name="platform_name"`, `long_name="station name"`, `_Encoding`. Non-empty (writer substitutes `"Station <id>"` if the source has none). Not required unique. |
-| `station_provider` | char | `(S, station_provider_len)` | no | `long_name="data provider"`, `_Encoding`. Tokens: `noaa_coops`, `usgs`, `ndbc`, `harmonics`, `adcirc`, `dflowfm`, `user` (the core `DataSource` enum is authoritative; `harmonics`, the tidal harmonics engine of plan decision 31, replaced `xtide` before 1.0 was released, so 1.0 has never had `xtide`). |
+| `station_provider` | char | `(S, station_provider_len)` | no | `long_name="data provider"`, `_Encoding`. Tokens: `noaa_coops`, `usgs`, `ndbc`, `harmonics`, `adcirc`, `dflowfm`, `user`; since 1.2 `kartverket`, `pegelonline`, `uk_ea`, `eccc`, `jma_tides`, `ioos`, `geonet`, `qld_rivers`, `qld_tides`, `vic_rivers`, `sa_water` (the core `DataSource` enum is authoritative; `harmonics`, the tidal harmonics engine of plan decision 31, replaced `xtide` before 1.0 was released, so 1.0 has never had `xtide`). |
 | `lat` | double | `(S)` | yes | `standard_name="latitude"`, `long_name="station latitude"`, `units="degrees_north"`, `axis="Y"` (CF §4.1, §9.5). No missing values. |
 | `lon` | double | `(S)` | yes | `standard_name="longitude"`, `long_name="station longitude"`, `units="degrees_east"`, `axis="X"` (CF §4.2). Written in [-180, 180]. No missing values. |
 | `elevation` | double | `(S)` | no | `standard_name="altitude"`, `long_name="station elevation above the geoid"`, `units="m"`, `positive="up"`, `axis="Z"`, `_FillValue`. Reserved; v5.0 writes it only if the domain model carries an elevation (CF §4.3). When present it is appended to every `coordinates`. |
@@ -163,7 +163,7 @@ Data variables MUST NOT use `scale_factor`/`add_offset`/`valid_*`/`missing_value
 | `history` | one line `"<date_created>: created by MetOceanViewer <app version> (station-timeseries <format version>)"` | yes | CF §2.6.2. v5 never edits files in place, so there is exactly one line |
 | `date_created` | ISO 8601 UTC, `"YYYY-MM-DDThh:mm:ssZ"` | yes | ACDD-style, not a CF attribute |
 | `metoceanviewer_format` | `"station-timeseries"` | yes | file-kind detection key (checked before any legacy dialect, §12.1) |
-| `metoceanviewer_format_version` | `"1.1"` (string `major.minor`; the writer writes 1.1 for every file) | yes | §13 |
+| `metoceanviewer_format_version` | `"1.2"` (string `major.minor`; the writer writes 1.2 for every file) | yes | §13 |
 | `institution` | creator/provider organization | no | CF §2.6.2 |
 | `source` | data origin, e.g. `"NOAA CO-OPS API"`, `"ADCIRC 55.02"`, `"user IMEDS file"` | no | CF §2.6.2 |
 | `references` | URLs of provider documentation/terms | no | CF §2.6.2 |
@@ -347,10 +347,10 @@ variables:
 		:title = "Example" ;
 		:institution = "X" ;
 		:source = "NOAA CO-OPS API" ;
-		:history = "2026-10-06T12:00:00Z: created by MetOceanViewer 5.0.0 (station-timeseries 1.1)" ;
+		:history = "2026-10-06T12:00:00Z: created by MetOceanViewer 5.0.0 (station-timeseries 1.2)" ;
 		:date_created = "2026-10-06T12:00:00Z" ;
 		:metoceanviewer_format = "station-timeseries" ;
-		:metoceanviewer_format_version = "1.1" ;
+		:metoceanviewer_format_version = "1.2" ;
 data:
 
  station_id = "8761724", "8760922" ;
@@ -451,7 +451,7 @@ coordinates. xarray promotes the byte status flag to float32 because of its `_Fi
 (highest and lowest astronomical tide and diurnal tide level, from harmonics files; `docs/harmonics-engine.md` §2.7), and `ODN`
 (Ordnance Datum Newlyn), `NHN` (Normalhöhennull), `NN` (Normalnull), `NN2000` (Normal Null 2000, Norway), `CD` (chart datum as
 the agency defines it; not one surface from station to station), `AHD` (Australian Height Datum), `TP` (Tokyo Peil, Japan), `CGVD28` and
-`CGVD2013` (Canadian Geodetic Vertical Datum of 1928 and 2013), which are not yet numbered (§13). A CF
+`CGVD2013` (Canadian Geodetic Vertical Datum of 1928 and 2013), which came with 1.2 (§13). A CF
 `geopotential_datum_name` or `vertical_datum` long name maps onto them too ("Highest Astronomical Tide", "Lowest Astronomical
 Tide", "Diurnal Tide Level"), and so do the names of the other countries' datums: "Ordnance Datum Newlyn" and "Norway Normal Null 2000"
 (EPSG datums 5101 and 1096; also "Normal Null 2000"), "Normalhöhennull" or "Normalhoehennull", "Normalnull", "Chart Datum", "Australian Height Datum", "Tokyo Peil" and "Canadian
@@ -707,15 +707,14 @@ empty one in every kind; only the v5 writer substitutes `"Station <id>"`.
 Minor versions:
 - **1.0**: §1–§15.
 - **1.1** (WP P5b, 2026-10-16): the daily file (§16, plan decision 34) and the registry token
-  `salinity` (§6). A file of instants is unchanged but for its version; every file is written as
-  1.1. The plan's sketch, `cell_methods = "time: <mean|minimum|maximum|point> (interval: 1
+  `salinity` (§6). A file of instants is unchanged but for its version; until 1.2 every file was
+  written as 1.1. The plan's sketch, `cell_methods = "time: <mean|minimum|maximum|point> (interval: 1
   day)"`, was not adopted: CF §7.3.2's `interval` is the spacing of the data the statistic was
   computed from, not the cell, and `point` would call a daily statistic an instant (§16.1).
-- **Not yet numbered**: the `vertical_datum` tokens `ODN`, `NHN`, `NN`, `NN2000`, `CD`, `AHD`, `TP`,
-  `CGVD28` and `CGVD2013` (§10.2).
-  They are read and written in files that say 1.1, and a 1.1 reader without them warns
-  (`W-DATUM-UNKNOWN`) and has no datum there. The minor version that the new gauge networks bring
-  takes them in. No release has written a file.
+- **1.2** (January 2027): the `vertical_datum` tokens `ODN`, `NHN`, `NN`, `NN2000`, `CD`, `AHD`, `TP`, `CGVD28` and `CGVD2013` (§10.2), and the
+  `station_provider` tokens of the networks of plain gauges (§5). Every file is written as 1.2. An older
+  reader warns (`minor_newer`, and `W-DATUM-UNKNOWN` or `unknown_provider`) and has no datum or no
+  source there.
 
 Reader policy: a `station_provider` token the reader does not know, in any minor, leaves
 that station without a source and is counted (`unknown_provider`, §12); the file is read.

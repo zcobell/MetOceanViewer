@@ -810,7 +810,7 @@ TEST_CASE("a file that has more than is shown is not written over",
   const std::string_view version = R"("version":"1.0")";
   const auto at_version = newer.find(version);
   REQUIRE(at_version != std::string::npos);
-  newer.replace(at_version, version.size(), R"("version":"1.1")");
+  newer.replace(at_version, version.size(), R"("version":"1.2")");
   REQUIRE(newer.contains("spectrum"));
   std::ofstream{path, std::ios::binary} << newer;
   rig.open(path);

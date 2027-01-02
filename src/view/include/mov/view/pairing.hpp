@@ -21,6 +21,7 @@
 
 #include "mov/core/point_index.hpp"
 #include "mov/core/provider/coops.hpp"
+#include "mov/core/provider/networks.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/shared.hpp"
 #include "mov/core/station_table.hpp"
@@ -129,7 +130,7 @@ using NetworkGauges = std::variant<Pending, Unavailable, SharedGauges<P>>;
 
 /// The gauges of every network, by its type; at first all are Pending.
 using Gauges =
-    core::apply_types<core::map_types<io::CatalogProviders, NetworkGauges>,
+    core::apply_types<core::map_types<core::AppNetworks, NetworkGauges>,
                       std::tuple>;
 
 /// A layer's series and where its stations are, which are the same stations.
@@ -190,7 +191,7 @@ using ManualPairs = std::map<ProjectStationRef, std::optional<StationRef>>;
 
 /// A gauge of any network, and never a layer's station.
 using GaugeRef =
-    core::apply_types<core::map_types<io::CatalogProviders, CatalogRef>,
+    core::apply_types<core::map_types<core::AppNetworks, CatalogRef>,
                       std::variant>;
 
 struct SeriesOfGauge {

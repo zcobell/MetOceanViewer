@@ -17,6 +17,7 @@
 #include <functional>
 #include <iterator>
 #include <map>
+#include <numeric>
 #include <optional>
 #include <set>
 #include <span>
@@ -28,7 +29,9 @@
 #include <variant>
 #include <vector>
 
+#include "../json_blocks.hpp"
 #include "decode.hpp"
+#include "gauge_block.hpp"
 #include "mov/core/ascii.hpp"
 #include "mov/core/datum.hpp"
 #include "mov/core/enum_set.hpp"
@@ -36,6 +39,9 @@
 #include "mov/core/overloaded.hpp"
 #include "mov/core/provider/capabilities.hpp"
 #include "mov/core/provider/coops.hpp"
+#include "mov/core/provider/gauge.hpp"
+#include "mov/core/provider/network.hpp"
+#include "mov/core/provider/networks.hpp"
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/time.hpp"
@@ -120,15 +126,26 @@ constexpr std::array ndbc_fields{
     Field{.name = "elevation_m", .keep = &json::leaf}};
 constexpr Keep ndbc_keep{.fields = ndbc_fields, .unknown_names = true};
 
-constexpr std::array station_fields{Field{.name = "id", .keep = &json::leaf},
-                                    Field{.name = "name", .keep = &json::leaf},
-                                    Field{.name = "lon", .keep = &json::leaf},
-                                    Field{.name = "lat", .keep = &json::leaf},
-                                    Field{.name = "first", .keep = &json::leaf},
-                                    Field{.name = "last", .keep = &json::leaf},
-                                    Field{.name = "coops", .keep = &coops_keep},
-                                    Field{.name = "usgs", .keep = &usgs_keep},
-                                    Field{.name = "ndbc", .keep = &ndbc_keep}};
+constexpr const Keep& keep_of(Coops /*provider*/) { return coops_keep; }
+constexpr const Keep& keep_of(Usgs /*provider*/) { return usgs_keep; }
+constexpr const Keep& keep_of(Ndbc /*provider*/) { return ndbc_keep; }
+template <core::PlainGauge P>
+constexpr const Keep& keep_of(P /*provider*/) {
+  return json::gauge_block_keep;
+}
+
+// The members every station has, then the block of each provider.
+constexpr auto station_fields =
+    []<class... P>(core::TypeList<P...> /*providers*/) {
+      return std::array{
+          Field{.name = "id", .keep = &json::leaf},
+          Field{.name = "name", .keep = &json::leaf},
+          Field{.name = "lon", .keep = &json::leaf},
+          Field{.name = "lat", .keep = &json::leaf},
+          Field{.name = "first", .keep = &json::leaf},
+          Field{.name = "last", .keep = &json::leaf},
+          Field{.name = tokens::block_name<P>(), .keep = &keep_of(P{})}...};
+    }(CatalogProviders{});
 constexpr Keep station_keep{.fields = station_fields, .unknown_names = true};
 constexpr Keep stations_keep{.element = &station_keep};
 
@@ -402,6 +419,20 @@ class CatalogDecoder : public json::Decoder {
       Ndbc /*provider*/, const Value& block, std::string_view /*id*/) {
     return ndbc_of(block);
   }
+  template <core::PlainGauge P>
+  [[nodiscard]] Decoded<core::Capabilities<P>> caps_of(
+      P /*provider*/, const Value& block, std::string_view /*id*/) {
+    return json::gauge_block_of(
+               *this, block, P::source,
+               std::string{"stations[]."}.append(tokens::block_name<P>()))
+        // Moved from, which clang-tidy does not see in a template.
+        // NOLINTNEXTLINE(performance-unnecessary-value-param)
+        .transform([](detail::GaugeBlock read) {
+          return core::Capabilities<P>{.type = read.type,
+                                       .credit = std::move(read.credit),
+                                       .series = std::move(read.series)};
+        });
+  }
 
   template <class P>
   [[nodiscard]] Decoded<AnyEntry> entry_of(const Value& station,
@@ -478,17 +509,19 @@ class CatalogDecoder : public json::Decoder {
 // ------------------------------------------------------------
 
 // What a station costs against ReadLimits::max_elements: its share, and
-// each of its USGS series.
+// each of its series.
 std::size_t cost_of(const Value& station) {
-  std::size_t cost = elements_per_station;
-  if (const Value* usgs = json::member(station, "usgs")) {
-    if (const Value* series = json::member(*usgs, "series")) {
-      if (const json::Array* rows = json::as_array(*series)) {
-        cost += rows->size();
-      }
-    }
-  }
-  return cost;
+  return std::transform_reduce(
+      tokens::every_kind.begin(), tokens::every_kind.end(),
+      elements_per_station, std::plus<>{}, [&](tokens::CatalogKind kind) {
+        const Value* const block =
+            json::member(station, tokens::block_name(kind));
+        const Value* const series =
+            block != nullptr ? json::member(*block, "series") : nullptr;
+        const json::Array* const rows =
+            series != nullptr ? json::as_array(*series) : nullptr;
+        return rows != nullptr ? rows->size() : std::size_t{0};
+      });
 }
 
 template <class P>
@@ -593,7 +626,7 @@ Decoded<tokens::CatalogKind> provider_of(CatalogDecoder& d, const Value& root) {
   return d.required(root, "provider").and_then([&](const Value* v) {
     return d.string_of(*v).and_then(
         [&](std::string_view s) -> Decoded<tokens::CatalogKind> {
-          const auto source = core::parse_data_source(s);
+          const auto source = core::parse_served_source(s);
           if (not source and not s.empty()) {
             return std::unexpected{Fault{
                 .offset = v->offset,

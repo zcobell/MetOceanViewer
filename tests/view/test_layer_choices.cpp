@@ -37,10 +37,10 @@ TEST_CASE("every datum that means the same at two stations can be chosen",
   CHECK(core::to_vector(view::datum_choices |
                         std::views::transform([](core::VerticalDatum datum) {
                           return core::to_string(datum);
-                        })) == Names{"NAVD88", "NGVD29", "IGLD85", "MSL", "LAT",
-                                     "MLLW", "MLW", "MTL", "DTL", "MHW", "MHHW",
-                                     "HAT", "ODN", "NHN", "NN", "NN2000", "AHD",
-                                     "TP", "CGVD28", "CGVD2013"});
+                        })) ==
+        Names{"NAVD88", "NGVD29", "IGLD85", "MSL",  "LAT",    "MLLW",    "MLW",
+              "MTL",    "DTL",    "MHW",    "MHHW", "HAT",    "ODN",     "NHN",
+              "NN",     "NN2000", "AHD",    "TP",   "CGVD28", "CGVD2013"});
 }
 
 TEST_CASE("every quantity but a difference can be chosen", "[view][choices]") {

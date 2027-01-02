@@ -5,20 +5,28 @@
 
 #include <algorithm>
 #include <expected>
+#include <optional>
 #include <ranges>
 #include <string>
 #include <string_view>
 #include <tuple>
 #include <vector>
 
+#include "mov/core/datum.hpp"
+#include "mov/core/enum_set.hpp"
+#include "mov/core/filter_map.hpp"
 #include "mov/core/joined.hpp"
+#include "mov/core/provider/gauge.hpp"
+#include "mov/core/provider/station_type.hpp"
 #include "mov/core/provider/usgs.hpp"
+#include "mov/core/quantity.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/to_vector.hpp"
 #include "mov/core/units.hpp"
 #include "mov/core/utf8.hpp"
 #include "mov/io/detail/json_write.hpp"
 #include "mov/io/detail/reporting.hpp"
+#include "mov/io/detail/station_catalog_text.hpp"
 #include "mov/io/error.hpp"
 
 namespace mov::io::detail {
@@ -132,6 +140,119 @@ void append_usgs_series(std::string& out, const core::usgs::SeriesSet& set) {
         row.close();
       });
   out.push_back(']');
+}
+
+std::string_view to_word(core::gauge::Role role) noexcept {
+  switch (role) {
+    case core::gauge::Role::observed:
+      return "observed";
+    case core::gauge::Role::predicted:
+      break;
+  }
+  return "predicted";
+}
+
+namespace {
+
+/// What a table says of every datum but the native one, in enumerator order.
+std::vector<core::DatumHeight> above_native(const core::DatumTable& table,
+                                            core::VerticalDatum native) {
+  return core::filter_map(
+      core::Enumerators<core::VerticalDatum>::values,
+      [&](core::VerticalDatum d) -> std::optional<core::DatumHeight> {
+        const auto height = table.offset(d, native);
+        if (d == native or not height) {
+          return std::nullopt;
+        }
+        return core::DatumHeight{.datum = d, .height = *height};
+      });
+}
+
+Checked check_zero(const core::gauge::Zero& zero, std::string_view subject) {
+  for (const core::gauge::Heights& h : zero.heights()) {
+    if (h.since and not jt::four_digit_year(*h.since)) {
+      return refuse(FormatErrc::time_out_of_range, subject);
+    }
+  }
+  return {};
+}
+
+void append_zero(std::string& out, const core::gauge::Zero& zero) {
+  Members m{out};
+  jt::append_string(m.member("datum"), core::to_string(zero.native()));
+  std::string& list = m.member("heights");
+  list.push_back('[');
+  core::append_joined(
+      list, zero.heights(), ",",
+      [&zero](std::string& o, const core::gauge::Heights& h) {
+        Members row{o};
+        if (h.since) {
+          jt::append_timestamp(row.member("since"), *h.since);
+        }
+        const auto heights = above_native(h.table, zero.native());
+        if (not heights.empty()) {
+          Members above{row.member("above")};
+          std::ranges::for_each(
+              heights, [&above](const core::DatumHeight& datum) {
+                jt::append_fixed(above.member(core::to_string(datum.datum)),
+                                 datum.height.as(core::LengthUnit::meter),
+                                 catalog::height_decimals);
+              });
+          above.close();
+        }
+        row.close();
+      });
+  list.push_back(']');
+  m.close();
+}
+
+void append_offered(std::string& out, const core::gauge::OfferedSeries& s) {
+  Members m{out};
+  jt::append_string(m.member("key"), s.key.view());
+  jt::append_string(m.member("label"), s.label.view());
+  jt::append_string(m.member("quantity"), core::token(s.quantity));
+  jt::append_string(m.member("unit"), core::udunits(s.unit));
+  jt::append_string(m.member("role"), to_word(s.role));
+  if (s.predicted_by) {
+    jt::append_string(m.member("predicted_by"), s.predicted_by->view());
+  }
+  if (s.zero) {
+    append_zero(m.member("zero"), *s.zero);
+  }
+  append_validity(m, s.days);
+  m.close();
+}
+
+}  // namespace
+
+Checked check_gauge_block(const GaugeBlock& block, std::string_view subject) {
+  for (const core::gauge::OfferedSeries& s : block.series.view()) {
+    if (auto ok = check_unit(s.unit, subject); not ok) {
+      return ok;
+    }
+    if (auto ok = check_validity(s.days, subject); not ok) {
+      return ok;
+    }
+    if (s.zero) {
+      if (auto ok = check_zero(*s.zero, subject); not ok) {
+        return ok;
+      }
+    }
+  }
+  return {};
+}
+
+void append_gauge_block(std::string& out, const GaugeBlock& block) {
+  Members m{out};
+  jt::append_string(m.member("type"), core::to_token(block.type));
+  if (block.credit) {
+    jt::append_string(m.member("credit"), block.credit->view());
+  }
+  std::string& list = m.member("series");
+  list.push_back('[');
+  core::append_joined(list, block.series.view(), ",", append_offered);
+  list.push_back(']');
+  m.close();
 }
 
 }  // namespace mov::io::detail

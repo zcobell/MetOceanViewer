@@ -21,6 +21,7 @@
 #include "mov/core/geo.hpp"
 #include "mov/core/provider/capabilities.hpp"
 #include "mov/core/provider/coops.hpp"
+#include "mov/core/provider/network.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/type_list.hpp"
 #include "mov/core/units.hpp"
@@ -36,9 +37,8 @@ namespace mov::io::detail::catalog {
 /// in the order of StationCatalog. Dispatch is by visit, never by index.
 using CatalogKind = core::apply_types<CatalogProviders, std::variant>;
 
-/// The member name of a provider's station block, the one table of them. A
-/// provider of CatalogProviders without a row stops the build: block_name(kind)
-/// asks for every kind's.
+/// The member name of a provider's station block. That of a plain gauge is its
+/// network's token.
 template <class P>
 struct BlockName {
   std::string_view name;
@@ -50,7 +50,11 @@ inline constexpr std::tuple block_names{
 
 template <class P>
 [[nodiscard]] constexpr std::string_view block_name() noexcept {
-  return std::get<BlockName<P>>(block_names).name;
+  if constexpr (core::PlainGauge<P>) {
+    return core::to_token(P::source);
+  } else {
+    return std::get<BlockName<P>>(block_names).name;
+  }
 }
 
 // std::visit throws only on a valueless variant.

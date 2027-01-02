@@ -18,6 +18,7 @@
 #include <variant>
 #include <vector>
 
+#include "mov/core/provider/networks.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/view/country.hpp"
 #include "mov/view/group_states.hpp"
@@ -84,7 +85,7 @@ using NetworkList = std::vector<TreeNetwork>;
 
 /// The station type of each type number of catalog_networks().
 inline constexpr auto catalog_tree_types = [] {
-  std::array<core::StationType, core::every_station_type.size()> types{};
+  std::array<core::StationType, core::app_station_types.size()> types{};
   std::size_t i = 0;
   for (const NetworkInfo& network : network_table) {
     for (const core::StationTypeInfo& row : core::station_type_table) {
@@ -95,7 +96,7 @@ inline constexpr auto catalog_tree_types = [] {
   }
   return types;
 }();
-static_assert(std::ranges::all_of(core::every_station_type,
+static_assert(std::ranges::all_of(core::app_station_types,
                                   [](core::StationType t) {
                                     return std::ranges::count(
                                                catalog_tree_types, t) == 1;

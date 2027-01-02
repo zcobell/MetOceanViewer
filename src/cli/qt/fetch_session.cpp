@@ -23,10 +23,13 @@
 #include <optional>
 #include <ranges>
 #include <string>
+#include <string_view>
+#include <tuple>
 #include <utility>
 #include <variant>
 #include <vector>
 
+#include "load_catalog.hpp"
 #include "mov/cli/describe.hpp"
 #include "mov/cli/fetch_plan.hpp"
 #include "mov/cli/fetched.hpp"
@@ -37,13 +40,17 @@
 #include "mov/cli/series_output.hpp"
 #include "mov/cli/to_command.hpp"
 #include "mov/core/overloaded.hpp"
+#include "mov/core/provider/gauge.hpp"
+#include "mov/core/provider/network.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/stop_token.hpp"
 #include "mov/core/to_vector.hpp"
 #include "mov/core/unit_system.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/fetch/estimate.hpp"
+#include "mov/fetch/plan/networks.hpp"
 #include "mov/fetch/spec/coops.hpp"
+#include "mov/fetch/spec/gauge.hpp"
 #include "mov/fetch/spec/ndbc.hpp"
 #include "mov/fetch/spec/series.hpp"
 #include "mov/fetch/spec/usgs.hpp"
@@ -54,6 +61,7 @@
 #include "mov/io/text_file.hpp"
 #include "mov/providers/chain.hpp"
 #include "mov/providers/data_providers.hpp"
+#include "mov/providers/gauge_provider.hpp"
 #include "mov/providers/network.hpp"
 #include "mov/providers/take_finished.hpp"
 #include "mov/providers/url.hpp"
@@ -89,6 +97,27 @@ struct Traits<NdbcFetch> {
   using Provider = providers::NdbcProvider;
 };
 
+template <core::PlainGauge P_>
+struct Traits<GaugeFetch<P_>> {
+  using P = P_;
+  using Provider = providers::GaugeProvider<P>;
+};
+
+template <class F>
+inline constexpr bool asks_plain_gauge =
+    core::PlainGauge<typename Traits<F>::P>;
+
+/// The request of the entry's station.
+template <class F>
+auto request_to(const io::CatalogEntry<typename Traits<F>::P>& entry,
+                const F& f) {
+  if constexpr (asks_plain_gauge<F>) {
+    return request_for(entry, f);
+  } else {
+    return request_for(entry.station.id, f);
+  }
+}
+
 /// Requests done of requests known, over the stations of a run (`--progress`).
 struct RequestCount {
   std::uint64_t done{0};
@@ -121,22 +150,29 @@ std::optional<core::usgs::Sublocation> sublocation_of(const UsgsFetch& f) {
   return p != nullptr ? p->sublocation : std::nullopt;
 }
 
-Payload payload_of(core::FileStation station, providers::CoopsValue value,
-                   const CoopsFetch& f) {
+/// A station's data as its output takes them, or why not, and what to warn of.
+struct Delivered {
+  std::expected<Payload, Diagnostic> payload;
+  std::vector<Diagnostic> warnings{};
+};
+
+Payload payload_of(const io::CatalogEntry<Coops>& entry,
+                   providers::CoopsValue value, const CoopsFetch& f) {
   return io::StationColumns{
-      .station = std::move(station),
+      .station = core::to_file_station(entry.station),
       .columns = columns_of(std::move(value.data), f.choice)};
 }
 
-Payload payload_of(core::FileStation station, providers::NdbcValue value,
-                   const NdbcFetch& f) {
+Payload payload_of(const io::CatalogEntry<Ndbc>& entry,
+                   providers::NdbcValue value, const NdbcFetch& f) {
   return io::StationColumns{
-      .station = std::move(station),
+      .station = core::to_file_station(entry.station),
       .columns = columns_of(std::move(value.data), f.columns)};
 }
 
-Payload payload_of(core::FileStation station, providers::UsgsValue value,
-                   const UsgsFetch& f) {
+Payload payload_of(const io::CatalogEntry<Usgs>& entry,
+                   providers::UsgsValue value, const UsgsFetch& f) {
+  core::FileStation station = core::to_file_station(entry.station);
   return std::visit(
       core::Overloaded{
           [&](std::vector<core::TimeSeries>&& columns) -> Payload {
@@ -150,6 +186,27 @@ Payload payload_of(core::FileStation station, providers::UsgsValue value,
                                       .sublocation = sublocation_of(f)};
           }},
       fetch::series_of(std::move(value.data)));
+}
+
+template <class P, class Value, class F>
+Delivered delivered(const io::CatalogEntry<P>& entry, Value value, const F& f) {
+  if constexpr (core::PlainGauge<P>) {
+    const std::string_view id = entry.station.id.value();
+    auto columns =
+        columns_of(std::move(value.data), entry.caps.series, f.datum);
+    if (not columns) {
+      return {.payload = std::unexpected{describe(columns.error(), id)}};
+    }
+    Delivered out{.payload = io::StationColumns{
+                      .station = core::to_file_station(entry.station),
+                      .columns = std::move(columns->columns)}};
+    if (columns->gaps_before) {
+      out.warnings.push_back(height_unknown_before(*columns->gaps_before, id));
+    }
+    return out;
+  } else {
+    return {.payload = payload_of(entry, std::move(value), f)};
+  }
 }
 
 bool has_data(const Payload& payload) {
@@ -389,6 +446,19 @@ std::expected<std::vector<QString>, fetch::Error> planned(
       r);
 }
 
+/// The first stage's: what a network asks for first.
+template <core::PlainGauge P>
+auto planned(const core::gauge::Request<P>& r, core::Time now) {
+  using Plan = typename fetch::gauge::Network<P>::Plan;
+  return planned_urls<std::tuple_element_t<0, typename Plan::Specs>>(r, now);
+}
+
+template <core::PlainGauge P>
+std::string_view dry_run_note(const GaugeFetch<P>& /*f*/) {
+  return std::tuple_size_v<typename fetch::gauge::Network<P>::Plan::Specs> > 1
+             ? "# what is there first; the data requests follow from it\n"
+             : "";
+}
 std::string_view dry_run_note(const CoopsFetch& /*f*/) { return ""; }
 std::string_view dry_run_note(const UsgsFetch& /*f*/) {
   return "# each site's series first; the data requests follow from them\n";
@@ -474,8 +544,7 @@ class FetchSession final : public Session {
 
   /// One station's estimate (every station's request has the same shape).
   [[nodiscard]] std::uint64_t per_station() const {
-    return fetch::estimated_samples(
-        request_for(stations_.front().station.id, target()));
+    return fetch::estimated_samples(request_to(stations_.front(), target()));
   }
 
   [[nodiscard]] const auto& target_offer() const {
@@ -513,7 +582,7 @@ class FetchSession final : public Session {
     }
     out += dry_run_note(target());
     for (const auto& entry : stations_) {
-      auto urls = planned(request_for(entry.station.id, target()), now);
+      auto urls = planned(request_to(entry, target()), now);
       if (not urls) {
         report(station_diagnostic(
             Severity::error, entry.station.id.value(),
@@ -564,8 +633,8 @@ class FetchSession final : public Session {
       // which may run the stage at once; that erases the entry (or clears
       // them all), and then the chain is not kept.
       pending_.emplace(i, providers::KeptChain{});
-      auto head = provider_.fetch(
-          request_for(stations_[i].station.id, target()), options());
+      auto head =
+          provider_.fetch(request_to(stations_[i], target()), options());
       // keep() delivers the last count to on_progress before the stage, even
       // synchronously inside this call; on_progress only records and prints,
       // so it does not re-enter launch_more().
@@ -622,8 +691,14 @@ class FetchSession final : public Session {
       for (const Diagnostic& d : station_warnings(id, r->trail)) {
         report(d);
       }
-      Payload payload = payload_of(core::to_file_station(entry.station),
-                                   std::move(r->value), target());
+      Delivered made = delivered(entry, std::move(r->value), target());
+      std::ranges::for_each(made.warnings,
+                            [this](const Diagnostic& d) { report(d); });
+      if (not made.payload) {
+        failed(station_index, std::move(made.payload).error());
+        return;
+      }
+      Payload payload = *std::move(made.payload);
       const bool data = has_data(payload);
       const bool partial = not fetch::lost_units(r->trail).empty();
       results_[station_index] = StationDone{
@@ -639,14 +714,22 @@ class FetchSession final : public Session {
       report(no_data_warning(id));
       results_[station_index] = StationDone{.outcome = StationOutcome::no_data};
     } else {
-      report(station_diagnostic(strict() ? Severity::error : Severity::warning,
-                                id, r.error()));
-      results_[station_index] = StationDone{.outcome = StationOutcome::failed};
-      if (strict()) {
-        cancel_pending();
-        finish(CommandResult{.outcome = RunOutcome::failed});
-        return;
-      }
+      failed(station_index, station_diagnostic(Severity::error, id, r.error()));
+      return;
+    }
+    launch_more();
+  }
+
+  /// A station without an output: the end of the run, or with --partial one
+  /// that is left out.
+  void failed(std::size_t station_index, Diagnostic why) {
+    why.severity = strict() ? Severity::error : Severity::warning;
+    report(why);
+    results_[station_index] = StationDone{.outcome = StationOutcome::failed};
+    if (strict()) {
+      cancel_pending();
+      finish(CommandResult{.outcome = RunOutcome::failed});
+      return;
     }
     launch_more();
   }

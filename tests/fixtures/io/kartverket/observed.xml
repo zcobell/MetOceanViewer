@@ -1,0 +1,21 @@
+<tide>
+<stationdata>
+<location name="Oslo" code="OSL" latitude="59.908559" longitude="10.734510">
+<data type="observation" unit="cm" reflevelcode="CD">
+<waterlevel value="99.2" time="2026-12-01T00:00:00+00:00" flag="obs"/>
+<waterlevel value="96.9" time="2026-12-01T00:10:00+00:00" flag="obs"/>
+<waterlevel value="94.7" time="2026-12-01T00:20:00+00:00" flag="obs"/>
+<waterlevel value="92.6" time="2026-12-01T00:30:00+00:00" flag="obs"/>
+<waterlevel value="90.7" time="2026-12-01T00:40:00+00:00" flag="obs"/>
+<waterlevel value="89.0" time="2026-12-01T00:50:00+00:00" flag="obs"/>
+<waterlevel value="87.2" time="2026-12-01T01:00:00+00:00" flag="obs"/>
+<waterlevel value="85.3" time="2026-12-01T01:10:00+00:00" flag="obs"/>
+<waterlevel value="83.5" time="2026-12-01T01:20:00+00:00" flag="obs"/>
+<waterlevel value="81.7" time="2026-12-01T01:30:00+00:00" flag="obs"/>
+<waterlevel value="80.1" time="2026-12-01T01:40:00+00:00" flag="obs"/>
+<waterlevel value="78.5" time="2026-12-01T01:50:00+00:00" flag="obs"/>
+<waterlevel value="77.3" time="2026-12-01T02:00:00+00:00" flag="obs"/>
+</data>
+</location>
+</stationdata>
+</tide>

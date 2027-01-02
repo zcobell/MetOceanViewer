@@ -190,6 +190,23 @@ network (Kartverket's shape) and a two-stage one (the UK's). `Heights` and `Zero
 and passed on their own. Left out here: `[[nodiscard]]`, `constexpr`, the
 deleted `&&` overloads, includes, and private constructors.
 
+**Built in N3a, the headers are the reference.** They differ from the listing in this:
+
+- `NetworkFacts` has a header of its own (`network_facts.hpp`), and the ranges of a query too (`query_range.hpp`).
+- `on_datum` returns `ShiftError`, as `core::shift` does: a height may also fail to convert. `gaps_before` is
+  the time from which the height is known, set only when values before it became gaps.
+- `OfferedSet` refuses a zero of a series that is no height (`zero_of_no_height`). `Zero::unknown(native)` is a
+  zero whose height is not known. `keys_of` gives the keys of a menu's row, and `zero_of` the zero that holds.
+- `surface_of` gives the identity of "A surface is a series' zero" below: the zero, and the series' key too when
+  the zero is called `STND` and its height is not known.
+- The catalog's stage is written as the data's is: a `CatalogWire` (`chunks`, `next`, `wire`, `parse`, `entries`)
+  makes a `CatalogSpec`. Its request is `CatalogRequest<P>{header, current}` for a build and a refresh alike, so
+  `Network<P>` has no `build` and `refresh`.
+- `join` answers `NoData` when no row lies in the range.
+- `fetch::Fetched::newer_from` is the time of the next data.
+- `core::AppNetworks`, `core::app_station_types`, `core::AppRequest` and `providers::AppProviders` are the three networks that view and
+  app know. N3b deletes them.
+
 ```cpp
 // core/provider/network.hpp
 namespace mov::core {
@@ -550,7 +567,7 @@ What exists already and is used as it is: `StationId`, `GaugeStation`, `TimeSeri
 
 #### What changes around it
 
-- **One provider list.** `core::EveryNetwork` in `core/provider/networks.hpp` names all networks;
+- **One provider list.** (Until N3b view and app use `core::AppNetworks`.) `core::EveryNetwork` in `core/provider/networks.hpp` names all networks;
   `core::Networks` is the built ones of it (`P::built`, §4). `io::CatalogProviders`,
   `providers::DataProviders`, `core::ProviderRequest`, `cli::ProviderName`, and view's and app's variants
   are derived from `Networks`. Today three of them are written by hand in matching order. A provider's
@@ -620,8 +637,10 @@ them." What follows from it, each from the one fact and none by the network's na
 **A surface is a series' zero, not a station's.** Today a chart axis (`view/axis_key.hpp`, `StationDatum`) and the
 residual (`view/series_ops.cpp`) take two series of one station on `STND` or `CD` as one surface. With two zeros
 at a station (the UK's `Stage` and `Downstream Stage`, GeoNet's two sensors, Japan's observed and predicted levels)
-that puts them on one axis and subtracts one from the other. N3a gives both the series' zero as the identity,
-with a test for each: two zeros, two axes, and no residual.
+that puts them on one axis and subtracts one from the other. N3a gives both the series' zero as the identity
+(`core::gauge::surface_of`, in `view::SeriesInput` and `ShownSeries`), with a test for each: two zeros, two axes,
+and no residual. The residual is refused in `view::display_series`, which alone knows both series' zeros. N3b
+fills in the `surface` of a plain gauge's series.
 
 ### 2.4 Ids, escaping, file names
 
@@ -764,23 +783,9 @@ Federal waterways only. State gauges (most small rivers) are not in it.
 
 ### 3.4 Kartverket
 
-- **Service** `https://vannstand.kartverket.no/tideapi.php`, XML only.
-- **Station list** `tide_request=stationlist&type=perm` (33), then `stationlevels` for each. 34 requests.
-- **Id rule** three capital letters. One type: `kartverket.tide_gauge`.
-- **Request** `tide_request=stationdata&stationcode=&refcode=&fromtime=&totime=&datatype=obs|pre&interval=10&tzone=0&lang=en`.
-  **A longer range is cut at 366 days without a word** (two years asked, one returned, probed): chunk by
-  at most 365 days and check the last time. A year is 3.8 MB before compression. Do not use
-  `locationdata`: it is a model of the place and differed by 0.4 cm at Bergen.
-- **Values** cm; UTC with `tzone=0`. Only `flag="obs"` and `"pre"` are taken; any other flag is a gap.
-  Ignore unknown elements: the docs say the format grows.
-- **Datums** `stationlevels` gives CD, LAT, MSL (1996–2014), MLW, MHW, HAT and NN2000 above one
-  another. Ny-Ålesund has no NN2000. Fetch on CD; the
-  app shifts. Default NN2000, else MSL.
-- **Predictions** yes, including the future: the predicted tide and D160's comparison work as for CO-OPS.
-- **History** from `obstime` (Bergen from 1988). Its "last" time is wrong (doc), so use only the first.
-- **Errors** HTTP 200 with `<error>`, at the top or inside a `<location>`; a location without `<data>` is
-  an empty answer.
-- **Licence** CC BY 4.0. Credit "Norwegian Mapping Authority, Hydrographic Service (Kartverket)".
+Built: `docs/networks/kartverket.md`. What N3a found to be otherwise than was written here: the first day of a
+gauge's record needs a request for each gauge, so it stays unknown; the service's own shift to NN2000 differs
+from the height that it publishes by 0.4 to 0.7 cm, and the published one is used.
 
 ### 3.5 New Zealand
 
@@ -1113,7 +1118,7 @@ agents of N7 to N16, so it is N3b's work and not the end's.
 | `core/provider/<token>.hpp` | id rule, `NetworkFacts`, `plain_gauge`, `built` |
 | `io/wire/<token>.hpp`, `.cpp` (JSON: `io/json/<token>.cpp`) | URLs, parsers of data, catalog and error bodies |
 | `fetch/plan/<token>.hpp`, `fetch/<token>_plan.cpp` | `Chunk`, the `Wire`, the catalog's spec, `gauge::Network<P>` |
-| `view/network/<token>.hpp` | the view's row |
+| `view/network/<token>.hpp` | the view's row (N3b) |
 | `src/<io, providers, view, app, cli>/network/<token>.cpp` | the explicit instantiations |
 | `tests/io/test_<token>.cpp`, `tests/fetch/test_<token>.cpp`, `tests/providers/live_<token>.cpp` | tests |
 | `tests/io/fuzz_<token>.cpp`, `tests/fixtures/io/<token>/` | fuzz target, recorded bodies |
@@ -1139,7 +1144,12 @@ Japan's tides, IOOS, GeoNet, both of Queensland, Victoria, South Australia), N3a
 list and command. The network's branch sets it to true. Readers treat the token of a network that is not
 built as they do an unknown one. Two steps go by token: CMake takes each
 `data/stations/<token>.json.gz` there is (a test wants one for every built network), and
-`update_station_snapshot.sh` asks the CLI for the names.
+`update_station_snapshot.sh` asks the CLI for the names (`metocean-data stations networks`).
+
+As built, CMake also takes the sources `json/<token>.cpp`, `wire/<token>.cpp`, `<token>_plan.cpp` and
+`network/<token>.cpp`, and the tests and fuzzers, that exist (`cmake/Networks.cmake`), so N3a made only these files for a network that is not
+built: `core/provider/<token>.hpp` and an empty `fetch/plan/<token>.hpp`, which `fetch/plan/networks.hpp`
+includes.
 
 Tests that write out rows today (`test_shell.cpp`, `test_station_layers.cpp`, the search chips) take their
 expected rows from the tables. One test with literal rows stays, for the order of countries and networks. It

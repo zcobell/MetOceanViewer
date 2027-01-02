@@ -137,6 +137,8 @@ mov_add_test(
         test_query.cpp
         test_shared.cpp
         test_station_type.cpp
+        test_gauge.cpp
+        test_file_name.cpp
     CONSTEXPR_SOURCES
         test_windows_constexpr.cpp
         test_coops_constexpr.cpp
@@ -144,6 +146,7 @@ mov_add_test(
         test_capabilities_constexpr.cpp
         test_query_constexpr.cpp
         test_station_type_constexpr.cpp
+        test_networks_constexpr.cpp
     LIBRARIES mov::core
 )
 mov_add_fuzz_test(fuzz_split SOURCES fuzz_split.cpp LIBRARIES mov::core CORPUS core/split)

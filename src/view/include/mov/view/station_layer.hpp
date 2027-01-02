@@ -12,6 +12,7 @@
 #include <utility>
 
 #include "mov/core/enum_table.hpp"
+#include "mov/core/provider/networks.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
 #include "mov/view/marker.hpp"
@@ -126,7 +127,7 @@ namespace detail {
   const bool sources =
       std::ranges::all_of(catalog_layer_table, [](const CatalogLayerInfo& row) {
         return network_index(row.source).has_value() and
-               std::ranges::all_of(core::every_station_type,
+               std::ranges::all_of(core::app_station_types,
                                    [&row](core::StationType t) {
                                      return not row.types.contains(t) or
                                             core::source_of(t) == row.source;
@@ -134,7 +135,7 @@ namespace detail {
       });
   // Each type in exactly one row.
   const bool partition =
-      std::ranges::all_of(core::every_station_type, [](core::StationType type) {
+      std::ranges::all_of(core::app_station_types, [](core::StationType type) {
         return std::ranges::count_if(catalog_layer_table,
                                      [type](const CatalogLayerInfo& row) {
                                        return row.types.contains(type);

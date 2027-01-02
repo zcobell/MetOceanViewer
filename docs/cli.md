@@ -10,11 +10,14 @@ metocean-data --help | --version
 metocean-data convert IN -o OUT|- [--format netcdf|imeds|csv|json] [input options]
 metocean-data hwm-stats FILE --units ft|m [--with-intercept] [--breaks B1,...,B7]
                              [--format text|json]
-metocean-data fetch coops|usgs|ndbc SELECTION --start T --end T -o OUT|- [--format ...]
+metocean-data fetch NETWORK SELECTION --start T --end T -o OUT|- [--format ...]
                              [--units metric|english] [provider options] [run options]
-metocean-data stations list|show|build --provider coops|usgs|ndbc [...]
+metocean-data stations list|show|build --provider NETWORK [...]
+metocean-data stations networks
 every command: [--diagnostics text|json] [--quiet] [-h|--help]
 ```
+
+`NETWORK` is `coops`, `usgs`, `ndbc` or `kartverket`; `stations networks` lists them.
 
 `fetch` and `stations` need the Qt layers: a build without them (the presets without `-qt`)
 refuses them with a usage error (exit 2).
@@ -196,6 +199,8 @@ metocean-data fetch coops SELECTION --product NAME [--interval I] [--datum NAME]
 metocean-data fetch usgs  SELECTION (--parameter CODE [--sublocation NAME] | --series ID)
                           [--daily --statistic mean|min|max|CODE] --start T --end T -o OUT|-
 metocean-data fetch ndbc  SELECTION [--column WSPD,PRES,...] --start T --end T -o OUT|-
+metocean-data fetch NETWORK SELECTION [--series KEY[,KEY...]] [--datum NAME]
+                          --start T --end T -o OUT|-        (every other network)
 
 SELECTION := --station ID[,ID...] | --stations-file F
            | (--bbox W,S,E,N | --near LON,LAT[,KM]) [--type T[,T...]]
@@ -260,6 +265,15 @@ their NDBC header names (`WSPD`, `WDIR`, `GST`, `WVHT`, `DPD`, `APD`, `MWD`, `PR
 `WTMP`, `DEWP`, `VIS`, `PTDY`, `TIDE`, in any case). The range picks the real-time file and
 the monthly and yearly archive files; a missing file falls back to the next source.
 
+**The other networks** (`kartverket`). `stations show` lists the series that a station offers,
+each with its key and the datums that its heights can be put on. `--series` names them by key; without
+it the station's first series is fetched. `--datum` takes the vertical datum's name (`MSL`, `NN2000`,
+in any case); without it heights are as the network gives them, above chart datum (`CD`) or the
+station's own zero (`STND`). The program does the conversion, with the heights that the network
+publishes. A zero may have been moved: values of a time for which its height is not known become gaps,
+with a `fetch.height_unknown` warning. A series that the station does not offer, or a datum that it
+cannot be put on, is a usage error before any request is sent.
+
 **Running.**
 
 - At most four stations are fetched at once. `--timeout SECONDS` bounds each station's fetch
@@ -272,7 +286,7 @@ the monthly and yearly archive files; a missing file falls back to the next sour
 - **Memory.** Before any request the run estimates the samples it will hold: the range over
   the finest cadence the request can deliver (CO-OPS: the product's interval, a pair two
   columns and wind three; USGS: one a minute, or one a day; NDBC: one row every 10 minutes
-  of 14 columns), times the stations. Above `--max-samples` (default 33,554,432, about
+  of 14 columns; the other networks: each series at the network's interval), times the stations. Above `--max-samples` (default 33,554,432, about
   800 MB) the run is a usage error that suggests a shorter range or fewer stations.
 - **Progress** (decisions 43 and 82). `--progress[=WHEN]` writes `fetch: 7 of 12 requests`
   to standard error each time the count changes: the requests finished (a failed one
@@ -358,8 +372,11 @@ metocean-data stations list  --provider P [SELECTION] [--type T[,T...]] [--forma
 metocean-data stations show  --provider P --station ID [--format text|csv|json] [--catalog FILE]
 metocean-data stations build --provider P -o FILE|- [--partial] [--timeout SECONDS]
                              [--api-key-file FILE]
+metocean-data stations networks
 ```
 
+- `networks` prints a line for each network: its word (`coops`), and the token that names its catalog
+  file and that files carry (`noaa_coops`).
 - `list` prints the catalog's stations, all or those of a selection, of any of the given
   types (`--type`; every type of the provider when not given, CO-OPS prediction-only
   stations included):
@@ -376,6 +393,7 @@ metocean-data stations build --provider P -o FILE|- [--partial] [--timeout SECON
   | `coops` | `water_level` (an observed water-level series), `met` (a met sensor), `air_gap` (an air-gap sensor), `predictions` (harmonic tide predictions and none of the others: a prediction station without a gauge); tokens `noaa_coops.water_level`, `noaa_coops.met`, `noaa_coops.air_gap`, `noaa_coops.predictions` |
   | `usgs` | `stream` (every site); token `usgs.stream` |
   | `ndbc` | `buoy` (platform `buoy`, `tao`, `dart` or `usv`), `fixed` (any other platform); tokens `ndbc.buoy`, `ndbc.fixed` |
+  | `kartverket` | `tide_gauge` (every gauge); token `kartverket.tide_gauge` |
 
   A type that is unknown, empty, given twice, or another provider's token (`--provider coops
   --type ndbc.buoy`; a bare `buoy` is unknown to coops) is a usage error (exit 2) that names
@@ -397,18 +415,21 @@ metocean-data stations build --provider P -o FILE|- [--partial] [--timeout SECON
   `(none)`.
 - `show` prints one station: its name, location and record, its types, and what it offers (CO-OPS:
   the `fetch coops` products it serves at its default datum and the datums it serves, STND only at a
-  station with an observed series; USGS: its series; NDBC: owner, program and platform).
+  station with an observed series; USGS: its series; NDBC: owner, program and platform; the other networks: each series with its key, unit, prediction and
+  datums).
 - `build` fetches the provider's station lists (and, for CO-OPS, every station's
-  `datums.json`: the full sweep, where the app's refresh asks only some, decision 89) and
+  `datums.json`: the full sweep, where the app's refresh asks only some, decision 89; for `kartverket`,
+  every gauge's levels) and
   writes the catalog file (`docs/station-catalog.md`). A request that failed fails the build (exit
   1, nothing written); `--partial` keeps what came (exit 4).
 
 **The snapshots.** The catalogs compiled into the program are
-`data/stations/noaa_coops.json.gz`, `usgs.json.gz` and `ndbc.json.gz`, gzipped catalog files
+`data/stations/<token>.json.gz`, one for each network (`noaa_coops.json.gz`), gzipped catalog files
 (decision 44). To make them again, from a build with the Qt layers and a network connection:
 
 ```sh
-tools/update_station_snapshot.sh build/dev-qt/src/cli/metocean-data
+tools/update_station_snapshot.sh build/dev-qt/src/cli/metocean-data              # every network
+tools/update_station_snapshot.sh build/dev-qt/src/cli/metocean-data kartverket   # one
 ```
 
 The script runs `stations build` for each provider into a temporary file, checks it, compresses

@@ -216,6 +216,9 @@ static_assert(std::ranges::none_of(
 
 }  // namespace detail
 
+/// Every datum, in the order of the enumerators.
+inline constexpr auto every_vertical_datum = detail::all_datums;
+
 /// The upper-case token: "MLLW", "NAVD88", "STND".
 [[nodiscard]] constexpr std::string_view to_string(VerticalDatum d) noexcept {
   return detail::datum_table[static_cast<std::size_t>(d)].token;

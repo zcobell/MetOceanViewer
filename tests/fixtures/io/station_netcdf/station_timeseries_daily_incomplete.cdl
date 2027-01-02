@@ -71,8 +71,8 @@ variables:
 		:title = "Daily maximum gage height" ;
 		:institution = "U.S. Geological Survey" ;
 		:source = "USGS Water Data API (daily values)" ;
-		:history = "2026-10-06T12:00:00Z: created by MetOceanViewer 5.0.0 (station-timeseries 1.1)" ;
+		:history = "2026-10-06T12:00:00Z: created by MetOceanViewer 5.0.0 (station-timeseries 1.2)" ;
 		:date_created = "2026-10-06T12:00:00Z" ;
 		:metoceanviewer_format = "station-timeseries" ;
-		:metoceanviewer_format_version = "1.1" ;
+		:metoceanviewer_format_version = "1.2" ;
 }

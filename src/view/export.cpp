@@ -23,6 +23,7 @@
 #include <vector>
 
 #include "mov/core/datum.hpp"
+#include "mov/core/file_name.hpp"
 #include "mov/core/filter_map.hpp"
 #include "mov/core/geo.hpp"
 #include "mov/core/meta.hpp"
@@ -34,7 +35,6 @@
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
 #include "mov/core/to_vector.hpp"
-#include "mov/core/type_list.hpp"
 #include "mov/core/units.hpp"
 #include "mov/core/utf8.hpp"
 #include "mov/io/csv_export.hpp"
@@ -1036,21 +1036,6 @@ NamePart name_part(std::string_view raw) {
   return {.text = std::move(text), .changed = changed};
 }
 
-/// An id of P that name_part changes would need something to tell it from
-/// another, as a project station has its number. These have none: their
-/// grammars (core::provider) are letters, digits and '-', and none is near 64
-/// bytes.
-template <core::Provider P>
-std::string catalog_stem(const core::StationId<P>& id) {
-  static_assert(
-      core::listed_in<
-          P, core::TypeList<core::provider::Coops, core::provider::Usgs,
-                            core::provider::Ndbc>>,
-      "can name_part change an id of this network?");
-  return std::format("{}-{}", core::to_token(P::source),
-                     name_part(id.value()).text);
-}
-
 std::string project_stem(const ProjectStationRef& ref,
                          const NamedStation& station) {
   const NamePart name = name_part(station.name.view());
@@ -1342,7 +1327,7 @@ PreparedExport prepare_export(const DataPlan& plan) {
 std::string file_stem(const ExportStation& station) {
   return std::visit(
       core::Overloaded{[]<core::Provider P>(const CatalogRef<P>& ref) {
-                         return catalog_stem(ref.id);
+                         return core::file_stem(ref.id);
                        },
                        [&station](const ProjectStationRef& ref) {
                          return project_stem(ref, station.named());

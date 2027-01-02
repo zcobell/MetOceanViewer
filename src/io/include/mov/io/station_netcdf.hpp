@@ -59,9 +59,10 @@ struct StationNcVersion {
 };
 
 /// The version this writer writes and this reader implements: 1.1 added the
-/// daily file (SN 13). Every file is written as 1.1; the reader reads 1.0 and
-/// 1.1 (and a newer 1.x with `minor_newer`).
-inline constexpr StationNcVersion station_nc_version{.major = 1, .minor = 1};
+/// daily file, 1.2 the gauge networks with their datums (SN 13). Every file is
+/// written as 1.2; the reader reads each of them (and a newer 1.x with
+/// `minor_newer`).
+inline constexpr StationNcVersion station_nc_version{.major = 1, .minor = 2};
 
 /// "<major>.<minor>" with no leading zeros and at most 4 digits each, or
 /// nullopt.

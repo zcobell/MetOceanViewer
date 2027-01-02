@@ -187,7 +187,8 @@ struct CacheStore {
 
 /// One fetch of `Plan` (fetch::OneStage or TwoStages); `project` turns the
 /// plan's value into the provider's `Out` (a move, cheap); `store`, when
-/// set, caches a complete result.
+/// set, caches a complete result; `term` says how long the service has nothing
+/// newer.
 template <class Plan, class Out>
 class Job final : public JobBase {
  public:
@@ -196,10 +197,12 @@ class Job final : public JobBase {
   using Project = std::function<Out(Value&&)>;
   using Store = std::optional<CacheStore<Value>>;
 
-  Job(Network& network, fetch::JobId id, Project project, Store store)
+  Job(Network& network, fetch::JobId id, Project project, Store store,
+      CacheTerm term)
       : JobBase{network, id},
         project_{std::move(project)},
-        store_{std::move(store)} {
+        store_{std::move(store)},
+        term_{term} {
     QObject::connect(&watcher_, &QFutureWatcher<Result>::canceled, this,
                      [this] { post(fetch::event::Cancel{}); });
   }
@@ -623,7 +626,8 @@ class Job final : public JobBase {
     Result result =
         std::move(finish.result).transform([this](fetch::Fetched<V> f) {
           return fetch::Fetched<Out>{.value = project_(std::move(f.value)),
-                                     .trail = std::move(f.trail)};
+                                     .trail = std::move(f.trail),
+                                     .newer_from = term_.newer_from(began_)};
         });
     // A finished promise without a result crashes its continuation (§1.5):
     // the result goes in unless the caller cancelled, which cancels the
@@ -666,6 +670,7 @@ class Job final : public JobBase {
 
   Project project_;
   Store store_;
+  CacheTerm term_;
   /// begin()'s time.
   core::Time began_{};
   QPromise<Result> promise_;
@@ -729,11 +734,12 @@ template <class Plan, class Out>
 [[nodiscard]] Head<Result<Out>> start_job(
     Network& network, typename Plan::Request request,
     const FetchOptions& options, typename Job<Plan, Out>::Project project,
-    typename Job<Plan, Out>::Store store = std::nullopt) {
+    typename Job<Plan, Out>::Store store = std::nullopt,
+    CacheTerm term = {.settled = true}) {
   assert_on_network_thread(network);
   auto job = std::make_unique<Job<Plan, Out>>(
       network, NetworkAccess::next_job_id(network), std::move(project),
-      std::move(store));
+      std::move(store), term);
   Job<Plan, Out>& ref = *job;
   QFuture<Result<Out>> future = ref.future();
   std::shared_ptr<ProgressFeed> progress = ref.progress_feed();
@@ -758,21 +764,23 @@ template <class Plan, class Out>
 /// not yet started is skipped too.
 template <class V, class Out, class F>
 [[nodiscard]] Head<Result<Out>> from_cache(Network& network, Cached<V> hit,
-                                           F project) {
+                                           F project, CacheTerm term) {
   QPromise<Result<Out>> promise;
   promise.start();
   QFuture<Result<Out>> future = promise.future();
   std::ignore =
       QtConcurrent::run(
-          [hit = std::move(hit), project = std::move(project),
+          [hit = std::move(hit), project = std::move(project), term,
            wanted = future]() noexcept -> std::optional<Result<Out>> {
             if (wanted.isCanceled()) {
               return std::nullopt;
             }
             auto copy = guarded_fetch<fetch::Fetched<Out>>([&] {
-              return fetch::Fetched<Out>{.value = project(V{*hit.value}),
-                                         .trail = hit.trail,
-                                         .cached_at = hit.asked};
+              return fetch::Fetched<Out>{
+                  .value = project(V{*hit.value}),
+                  .trail = hit.trail,
+                  .cached_at = hit.asked,
+                  .newer_from = term.newer_from(hit.asked)};
             });
             if (not copy) {
               return Result<Out>{std::unexpected{fetch::Failure{

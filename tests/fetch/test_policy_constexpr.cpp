@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <initializer_list>
 #include <optional>
+#include <ranges>
 
 #include "mov/fetch/limits.hpp"
 #include "mov/fetch/origin.hpp"
@@ -179,8 +180,8 @@ TEST_CASE("the CO-OPS origins are one host, the others one each",
           "[fetch][policy]") {
   STATIC_REQUIRE(host_of(Origin::coops_data) ==
                  host_of(Origin::coops_metadata));
-  STATIC_REQUIRE(every_host.size() == 4);
-  STATIC_REQUIRE(std::ranges::equal(every_host,
+  STATIC_REQUIRE(every_host.size() == mov::fetch::every_origin.size() - 1);
+  STATIC_REQUIRE(std::ranges::equal(every_host | std::views::take(4),
                                     std::array{Origin::coops_data, Origin::usgs,
                                                Origin::ndbc, Origin::github},
                                     {}, {}, host_of));

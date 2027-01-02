@@ -13,6 +13,7 @@ mov_add_test(
         test_to_command.cpp
         test_describe.cpp
         test_convert.cpp
+        test_gauges.cpp
         test_hwm_stats.cpp
         test_terminal.cpp
         test_network_args.cpp

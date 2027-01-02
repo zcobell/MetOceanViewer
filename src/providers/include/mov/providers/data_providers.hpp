@@ -34,6 +34,8 @@
 #include "mov/core/daily_series.hpp"
 #include "mov/core/provider/coops.hpp"
 #include "mov/core/provider/ndbc.hpp"
+#include "mov/core/provider/network.hpp"
+#include "mov/core/provider/networks.hpp"
 #include "mov/core/provider/query.hpp"
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/station.hpp"
@@ -43,6 +45,7 @@
 #include "mov/io/part.hpp"
 #include "mov/io/station_catalog.hpp"
 #include "mov/providers/chain.hpp"
+#include "mov/providers/gauge_provider.hpp"
 #include "mov/providers/network.hpp"
 
 namespace mov::providers {
@@ -124,16 +127,28 @@ class NdbcProvider {
   Network* network_;
 };
 
-/// The data providers, in one order (decision 105): the app's
-/// per-provider types (the references it fetches through, the series a
-/// fetch ends in) are derived from this list. A new network is an entry
-/// here, in io::CatalogProviders (mov/io/station_catalog.hpp) and in
-/// core::ProviderRequest (mov/core/provider/query.hpp), in the same order,
-/// which the static_asserts below check; the rest is the checklist of
-/// docs/adding-a-network.md.
-using DataProviders = core::TypeList<CoopsProvider, UsgsProvider, NdbcProvider>;
-
 namespace detail {
+
+template <class P>
+struct DataProviderOf;
+template <>
+struct DataProviderOf<core::provider::Coops> {
+  using type = CoopsProvider;
+};
+template <>
+struct DataProviderOf<core::provider::Usgs> {
+  using type = UsgsProvider;
+};
+template <>
+struct DataProviderOf<core::provider::Ndbc> {
+  using type = NdbcProvider;
+};
+template <core::PlainGauge P>
+struct DataProviderOf<P> {
+  using type = GaugeProvider<P>;
+};
+template <class P>
+using DataProviderFor = typename DataProviderOf<P>::type;
 
 template <class P>
 using RequestOf = typename P::Request;
@@ -141,6 +156,12 @@ template <class P>
 using StationsOf = typename P::Stations;
 
 }  // namespace detail
+
+/// The data providers, in the order of core::Networks.
+using DataProviders = core::map_types<core::Networks, detail::DataProviderFor>;
+/// Those of the networks that the app shows (core::AppNetworks).
+using AppProviders =
+    core::map_types<core::AppNetworks, detail::DataProviderFor>;
 
 /// Each data provider's Request, in DataProviders' order.
 using DataRequests = core::map_types<DataProviders, detail::RequestOf>;
@@ -166,23 +187,23 @@ template <core::listed_in<DataRequests> R>
 using ProviderFor =
     core::type_at<DataProviders, core::index_of_type<DataRequests, R>>;
 
-/// One reference per data provider, in DataProviders' order: what the app
+/// One reference per data provider of the app, in AppProviders' order: what it
 /// fetches through (the composition's providers, or a test's). Rebinds on
 /// assignment, as a reference_wrapper does: never assigns through to a
 /// provider.
-using DataProviderRefs =
-    core::apply_types<core::map_types<DataProviders, std::reference_wrapper>,
+using AppProviderRefs =
+    core::apply_types<core::map_types<AppProviders, std::reference_wrapper>,
                       std::tuple>;
 
 /// The provider P of `refs`.
-template <core::listed_in<DataProviders> P>
-[[nodiscard]] P& provider(const DataProviderRefs& refs) noexcept {
+template <core::listed_in<AppProviders> P>
+[[nodiscard]] P& provider(const AppProviderRefs& refs) noexcept {
   return std::get<std::reference_wrapper<P>>(refs).get();
 }
 
 /// The provider of `refs` that serves `request`'s alternative R.
 template <core::listed_in<DataRequests> R>
-[[nodiscard]] ProviderFor<R>& provider_for(const DataProviderRefs& refs,
+[[nodiscard]] ProviderFor<R>& provider_for(const AppProviderRefs& refs,
                                            const R& /*request*/) noexcept {
   return provider<ProviderFor<R>>(refs);
 }

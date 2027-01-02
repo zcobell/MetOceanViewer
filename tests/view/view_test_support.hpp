@@ -20,10 +20,12 @@
 #include "mov/core/geo.hpp"
 #include "mov/core/mercator.hpp"
 #include "mov/core/provider/ndbc.hpp"
+#include "mov/core/provider/networks.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
+#include "mov/core/type_list.hpp"
 #include "mov/io/part.hpp"
 #include "mov/io/read.hpp"
 #include "mov/io/station_catalog.hpp"
@@ -53,13 +55,33 @@ template <class P>
   return std::move(*catalog);
 }
 
+/// A catalog of one of the networks that the view shows.
+using ShownCatalog =
+    core::apply_types<core::map_types<core::AppNetworks, io::Catalog>,
+                      std::variant>;
+
+[[nodiscard]] inline ShownCatalog shown(io::StationCatalog catalog) {
+  return std::visit(
+      // Moved from, which clang-tidy does not see in a template.
+      // NOLINTNEXTLINE(performance-unnecessary-value-param)
+      []<class P>(io::Catalog<P> of_network) -> ShownCatalog {
+        if constexpr (core::listed_in<P, core::AppNetworks>) {
+          return std::move(of_network);
+        } else {
+          FAIL("the view does not show this network");
+          std::unreachable();
+        }
+      },
+      std::move(catalog));
+}
+
 /// The catalog a catalog file holds, of whichever provider.
-[[nodiscard]] inline io::StationCatalog catalog_file(
+[[nodiscard]] inline ShownCatalog catalog_file(
     const std::filesystem::path& path) {
   const std::string bytes = mov::test::file_text(path);
   auto read = io::parse_station_catalog(bytes, reading_clock(), {});
   REQUIRE(read.has_value());
-  return std::move(read->value);
+  return shown(std::move(read->value));
 }
 
 /// The column of `quantity` in a recorded NDBC monthly file.
@@ -80,12 +102,12 @@ template <class P>
 }
 
 /// The catalog a station snapshot (data/stations/<provider>.json.gz) holds.
-[[nodiscard]] inline io::StationCatalog snapshot_file(
+[[nodiscard]] inline ShownCatalog snapshot_file(
     const std::filesystem::path& path) {
   const std::string bytes = mov::test::file_text(path);
   auto read = io::parse_station_snapshot(std::as_bytes(std::span{bytes}), {});
   REQUIRE(read.has_value());
-  return std::move(read->value);
+  return shown(std::move(read->value));
 }
 
 /// The scale of a view at style zoom `zoom`: 512 * 2^zoom pixels show the

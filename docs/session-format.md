@@ -1,4 +1,4 @@
-# Sessions, format `metoceanviewer-session` 1.0 draft
+# Sessions, format `metoceanviewer-session` 1.1 draft
 
 Normative spec of a `.movs` file: what a user of MetOceanViewer v5 has open, with its data, in one
 file that can be opened later, on another computer or without the network. It is published so that a
@@ -278,7 +278,7 @@ does not know. A **minor** version only adds. Line 1 stays as it is in all versi
   minor version that adds a member beside known ones which changes the numbers (say, `clip` in a
   column) names it there: an older reader would ignore the member and draw a wrong height. A new
   alternative (say, another kind of `shift`) needs no name, since the layer is left out (below). A
-  reader that does not know a name refuses the file. Version 1.0 knows no names and writes an empty
+  reader that does not know a name refuses the file. Neither 1.0 nor 1.1 knows a name; both write an empty
   list. **A limit of §5 that is raised** needs a name too, in the files that need the room: to an
   older reader they are damaged.
 - **A file of the reader's own minor version or an older one** may have nothing that the reader does
@@ -286,11 +286,10 @@ does not know. A **minor** version only adds. Line 1 stays as it is in all versi
   measures and so on) are those of the minor version: one more of any is a new one. So are the
   quantities in `stated.quantity` and in the `column` of an NDBC station, and there alone: as the
   `quantity` of a column, a token that is not known is the file's own, in any version.
-  **Not yet numbered:** the datums `ODN`, `NHN`, `NN`, `NN2000`, `CD`, `AHD`, `TP`, `CGVD28` and
-  `CGVD2013` are read and written in
-  files that say `1.0`. The minor version that the new gauge networks bring takes them in, and then
-  a file that has one says so. No release has written a 1.0 file. `picked_datum` and the `datum` of
-  a CO-OPS station are CO-OPS' own nine and never one of these.
+  **1.1** (January 2027) adds the datums `ODN`, `NHN`, `NN`, `NN2000`, `CD`, `AHD`, `TP`, `CGVD28` and `CGVD2013`, in every place of a datum but two (`picked_datum` and
+  the `datum` of a CO-OPS station are CO-OPS' own nine), and the tokens of the networks of plain gauges
+  as the `network` of a layer's station. What is picked of a plain gauge is not in it yet.
+  **A file says the lowest version that has all it uses**, so that one without any of these says `1.0`.
 - **The registry of quantities grows**, and a token that was a file's own when it was written can be
   one of the registry now. The registry wins: a `standard_name` beside it is ignored, and a `datum`
   that the quantity cannot have is dropped (`session_datum_dropped`). A height can so become none, and

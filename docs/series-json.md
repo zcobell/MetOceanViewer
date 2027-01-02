@@ -1,4 +1,4 @@
-# Series JSON, format `metoceanviewer-series` 1.0
+# Series JSON, format `metoceanviewer-series` 1.1
 
 Normative spec of the JSON that `metocean-data … --format json` writes: the series of one or
 more stations, for scripts and web tools that would rather not read netCDF
@@ -60,7 +60,7 @@ unique member names, text without U+0000 (control characters escaped), decimal n
 | `quantity` | token | yes | A quantity registry token (`water_level`, `wind_speed`, …; SN §6) or a generic one (`usgs_00010`). |
 | `label` | text | no | A human label; absent when empty. |
 | `unit` | text | no | udunits text (`m`, `m s-1`, `ft3 s-1`); absent when the series has no unit. |
-| `datum` | token | no | The vertical datum token (`MLLW`, `NAVD88`, …; SN §10.2); absent when none applies. `ODN`, `NHN`, `NN`, `NN2000`, `CD`, `AHD`, `TP`, `CGVD28` and `CGVD2013` are newer than the others (§7). |
+| `datum` | token | no | The vertical datum token (`MLLW`, `NAVD88`, …; SN §10.2); absent when none applies. `ODN`, `NHN`, `NN`, `NN2000`, `CD`, `AHD`, `TP`, `CGVD28` and `CGVD2013` came with 1.1 (§7). |
 | `sublocation` | text | no | Which of the site's sensors the series measures (USGS `sublocation_identifier`, decision 37: `Headwater`); absent for the main one. |
 | `statistic` | string | daily | The USGS statistic code of daily values (`00003` mean, `00001` maximum, `00002` minimum). |
 | `value` | array | yes | A number per time (or date) of the station, or `null` for a Missing or Dry sample. |
@@ -89,7 +89,7 @@ with k series saves 27 × (k − 1) bytes per time over a time array per series.
 
 ## 6. Canonical form
 
-MetOceanViewer's writer is deterministic: line 1 is `{"format":…,"version":"1.0",`, line 2
+MetOceanViewer's writer is deterministic: line 1 is `{"format":…,"version":"1.1",`, line 2
 ` "stations":[`, then one station per line, each but the last followed by `,`, then `]}` and a
 newline (` "stations":[]}` with no station). Members are in the order of the tables above;
 text is escaped as in the station catalog (§7 there). Files are written atomically and
@@ -104,12 +104,11 @@ or tokens, a major version changes the meaning of existing ones. A consumer SHOU
 members it does not know in a newer minor. A new network's `provider` token is a minor
 change (plan decision 115): a consumer SHOULD read a station whose `provider` it does not
 know as a station of unknown provider (as if the member were absent), not refuse the file.
-The 1.0 schema's `provider` enum lists the 1.0 tokens, so a newer file may fail it; that is
+The schema's `provider` enum lists the tokens of 1.1, so a newer file may fail it; that is
 expected.
 
-**Not yet numbered:** the datum tokens `ODN`, `NHN`, `NN`, `NN2000`, `CD`, `AHD`, `TP`, `CGVD28` and
-`CGVD2013` are in the schema and are written where a file that was read names one, and `version` is still `1.0`. The minor version
-that the new gauge networks bring takes them in. No release has written a 1.0 file.
+**1.1** (January 2027) adds the datums `ODN`, `NHN`, `NN`, `NN2000`, `CD`, `AHD`, `TP`, `CGVD28` and `CGVD2013` and the `provider` tokens of the networks of plain gauges.
+Every file is written as 1.1.
 
 ---
 
@@ -121,7 +120,7 @@ which the tests write byte for byte and `tools/check_json_schemas.py` validates.
 
 <!-- worked-example:begin -->
 ```json
-{"format":"metoceanviewer-series","version":"1.0",
+{"format":"metoceanviewer-series","version":"1.1",
  "stations":[
 {"id":"8729840","name":"Pensacola","provider":"noaa_coops","lon":-87.2112,"lat":30.4044,"time":["2026-10-01T00:00:00.000Z","2026-10-01T00:06:00.000Z","2026-10-01T00:12:00.000Z"],"series":[{"quantity":"water_level","label":"Water level","unit":"m","datum":"MLLW","value":[0.123,null,-1e-07]},{"quantity":"wind_speed","unit":"m s-1","value":[3.6,4,null]}]},
 {"id":"model 1","name":"Grid \"point\"\n","lon":-89.5,"lat":29,"time":["1969-12-31T23:59:59.005Z","2026-10-01T00:00:00.000Z"],"series":[{"quantity":"water_level","label":"Water level","unit":"m","datum":"MLLW","value":[null,2.5],"status":["dry","value"]},{"quantity":"wind_speed","unit":"m s-1","value":[null,null]}]}
@@ -131,7 +130,7 @@ which the tests write byte for byte and `tools/check_json_schemas.py` validates.
 Daily values (`daily.json`):
 
 ```json
-{"format":"metoceanviewer-series","version":"1.0",
+{"format":"metoceanviewer-series","version":"1.1",
  "stations":[
 {"id":"USGS-07010000","name":"MISSISSIPPI RIVER AT ST. LOUIS, MO","provider":"usgs","lon":-90.1796,"lat":38.629,"date":["2026-09-30","2026-10-01","2026-10-02"],"series":[{"quantity":"discharge","label":"Discharge, cubic feet per second","unit":"ft3 s-1","statistic":"00003","value":[512000,null,498000.5]}]}
 ]}

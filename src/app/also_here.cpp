@@ -26,6 +26,7 @@
 #include "mov/app/station_facts.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/core/overloaded.hpp"
+#include "mov/core/provider/networks.hpp"
 #include "mov/core/to_vector.hpp"
 #include "mov/core/type_list.hpp"
 #include "mov/io/station_catalog.hpp"
@@ -68,7 +69,7 @@ struct Named {
   const std::string name = facts.name.toStdString();
   const view::PlacedStation here{.ref = station, .name = name, .at = *facts.at};
   std::vector<Named> found;
-  core::for_each_type(io::CatalogProviders{}, [&]<class P>() {
+  core::for_each_type(core::AppNetworks{}, [&]<class P>() {
     if (const SharedLayer<P>& layer = sources.catalogs.layer<P>()) {
       auto near =
           layer->catalog->entries() |

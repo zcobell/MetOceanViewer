@@ -13,6 +13,7 @@
 #include <utility>
 
 #include "mov/core/mercator.hpp"
+#include "mov/core/provider/networks.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/view/station_payload.hpp"
 
@@ -26,7 +27,7 @@ struct InViewCounts {
   /// Stations in view with each type, indexed by the type's enumerator,
   /// whether the type is shown or not: a row says what switching it on
   /// would draw. A station with two types counts in both.
-  std::array<std::uint32_t, core::every_station_type.size()> by_type{};
+  std::array<std::uint32_t, core::app_station_types.size()> by_type{};
   /// Stations in view that the map draws: those with a shown type, each
   /// once.
   std::uint32_t drawn = 0;

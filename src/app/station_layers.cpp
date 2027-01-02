@@ -21,6 +21,7 @@
 #include "mov/app/to_list.hpp"
 #include "mov/app/to_qstring.hpp"
 #include "mov/core/mercator.hpp"
+#include "mov/core/provider/networks.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/to_vector.hpp"
@@ -148,7 +149,7 @@ view::Gauges StationLayers::gauges() const {
 const view::StationPayload* StationLayers::payload(
     view::Network network) const noexcept {
   const view::StationPayload* found = nullptr;
-  std::ignore = core::any_of_types(io::CatalogProviders{}, [&]<class P>() {
+  std::ignore = core::any_of_types(core::AppNetworks{}, [&]<class P>() {
     const SharedLayer<P>& l = this->template layer<P>();
     if (view::network_of<P> != network) {
       return false;
@@ -205,7 +206,7 @@ LayerSource* StationLayers::source(const QString& token) {
 }
 
 QStringList StationLayers::shownTypes() const {
-  return to_list(core::every_station_type |
+  return to_list(core::app_station_types |
                  std::views::filter([this](core::StationType t) {
                    return shown_.contains(t);
                  }) |

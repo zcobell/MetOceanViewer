@@ -145,7 +145,7 @@ TEST_CASE("daily values are written with dates and their statistic",
 TEST_CASE("an empty table or list is a document without stations",
           "[io][series_json]") {
   const std::string empty =
-      "{\"format\":\"metoceanviewer-series\",\"version\":\"1.0\",\n"
+      "{\"format\":\"metoceanviewer-series\",\"version\":\"1.1\",\n"
       " \"stations\":[]}\n";
   CHECK(json_of(core::StationTable{}) == empty);
   CHECK(json_of(std::vector<io::DailyAtStation>{}) == empty);

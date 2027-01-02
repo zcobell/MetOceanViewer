@@ -25,6 +25,7 @@
 #include "mov/core/hwm_stats.hpp"
 #include "mov/core/meta.hpp"
 #include "mov/core/provider/coops.hpp"
+#include "mov/core/provider/networks.hpp"
 #include "mov/core/provider/query.hpp"
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/quantity.hpp"
@@ -267,8 +268,9 @@ Decoded<core::NativePoint> Reader::native_of(const Value& v) {
 // The network of a layer's station. One that is not known is no reason to
 // leave the station out: it has no source then, as in station netCDF.
 Decoded<std::optional<core::DataSource>> Reader::source_of(const Value& v) {
-  return left_out_if_newer(token_of(
-      v, "work.layers[].stations.station[].network", core::parse_data_source));
+  return left_out_if_newer(token_of(v,
+                                    "work.layers[].stations.station[].network",
+                                    core::parse_served_source));
 }
 
 Decoded<core::FileStation> Reader::file_station_of(const Value& v) {

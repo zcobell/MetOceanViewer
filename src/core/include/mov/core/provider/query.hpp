@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <chrono>
 #include <concepts>
 #include <cstdint>
@@ -14,11 +15,16 @@
 #include "mov/core/overloaded.hpp"
 #include "mov/core/provider/capabilities.hpp"
 #include "mov/core/provider/coops.hpp"
+#include "mov/core/provider/gauge.hpp"
 #include "mov/core/provider/ndbc.hpp"
+#include "mov/core/provider/network.hpp"
+#include "mov/core/provider/networks.hpp"
+#include "mov/core/provider/query_range.hpp"
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/required.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/time.hpp"
+#include "mov/core/type_list.hpp"
 #include "mov/core/windows.hpp"
 
 /// What the app's query (the Details bar) asks of the selected station, and
@@ -28,109 +34,12 @@
 /// is shown, so they are the view's, not the query's.
 namespace mov::core {
 
-/// The latest `span` before now: the range ends at now floored to the
-/// minute (the Range field's presets).
-struct Latest {
-  WindowSpan span;
-  friend constexpr bool operator==(Latest, Latest) = default;
-};
-
-/// A fixed range (the Range field's Custom).
-struct Between {
-  TimeRange range;
-  friend constexpr bool operator==(const Between&, const Between&) = default;
-};
-
-using QueryRange = std::variant<Latest, Between>;
-
-/// A Latest range that does not fit a Time: now floored to the minute, or
-/// that less the span, beyond +-max_abs_time_ms.
-struct RangeOutOfBounds {
-  friend constexpr bool operator==(RangeOutOfBounds,
-                                   RangeOutOfBounds) = default;
-};
-
-/// The instants a query range covers at `now`. Between ignores `now`.
-// std::visit throws only on a valueless variant.
-// NOLINTNEXTLINE(bugprone-exception-escape)
-[[nodiscard]] constexpr std::expected<TimeRange, RangeOutOfBounds> range_at(
-    const QueryRange& range, Time now) noexcept {
-  using Out = std::expected<TimeRange, RangeOutOfBounds>;
-  return std::visit(
-      Overloaded{
-          [now](const Latest& latest) -> Out {
-            constexpr std::int64_t ms_per_minute = 60'000;
-            const auto floored =
-                detail::floor_to(now.time_since_epoch().count(), ms_per_minute);
-            if (not floored) {
-              return std::unexpected{RangeOutOfBounds{}};
-            }
-            const auto end = detail::offset_time(Time{}, *floored);
-            if (not end) {
-              return std::unexpected{RangeOutOfBounds{}};
-            }
-            // span >= 1 ms, so its negation cannot overflow.
-            const auto begin =
-                detail::offset_time(*end, -latest.span.duration().count());
-            if (not begin) {
-              return std::unexpected{RangeOutOfBounds{}};
-            }
-            return *TimeRange::make(*begin, *end);  // begin < end: span >= 1
-          },
-          [](const Between& between) -> Out { return between.range; }},
-      range);
-}
-
-/// Instants that a query range was not.
-struct OtherInstants {
-  friend constexpr bool operator==(OtherInstants, OtherInstants) = default;
-};
-
-/// A query range with the instants that it was when it was asked: a Between is
-/// its own, and a Latest was as long as its span. When that was is not checked.
-class ResolvedRange {
- public:
-  [[nodiscard]] static constexpr std::expected<ResolvedRange, OtherInstants>
-  make(const QueryRange& range, const TimeRange& at) {
-    const bool agree = std::visit(
-        Overloaded{
-            [&at](const Latest& latest) {
-              // A span is positive, and unsigned nothing overflows.
-              return detail::positive_distance(
-                         at.begin().time_since_epoch().count(),
-                         at.end().time_since_epoch().count()) ==
-                     static_cast<std::uint64_t>(latest.span.duration().count());
-            },
-            [&at](const Between& between) { return between.range == at; }},
-        range);
-    if (not agree) {
-      return std::unexpected{OtherInstants{}};
-    }
-    return ResolvedRange{range, at};
-  }
-
-  [[nodiscard]] constexpr const QueryRange& range() const& noexcept {
-    return range_;
-  }
-  [[nodiscard]] constexpr const TimeRange& at() const& noexcept { return at_; }
-
-  friend constexpr bool operator==(const ResolvedRange&,
-                                   const ResolvedRange&) = default;
-
- private:
-  constexpr ResolvedRange(const QueryRange& range, const TimeRange& at) noexcept
-      : range_{range}, at_{at} {}
-
-  QueryRange range_;
-  TimeRange at_;
-};
-
 /// Why a query is not sent, whatever the provider: its range does not fit,
-/// or the station does not offer its product (CO-OPS) or series (USGS).
+/// or the station does not offer its product (CO-OPS) or series (the others).
 /// The Details panel's message says it. Each make_request returns a narrower
 /// error; to_query_problem widens it.
-using QueryProblem =
-    std::variant<RangeOutOfBounds, coops::NotOffered, usgs::NotOffered>;
+using QueryProblem = std::variant<RangeOutOfBounds, coops::NotOffered,
+                                  usgs::NotOffered, gauge::NotOffered>;
 
 /// An error of one make_request as a QueryProblem.
 [[nodiscard]] constexpr QueryProblem to_query_problem(
@@ -142,22 +51,49 @@ template <class... A>
 // std::visit throws only on a valueless variant.
 // NOLINTNEXTLINE(bugprone-exception-escape)
 [[nodiscard]] constexpr QueryProblem to_query_problem(
-    const std::variant<A...>& problem) noexcept {
+    std::variant<A...> problem) noexcept {
   // RangeOutOfBounds is made anew, not copied: see make_request.
-  return std::visit(Overloaded{[](const RangeOutOfBounds&) -> QueryProblem {
-                                 return RangeOutOfBounds{};
-                               },
-                               [](const auto& p) -> QueryProblem { return p; }},
-                    problem);
+  return std::visit(
+      Overloaded{[](const RangeOutOfBounds&) -> QueryProblem {
+                   return RangeOutOfBounds{};
+                 },
+                 [](auto p) -> QueryProblem { return std::move(p); }},
+      std::move(problem));
 }
 
-/// A request of any provider: one alternative per data provider, in the
-/// order of providers::DataProviders and io::CatalogProviders, which a
-/// static_assert in mov/providers/data_providers.hpp checks (core cannot see
-/// those lists). A new network is an alternative here and an entry in both
-/// (docs/adding-a-network.md).
+namespace detail {
+
+template <class P>
+struct RequestOf;
+template <>
+struct RequestOf<provider::Coops> {
+  using type = coops::Request;
+};
+template <>
+struct RequestOf<provider::Usgs> {
+  using type = usgs::Request;
+};
+template <>
+struct RequestOf<provider::Ndbc> {
+  using type = ndbc::StdMet;
+};
+template <PlainGauge P>
+struct RequestOf<P> {
+  using type = gauge::Request<P>;
+};
+
+template <class P>
+using RequestFor = typename RequestOf<P>::type;
+
+}  // namespace detail
+
+/// A request of any network, in the order of Networks.
 using ProviderRequest =
-    std::variant<coops::Request, usgs::Request, ndbc::StdMet>;
+    apply_types<map_types<Networks, detail::RequestFor>, std::variant>;
+
+/// A request of a network that the app shows, in the order of AppNetworks.
+using AppRequest =
+    apply_types<map_types<AppNetworks, detail::RequestFor>, std::variant>;
 
 }  // namespace mov::core
 
@@ -280,6 +216,10 @@ template <>
 struct QueryOf<provider::Ndbc> {
   using type = ndbc::Query;
 };
+template <PlainGauge P>
+struct QueryOf<P> {
+  using type = gauge::Query;
+};
 
 }  // namespace detail
 
@@ -325,6 +265,26 @@ make_request(const StationId<provider::Ndbc>& station, const ndbc::Query& query,
     return std::unexpected{RangeOutOfBounds{}};  // a new value, as above
   }
   return ndbc::StdMet{.station = station, .range = *range};
+}
+
+/// A plain gauge's request of a query: RangeOutOfBounds, else
+/// gauge::NotOffered with the first series that the station does not offer.
+template <PlainGauge P>
+[[nodiscard]] std::expected<gauge::Request<P>, gauge::RequestProblem>
+make_request(const StationId<P>& station, const Capabilities<P>& caps,
+             const gauge::Query& query, Time now) {
+  const auto range = range_at(query.range, now);
+  if (not range) {
+    return std::unexpected{RangeOutOfBounds{}};  // a new value, as above
+  }
+  const auto missing = std::ranges::find_if(
+      query.series.view(),
+      [&](const auto& key) { return caps.series.find(key) == nullptr; });
+  if (missing != query.series.view().end()) {
+    return std::unexpected{gauge::NotOffered{.series = *missing}};
+  }
+  return gauge::Request<P>{
+      .station = station, .series = query.series, .range = *range};
 }
 
 }  // namespace mov::core

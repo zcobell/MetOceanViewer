@@ -27,6 +27,7 @@
 #include "mov/core/datum.hpp"
 #include "mov/core/provider/capabilities.hpp"
 #include "mov/core/provider/coops.hpp"
+#include "mov/core/provider/networks.hpp"
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/stop_token.hpp"
 #include "mov/core/time.hpp"
@@ -41,6 +42,7 @@
 namespace {
 
 namespace cat = mov::test::catalog;
+namespace core = mov::core;
 namespace cc = mov::core::coops;
 namespace cu = mov::core::usgs;
 namespace io = mov::io;
@@ -636,7 +638,7 @@ TEST_CASE("a catalog of a network this reader does not know says so",
   // A new network is a minor change (decision 115): its catalog is named by a
   // token this reader has never seen. Whatever the minor and whatever the
   // stations hold, the reader names the network rather than a member.
-  for (const std::string_view version : {"1.0", "1.1"}) {
+  for (const std::string_view version : {"1.0", "1.1", "1.2"}) {
     CAPTURE(version);
     const auto e = format_error_in(cat::parse(document(
         "bom", R"({"id":"052000","name":"a","lon":151,"lat":-33,"bom":{}})",
@@ -654,6 +656,19 @@ TEST_CASE("a catalog of a network this reader does not know says so",
   check_at(document("", ""), "\"\",", ParseErrc::bad_member);
 }
 
+TEST_CASE("a network that is not built is as unknown as one of a newer program",
+          "[io][catalog][version]") {
+  core::for_each_type(core::EveryNetwork{}, []<class P>() {
+    if constexpr (not P::built) {
+      const std::string token{core::to_token(P::source)};
+      CAPTURE(token);
+      const auto e = format_error_in(cat::parse(document(token, "")));
+      CHECK(e.code == FormatErrc::unknown_provider);
+      CHECK(e.subject == token);
+    }
+  });
+}
+
 TEST_CASE("a newer minor's block of an unknown network is skipped",
           "[io][catalog][version]") {
   // A station of a known network that a newer writer also gave a block of a
@@ -663,11 +678,11 @@ TEST_CASE("a newer minor's block of an unknown network is skipped",
       R"({"id":"41001","name":"a","lon":-72.7,"lat":34.7,"ndbc":{},)"
       R"("bom":{"gauge":"052000"}},)"
       R"({"id":"41002","name":"b","lon":-75.4,"lat":31.8,"ndbc":{}})";
-  const auto read = cat::parse(document("ndbc", stations, "1.1"));
+  const auto read = cat::parse(document("ndbc", stations, "1.2"));
   REQUIRE(read.has_value());
   CHECK(read->warnings ==
         std::vector<io::Warning>{
-            {.code = WarningCode::minor_newer, .subject = "1.1"},
+            {.code = WarningCode::minor_newer, .subject = "1.2"},
             {.code = WarningCode::newer_content_ignored,
              .subject = "stations[].bom"}});
   CHECK(std::get<io::NdbcCatalog>(read->value).size() == 2);
@@ -686,7 +701,7 @@ TEST_CASE("a newer minor counts at most 32 distinct unknown paths",
                std::format(R"({{{}"id":"41001","name":"","lon":0,"lat":0,)"
                            R"("ndbc":{{}}}})",
                            members),
-               "1.1");
+               "1.2");
   const auto read = cat::parse(text);
   REQUIRE(read.has_value());
   REQUIRE(read->warnings.size() == 1 + 32 + 1);

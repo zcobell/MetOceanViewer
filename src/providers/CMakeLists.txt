@@ -9,6 +9,7 @@
 # Network stays private.
 # Built with the Qt layers (MOV_ENABLE_QT).
 
+mov_network_files(network_files network/@.cpp)
 mov_add_module(
     providers
     SOURCES
@@ -23,20 +24,19 @@ mov_add_module(
         update_check.cpp
         url.cpp
         user_agent.cpp
+        ${network_files}
     PUBLIC_LINK mov::fetch Qt6::Core Qt6::Concurrent
     PRIVATE_LINK Qt6::Network
 )
 # The station catalog snapshots (docs/providers-design.md §7): one per
-# provider, gzipped (decision 44), compiled in as
-# :/mov/stations/<provider>.json.gz, made by tools/update_station_snapshot.sh
-# (docs/providers-design.md §7.1).
+# network, gzipped, compiled in as :/mov/stations/<network>.json.gz, made by
+# tools/update_station_snapshot.sh. Each one there is is taken; a test wants one
+# of every network that is built.
+file(GLOB station_snapshots CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/data/stations/*.json.gz")
 qt_add_resources(
     mov_providers
     "mov_station_snapshots"
     PREFIX "/mov/stations"
     BASE "${PROJECT_SOURCE_DIR}/data/stations"
-    FILES
-        "${PROJECT_SOURCE_DIR}/data/stations/noaa_coops.json.gz"
-        "${PROJECT_SOURCE_DIR}/data/stations/usgs.json.gz"
-        "${PROJECT_SOURCE_DIR}/data/stations/ndbc.json.gz"
+    FILES ${station_snapshots}
 )

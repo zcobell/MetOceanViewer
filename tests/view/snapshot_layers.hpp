@@ -16,6 +16,7 @@
 
 #include "mov/core/mercator.hpp"
 #include "mov/core/provider/coops.hpp"
+#include "mov/core/provider/networks.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
 #include "mov/io/station_catalog.hpp"
@@ -28,13 +29,13 @@
 
 namespace mov::test::view {
 
-[[nodiscard]] inline io::StationCatalog snapshot(const char* provider) {
+[[nodiscard]] inline ShownCatalog snapshot(const char* provider) {
   return snapshot_file(std::filesystem::path{MOV_TEST_REPO_DIR} / "data" /
                        "stations" / (std::string{provider} + ".json.gz"));
 }
 
 [[nodiscard]] inline mov::view::StationPayload payload_of(
-    const io::StationCatalog& catalog) {
+    const ShownCatalog& catalog) {
   return std::visit(
       [](const auto& c) { return mov::view::build_station_payload(c).payload; },
       catalog);
@@ -42,7 +43,7 @@ namespace mov::test::view {
 
 /// Every type there is, the hidden ones too.
 [[nodiscard]] inline core::TypeSet all_types() {
-  return std::ranges::fold_left(core::every_station_type, core::TypeSet{},
+  return std::ranges::fold_left(core::app_station_types, core::TypeSet{},
                                 [](core::TypeSet all, core::StationType t) {
                                   return all | core::TypeSet{t};
                                 });
@@ -50,9 +51,9 @@ namespace mov::test::view {
 
 /// The three networks' catalogs, and their payloads: what the layers refer to.
 struct SnapshotPayloads {
-  io::StationCatalog coops_catalog = snapshot("noaa_coops");
-  io::StationCatalog usgs_catalog = snapshot("usgs");
-  io::StationCatalog ndbc_catalog = snapshot("ndbc");
+  ShownCatalog coops_catalog = snapshot("noaa_coops");
+  ShownCatalog usgs_catalog = snapshot("usgs");
+  ShownCatalog ndbc_catalog = snapshot("ndbc");
   mov::view::StationPayload coops = payload_of(coops_catalog);
   mov::view::StationPayload usgs = payload_of(usgs_catalog);
   mov::view::StationPayload ndbc = payload_of(ndbc_catalog);

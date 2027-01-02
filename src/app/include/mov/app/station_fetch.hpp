@@ -44,9 +44,9 @@ using FetchedValueOf = fetch::Fetched<typename P::Value>;
 
 /// A provider's fetched series with the fetch's trail (warnings,
 /// statistics): what a station's fetch hands to Details. One alternative
-/// per providers::DataProviders entry, in its order.
+/// per providers::AppProviders entry, in its order.
 using RawSeries = core::apply_types<
-    core::map_types<providers::DataProviders, detail::FetchedValueOf>,
+    core::map_types<providers::AppProviders, detail::FetchedValueOf>,
     std::variant>;
 
 // ---- What a station's fetch ends in (docs/gui-design.md §4.3) ----
@@ -182,8 +182,8 @@ struct FetchProgress {
 };
 
 /// The data providers a station's fetch asks (AppServices' handles): one
-/// reference per providers::DataProviders entry, in its order.
-using FetchProviders = providers::DataProviderRefs;
+/// reference per providers::AppProviders entry, in its order.
+using FetchProviders = providers::AppProviderRefs;
 
 /// A request a fetch made, and the `now` it was made at: a Latest range
 /// resolves at its `now`, so an owner deciding whether an edit needs a new
@@ -219,7 +219,7 @@ using AdoptSeries = std::function<view::EditedRequest(
 ///
 /// - start(request, now, cache) stops the fetch in flight and makes `request`:
 ///   NothingToFetch ends Idle at once, an InMemory InMemory, a
-///   CoopsUnlisted Unlisted, a QueryProblem NotOffered; a ProviderRequest
+///   CoopsUnlisted Unlisted, a QueryProblem NotOffered; an AppRequest
 ///   starts loading (started, progressed, then one outcome). A SeriesFirst
 ///   fetches the site's series, hands them to the AdoptSeries sink, then
 ///   fetches the data of the request the sink returns (or ends in its outcome,
@@ -368,7 +368,7 @@ class StationFetch : public QObject {
   void start_series(const core::StationId<core::provider::Usgs>& station);
   void on_series(std::expected<FetchedSiteSeries, fetch::Failure> fetched);
   /// `step` is the data's step: 2 of 2 after the series, else 1 of 1.
-  void start_data(const core::ProviderRequest& request, FetchStep step);
+  void start_data(const core::AppRequest& request, FetchStep step);
   /// Starts the stall clock and, unless loading already, emits started.
   /// False when a slot of started() stopped the fetch.
   [[nodiscard]] bool begin_stage(FetchStep step);

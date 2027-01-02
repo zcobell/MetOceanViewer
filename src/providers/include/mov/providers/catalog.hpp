@@ -72,15 +72,15 @@ struct Loaded {
 
 /// A lenient build lost units (UnitFailed) or chains (ChainStopped) of the
 /// provider's list: it is not the whole list, so it does not replace the
-/// catalog. A CO-OPS datums.json lost (fetch::DatumsPart) is not counted:
-/// the station keeps its table (decision 89).
+/// catalog. A station's datums lost (fetch::DatumsPart) are not counted: the
+/// station keeps its table.
 struct Incomplete {
   std::vector<fetch::UnitLabel> failed_units;
   friend bool operator==(const Incomplete&, const Incomplete&) = default;
 };
 
-/// A CO-OPS build with fewer than half as many stations with datum tables
-/// as the catalog in use (rounded up): the datums.json exchanges failed
+/// A build with fewer than half as many stations with datum tables as the
+/// catalog in use (rounded up): the requests for the datums failed
 /// wholesale, which would take datum conversion away.
 struct TooFewDatumTables {
   std::size_t current;

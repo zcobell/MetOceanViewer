@@ -21,6 +21,7 @@
 #include "mov/core/hwm.hpp"
 #include "mov/core/meta.hpp"
 #include "mov/core/provider/coops.hpp"
+#include "mov/core/provider/networks.hpp"
 #include "mov/core/provider/query.hpp"
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/quantity.hpp"
@@ -31,6 +32,7 @@
 #include "mov/core/timeseries.hpp"
 #include "mov/core/to_vector.hpp"
 #include "mov/core/traverse.hpp"
+#include "mov/core/type_list.hpp"
 #include "mov/core/units.hpp"
 #include "mov/core/windows.hpp"
 #include "mov/io/detail/json.hpp"
@@ -273,10 +275,18 @@ Decoded<core::SeriesMeta> Reader::meta_in(const Value& v, std::string_view path,
       });
 }
 
-Decoded<catalog::CatalogKind> Reader::network_of(const Value& v,
-                                                 std::string_view path) {
+Decoded<Reader::Network> Reader::network_of(const Value& v,
+                                            std::string_view path) {
   return token_of(v, path, [](std::string_view word) {
-    return core::parse_data_source(word).and_then(catalog::kind_of);
+    std::optional<Network> named;
+    std::ignore = core::any_of_types(core::AppNetworks{}, [&]<class P>() {
+      const bool is_it = core::to_token(P::source) == word;
+      if (is_it) {
+        named = P{};
+      }
+      return is_it;
+    });
+    return named;
   });
 }
 

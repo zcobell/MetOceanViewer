@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/zcobell/MetOceanViewer/master/docs/schemas/station-catalog-v1.schema.json",
-  "title": "Station catalog, format metoceanviewer-stations 1.0",
-  "description": "Normative structure of docs/station-catalog.md, version 1.x (this schema describes 1.0 in full; its version pattern accepts every 1.x so that a newer minor is distinguishable from a wrong major). Rules the schema cannot express (unique station ids, real calendar dates, ranges in order, a station's series (only a repeated series id), the clock) are in that document, section 8. The enums marked 'drift-tested' are checked against the core enums by the catalog tests.",
+  "title": "Station catalog, format metoceanviewer-stations 1.1",
+  "description": "Normative structure of docs/station-catalog.md, version 1.x (this schema describes 1.1 in full; its version pattern accepts every 1.x so that a newer minor is distinguishable from a wrong major). Rules the schema cannot express (unique station ids, real calendar dates, ranges in order, a station's series (only a repeated series id), the clock) are in that document, section 8. The enums marked 'drift-tested' are checked against the core enums by the catalog tests.",
   "type": "object",
   "required": [
     "format",
@@ -25,7 +25,18 @@
       "enum": [
         "noaa_coops",
         "usgs",
-        "ndbc"
+        "ndbc",
+        "kartverket",
+        "pegelonline",
+        "uk_ea",
+        "eccc",
+        "jma_tides",
+        "ioos",
+        "geonet",
+        "qld_rivers",
+        "qld_tides",
+        "vic_rivers",
+        "sa_water"
       ]
     },
     "generated": {
@@ -92,6 +103,237 @@
           "stations": {
             "items": {
               "$ref": "#/$defs/ndbc_station"
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "provider": {
+            "const": "kartverket"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "stations": {
+            "items": {
+              "$ref": "#/$defs/gauge_station",
+              "required": [
+                "kartverket"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "provider": {
+            "const": "pegelonline"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "stations": {
+            "items": {
+              "$ref": "#/$defs/gauge_station",
+              "required": [
+                "pegelonline"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "provider": {
+            "const": "uk_ea"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "stations": {
+            "items": {
+              "$ref": "#/$defs/gauge_station",
+              "required": [
+                "uk_ea"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "provider": {
+            "const": "eccc"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "stations": {
+            "items": {
+              "$ref": "#/$defs/gauge_station",
+              "required": [
+                "eccc"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "provider": {
+            "const": "jma_tides"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "stations": {
+            "items": {
+              "$ref": "#/$defs/gauge_station",
+              "required": [
+                "jma_tides"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "provider": {
+            "const": "ioos"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "stations": {
+            "items": {
+              "$ref": "#/$defs/gauge_station",
+              "required": [
+                "ioos"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "provider": {
+            "const": "geonet"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "stations": {
+            "items": {
+              "$ref": "#/$defs/gauge_station",
+              "required": [
+                "geonet"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "provider": {
+            "const": "qld_rivers"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "stations": {
+            "items": {
+              "$ref": "#/$defs/gauge_station",
+              "required": [
+                "qld_rivers"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "provider": {
+            "const": "qld_tides"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "stations": {
+            "items": {
+              "$ref": "#/$defs/gauge_station",
+              "required": [
+                "qld_tides"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "provider": {
+            "const": "vic_rivers"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "stations": {
+            "items": {
+              "$ref": "#/$defs/gauge_station",
+              "required": [
+                "vic_rivers"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "provider": {
+            "const": "sa_water"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "stations": {
+            "items": {
+              "$ref": "#/$defs/gauge_station",
+              "required": [
+                "sa_water"
+              ]
             }
           }
         }
@@ -463,6 +705,280 @@
           "type": "number"
         }
       }
+    },
+    "gauge_datum": {
+      "enum": [
+        "MHHW",
+        "MHW",
+        "MTL",
+        "MSL",
+        "MLW",
+        "MLLW",
+        "NAVD88",
+        "NGVD29",
+        "IGLD85",
+        "STND",
+        "HAT",
+        "LAT",
+        "DTL",
+        "ODN",
+        "NHN",
+        "NN",
+        "NN2000",
+        "CD",
+        "AHD",
+        "TP",
+        "CGVD28",
+        "CGVD2013"
+      ],
+      "$comment": "drift-tested against core VerticalDatum"
+    },
+    "gauge_id": {
+      "description": "1 to 80 printable ASCII bytes without a comma.",
+      "type": "string",
+      "pattern": "^[\\x20-\\x2B\\x2D-\\x7E]{1,80}$"
+    },
+    "gauge_station": {
+      "description": "A station of a network of plain gauges: one block, named by the network's token.",
+      "type": "object",
+      "$ref": "#/$defs/station_common",
+      "required": [
+        "id",
+        "name",
+        "lon",
+        "lat"
+      ],
+      "oneOf": [
+        {
+          "required": [
+            "kartverket"
+          ]
+        },
+        {
+          "required": [
+            "pegelonline"
+          ]
+        },
+        {
+          "required": [
+            "uk_ea"
+          ]
+        },
+        {
+          "required": [
+            "eccc"
+          ]
+        },
+        {
+          "required": [
+            "jma_tides"
+          ]
+        },
+        {
+          "required": [
+            "ioos"
+          ]
+        },
+        {
+          "required": [
+            "geonet"
+          ]
+        },
+        {
+          "required": [
+            "qld_rivers"
+          ]
+        },
+        {
+          "required": [
+            "qld_tides"
+          ]
+        },
+        {
+          "required": [
+            "vic_rivers"
+          ]
+        },
+        {
+          "required": [
+            "sa_water"
+          ]
+        }
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/gauge_id"
+        },
+        "name": true,
+        "lon": true,
+        "lat": true,
+        "first": true,
+        "last": true,
+        "kartverket": {
+          "$ref": "#/$defs/gauge_block"
+        },
+        "pegelonline": {
+          "$ref": "#/$defs/gauge_block"
+        },
+        "uk_ea": {
+          "$ref": "#/$defs/gauge_block"
+        },
+        "eccc": {
+          "$ref": "#/$defs/gauge_block"
+        },
+        "jma_tides": {
+          "$ref": "#/$defs/gauge_block"
+        },
+        "ioos": {
+          "$ref": "#/$defs/gauge_block"
+        },
+        "geonet": {
+          "$ref": "#/$defs/gauge_block"
+        },
+        "qld_rivers": {
+          "$ref": "#/$defs/gauge_block"
+        },
+        "qld_tides": {
+          "$ref": "#/$defs/gauge_block"
+        },
+        "vic_rivers": {
+          "$ref": "#/$defs/gauge_block"
+        },
+        "sa_water": {
+          "$ref": "#/$defs/gauge_block"
+        }
+      },
+      "additionalProperties": false
+    },
+    "gauge_block": {
+      "type": "object",
+      "required": [
+        "type",
+        "series"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "enum": [
+            "kartverket.tide_gauge",
+            "pegelonline.river",
+            "pegelonline.coast",
+            "uk_ea.tide_gauge",
+            "uk_ea.river",
+            "eccc.river",
+            "jma_tides.tide_gauge",
+            "ioos.water_level",
+            "geonet.tide_gauge",
+            "geonet.lake",
+            "qld_rivers.river",
+            "qld_tides.tide_gauge",
+            "vic_rivers.river",
+            "sa_water.river",
+            "sa_water.tide_gauge"
+          ],
+          "$comment": "drift-tested against core station_type_table"
+        },
+        "credit": {
+          "$ref": "#/$defs/text"
+        },
+        "series": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4096,
+          "items": {
+            "$ref": "#/$defs/gauge_series"
+          }
+        }
+      }
+    },
+    "gauge_series": {
+      "type": "object",
+      "required": [
+        "key",
+        "label",
+        "quantity",
+        "unit",
+        "role"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "$ref": "#/$defs/gauge_key"
+        },
+        "label": {
+          "$ref": "#/$defs/text"
+        },
+        "quantity": {
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
+        },
+        "unit": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "role": {
+          "enum": [
+            "observed",
+            "predicted"
+          ]
+        },
+        "predicted_by": {
+          "$ref": "#/$defs/gauge_key"
+        },
+        "zero": {
+          "$ref": "#/$defs/gauge_zero"
+        },
+        "first": {
+          "$ref": "#/$defs/date"
+        },
+        "last": {
+          "$ref": "#/$defs/date"
+        }
+      }
+    },
+    "gauge_zero": {
+      "description": "What a height is counted from, and how far each datum is above it, from `since` on.",
+      "type": "object",
+      "required": [
+        "datum",
+        "heights"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "datum": {
+          "$ref": "#/$defs/gauge_datum"
+        },
+        "heights": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 1024,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "since": {
+                "$ref": "#/$defs/utc_timestamp"
+              },
+              "above": {
+                "type": "object",
+                "propertyNames": {
+                  "$ref": "#/$defs/gauge_datum"
+                },
+                "additionalProperties": {
+                  "$ref": "#/$defs/height"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "gauge_key": {
+      "description": "1 to 128 bytes of text without a control character or a comma.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[^\\u0000-\\u001F\\u007F,]+$"
     }
   }
 }

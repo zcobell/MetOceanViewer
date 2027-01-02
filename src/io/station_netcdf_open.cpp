@@ -29,6 +29,7 @@
 #include "mov/core/datum.hpp"
 #include "mov/core/geo.hpp"
 #include "mov/core/meta.hpp"
+#include "mov/core/provider/networks.hpp"
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/station.hpp"
@@ -683,7 +684,7 @@ station_sources(const nc::File& file, const Structure& s,
       return fail(format_error(FormatErrc::bad_encoding,
                                std::string{var.name.view()}, i));
     }
-    out.value[i] = core::parse_data_source(token);
+    out.value[i] = core::parse_served_source(token);
     if (out.value[i] or token.empty()) {
       continue;
     }

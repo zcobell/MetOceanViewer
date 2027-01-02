@@ -152,7 +152,8 @@ struct Hits {
         [copies = copies](int v) {
           ++*copies;
           return v;
-        });
+        },
+        detail::CacheTerm{.settled = true});
   }
 };
 

@@ -15,6 +15,7 @@
 #include "mov/app/network_tree_list_model.hpp"
 #include "mov/app/provider_layer.hpp"
 #include "mov/core/mercator.hpp"
+#include "mov/core/provider/networks.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/type_list.hpp"
@@ -192,8 +193,7 @@ class StationLayers : public QObject {
   template <io::CatalogProvider P>
   void recount_one();
 
-  core::apply_types<core::map_types<io::CatalogProviders, SharedLayer>,
-                    std::tuple>
+  core::apply_types<core::map_types<core::AppNetworks, SharedLayer>, std::tuple>
       layers_;
   /// No layer of it, and none is to come.
   view::PerNetwork<bool> unavailable_;

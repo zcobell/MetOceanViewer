@@ -1,0 +1,17 @@
+Kartverket's water level API (the Norwegian Mapping Authority, CC BY 4.0),
+recorded with curl from https://vannstand.kartverket.no/tideapi.php on
+2027-01-02 between 11:01Z and 11:04Z. Content-Type text/xml; charset=utf-8,
+HTTP 200 for the errors too. Byte for byte, except where noted.
+
+  stations.xml         tide_request=stationlist&type=perm: no XML declaration,
+                       xsi attributes on the root. Cut to 4 of the 33 gauges.
+  levels_OSL.xml       tide_request=stationlevels&stationcode=OSL&refcode=cd
+                       &lang=en (Oslo).
+  levels_NYA.xml       the same of Ny-Ålesund, which has no NN2000.
+  bad_levels.xml       the same of "OSL,BGO": an error as the root element.
+  observed.xml         tide_request=stationdata&stationcode=OSL&refcode=cd
+                       &datatype=obs&interval=10&tzone=0&lang=en, two hours of
+                       2026-12-01.
+  both.xml             the same with datatype=all, eight hours of 2027-01-02.
+  no_data.xml          datatype=obs of a day to come: a location without data.
+  unknown_station.xml  datatype=obs of station QQQ.

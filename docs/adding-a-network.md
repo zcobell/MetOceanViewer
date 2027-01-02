@@ -1,5 +1,9 @@
 # Adding a gauge network
 
+**A network of plain gauges needs far less below the view**: the files of the table "Files of one network"
+in `networks-design.md` §4, with Kartverket as the example, and `built = true`. This page still holds for the
+view, the app and the user interface, and for a network with a data model of its own.
+
 What a new observation network (BoM, ECCC, PEGELONLINE, ...) edits, layer by layer, in the
 order a build meets them. Decision 105 made the provider lists the single source of truth:
 the variants, tuples and loops over the providers are derived from them, so most of the app

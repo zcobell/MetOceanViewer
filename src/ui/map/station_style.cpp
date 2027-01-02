@@ -25,6 +25,7 @@
 #include <utility>
 
 #include "mov/core/hwm.hpp"
+#include "mov/core/provider/networks.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
 #include "mov/view/compare_feature.hpp"
@@ -302,7 +303,7 @@ core::TypeSet types_of(const QStringList& tokens) {
 
 QJsonArray layer_filter(view::CatalogLayer layer, core::TypeSet shown) {
   QJsonArray filter{QStringLiteral("any")};
-  for (const core::StationType type : core::every_station_type) {
+  for (const core::StationType type : core::app_station_types) {
     if (view::info(layer).types.contains(type) and shown.contains(type)) {
       filter.append(QJsonArray{
           QStringLiteral("=="),
@@ -315,7 +316,7 @@ QJsonArray layer_filter(view::CatalogLayer layer, core::TypeSet shown) {
 
 bool layer_visible(view::CatalogLayer layer, core::TypeSet shown) noexcept {
   return std::ranges::any_of(
-      core::every_station_type, [&](core::StationType type) {
+      core::app_station_types, [&](core::StationType type) {
         return view::info(layer).types.contains(type) and shown.contains(type);
       });
 }

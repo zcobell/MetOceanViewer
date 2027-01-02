@@ -349,7 +349,7 @@ struct SeriesFirst {
 /// QueryProblem: shown, never sent).
 using EditedRequest =
     std::variant<NothingToFetch, InMemory, CoopsUnlisted, SeriesFirst,
-                 core::ProviderRequest, core::QueryProblem>;
+                 core::AppRequest, core::QueryProblem>;
 
 /// The request `request` makes at `now`: make_request of the station's
 /// query. A USGS site with known series asks its chosen series directly

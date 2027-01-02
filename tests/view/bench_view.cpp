@@ -130,7 +130,7 @@ TEST_CASE("a station search at 40000 keys", "[.][benchmark][view]") {
 
 TEST_CASE("payload builds per station snapshot", "[.][benchmark][view]") {
   for (const char* provider : {"noaa_coops", "usgs", "ndbc"}) {
-    const io::StationCatalog catalog = snapshot(provider);
+    const mov::test::view::ShownCatalog catalog = snapshot(provider);
     BENCHMARK(std::string{"build_station_payload "} + provider) {
       return payload_of(catalog);
     };

@@ -21,6 +21,7 @@
 #include "mov/core/enum_table.hpp"
 #include "mov/core/meta.hpp"
 #include "mov/core/provider/coops.hpp"
+#include "mov/core/provider/networks.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/sample.hpp"
 #include "mov/core/series_settings.hpp"
@@ -114,8 +115,8 @@ using Words = std::vector<std::string>;
 // ---- the words of a version ----------------------------------------------
 
 // A word more is news to every reader there is: it takes a new minor version,
-// or files that say 1.0 are damaged to those who read 1.0.
-TEST_CASE("the words of version 1.0", "[io][session]") {
+// or files that say 1.1 are damaged to those who read 1.1.
+TEST_CASE("the words of version 1.1", "[io][session]") {
   namespace words = io::detail::session;
   namespace catalog = io::detail::catalog;
   INFO(
@@ -126,7 +127,7 @@ TEST_CASE("the words of version 1.0", "[io][session]") {
       "`stated.quantity`, and the `column` of an NDBC station. As the "
       "`quantity` of a column a token that is not known is the file's own.");
   CHECK(io::session_major == 1);
-  CHECK(io::session_minor == 0);
+  CHECK(io::session_minor == 1);
 
   CHECK(words_up_to(core::Quantity::difference,
                     [](core::Quantity q) { return core::token(q); }) ==
@@ -155,9 +156,10 @@ TEST_CASE("the words of version 1.0", "[io][session]") {
               "difference"});
   CHECK(words_of(core::Enumerators<core::VerticalDatum>::values,
                  [](core::VerticalDatum d) { return core::to_string(d); }) ==
-        Words{"MHHW", "MHW", "MTL", "MSL", "MLW", "MLLW", "NAVD88", "NGVD29",
-              "IGLD85", "STND", "HAT", "LAT", "DTL", "ODN", "NHN", "NN",
-              "NN2000", "CD", "AHD", "TP", "CGVD28", "CGVD2013"});
+        Words{"MHHW",   "MHW",    "MTL",    "MSL",     "MLW",    "MLLW",
+              "NAVD88", "NGVD29", "IGLD85", "STND",    "HAT",    "LAT",
+              "DTL",    "ODN",    "NHN",    "NN",      "NN2000", "CD",
+              "AHD",    "TP",     "CGVD28", "CGVD2013"});
   CHECK(words_of(core::coops::every_datum, catalog::datum_token) ==
         Words{"MHHW", "MHW", "MTL", "MSL", "MLW", "MLLW", "NAVD88", "STND",
               "IGLD85"});
@@ -215,13 +217,14 @@ TEST_CASE("the words of version 1.0", "[io][session]") {
                  [](io::FileType kind) { return io::to_token(kind); }) ==
         Words{"station_netcdf", "foreign_cf_netcdf", "legacy_station_netcdf",
               "adcirc_netcdf", "dflow_netcdf", "imeds", "adcirc_ascii"});
-  CHECK(words_up_to(core::DataSource::user,
+  CHECK(words_up_to(core::DataSource::sa_water,
                     [](core::DataSource s) { return core::to_token(s); }) ==
         Words{"noaa_coops", "usgs", "ndbc", "harmonics", "adcirc", "dflowfm",
-              "user"});
-  CHECK(words_of(catalog::every_kind, [](catalog::CatalogKind kind) {
-          return core::to_token(catalog::source_of(kind));
-        }) == Words{"noaa_coops", "usgs", "ndbc"});
+              "user", "kartverket", "pegelonline", "uk_ea", "eccc", "jma_tides",
+              "ioos", "geonet", "qld_rivers", "qld_tides", "vic_rivers",
+              "sa_water"});
+  // Those a session can hold; a plain gauge's is a word that is not known.
+  CHECK(core::AppNetworks::size == 3);
   CHECK(words_of(words::measure_tokens) ==
         Words{"observed", "predicted", "residual"});
   CHECK(words::model_token == "model");
@@ -235,6 +238,31 @@ TEST_CASE("the words of version 1.0", "[io][session]") {
   CHECK(words_of(words::intercept_tokens) == Words{"free", "through_zero"});
   CHECK(words_of(words::answer_role_tokens) ==
         Words{"observed", "predicted", "other"});
+}
+
+// ---- the version that is written ------------------------------------------
+
+TEST_CASE("a file says the lowest version that has all it uses",
+          "[io][session]") {
+  constexpr std::string_view first = R"("version":"1.0")";
+  constexpr std::string_view second = R"("version":"1.1")";
+  const std::string text = written(make::worked_example());
+  CHECK(text.contains(first));
+  CHECK(written(make::full()).contains(first));
+
+  const auto [from, to] =
+      GENERATE(std::pair{R"("onto":"NAVD88")", R"("onto":"NN2000")"},
+               std::pair{R"("from":"MSL")", R"("from":"NHN")"});
+  // Every place of the datum that the shift starts from says the same one.
+  std::string newer = with(text, from, to);
+  if (std::string_view{to}.contains("NHN")) {
+    newer = with_first(newer, R"("datum":"MSL")", R"("datum":"NHN")");
+  }
+  const auto read = parse(newer);
+  REQUIRE(read.has_value());
+  CHECK(read->warnings.empty());
+  CHECK(written(read->value).contains(second));
+  CHECK(parse(written(read->value)).value().value == read->value);
 }
 
 // ---- a registry that has grown -------------------------------------------
@@ -296,7 +324,7 @@ TEST_CASE("a shift is what this version calls it", "[io][session]") {
         with(with_first(text, R"("quantity":"water_level","unit":"m")",
                         R"("quantity":"swell","unit":"m")"),
              rebased, R"({"add":0.11})"),
-        "1.1"));
+        "1.2"));
     REQUIRE(read.has_value());
     CHECK(shift_of(read->value, core::ColumnIndex{0}) ==
           core::ColumnShift{core::Raise{.by = make::meters(0.11)}});
@@ -341,13 +369,13 @@ TEST_CASE("a quantity that this registry does not have", "[io][session]") {
     CHECK(core::token(first_column(read->value).quantity()) == "surge");
     CHECK(read->warnings.empty());
   }
-  SECTION("is no word of 1.0 as what the user states") {
+  SECTION("is no word of this version as what the user states") {
     CHECK(must(damage_of(parse(with_first(
                    text, R"("stated":{"quantity":"water_level_prediction")",
                    R"("stated":{"quantity":"surge")"))))
               .code == ParseErrc::bad_member);
   }
-  SECTION("is no word of 1.0 as the column of an NDBC station") {
+  SECTION("is no word of this version as the column of an NDBC station") {
     CHECK(must(damage_of(parse(with_first(text, R"("column":"wave_height")",
                                           R"("column":"surge")"))))
               .code == ParseErrc::bad_member);
@@ -368,7 +396,7 @@ TEST_CASE("nothing compared is one thing", "[io][session]") {
   const auto read = parse(as_version(
       with(text, member,
            R"([{"slot":0,"shown":true,"station":{"network":"bom","id":"1"}}])"),
-      "1.1"));
+      "1.2"));
   REQUIRE(read.has_value());
   CHECK(has(read->warnings, WarningCode::session_station_dropped, "1"));
   CHECK_FALSE(read->value.work.compare.has_value());
@@ -382,7 +410,7 @@ TEST_CASE("an alternative that is not known is a word that is not known",
         GENERATE_COPY(with(text, R"({"slot":2})", R"({"ramp":["a","b"]})"),
                       with(text, R"({"raise_m":-0.5})", R"({"tilt_m":[0,1]})"));
     CHECK(must(damage_of(parse(later))).code == ParseErrc::bad_member);
-    const auto read = parse(as_version(later, "1.1"));
+    const auto read = parse(as_version(later, "1.2"));
     REQUIRE(read.has_value());
     CHECK(
         has(read->warnings, WarningCode::session_layer_dropped, "Ike, run 3"));
@@ -392,7 +420,7 @@ TEST_CASE("an alternative that is not known is a word that is not known",
         with(text, R"("compare":{"range":{"latest_ms":3600000})",
              R"("compare":{"range":{"tides":2})");
     CHECK(must(damage_of(parse(later))).code == ParseErrc::bad_member);
-    const auto read = parse(as_version(later, "1.1"));
+    const auto read = parse(as_version(later, "1.2"));
     REQUIRE(read.has_value());
     CHECK(has(read->warnings, WarningCode::session_compare_dropped, ""));
     CHECK_FALSE(read->value.work.compare.has_value());
@@ -403,7 +431,7 @@ TEST_CASE("an alternative that is not known is a word that is not known",
         with(text, R"("range":{"from":1790809200000,"to":1790816400000})",
              R"("range":{"tides":2})");
     CHECK(must(damage_of(parse(later))).code == ParseErrc::bad_member);
-    const auto read = parse(as_version(later, "1.1"));
+    const auto read = parse(as_version(later, "1.2"));
     REQUIRE(read.has_value());
     CHECK_FALSE(read->value.view.range.has_value());
   }
@@ -411,7 +439,7 @@ TEST_CASE("an alternative that is not known is a word that is not known",
     const std::string later =
         with(text, R"({"latest_ms":3888000000})", R"({"tides":2})");
     CHECK(must(damage_of(parse(later))).code == ParseErrc::bad_member);
-    const auto read = parse(as_version(later, "1.1"));
+    const auto read = parse(as_version(later, "1.2"));
     REQUIRE(read.has_value());
     CHECK(read->value.answers.size() == make::full().answers.size() - 1);
   }
@@ -419,7 +447,7 @@ TEST_CASE("an alternative that is not known is a word that is not known",
     const std::string later = with(text, R"("station":{"layer":1,"station":1})",
                                    R"("station":{"mooring":"M7"})");
     CHECK(must(damage_of(parse(later))).code == ParseErrc::bad_member);
-    const auto read = parse(as_version(later, "1.1"));
+    const auto read = parse(as_version(later, "1.2"));
     REQUIRE(read.has_value());
     CHECK_FALSE(must(read->value.work.compare).members.at(4).has_value());
   }
@@ -429,7 +457,7 @@ TEST_CASE("an alternative that is not known is a word that is not known",
         with(text, R"({"raise_m":-0.5})", "{}"),
         with(text, R"({"latest_ms":3888000000})", "{}"),
         with(text, R"("station":{"layer":1,"station":1})", R"("station":{})"));
-    CHECK(must(damage_of(parse(as_version(none, "1.1")))).code ==
+    CHECK(must(damage_of(parse(as_version(none, "1.2")))).code ==
           ParseErrc::bad_member);
   }
 }

@@ -35,12 +35,12 @@ using mov::test::Station;
 namespace {
 
 constexpr std::array all_datums{
-    VerticalDatum::mhhw,   VerticalDatum::mhw,    VerticalDatum::mtl,
-    VerticalDatum::msl,    VerticalDatum::mlw,    VerticalDatum::mllw,
-    VerticalDatum::navd88, VerticalDatum::ngvd29, VerticalDatum::igld85,
-    VerticalDatum::stnd,   VerticalDatum::odn,    VerticalDatum::nhn,
-    VerticalDatum::nn,     VerticalDatum::nn2000, VerticalDatum::cd,
-    VerticalDatum::ahd,    VerticalDatum::tp,     VerticalDatum::cgvd28,
+    VerticalDatum::mhhw,    VerticalDatum::mhw,    VerticalDatum::mtl,
+    VerticalDatum::msl,     VerticalDatum::mlw,    VerticalDatum::mllw,
+    VerticalDatum::navd88,  VerticalDatum::ngvd29, VerticalDatum::igld85,
+    VerticalDatum::stnd,    VerticalDatum::odn,    VerticalDatum::nhn,
+    VerticalDatum::nn,      VerticalDatum::nn2000, VerticalDatum::cd,
+    VerticalDatum::ahd,     VerticalDatum::tp,     VerticalDatum::cgvd28,
     VerticalDatum::cgvd2013};
 
 }  // namespace

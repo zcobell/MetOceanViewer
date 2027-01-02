@@ -244,10 +244,7 @@ inline constexpr std::array station_kinds{
 /// registry gains is one in two places: `stated.quantity`, and the `column` of
 /// an NDBC station. As a column's own quantity it needs no new version, since a
 /// token that a reader does not know is the file's own there.
-[[nodiscard]] constexpr unsigned minor_of(
-    const SessionFile& /*session*/) noexcept {
-  return 0;
-}
+[[nodiscard]] unsigned minor_of(const SessionFile& session);
 
 // ---- samples -------------------------------------------------------------
 

@@ -1,0 +1,7 @@
+{"format":"metoceanviewer-stations","version":"1.1","provider":"kartverket",
+ "generated":"2026-10-15T12:00:00Z",
+ "sources":[{"url":"https://vannstand.kartverket.no/tideapi.php?tide_request=stationlist&type=perm","retrieved":"2026-10-15T11:59:00Z"}],
+ "stations":[
+{"id":"NYA","name":"Ny-Ålesund","lon":11.938015,"lat":78.928545,"kartverket":{"type":"kartverket.tide_gauge","series":[{"key":"obs","label":"Water level","quantity":"water_level","unit":"m","role":"observed","predicted_by":"pre","zero":{"datum":"CD","heights":[{"above":{"MHW":1.409,"MSL":0.952,"MLW":0.495,"HAT":1.843,"LAT":0}}]}},{"key":"pre","label":"Predicted tide","quantity":"water_level_prediction","unit":"m","role":"predicted","zero":{"datum":"CD","heights":[{"above":{"MHW":1.409,"MSL":0.952,"MLW":0.495,"HAT":1.843,"LAT":0}}]}}]}},
+{"id":"OSL","name":"Oslo","lon":10.73451,"lat":59.908559,"kartverket":{"type":"kartverket.tide_gauge","series":[{"key":"obs","label":"Water level","quantity":"water_level","unit":"m","role":"observed","predicted_by":"pre","zero":{"datum":"CD","heights":[{"above":{"MHW":0.867,"MSL":0.719,"MLW":0.57,"HAT":1.069,"LAT":0.3,"NN2000":0.747}}]}},{"key":"pre","label":"Predicted tide","quantity":"water_level_prediction","unit":"m","role":"predicted","zero":{"datum":"CD","heights":[{"above":{"MHW":0.867,"MSL":0.719,"MLW":0.57,"HAT":1.069,"LAT":0.3,"NN2000":0.747}}]}}]}}
+]}

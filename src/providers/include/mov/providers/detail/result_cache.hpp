@@ -79,6 +79,14 @@ struct CacheTerm {
   [[nodiscard]] constexpr bool worth_keeping() const noexcept {
     return settled or update_interval > std::chrono::milliseconds{0};
   }
+  /// From when the service may have newer data than a result asked for at
+  /// `asked` (fetch::Fetched::newer_from).
+  [[nodiscard]] constexpr std::optional<core::Time> newer_from(
+      core::Time asked) const noexcept {
+    return not settled and update_interval > std::chrono::milliseconds{0}
+               ? std::optional{asked + update_interval}
+               : std::nullopt;
+  }
   /// Whether a result asked for at `asked` answers a fetch at `now`.
   /// One from a later time than now (the clock was set back) is of no known
   /// age, so it is not young.

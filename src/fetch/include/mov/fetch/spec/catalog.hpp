@@ -26,6 +26,7 @@
 #include "mov/fetch/paging.hpp"
 #include "mov/fetch/plan/coops.hpp"
 #include "mov/fetch/plan/usgs.hpp"
+#include "mov/fetch/spec/catalog_of.hpp"
 #include "mov/fetch/spec/usgs.hpp"
 #include "mov/fetch/spec/wire.hpp"
 #include "mov/fetch/steps.hpp"
@@ -42,22 +43,6 @@ namespace mov::fetch::catalog {
 using CoopsEntry = io::CatalogEntry<core::provider::Coops>;
 using UsgsEntry = io::CatalogEntry<core::provider::Usgs>;
 using NdbcEntry = io::CatalogEntry<core::provider::Ndbc>;
-
-/// The catalog of entries under a header: Catalog::make, a repeated station
-/// FormatError duplicate_station_id (subject: the id).
-template <io::CatalogProvider P>
-[[nodiscard]] std::expected<io::Read<io::Catalog<P>>, Error> catalog_of(
-    const io::CatalogHeader& header,
-    io::Read<std::vector<io::CatalogEntry<P>>> entries) {
-  auto catalog = io::Catalog<P>::make(header, std::move(entries.value));
-  if (not catalog) {
-    return std::unexpected{Error{
-        io::FormatError{.code = io::FormatErrc::duplicate_station_id,
-                        .subject = std::string{catalog.error().id.value()}}}};
-  }
-  return io::Read<io::Catalog<P>>{.value = *std::move(catalog),
-                                  .warnings = std::move(entries.warnings)};
-}
 
 // ---- CO-OPS: the station lists, then each station's datums ----------------
 

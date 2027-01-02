@@ -13,6 +13,7 @@
 #include <string_view>
 #include <utility>
 
+#include "mov/core/provider/networks.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/type_list.hpp"
@@ -39,7 +40,7 @@ struct NetworkInfo {
   std::size_t display_rank;
 };
 
-/// The catalog providers: row n is io::CatalogProviders' entry n (checked
+/// The catalog providers: row n is core::AppNetworks' entry n (checked
 /// below), so a new provider is one more entry there and one more row here,
 /// at the same place (docs/adding-a-network.md). That order numbers
 /// per-provider state (Network) and is never shown: every list of networks
@@ -77,7 +78,7 @@ static_assert(std::ranges::all_of(network_table,
                                   }),
               "every network's country has a row in country_table");
 
-/// A catalog provider's place in network_table and io::CatalogProviders:
+/// A catalog provider's place in network_table and core::AppNetworks:
 /// what per-provider state in app (a layer, a refresh, a load report, a map
 /// source) is indexed by. Only Network::of (network_of<P>, network_index)
 /// and every_network make one, so it is always a row of network_table:
@@ -88,7 +89,7 @@ class Network {
   /// P's place.
   template <io::CatalogProvider P>
   [[nodiscard]] static constexpr Network of() noexcept {
-    return Network{core::index_of_type<io::CatalogProviders, P>};
+    return Network{core::index_of_type<core::AppNetworks, P>};
   }
   /// The place of `source`; nullopt for a source that is no catalog
   /// provider (a model, a project file).
@@ -205,13 +206,13 @@ class PerNetwork {
 namespace detail {
 
 [[nodiscard]] constexpr bool network_table_follows_catalog_providers() {
-  return network_table.size() == io::CatalogProviders::size and
-         core::all_of_types(io::CatalogProviders{}, []<class P>() {
+  return network_table.size() == core::AppNetworks::size and
+         core::all_of_types(core::AppNetworks{}, []<class P>() {
            return network_table[network_of<P>.index()].source == P::source;
          });
 }
 static_assert(network_table_follows_catalog_providers(),
-              "network_table has a row per io::CatalogProviders entry, in "
+              "network_table has a row per core::AppNetworks entry, in "
               "its order");
 
 }  // namespace detail
@@ -226,7 +227,7 @@ inline constexpr std::string_view network_label = network_of<P>.label();
 /// (for_each_listed_provider).
 template <class F>
 constexpr void for_each_catalog_provider(F&& f) {
-  core::for_each_type(io::CatalogProviders{}, std::forward<F>(f));
+  core::for_each_type(core::AppNetworks{}, std::forward<F>(f));
 }
 
 /// Calls `f.template operator()<P>()` for each catalog provider, in
@@ -234,7 +235,7 @@ constexpr void for_each_catalog_provider(F&& f) {
 template <class F>
 constexpr void for_each_listed_provider(F f) {
   for (const Network network : display_order) {
-    core::for_each_type(io::CatalogProviders{}, [&f, network]<class P>() {
+    core::for_each_type(core::AppNetworks{}, [&f, network]<class P>() {
       if (network_of<P> == network) {
         f.template operator()<P>();
       }

@@ -525,7 +525,7 @@ TEST_CASE("stations build coops: the snapshot format, to standard output",
   INFO(r.err);
   CHECK(r.code == 0);
   CHECK(r.out.starts_with(
-      R"({"format":"metoceanviewer-stations","version":"1.0","provider":"noaa_coops")"));
+      R"({"format":"metoceanviewer-stations","version":"1.1","provider":"noaa_coops")"));
   const auto back =
       io::parse_station_catalog(r.out, utc("2099-01-01T00:00:00Z"), {});
   REQUIRE(back);
@@ -1493,4 +1493,77 @@ TEST_CASE("fetch --progress: stations that make no request print nothing",
   CHECK(r.err.find("\"subject\":\"8729841\"") != std::string::npos);
   CHECK(progress_lines(r.err).empty());
   CHECK(r.log->requests.empty());
+}
+
+namespace {
+
+/// Kartverket's service: four gauges with Oslo's levels, and eight hours.
+FakeResponse kartverket(const HttpRequest& r) {
+  const QString what =
+      QUrlQuery{r.url}.queryItemValue(QStringLiteral("tide_request"));
+  const std::string name = what == "stationlist"     ? "stations.xml"
+                           : what == "stationlevels" ? "levels_OSL.xml"
+                                                     : "both.xml";
+  return FakeResponse{
+      .what = FakeAnswer{.body = fixture_bytes("io/kartverket/" + name),
+                         .content_type = "text/xml; charset=utf-8"}};
+}
+
+}  // namespace
+
+TEST_CASE("a plain gauge network from its catalog to a file",
+          "[cli][qt][gauge]") {
+  const mov::test::ScratchDir dir;
+  const std::string catalog = (dir.path() / "kartverket.json").string();
+  const auto run = [&](const std::vector<std::string>& args) {
+    return QtCli{kartverket, dir.path()}.run(args);
+  };
+  const auto built =
+      run({"stations", "build", "--provider", "kartverket", "-o", catalog});
+  INFO(built.err);
+  REQUIRE(built.code == 0);
+  CHECK(built.log->requests.size() == 5);
+
+  const auto shown = run({"stations", "show", "--provider", "kartverket",
+                          "--station", "osl", "--catalog", catalog});
+  CHECK(shown.code == 0);
+  CHECK(shown.out.contains("Oslo"));
+  CHECK(shown.out.contains("obs"));
+  CHECK(shown.out.contains("NN2000"));
+
+  const std::vector<std::string> hours{"fetch",     "kartverket",
+                                       "--station", "OSL",
+                                       "--start",   "2027-01-02T01:00:00Z",
+                                       "--end",     "2027-01-02T09:10:00Z",
+                                       "--catalog", catalog};
+  const auto both = run(with(hours, {"--series", "obs,pre", "--datum", "NN2000",
+                                     "-o", "-", "--format", "csv"}));
+  INFO(both.err);
+  CHECK(both.code == 0);
+  CHECK(both.log->requests.size() == 1);
+  // 75.2 cm above chart datum, which is 74.7 cm below NN2000.
+  CHECK(both.out.contains("2027-01-02T01:00:00.000Z,water_level,0.005"));
+  CHECK(both.out.contains(
+      "2027-01-02T01:00:00.000Z,water_level_prediction,0.196"));
+
+  const auto dry = run(with(hours, {"--dry-run"}));
+  CHECK(dry.code == 0);
+  CHECK(dry.out.contains("https://vannstand.kartverket.no/tideapi.php?"));
+
+  const auto wrong_series =
+      run(with(hours, {"--series", "flow", "-o", "-", "--format", "csv"}));
+  CHECK(wrong_series.code == 2);
+  const auto wrong_datum =
+      run(with(hours, {"--datum", "NAVD88", "-o", "-", "--format", "csv"}));
+  CHECK(wrong_datum.code == 2);
+  CHECK((not wrong_datum.log or wrong_datum.log->requests.empty()));
+}
+
+TEST_CASE("stations networks: each network's word and token",
+          "[cli][qt][stations]") {
+  const mov::test::ScratchDir dir;
+  const auto r = QtCli{kartverket, dir.path()}.run({"stations", "networks"});
+  CHECK(r.code == 0);
+  CHECK(r.out ==
+        "coops noaa_coops\nusgs usgs\nndbc ndbc\nkartverket kartverket\n");
 }

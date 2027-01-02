@@ -6,6 +6,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "mov/core/provider/networks.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/view/type_states.hpp"
 #include "mov/view/type_visibility.hpp"
@@ -21,7 +22,7 @@ using ST = core::StationType;
 TEST_CASE("saved switches read back as they were", "[view][type_states]") {
   const core::TypeSet some{ST::usgs_stream, ST::coops_predictions};
   const view::TypeStates saved = view::with_shown({}, some);
-  CHECK(saved.size() == core::every_station_type.size());
+  CHECK(saved.size() == core::app_station_types.size());
   CHECK(view::saved_types(saved, view::default_shown_types) == some);
   // All off is a choice too, not "nothing saved".
   CHECK(view::saved_types(view::with_shown({}, {}), view::default_shown_types)

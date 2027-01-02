@@ -19,6 +19,7 @@
 #include "mov/app/provider_layer.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/app/usgs_key.hpp"
+#include "mov/core/provider/networks.hpp"
 #include "mov/core/type_list.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/io/error.hpp"
@@ -34,7 +35,7 @@ template <io::CatalogProvider P>
 using LayerBuilder = std::function<QFuture<LayerBuild<P>>(
     std::shared_ptr<const io::Catalog<P>>)>;
 using LayerBuilders =
-    core::apply_types<core::map_types<io::CatalogProviders, LayerBuilder>,
+    core::apply_types<core::map_types<core::AppNetworks, LayerBuilder>,
                       std::tuple>;
 /// build_layer_on_pool of each network.
 [[nodiscard]] LayerBuilders layers_on_pool();

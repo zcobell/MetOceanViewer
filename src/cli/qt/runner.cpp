@@ -127,15 +127,10 @@ Shape shape_of(const NetworkAction& action) {
             const auto* build = std::get_if<StationsBuild>(&s.action);
             return Shape{.options = &s.network,
                          .usgs = build != nullptr and
-                                 build->provider == ProviderName::usgs,
+                                 build->network == core::DataSource::usgs,
                          .topic = HelpTopic::stations};
           }},
       action);
-}
-
-std::string generated(const io::CatalogHeader& header) {
-  return std::format("{:%F}",
-                     std::chrono::floor<std::chrono::days>(header.generated));
 }
 
 }  // namespace
@@ -234,75 +229,10 @@ core::Time clock_of(const RunnerConfig& config) {
           std::chrono::system_clock::now())});
 }
 
-template <io::CatalogProvider P>
-QFuture<CatalogLoad<P>> load_catalog(
-    QObject* receiver, const RunContext& context,
-    const std::optional<std::filesystem::path>& file) {
-  const core::Time now = clock_of(*context.config);
-  if (file) {
-    return providers::run_guarded(
-        *QThreadPool::globalInstance(),
-        [file = *file, now,
-         stop = context.config->interrupted]() -> CatalogLoad<P> {
-          auto read =
-              io::read_station_catalog(file, now, io::ReadContext{.stop = stop})
-                  .and_then([](io::Read<io::StationCatalog> r) {
-                    return io::catalog_of<P>(std::move(r));
-                  });
-          if (not read) {
-            return std::unexpected{describe(read.error(), file)};
-          }
-          return CatalogInUse<P>{
-              .catalog = std::move(read->value),
-              .name = std::format("the catalog {}", printable_path(file)),
-              .warnings = described(read->warnings, file)};
-        },
-        diagnosed([](Diagnostic d) -> CatalogLoad<P> {
-          return std::unexpected{std::move(d)};
-        }));
-  }
-  const providers::CatalogStore store{*context.network,
-                                      context.config->cache_dir};
-  return store.load<P>().then(
-      receiver,
-      [path = store.cache_path<P>()](
-          QFuture<std::expected<providers::Loaded<P>, fetch::Error>> f)
-          -> CatalogLoad<P> {
-        auto loaded = providers::take_finished(f);
-        if (not loaded) {
-          // An io error reading the snapshot, or a read that threw.
-          const std::optional<io::Error> io_error =
-              fetch::as_io(loaded.error());
-          return std::unexpected{
-              io_error
-                  ? describe(*io_error, path)
-                  : thrown_diagnostic(fetch::thrown_of(loaded.error())
-                                          .value_or(fetch::Thrown::other))};
-        }
-        std::vector<Diagnostic> warnings = described(loaded->warnings, path);
-        if (loaded->cache_error) {
-          Diagnostic d = describe(*loaded->cache_error, path);
-          d.severity = Severity::warning;
-          warnings.push_back(std::move(d));
-        }
-        const bool snapshot =
-            loaded->chosen.origin == io::CatalogOrigin::snapshot;
-        std::string name =
-            std::format("the {} station catalog (generated {})",
-                        snapshot ? "compiled-in" : "cached",
-                        generated(loaded->chosen.catalog.header()));
-        return CatalogInUse<P>{.catalog = std::move(loaded->chosen.catalog),
-                               .name = std::move(name),
-                               .warnings = std::move(warnings)};
-      });
+std::string generated(const io::CatalogHeader& header) {
+  return std::format("{:%F}",
+                     std::chrono::floor<std::chrono::days>(header.generated));
 }
-
-template QFuture<CatalogLoad<core::provider::Coops>> load_catalog(
-    QObject*, const RunContext&, const std::optional<std::filesystem::path>&);
-template QFuture<CatalogLoad<core::provider::Usgs>> load_catalog(
-    QObject*, const RunContext&, const std::optional<std::filesystem::path>&);
-template QFuture<CatalogLoad<core::provider::Ndbc>> load_catalog(
-    QObject*, const RunContext&, const std::optional<std::filesystem::path>&);
 
 Diagnostic failure_diagnostic(Severity severity, const Label& label,
                               const fetch::Failure& failure) {

@@ -16,13 +16,25 @@
 #include <ranges>
 
 #include "mov/core/provider/coops.hpp"
+#include "mov/core/provider/gauge.hpp"
 #include "mov/core/provider/ndbc.hpp"
 #include "mov/core/provider/query.hpp"
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/time.hpp"
 #include "mov/fetch/policy.hpp"
+#include "mov/fetch/spec/gauge.hpp"
 
 namespace mov::fetch {
+
+/// a * b, or the largest uint64 when that overflows.
+[[nodiscard]] constexpr std::uint64_t saturating_multiply(
+    std::uint64_t a, std::uint64_t b) noexcept {
+  constexpr std::uint64_t most = ~std::uint64_t{0};
+  if (a != 0 and b > most / a) {
+    return most;
+  }
+  return a * b;
+}
 
 /// An upper estimate of the samples one station's fetch holds: the range
 /// over the finest cadence the request can deliver (a partial last step
@@ -37,10 +49,23 @@ namespace mov::fetch {
 [[nodiscard]] std::uint64_t estimated_samples(
     const core::ndbc::StdMet& request) noexcept;
 
+/// The values of one column with one every `cadence` over `range`, which
+/// counts a step it only begins.
+[[nodiscard]] std::uint64_t samples_over(core::TimeRange range,
+                                         std::chrono::seconds cadence) noexcept;
+/// A plain gauge's: each asked series at the network's cadence.
+template <gauge::Fetched P>
+[[nodiscard]] std::uint64_t estimated_samples(
+    const core::gauge::Request<P>& request) noexcept {
+  return saturating_multiply(
+      samples_over(request.range, gauge::Network<P>::cadence(request)),
+      request.series.view().size());
+}
+
 /// The requests that a fetch of `request` made at `now` starts with: one for
 /// each window or file of its range. More can follow, of a further page or in
 /// place of a file that is not there. 0 for a request that sends nothing.
-[[nodiscard]] std::size_t first_requests(const core::ProviderRequest& request,
+[[nodiscard]] std::size_t first_requests(const core::AppRequest& request,
                                          core::Time now);
 
 /// A number of requests for each of every_host, in its order.
@@ -64,21 +89,11 @@ inline constexpr std::chrono::milliseconds assumed_answer_time{400};
   return std::ranges::max(
       every_host | std::views::transform([&](Host host) {
         const HostPolicy limits = policy(host, key);
-        const auto count = static_cast<std::chrono::milliseconds::rep>(
-            requests[host.index()]);
+        const auto count =
+            static_cast<std::chrono::milliseconds::rep>(requests[host.index()]);
         return count * std::max(limits.min_spacing,
                                 assumed_answer_time / limits.max_in_flight);
       }));
-}
-
-/// a * b, or the largest uint64 when that overflows.
-[[nodiscard]] constexpr std::uint64_t saturating_multiply(
-    std::uint64_t a, std::uint64_t b) noexcept {
-  constexpr std::uint64_t most = ~std::uint64_t{0};
-  if (a != 0 and b > most / a) {
-    return most;
-  }
-  return a * b;
 }
 
 }  // namespace mov::fetch

@@ -664,7 +664,7 @@ TEST_CASE("the request the state makes", "[view][query]") {
         .station = view::start_choice(ref<Coops>("8729840"), &catalog)};
     CHECK(
         view::edited_request(request, now) ==
-        view::EditedRequest{core::ProviderRequest{cc::Request{
+        view::EditedRequest{core::AppRequest{cc::Request{
             .station = id<Coops>("8729840"),
             .range = days,
             .product = cc::WaterLevel{
@@ -677,7 +677,7 @@ TEST_CASE("the request the state makes", "[view][query]") {
         .station = view::start_choice(ref<Ndbc>("42040"), nullptr)};
     REQUIRE(view::choose_product(request, 3) == EditEffect::display_changed);
     CHECK(view::edited_request(request, now) ==
-          view::EditedRequest{core::ProviderRequest{core::ndbc::StdMet{
+          view::EditedRequest{core::AppRequest{core::ndbc::StdMet{
               .station = id<Ndbc>("42040"), .range = days}}});
   }
   SECTION("USGS: the series first, then the adopted series") {
@@ -687,7 +687,7 @@ TEST_CASE("the request the state makes", "[view][query]") {
               view::SeriesFirst{.station = site_id("USGS-07374000")}});
     request.station = adopted(request.station, river());
     CHECK(view::edited_request(request, now) ==
-          view::EditedRequest{core::ProviderRequest{
+          view::EditedRequest{core::AppRequest{
               cu::Request{cu::Continuous{.station = site_id("USGS-07374000"),
                                          .series = by("00065"),
                                          .range = days}}}});

@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 Zach Cobell
 
+mov_network_files(gauge_tests test_@.cpp)
 mov_add_test(
     mov_fetch_tests
     SOURCES
+        ${gauge_tests}
         test_describe.cpp
         test_error.cpp
         test_estimate.cpp
@@ -18,6 +20,7 @@ mov_add_test(
         test_catalog_refresh.cpp
         test_spec_contracts.cpp
         test_spec_coops.cpp
+        test_spec_gauge.cpp
         test_spec_ndbc.cpp
         test_spec_usgs.cpp
     CONSTEXPR_SOURCES test_plan_constexpr.cpp test_policy_constexpr.cpp

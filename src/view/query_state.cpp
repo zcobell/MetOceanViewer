@@ -86,7 +86,7 @@ template <class Made>
   if (not made) {
     return core::to_query_problem(made.error());
   }
-  return core::ProviderRequest{*std::move(made)};
+  return core::AppRequest{*std::move(made)};
 }
 
 }  // namespace

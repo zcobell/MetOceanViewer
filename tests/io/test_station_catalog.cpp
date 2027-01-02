@@ -87,7 +87,8 @@ TEST_CASE("StationCatalog has one alternative per catalog provider",
   STATIC_REQUIRE(
       std::same_as<
           io::StationCatalog,
-          std::variant<io::CoopsCatalog, io::UsgsCatalog, io::NdbcCatalog>>);
+          std::variant<io::CoopsCatalog, io::UsgsCatalog, io::NdbcCatalog,
+                       io::Catalog<mov::core::provider::Kartverket>>>);
 }
 
 TEST_CASE("source_of and catalog_of name the provider", "[io][catalog]") {
@@ -99,7 +100,7 @@ TEST_CASE("source_of and catalog_of name the provider", "[io][catalog]") {
         mov::core::DataSource::usgs);
 
   const std::vector<io::Warning> warnings{
-      {.code = io::WarningCode::minor_newer, .subject = "1.1"}};
+      {.code = io::WarningCode::minor_newer, .subject = "1.2"}};
   const auto ndbc = io::catalog_of<Ndbc>(
       io::Read<io::StationCatalog>{.value = any, .warnings = warnings});
   REQUIRE(ndbc.has_value());

@@ -8,10 +8,14 @@
 #pragma once
 
 #include <expected>
+#include <optional>
 #include <string>
 #include <string_view>
 
+#include "mov/core/provider/gauge.hpp"
+#include "mov/core/provider/station_type.hpp"
 #include "mov/core/provider/usgs.hpp"
+#include "mov/core/station.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/units.hpp"
 #include "mov/io/detail/json_write.hpp"
@@ -69,5 +73,21 @@ void append_validity(Members& m, const core::ValidRange& validity);
                                         std::string_view subject);
 /// The array of a site's series, in the catalog's order.
 void append_usgs_series(std::string& out, const core::usgs::SeriesSet& set);
+
+/// core::Capabilities of a plain gauge, of whichever network: a catalog has
+/// one form for them all (docs/station-catalog.md section 6.4).
+struct GaugeBlock {
+  core::StationType type;
+  std::optional<core::StationText> credit;
+  core::gauge::OfferedSet series;
+};
+
+/// The texts, units, days and times can be written.
+[[nodiscard]] Checked check_gauge_block(const GaugeBlock& block,
+                                        std::string_view subject);
+void append_gauge_block(std::string& out, const GaugeBlock& block);
+
+/// The word of a role: "observed", "predicted".
+[[nodiscard]] std::string_view to_word(core::gauge::Role role) noexcept;
 
 }  // namespace mov::io::detail

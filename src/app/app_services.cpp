@@ -103,7 +103,7 @@ AppServices::AppServices(AppServicesOptions& options, SettingsRead read)
       network_{providers::NetworkOptions{.clock_start = clock_.now()},
                make_transport(options)},
       catalogs_{network_, std::move(options.catalog_cache_dir)},
-      data_providers_{providers_on(network_, providers::DataProviders{})},
+      data_providers_{providers_on(network_, providers::AppProviders{})},
       update_check_{network_} {}
 
 AppServices::~AppServices() {
