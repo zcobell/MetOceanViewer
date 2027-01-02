@@ -39,7 +39,8 @@ using Result = std::expected<fetch::Fetched<V>, fetch::Failure>;
 /// What a fetch does with the results of before, which the Network keeps.
 enum class CacheUse : std::uint8_t {
   read,  ///< takes the one of its request, and sends nothing
-  /// Always sends, and replaces that one; when it fails, the older one stays
+  /// Sends, and replaces that one; when it fails, the older one stays. Only
+  /// one younger than the service's update interval is taken all the same
   renew,
 };
 

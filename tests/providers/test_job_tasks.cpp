@@ -16,6 +16,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <expected>
+#include <memory>
 #include <optional>
 #include <thread>
 #include <tuple>
@@ -331,6 +332,56 @@ TEST_CASE("a cache that is off keeps nothing", "[providers][cache]") {
   CHECK(on.enabled());
   CHECK(on.keeps(1000));
   CHECK(not on.keeps(1001));
+}
+
+TEST_CASE("how long a kept result answers", "[providers][cache]") {
+  using std::chrono::minutes;
+  const mov::core::Time arrived{std::chrono::sys_days{
+      std::chrono::year{2026} / std::chrono::October / 1}};
+  // Whether a fetch finds the answer that was kept for `term`, `later`.
+  const auto found = [&](detail::CacheTerm term, CacheUse use, minutes later) {
+    detail::ResultCache cache{1000, 4};
+    cache.insert<int, int>(1,
+                           {.value = std::make_shared<const int>(7),
+                            .trail = {},
+                            .arrived = arrived},
+                           10, term);
+    CHECK_FALSE(cache.find<int, int>(2, use, arrived + later).has_value());
+    return cache.find<int, int>(1, use, arrived + later).has_value();
+  };
+  SECTION("a range that is over, for the session, unless it is renewed") {
+    constexpr detail::CacheTerm term{.settled = true};
+    CHECK(term.worth_keeping());
+    CHECK(found(term, CacheUse::read, minutes{0}));
+    CHECK(found(term, CacheUse::read, minutes{10'000}));
+    CHECK_FALSE(found(term, CacheUse::renew, minutes{0}));
+    CHECK_FALSE(found(term, CacheUse::renew, minutes{-1}));
+  }
+  SECTION("a range that reaches now, until the service has newer data") {
+    constexpr detail::CacheTerm term{.settled = false,
+                                     .update_interval = minutes{15}};
+    CHECK(term.worth_keeping());
+    for (const CacheUse use : {CacheUse::read, CacheUse::renew}) {
+      CHECK(found(term, use, minutes{14}));
+      CHECK_FALSE(found(term, use, minutes{15}));
+      // The clock was set back.
+      CHECK_FALSE(found(term, use, minutes{-1}));
+      // The range is over by then, but it was asked for before it was.
+      CHECK_FALSE(found(term, use, minutes{10'000}));
+    }
+  }
+  SECTION("a range that is over is renewed once per update") {
+    constexpr detail::CacheTerm term{.settled = true,
+                                     .update_interval = minutes{15}};
+    CHECK(found(term, CacheUse::renew, minutes{14}));
+    CHECK_FALSE(found(term, CacheUse::renew, minutes{15}));
+    CHECK(found(term, CacheUse::read, minutes{15}));
+  }
+  SECTION("without an interval a range that reaches now is never kept") {
+    constexpr detail::CacheTerm term{.settled = false};
+    CHECK_FALSE(term.worth_keeping());
+    CHECK_FALSE(found(term, CacheUse::read, minutes{0}));
+  }
 }
 
 TEST_CASE("a continuation on the Network's thread may start the next fetch",
