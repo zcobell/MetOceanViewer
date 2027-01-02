@@ -1,7 +1,7 @@
 # New gauge networks: design
 
-Status: **design, nothing built** (2027-01-01). Adds gauges of the US (IOOS), the UK, Germany,
-Norway, Australia and New Zealand before 5.0. The checklist of files a network touches is
+Status: **design** (2027-01-01), revised after its architecture review. Adds gauges of the US (IOOS), the
+UK, Germany, Norway, Australia and New Zealand before 5.0. The checklist of files a network touches is
 `adding-a-network.md`; the earlier survey is `research/gauge-networks.md`. Where this page and the
 survey differ, this page is newer.
 
@@ -16,7 +16,7 @@ confirmed. Each package rechecks its facts before it is coded (CLAUDE.md).
 | Kartverket (`kartverket`) | tide level, predictions | 33 | since about 1990, varies | NN2000 | ready |
 | PEGELONLINE (`pegelonline`) | river and coast level, discharge | 740 level, 94 discharge | 31 days | NHN | ready |
 | UK Environment Agency (`uk_ea`) | river and tide level, flow | about 3,600 | about 4 weeks | Ordnance Datum | ready |
-| IOOS (`ioos`) | water level | 89, or 669 with copies (§3.1) | years, varies | as published | ready, one question |
+| IOOS (`ioos`) | water level | 669, of which 89 are not copies (§3.1) | years, varies | as published | ready |
 | GeoNet (`geonet`) | tide level (New Zealand) | 22 | since 2022-10-30 at the latest | gauge's own zero | ready |
 | Queensland (`qld_rivers`, `qld_tides`) | river level and discharge; tide level and predictions | 174; about 50 | decades; 7 days | own zero; LAT | ready |
 | NZ councils (`nz_councils`) | river level and flow | about 500 flow sites on 7 servers | decades | own zero | licences open |
@@ -28,8 +28,8 @@ Three things decide the shape of the work:
 1. The app's datum table cannot hold a station that has a gauge zero and a national datum but no mean
    sea level. Most of the new stations are like that. This changes first (§2.1).
 2. Every network now has its own hand-written menu, session entry and CLI entry. Nine more of those is
-   too much. The new networks share one path (§2.3), and each then needs a parser, a request plan, a
-   catalog build and its table rows.
+   too much. The new networks share one path (§2.3), and each then needs only
+   files of its own (§4).
 3. Australia has no single open real-time service we may use today. Queensland does (§3.6).
 
 ## 1. What assumes US data today
@@ -75,7 +75,8 @@ They are added with the first source that has them, not before.
 otherwise the first known datum in enumerator order. `offset(from, to)` keeps its contract.
 `height_above_msl` returns `nullopt` for a table without MSL. `MissingMsl` goes away for
 `from_heights`; the two callers that need MSL (harmonics, CO-OPS metadata) ask for it themselves.
-`core/datum_shift.hpp` needs no change.
+`core/datum_shift.hpp` needs no change. A table is
+for one zero: a station whose series have two zeros has two tables (§2.3).
 
 A stage above a gauge zero stays `stnd`. With an offset in the table the app can show it on the
 national datum; without one it can not, and D135 applies as today (drawn, no statistics against a run).
@@ -117,37 +118,464 @@ Starting limits, per host. Only Kartverket publishes a number:
 
 ### 2.3 One path for plain gauges
 
-A "plain gauge" network offers, per station, a short list of series and the datums they can be shown on.
-That describes all nine networks here. CO-OPS, USGS and NDBC keep their own code.
+A "plain gauge" network offers, per station, a short list of series, each on a datum of its own. That
+describes all nine networks here. CO-OPS, USGS and NDBC keep their own code.
 
-- **core**: `GaugeCapabilities { std::vector<OfferedSeries> series; DatumTable datums; }`. An
-  `OfferedSeries` has a key (the provider's name for it, opaque), a quantity, a unit, the native datum
-  if it is a height, `observed` or `predicted`, and first and last times if known. One request type,
-  `GaugeRequest<P>`: station, series key, range, datum.
-- **io**: one catalog read and write for `GaugeCapabilities`; one session alternative shape,
-  `GaugePick<P>`.
-- **fetch**: a network supplies a plan (request to URLs) and a decode (body to series). The shared spec
-  does chunking, joining, the datum shift and the "no data" answer.
-- **view**: `GaugeChoice<P>` and one menu builder from the capabilities. `ObservedOf<P>` written once
-  for all of them; `includes_predictions` asks the capabilities.
-- **app, CLI**: one template each, instantiated over the provider list.
-- **Per network traits**: `NetworkTraits<P>` in `view/network/<token>.hpp` holds label, country, rank,
-  history limit, map glyph, station types, attribution text and link. The tables are built from the
-  traits over `CatalogProviders`, so the shared files get one line per network.
+#### Rules
 
-`picked_datum` becomes `core::VerticalDatum` in `QueryState` and the session. CO-OPS converts at its edge.
+1. **Three homes for the facts of a network.** The CLI and the netCDF writer cannot see `view`
+   (`cmake/Layering.cmake`), and a glyph is no business of `core`. CO-OPS, USGS and NDBC get the same
+   rows, so every table is built one way, from the provider list.
 
-Test for the design: a made-up network in `tests/` with two stations, added only through the traits, a
-plan and a decode, goes through catalog, fetch, view, session and CLI.
+   | Home | Holds |
+   |---|---|
+   | `core/provider/<token>.hpp` | token, id rule, station types, credit, licence, links, caution |
+   | `view/network/<token>.hpp` | label, country, rank, history limit, labels of its types |
+   | `Tokens.qml`, `MapPalette.qml` | colour and glyph, by token |
 
-### 2.4 File formats
+2. **The heights belong to a series.** The UK's `Stage` and `Downstream Stage`, and GeoNet's sensors 40
+   and 41, each have a zero of their own, and `stnd` is one slot of a `DatumTable`. So each
+   `OfferedSeries` has its own `Zero`: native datum, table, and the first day the table holds for.
+3. **`cd` is resolved by the network's parser.** Only it knows which words of its agency mean chart
+   datum. `cd` is converted only through the table of the same series. It is not comparable across
+   stations, so `view::RunDatum::of` gives none for it and a run on `cd` is never matched to a gauge. If
+   an agency says its chart datum is LAT (Queensland), the parser gives `lat`.
+4. **A request carries no display datum.** The app compares requests to decide whether to fetch again
+   (`query.hpp`). The answer comes on the native datum. The shift happens on the pool, where the series
+   are derived for the chart (`app/displayed.cpp`, `core::gauge::on_datum`). Statistics and exports take
+   the shifted series; the CLI calls the same function.
+5. **Where the heights come from.** From the answer if it brings a `Zero`, which is newer; else from the
+   catalog entry. In the UK the height is only on the station page, so its plan is
+   `fetch::TwoStages`: the page first, its heights bound into the request of the readings.
+6. **A request names a set of keys.** An observed series and its prediction go in one request
+   (D160), and Queensland's one body is not fetched twice. What the user sees as one row of the menu is
+   one set of keys.
+7. **Chunks are the network's plan.** The rules differ: 365 days and a check of the last time
+   (Kartverket), 90 days (councils), calendar years (IOOS), whole days plus `latest` (GeoNet). Shared
+   code joins the parts, cuts them to the range and turns an empty one into a gap. Nothing else.
+8. **Every visit names its cases.** A visit over `StationChoice`, `ProviderRequest` or `RawSeries` has
+   one branch constrained by `core::PlainGauge`, and no `auto` branch. A network that fits none does
+   not compile.
+
+#### The declarations
+
+A scratch copy of this listing passed GCC 14 against the headers of 9455508b, together with a one-stage
+network (Kartverket's shape) and a two-stage one (the UK's). Left out here: `[[nodiscard]]`, `constexpr`, the
+deleted `&&` overloads, includes, and private constructors.
+
+```cpp
+// core/provider/network.hpp
+namespace mov::core {
+
+/// What is true of a network wherever it is shown or written.
+struct NetworkFacts {
+  std::string_view credit;       // the text the agency asks for
+  std::string_view licence;      // "CC BY 4.0"
+  std::string_view licence_url;
+  std::string_view home_url;
+  std::optional<std::string_view> caution;  // "Unverified raw data"
+};
+
+/// A network served by the shared path. CO-OPS, USGS and NDBC are not.
+template <class P>
+concept PlainGauge = Provider<P> and requires {
+  { P::facts } -> std::convertible_to<NetworkFacts>;
+  { P::built } -> std::convertible_to<bool>;  // false: not in Networks (§4)
+  requires P::plain_gauge;
+};
+
+// core/provider/kartverket.hpp, all of it. Coops, Usgs and Ndbc get facts and
+// built too.
+namespace provider {
+struct Kartverket {
+  static constexpr DataSource source = DataSource::kartverket;
+  static constexpr bool plain_gauge = true;
+  static constexpr bool built = true;
+  static constexpr NetworkFacts facts{
+      .credit = "Norwegian Mapping Authority, Hydrographic Service (Kartverket)",
+      .licence = "CC BY 4.0",
+      .licence_url = "https://creativecommons.org/licenses/by/4.0/",
+      .home_url = "https://www.kartverket.no/en",
+      .caution = std::nullopt};
+  static std::string canonical(std::string_view id);  // upper case
+  static bool valid_id(std::string_view id) noexcept;  // three capitals
+};
+}  // namespace provider
+
+}  // namespace mov::core
+
+// core/provider/gauge.hpp
+namespace mov::core::gauge {
+
+/// The network's own name of a series ("W", "level-stage-i-15_min-mASD").
+/// Not empty, UTF-8, no control characters, at most 128 bytes.
+class SeriesKey {
+ public:
+  static std::expected<SeriesKey, StationIdError> make(std::string text);
+  std::string_view view() const& noexcept;
+  friend auto operator<=>(const SeriesKey&, const SeriesKey&) = default;
+
+ private:
+  std::string text_;
+};
+
+/// One or more keys, sorted, each once. So two requests for the same series
+/// are equal, in whatever order they were asked.
+class SeriesKeys {
+ public:
+  static std::optional<SeriesKeys> make(std::vector<SeriesKey> keys);
+  std::span<const SeriesKey> view() const& noexcept;
+  friend bool operator==(const SeriesKeys&, const SeriesKeys&) = default;
+
+ private:
+  std::vector<SeriesKey> keys_;
+};
+
+/// What one series' heights are measured from, and the heights known of it.
+class Zero {
+ public:
+  /// `heights` are above `native`, and may be none. `since`: the first day
+  /// (UTC) they hold for; nullopt when the agency does not say.
+  static std::expected<Zero, DatumTableError> make(
+      VerticalDatum native, std::span<const DatumHeight> heights,
+      std::optional<std::chrono::sys_days> since);
+  VerticalDatum native() const noexcept;
+  const DatumTable& table() const& noexcept;
+  std::optional<std::chrono::sys_days> since() const noexcept;
+  friend bool operator==(const Zero&, const Zero&) = default;
+
+ private:
+  VerticalDatum native_;
+  DatumTable table_;
+  std::optional<std::chrono::sys_days> since_;
+};
+
+enum class Role : std::uint8_t { observed, predicted };
+
+/// One series that a station offers, as its catalog entry lists it.
+struct OfferedSeries {
+  SeriesKey key;
+  StationText label;  // the menu's words: "Downstream stage"
+  QuantityId quantity;
+  Unit unit;          // as delivered by the parser
+  Role role;
+  std::optional<SeriesKey> predicted_by;  // of an observed series
+  std::optional<Zero> zero;               // heights only
+  ValidRange days;                        // unknown and ongoing by default
+  friend bool operator==(const OfferedSeries&, const OfferedSeries&) = default;
+};
+
+/// Not empty; the keys are unique; each predicted_by names a predicted series
+/// of the set with the same quantity. In menu order: the first is the default.
+class OfferedSet {
+ public:
+  enum class Error : std::uint8_t { empty, repeated_key, bad_prediction };
+  static std::expected<OfferedSet, Error> make(std::vector<OfferedSeries> series);
+  std::span<const OfferedSeries> view() const& noexcept;
+  const OfferedSeries* find(const SeriesKey& key) const& noexcept;
+  friend bool operator==(const OfferedSet&, const OfferedSet&) = default;
+
+ private:
+  std::vector<OfferedSeries> series_;
+};
+
+/// Asks for no datum: a change of datum is a change of the display.
+template <PlainGauge P>
+struct Request {
+  StationId<P> station;
+  SeriesKeys series;
+  TimeRange range;
+  friend bool operator==(const Request&, const Request&) = default;
+};
+
+struct Query {
+  SeriesKeys series;
+  QueryRange range;
+  friend bool operator==(const Query&, const Query&) = default;
+};
+
+/// A new alternative of core::QueryProblem.
+struct NotOffered {
+  SeriesKey series;
+  friend bool operator==(const NotOffered&, const NotOffered&) = default;
+};
+using RequestProblem = std::variant<RangeOutOfBounds, NotOffered>;
+
+/// One series of an answer, on its native datum.
+struct Answered {
+  TimeSeries series;
+  /// The zero that came with the data. It is newer than the catalog's, and
+  /// wins; nullopt when the service sends none.
+  std::optional<Zero> zero;
+  /// Each value is a mean over this long ("5-minute means").
+  std::optional<std::chrono::seconds> mean_over;
+  friend bool operator==(const Answered&, const Answered&) = default;
+};
+
+/// By key, because a station may have two series of one quantity, which an
+/// io::Part cannot hold. A key that was asked for and had no rows is absent.
+using Answer = std::map<SeriesKey, Answered>;
+
+/// `series` on datum `to`. Values before zero.since() become gaps, and
+/// `gaps_before` says so; on the native datum nothing changes.
+struct OnDatum {
+  TimeSeries series;
+  std::optional<Time> gaps_before;
+};
+std::expected<OnDatum, MissingOffset> on_datum(TimeSeries series,
+                                               const Zero& zero,
+                                               VerticalDatum to);
+
+}  // namespace mov::core::gauge
+
+namespace mov::core {
+
+template <PlainGauge P>
+struct Capabilities<P> {
+  StationType type;                   // one of P's, set by the catalog build
+  std::optional<StationText> credit;  // the station's own, beside the network's
+  gauge::OfferedSet series;
+  friend bool operator==(const Capabilities&, const Capabilities&) = default;
+};
+
+template <PlainGauge P>
+std::expected<gauge::Request<P>, gauge::RequestProblem> make_request(
+    const StationId<P>& station, const Capabilities<P>& caps,
+    const gauge::Query& query, Time now);
+
+}  // namespace mov::core
+
+// fetch/spec/gauge.hpp
+namespace mov::fetch::gauge {
+
+/// What a network writes of the stage that reads its data: which exchanges a
+/// request needs, and how each is spelled and read. A Chunk is one exchange
+/// and carries all that parse needs.
+template <class W>
+concept Wire = requires(const typename W::Request& request,
+                        const typename W::Chunk& chunk, core::Time now,
+                        const UnitOutcome<core::gauge::Answer>& outcome,
+                        const Body& body, const io::ReadContext& ctx) {
+  requires std::equality_comparable<typename W::Chunk>;
+  { W::chunks(request, now) }
+      -> std::same_as<std::expected<std::vector<typename W::Chunk>, Error>>;
+  { W::next(request, chunk, outcome) }
+      -> std::same_as<std::expected<std::vector<typename W::Chunk>, Error>>;
+  { W::origin(chunk) } -> std::same_as<Origin>;
+  { W::label(chunk) } -> std::same_as<UnitLabel>;
+  { W::wire(chunk) } -> std::same_as<WireRequest>;
+  { W::parse(chunk, body, ctx) }
+      -> std::same_as<ParseResult<core::gauge::Answer>>;
+  { W::range(request) } -> std::same_as<core::TimeRange>;
+};
+
+/// The shared rest: a WireSpec. merge joins the parts by key, in plan order
+/// (at equal times the earlier part wins), and cuts them to the range.
+template <Wire W>
+struct Spec {
+  using Request = typename W::Request;
+  using Unit = typename W::Chunk;
+  using Target = typename W::Chunk;
+  using Parsed = core::gauge::Answer;
+  using Part = core::gauge::Answer;
+  using Value = core::gauge::Answer;
+  static std::expected<std::vector<Unit>, Error> initial(const Request& r,
+                                                         core::Time now) {
+    return W::chunks(r, now);
+  }
+  static std::vector<Target> targets(const Request&, const Unit& unit) {
+    return {unit};
+  }
+  static Origin origin(const Target& t) { return W::origin(t); }
+  static UnitLabel label(const Request&, const Unit& u) { return W::label(u); }
+  static std::expected<std::vector<Unit>, Error> next(
+      const Request& r, const Unit& u, const UnitOutcome<Parsed>& outcome) {
+    return W::next(r, u, outcome);
+  }
+  static Part into_part(Received<Parsed> received);
+  static bool has_data(const Part& part) noexcept;
+  static std::expected<io::Read<Value>, Error> merge(
+      const Request& request, std::vector<Part> parts,
+      const core::StopToken& stop);
+  static WireRequest wire(const Target& t) { return W::wire(t); }
+  static ParseResult<Parsed> parse(const Target& t, const Body& body,
+                                   const io::ReadContext& ctx) {
+    return W::parse(t, body, ctx);
+  }
+};
+
+/// All that providers, the CLI and the app need of a network's fetches. Each
+/// network specializes it in fetch/plan/<token>.hpp.
+template <core::PlainGauge P>
+struct Network;
+
+template <class P>
+concept Fetched =
+    core::PlainGauge<P> and
+    requires(const core::gauge::Request<P>& request,
+             const core::StationId<P>& station, io::CatalogHeader header,
+             std::shared_ptr<const io::Catalog<P>> current) {
+      // OneStage<...> or TwoStages<...>.
+      requires std::same_as<typename Network<P>::Plan::Request,
+                            core::gauge::Request<P>>;
+      requires std::same_as<typename Network<P>::Plan::Value,
+                            core::gauge::Answer>;
+      requires std::same_as<typename Network<P>::CatalogPlan::Value,
+                            io::Catalog<P>>;
+      { Network<P>::catalog_sources() }
+          -> std::same_as<std::vector<io::wire::Target>>;
+      { Network<P>::build(std::move(header)) }
+          -> std::same_as<typename Network<P>::CatalogPlan::Request>;
+      { Network<P>::refresh(std::move(header), std::move(current)) }
+          -> std::same_as<typename Network<P>::CatalogPlan::Request>;
+      // For the gate's queue and estimate.hpp.
+      { Network<P>::host(station) } -> std::same_as<Host>;
+      { Network<P>::cadence(request) } -> std::same_as<std::chrono::seconds>;
+    };
+
+}  // namespace mov::fetch::gauge
+
+// providers/data_providers.hpp
+namespace mov::providers {
+
+template <fetch::gauge::Fetched P>
+class GaugeProvider {
+ public:
+  using Stations = P;
+  using Request = core::gauge::Request<P>;
+  using Value = core::AtStation<core::StationId<P>, core::gauge::Answer>;
+
+  explicit GaugeProvider(Network& network) : network_{&network} {}
+  Head<Result<Value>> fetch(Request request, FetchOptions options = {});
+
+ private:
+  Network* network_;
+};
+
+}  // namespace mov::providers
+
+// view/gauge_choice.hpp
+namespace mov::view {
+
+/// What a choice picks; a session stores it. An observed series with a
+/// prediction is one row of the menu and two keys.
+struct GaugeWish {
+  core::gauge::SeriesKeys series;
+  /// Not in the request, and same_choice ignores it. Kept, unused, while the
+  /// series is no height.
+  core::VerticalDatum datum;
+  core::Required<DatumBy> datum_by;
+  friend bool operator==(const GaugeWish&, const GaugeWish&) = default;
+};
+
+/// CoopsChoice's shape, written once. An alternative of StationChoice per
+/// network.
+template <core::PlainGauge P>
+class GaugeChoice {
+ public:
+  /// The first series; `datum` where its zero reaches it, else the first of
+  /// the national datum, MSL and the native one that it reaches.
+  static GaugeChoice start(core::StationId<P> station, core::Capabilities<P> caps,
+                           std::optional<core::VerticalDatum> datum);
+  static GaugeChoice wished(core::StationId<P> station,
+                            core::Capabilities<P> caps, const GaugeWish& wish);
+  GaugeChoice relisted(core::Capabilities<P> caps) const;
+
+  const core::StationId<P>& station() const& noexcept;
+  const core::Capabilities<P>& caps() const& noexcept;
+  GaugeWish wish() const;
+  Menu series_menu() const;
+  Menu datum_menu() const;  // empty for a discharge
+  EditEffect choose_series(std::size_t row);
+  EditEffect choose_datum(std::size_t row);
+
+ private:
+  core::StationId<P> station_;
+  core::Capabilities<P> caps_;
+  GaugeWish wish_;
+};
+
+/// The view's facts of a network, in view/network/<token>.hpp. Today's
+/// network_table, history_table and station_type_views are made of these.
+template <class P>
+struct NetworkView;
+
+// For Kartverket:
+//   static constexpr NetworkInfo info{.source = ..., .label = "Kartverket",
+//                                     .country = norway, .display_rank = 0};
+//   static constexpr HistoryLimit history = FullHistory{};
+//   static constexpr std::array types{StationTypeView{...}};
+
+}  // namespace mov::view
+```
+
+What exists already and is used as it is: `StationId`, `GaugeStation`, `TimeSeries`, `core::shift`,
+`AtStation`, `io::Catalog<P>`, `fetch::WireSpec`, `OneStage`, `TwoStages`, `view::Menu`, `DatumBy`,
+`EditEffect`. `Chunk` is the spec's `Unit` and `Target` at once, so "plan and decode" of a network are
+`chunks`, `next`, `wire` and `parse`.
+
+#### What changes around it
+
+- **One provider list.** `core::EveryNetwork` in `core/provider/networks.hpp` names all networks;
+  `core::Networks` is the built ones of it (`P::built`, §4). `io::CatalogProviders`,
+  `providers::DataProviders`, `core::ProviderRequest`, `cli::ProviderName`, and view's and app's variants
+  are derived from `Networks`. Today three of them are written by hand in matching order. A provider's
+  type must be complete before the list is used with `io::Catalog`.
+- **Instantiations.** `Catalog<P>`, `build_layer`, the CLI's and others are instantiated explicitly, one
+  line per network in shared files. They move to `src/<layer>/network/<token>.cpp`.
+- **core**: `core::Query<P>` is `gauge::Query`; `gauge::NotOffered` joins `QueryProblem`.
+- **io**: one read and write of `Capabilities<P>` for every plain gauge, and one of `gauge::Answer` for
+  saved sessions. Session alternative `GaugePick<P>{station, wish}`; `SessionView::picked_datum`
+  becomes `core::VerticalDatum`, as does `QueryState`'s. CO-OPS converts at its edge: a datum it does not
+  have is its default.
+- **view**: `ObservedOf<P>` once for plain gauges. `RunDatum` asks `Zero::table()`. `includes_predictions`
+  asks for a key with `Role::predicted`. `choose_datum` gives `EditEffect::display_changed`, which exists
+  for NDBC's column. `same_choice` compares the keys only.
+- **app**: `DerivationInputs` gets the picked datum and the catalog's zeros, so a change of datum derives
+  again and fetches nothing. `SeriesNote` gets "means over 5 minutes" and "no height before 12 May 2026".
+
+#### Comparing all stations (P19)
+
+Read on `p6-compare-stations`. It adds four visits over the providers, and the seam answers each:
+
+| P19 | Plain gauge |
+|---|---|
+| `app::host_of(GaugeRef)` | `fetch::gauge::Network<P>::host(station)`; the councils have a host each |
+| `first_requests`, `estimated_samples` | `initial()` of the plan's first spec (and 1 for a second stage); range over `cadence()` |
+| `measured_alone` drops CO-OPS' prediction | the same key set without the predicted keys |
+| `PairQuestion::answers`, `same_series` | `same_choice` above: a run on another datum asks nothing again |
+
+Each `ObservedOf<P>::has_datum` must be true only if the table reaches the run's datum, so gauges
+with an unknown zero are left out before anything is fetched. P19 should be merged before N3b starts, else N3b
+must redo these visits.
+
+### 2.4 Ids, escaping, file names
+
+Written once, for every network:
+
+- **Id.** `StationId<P>::make` trims, then applies the network's `canonical` and `valid_id`. Inner spaces
+  stay. A new id rule allows printable characters only and at most 80 bytes.
+- **Id with a source** (councils): `<council>:<site>`, the form `tide::station_namespace` checks for
+  Harmonics. The council token is `[a-z][a-z0-9-]{0,31}`; the first colon ends it; the site may hold more.
+- **URL.** A plan puts raw text in `io::wire::Composed`; `providers/url.cpp` encodes it. That gives `%20`
+  for a space, never `+`, and `%2B` for a plus. `,`, `:` and `/` are not encoded there, so a path segment
+  with a `/` (`SU37/63`) needs the encoder to escape `/` inside a segment: N2 or N3a, with a test.
+- **CLI.** `--station` splits at commas today. For CO-OPS, USGS and NDBC that stays. For a plain gauge the
+  option takes one id and may be repeated, since site names may hold commas; the same for `--series`. The
+  shell's quotes are the only quoting.
+- **File names.** For an id, each byte outside `[A-Za-z0-9_-]` becomes `~` and two hex digits:
+  `uk_ea-SU37~2F63`. Different ids so give different names, and today's names do not change. Over 96 bytes,
+  the first 87, `~`, and eight hex digits of the id's FNV-1a hash. This replaces the `static_assert` in
+  `view::catalog_stem`. It lands in N3a as a function of `core`, so the CLI has it too.
+
+### 2.5 File formats
 
 One minor bump each, landed once with the shared work, for the datum tokens, the general picked datum and
 the gauge block: station catalog, series JSON, station netCDF, sessions (D115). No release has gone out,
-so later networks add their tokens to the same minor until 5.0. The netCDF `vertical_datum` attribute
-takes the new tokens; the IOOS compliance check must still pass.
+so this minor can hold the tokens of all ready networks at once (§4), and of a cleared one until 5.0. The
+netCDF `vertical_datum` attribute takes the new tokens; the IOOS compliance check must still pass.
 
-### 2.5 Map, panel, settings, attribution
+### 2.6 Map, panel, settings, attribution
 
 - **Colours** may repeat between countries (D113). IOOS needs a fourth US colour: start from violet
   (`#7b3fb5` light, `#b98cf0` dark) with the glyph `sensors`. The values are a proposal; the contrast
@@ -156,10 +584,11 @@ takes the new tokens; the IOOS compliance check must still pass.
 - **Data panel.** The country level appears by itself once a second country is installed. On first run
   only the locale's country is on (D122), so a US user sees IOOS and nothing else new.
 - **Overlapping markers.** Nothing new on the map. Copies at one point already get the "+2" label and
-  the Stations-here card (D154, D161), and the card names each row's network. If the IOOS copies stay
-  (§6, question 1), the card's rows for IOOS add "copy of NOAA CO-OPS", from the dataset's institution.
-- **Attribution.** A "Data sources" list in Settings › About, one row per network from the traits: name,
-  required text, licence, link. Details shows a one-line credit under the chart for the network shown.
+  the Stations-here card (D154, D161), and the card names each row's network. The rows of IOOS'
+  copies add "copy of NOAA CO-OPS", from the station's credit.
+- **Attribution.** A "Data sources" list in Settings › About, one row per network from
+  `NetworkFacts`: credit, licence, link. Details shows a one-line credit under the chart, with the station's
+  own where it has one (IOOS' institution, the council).
   Exports carry it: netCDF `acknowledgement` and `license`, and a header line in CSV.
 - **History limits.** The Range calendar stops at the limit, and a range that starts earlier shows
   `history_note`: "The Environment Agency keeps about 4 weeks. Data before 4 December are not
@@ -180,7 +609,8 @@ Common to all: the parser gives UTC, optional values and typed errors; each snap
   their `vertical_datum`. Keep a dataset if a **water level** variable has a real datum; drop "Station
   Datum" and "LOCALSTATIONDATUM" (owner). Keep those with data in the last 60 days.
 - **Size** 890 live datasets make 669 stations. **580 of these are IOOS' copies of CO-OPS, USGS and
-  NDBC gauges**; 89 are not copies: 35 Everglades, 32 Hohonu, 9 CDIP, 13 others. See question 1.
+  NDBC gauges**; 89 are not copies: 35 Everglades, 32 Hohonu,
+  9 CDIP, 13 others. All 669 show: a gauge in two networks shows in both (owner).
 - **Id rule** The dataset id: `[a-z0-9_-]`, at most 32 characters.
 - **Two ids for one gauge** IOOS lists many gauges twice: as `X` and as `ism-<region>-X`, the second cut
   at 32 characters. Merge when exactly two datasets have equal coordinates and one id starts with
@@ -210,7 +640,7 @@ England only; the country row says "United Kingdom", the network label says "Env
   no position, closed ones and groundwater: about 3,590 level stations. Three have arrays where a text or
   number belongs: take the first element. `measures` may be one object or an array.
 - **Id rule** `stationReference`, 1 to 18 printable ASCII characters. Twenty have a space, `/` or `.`
-  (`SU37/63`), so file names escape what is not `[A-Za-z0-9_-]`. An empty one is dropped.
+  (`SU37/63`), escaped as §2.4 says. An empty one is dropped.
 - **Types** `uk_ea.tide_gauge`, `uk_ea.river`. 43 tide sites appear twice, once on Ordnance Datum (mAOD)
   and once in local metres: keep the mAOD one.
 - **Quantities** level (`Stage`, `Downstream Stage`, `Tidal Level`, each its own series) and flow in
@@ -222,7 +652,9 @@ England only; the country row says "United Kingdom", the network label says "Env
   `stageScale.datum`, **only on the single-station page**: 43 of 53 sampled pages had it. The fetch reads
   that page first and then the readings, so a user's request costs one call more and the catalog refresh
   none. The snapshot carries the offsets as a hint for the datum menu; the maintainer's build reads the
-  3,600 pages once, slowly. Default: Ordnance Datum if reachable, else gauge zero.
+  3,600 pages once, slowly. `Downstream Stage` has a zero of its own: whether the page gives its height too is
+  to be checked, and without one it stays on its gauge zero. Default: Ordnance Datum if reachable, else
+  gauge zero.
 - **History** About 4 weeks (asked from 20 November, got from 4 December). `KeepsDays{28}`. Most gauges
   send data once or twice a day, so the newest value may be hours old.
 - **Errors** An unknown station is HTTP 200 with empty `items`.
@@ -246,7 +678,8 @@ Federal waterways only. State gauges (most small rivers) are not in it.
   missing row, judged by `equidistance`.
 - **Datums** `gaugeZero` with unit `m. ü. NHN` (599) or `NN` (36) gives the offset; `m+NN` series (67) are
   on NN already. 27 have none, and 9 are Austrian or Swiss heights: gauge zero only. `gaugeZero.validFrom`
-  is inside the 31 days at times: say so in the note, do not shift earlier values.
+  is inside the 31 days at times: it is `Zero::since`, and earlier values are not
+  shifted.
 - **History** 31 days, `KeepsDays{31}`. An older range is an empty array.
 - **Predictions** None as data (the tide curves are pictures).
 - **Errors** 404 with a JSON message.
@@ -264,7 +697,8 @@ Federal waterways only. State gauges (most small rivers) are not in it.
 - **Values** cm; UTC with `tzone=0`. Only `flag="obs"` and `"pre"` are taken; any other flag is a gap.
   Ignore unknown elements: the docs say the format grows.
 - **Datums** `stationlevels` gives CD, LAT, MSL (1996–2014), MLW, MHW, HAT and NN2000 above one
-  another. Ny-Ålesund has no NN2000. Fetch on CD and shift here, so changing the datum needs no request. Default NN2000, else MSL.
+  another. Ny-Ålesund has no NN2000. Fetch on CD; the
+  app shifts. Default NN2000, else MSL.
 - **Predictions** yes, including the future: the predicted tide and D160's comparison work as for CO-OPS.
 - **History** from `obstime` (Bergen from 1988). Its "last" time is wrong (doc), so use only the first.
 - **Errors** HTTP 200 with `<error>`, at the top or inside a `<location>`; a location without `<data>` is
@@ -288,7 +722,7 @@ Federal waterways only. State gauges (most small rivers) are not in it.
   is WGS84, which is the position's. GeoNet's metadata repository has tidal constants but no zero height
   that I found. LINZ publishes readmes for some ports (Wellington's reference mark is 2.306 m on NZVD2016,
   search) and a page on correcting raw readings, but these describe LINZ's own records, and the LINZ site
-  refuses programs. So: **gauge zero, no conversion**, until a table is confirmed (question 4).
+  refuses programs. So: **gauge zero, no conversion**, until a table is confirmed (§6).
 - **Errors** unknown station 404 `not found`; no data: 200 with `"data":[]`.
 - **Licence** CC BY 3.0 NZ. Credit GeoNet as its data policy words it.
 
@@ -303,7 +737,7 @@ protocol.
 | Southland | answers, http | 75 | not found |
 | Taranaki | answers, https | 71 | not found |
 | Marlborough | answers, http | 52 | not found |
-| Gisborne | answers, http | 45 | not found |
+| Gisborne | answers, http | 45 | has "conditions of use" (search); page refuses programs |
 | West Coast | answers, https | 23 | not found |
 | Waikato | KiWIS, http port 8080 | 47 (58 level) | not found |
 | Hawke's Bay | 522 from its gateway | | **CC BY 4.0** |
@@ -320,7 +754,7 @@ One probe each from one place; a timeout may be my address or my network.
   where others say `Stage`). A council down makes only its own gauges fail; the refresh keeps its old
   entries. Adding a council is a row and a fixture. Separate networks would put 14 rows in the panel.
 - **Id** `<council>:<site name>`. Names are up to 62 characters with spaces, `/`, `#`, `@` and brackets.
-  Check `StationKey`'s limit; escape in file names.
+  §2.4 has the rules.
 - **Station list** `SiteList&Location=LatLong&Measurement=Flow`, and the same for level. Level lists also
   hold bores (Wellington has 714 stage sites, 138 with flow), so **take sites that have flow, plus sites
   named in a council's own river or tide collection** (`CollectionList`; Wellington has "River and Stream
@@ -350,7 +784,7 @@ stored (`DMQaQc.Merged.AsStored.1`) plus hourly and daily means, quality codes 1
   scraping", and anyone reaching "Bureau data through automated means … should stop", with a pointer to a
   registered service. The data service on the same host kept answering, and BoM does advertise web
   services (search). The two disagree. I stopped probing. Licences also differ by the agency that owns
-  each station (search). **We should not ship this without BoM's word** (question 2).
+  each station (search). **We should not ship this without BoM's word** (§6).
 - **Reliability.** 8 requests over five minutes: 5 answered in under a second, 3 gave HTTP 500 "Could not
   access WDP". The three asked for unusual fields or functions, so they may be refusals and not outages.
   The planned test over a whole session was not done, for the reason above.
@@ -409,27 +843,87 @@ Sizes: S one sitting for an agent, M a few, L several with a review round betwee
 |---|---|---|---|---|
 | N1 | Datums: new enumerators, `DatumTable` without MSL, labels | M | | ben-deane (lead), sean-parent, jason-turner |
 | N2 | Origins as rows, 404 meanings, XML scanner, NDBC moved onto it | M | | neckbeard-nate (lead), bryce-lelbach |
-| N3 | Plain gauge path, traits, general picked datum, format minors, the test network | L | N1, N2 | ben-deane (lead), architecture-clarity-reviewer, uncle-bob-martin, bryce-lelbach |
-| N4 | Data sources list, credits in Details and exports, file-name escaping | S | N3 | architecture-clarity-reviewer, uncle-bob-martin |
-| N5 | Kartverket | M | N3 | neckbeard-nate (lead), bryce-lelbach, conor-hoekstra |
-| N6 | PEGELONLINE | S | N3 | same |
-| N7 | UK Environment Agency | M | N3 | same |
-| N8 | IOOS | M | N3 | same |
-| N9 | GeoNet | S | N3 | same |
-| N10 | Queensland rivers (Hydstra) and tides (CKAN) | M | N3 | same |
-| N11 | NZ councils (Hilltop): Wellington first, then a row each | L | N3, licences | same, plus ben-deane for the server table |
-| N12 | BoM rivers (KiWIS; Waikato can reuse it) | M | N3, BoM's answer | same |
-| N13 | Western Australia tides | S | N3 | same |
-| N14 | End: schemas, docs, `adding-a-network.md` rewritten, package size, live tests | S | each release group | architecture-clarity-reviewer, documentation-reviewer, prose-editor |
+| N3a | The seam in core, io, fetch, providers and CLI, **with Kartverket**; the one provider list; ids and file names (§2.4); format minors; identity of all ready networks | L | N1, N2 | ben-deane (lead), neckbeard-nate, bryce-lelbach |
+| N3b | The seam in view, app, session and ui, **with Kartverket and PEGELONLINE**; general picked datum; tests that read the tables; `adding-a-network.md` rewritten | L | N3a, P19 | architecture-clarity-reviewer (lead), ben-deane, uncle-bob-martin, bryce-lelbach |
+| N4 | Data sources list, credits in Details and exports | S | N3b | architecture-clarity-reviewer, uncle-bob-martin |
+| N7 | **UK Environment Agency: the acceptance test of the seam** | M | N3b | neckbeard-nate (lead), bryce-lelbach, conor-hoekstra, architecture-clarity-reviewer |
+| N8 | IOOS | M | N7 | neckbeard-nate (lead), bryce-lelbach, conor-hoekstra |
+| N9 | GeoNet | S | N7 | same |
+| N10 | Queensland rivers (Hydstra) and tides (CKAN) | M | N7 | same |
+| N11 | NZ councils (Hilltop): Wellington first, then a row each | L | N7, licences | same, plus ben-deane for the server table |
+| N12 | BoM rivers (KiWIS; Waikato can reuse it) | M | N7, BoM's answer | same |
+| N13 | Western Australia tides | S | N7 | same |
+| N14 | End: schemas and docs checked, package size, live tests | S | each release group | architecture-clarity-reviewer, documentation-reviewer, prose-editor |
 
-- **Side by side:** N1 and N2 share no file. After N3, N4 to N13 each run in their own worktree.
-- **What each network owns:** `core/provider/<token>.hpp`, `io/wire/<token>_*.cpp` (JSON in `io/json/`),
-  `fetch/<token>_plan.cpp`, its catalog build, `view/network/<token>.hpp`, its tests, fixtures and
-  snapshot.
-- **What they share:** one line each in the two provider lists, `DataSource`, the origin table, the
-  CMake source lists and the color map. These conflict in merges, trivially; merge one at a time.
-- **Order of merging:** N5 first, because it uses the most of the shared path (datums, predictions, XML,
-  chunks) and has the fewest stations. Then N6, N7, N9, N10, N8. N11 to N13 do not hold 5.0 back.
+N5 and N6 (Kartverket, PEGELONLINE) are now part of N3a and N3b. The other numbers stay.
+
+**N1 is being built now. Nothing in it must change.** A `DatumTable` stays one zero's heights; one per
+series, and the day it holds from, are N3a's `Zero` around it. N3a relies on two things that §2.1 already
+gives: `from_heights(native, {})` makes a table that knows only `native`, and `comparable_across_stations`
+is false for `cd`.
+
+**No made-up network.** The provider lists are closed, so a fake one in `tests/` cannot enter them.
+Kartverket proves the lower half (datums, predictions, XML, chunks). PEGELONLINE proves the upper half with
+what Kartverket lacks: two types, two quantities, cm and m, gauges without a national datum, a height with a
+first day. The UK then proves that the seam holds.
+
+**Acceptance (N7).** The UK branch changes its own files, and no other:
+`git diff --name-only <base>` lists only names of the template below. Each exception is a defect of N3,
+fixed on `p6-joint` first. N8 to N13 start after N7.
+
+### Files of one network
+
+N3b puts this table, filled in for Kartverket, in `adding-a-network.md`. That page is the brief for the
+agents of N7 to N13, so it is N3b's work and not the end's.
+
+| File | Holds |
+|---|---|
+| `core/provider/<token>.hpp` | id rule, `NetworkFacts`, `plain_gauge`, `built` |
+| `io/wire/<token>.hpp`, `.cpp` (JSON: `io/json/<token>.cpp`) | URLs, parsers of data, catalog and error bodies |
+| `fetch/plan/<token>.hpp`, `fetch/<token>_plan.cpp` | `Chunk`, the `Wire`, the catalog's spec, `gauge::Network<P>` |
+| `view/network/<token>.hpp` | the view's row |
+| `src/<io, providers, view, app, cli>/network/<token>.cpp` | the explicit instantiations |
+| `tests/io/test_<token>.cpp`, `tests/fetch/test_<token>.cpp`, `tests/providers/live_<token>.cpp` | tests |
+| `tests/io/fuzz_<token>.cpp`, `tests/fixtures/io/<token>/` | fuzz target, recorded bodies |
+| `data/stations/<token>.json.gz` | the snapshot |
+| `docs/networks/<token>.md` | the API's notes, moved from §3 |
+
+### What N3 lands in advance
+
+Nine branches that each add an enumerator, a table row and a glyph collide in every one of those files, and
+the icon font is binary. So N3 lands these for all seven ready networks (Kartverket, PEGELONLINE, UK, IOOS,
+GeoNet, both of Queensland), N3a its layers and N3b its own:
+
+- `DataSource` and `StationType` with their tokens, and the schemas' enums. N1 has the datums;
+- the origin rows, with host limits (§2.2);
+- the map's layers, `view::CatalogLayer` and its table. It stays one table, because its order is the order
+  of drawing. Its checks, and the map, skip the layers of a network that is not built;
+- the files of the table above, empty or nearly so, with their lines in the CMake lists, in the includes of
+  `core/provider/networks.hpp` and in `EveryNetwork`;
+- colours, glyphs, `icons.txt`, and the font made from it.
+
+`static constexpr bool built = false` keeps a network out of `core::Networks`, and so out of every menu,
+list and command. The network's branch sets it to true. Readers treat the token of a network that is not
+built as they do an unknown one. Two steps go by token: CMake takes each
+`data/stations/<token>.json.gz` there is (a test wants one for every built network), and
+`update_station_snapshot.sh` asks the CLI for the names.
+
+Tests that write out rows today (`test_shell.cpp`, `test_station_layers.cpp`, the search chips) take their
+expected rows from the tables. One test with literal rows stays, for the order of countries and networks. It covers `EveryNetwork`, built
+or not, so that no network's branch changes it.
+
+The councils, BoM and Western Australia get the same by one commit on `p6-joint` when they are cleared.
+
+### Merging
+
+1. One network at a time, into `p6-joint`. Before its merge a branch is rebased on `p6-joint` and the gates
+   are run again on the result.
+2. A fix to shared code is its own commit on `p6-joint`, reviewed there, never inside a network's branch. The
+   other branches get it by rebasing.
+3. Order: N7, then N9, N10, N8 as they are ready. N11 to N13 do not hold 5.0 back. A network that is not
+   ready keeps `built = false`.
+
+**Side by side:** N1 and N2 share no file. N4 and N7 after N3b. N8 to N10 after N7, each in its own worktree.
 
 **Tests, every network:** the parser on recorded answers, trimmed to a few rows: a normal one, an empty
 one, each error body, a missing value, a daylight-saving change where times are local. A fuzz target per
@@ -437,9 +931,12 @@ parser. A plan test at each limit. A catalog build from a cut station list that 
 in §3. One live test. No fixture holds a personal name or address: some answers carry contact emails
 (Kartverket's, Western Australia's); cut them.
 
-**Shared tests:** a datum table without MSL, both ways; the made-up network end to end; a session with a
-plain gauge saved and opened; an older reader skipping the new tokens; the scanner against nesting,
-entities and cut input; a range partly and wholly before a `KeepsDays` limit.
+**Shared tests (N3a, N3b):** a table without MSL, both ways; two series of one quantity with different zeros;
+a change of datum that fetches nothing; values before `since` as gaps; one request for an observed series and
+its prediction; an id with a space, a slash and a comma through URL, CLI, file name and session; a
+session with a plain gauge saved and opened; an older reader, and one where the network is not built, skipping
+the new tokens; the scanner against nesting, entities and cut input; a range partly and wholly before a
+`KeepsDays` limit.
 
 ## 5. Not verified
 
@@ -447,22 +944,23 @@ entities and cut input; a range partly and wholly before a `KeepsDays` limit.
 - Whether `https` works for BoM and for the councils reached by http.
 - How long GeoNet accepts as one range beyond a year, and whether it has a rate limit.
 - UK: whether every `stageScale.datum` is on Ordnance Datum.
+- UK: whether the station page gives the height of a downstream stage's zero.
 - IOOS: how many of the 890 datasets have observed levels, and not only predictions.
 - Hilltop quality codes, and the time zone at councils other than Wellington.
 
 ## 6. Questions for the owner
 
-1. **IOOS copies.** You decided that a gauge in two networks shows in both. Counted now: 580 of IOOS' 669
-   stations are its own copies of CO-OPS, USGS and NDBC gauges. *Recommendation:* leave out datasets whose
-   institution is one of those three; that leaves 89 gauges the app does not have. *Without an answer:* your
-   decision stands, and all 669 show.
-2. **BoM.** Will you write to waterdatasupport@bom.gov.au and ask whether a free desktop program may use the
-   web service, and how often? *Recommendation:* yes. *Without an answer:* BoM is not built; Australia is
-   Queensland.
-3. **NZ councils.** Same letter to the councils whose licence is not stated. *Recommendation:* ask, and ship
-   each council when it says yes. *Without an answer:* only councils with a stated licence ship; that is
-   Hawke's Bay, whose server was down.
-4. **GeoNet heights.** *Recommendation:* ship on the gauge's own zero, and ask LINZ and GeoNet for the
-   height of each gauge zero. *Without an answer:* own zero, drawn beside a run but without statistics.
-5. **Is Queensland alone enough to say "Australia" in 5.0?** *Recommendation:* yes, if the panel and the
+Answered:
+
+- **IOOS copies.** A gauge in two networks shows in both, so all 669 show until told otherwise.
+- **BoM and the councils.** The owner sends the letters; the drafts are not in the repository. Until an
+  answer, nobody sends a request to bom.gov.au or linz.govt.nz, for a probe, a fixture or a live test. Without
+  one, BoM is not built, and only councils with a stated licence ship: that is Hawke's Bay, whose server was
+  down.
+
+Open:
+
+1. **Is Queensland alone enough to say "Australia" in 5.0?** *Recommendation:* yes, if the panel and the
    release notes say Queensland. *Without an answer:* that.
+2. **GeoNet heights.** *Recommendation:* ship on the gauge's own zero, and ask GeoNet and LINZ by letter for
+   the height of each zero. *Without an answer:* own zero, drawn beside a run but without statistics.
