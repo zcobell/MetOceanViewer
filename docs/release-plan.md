@@ -120,12 +120,29 @@ commits, without the working documents and without decisions made and undone. On
 4. Keep the old history as a bundle outside GitHub, and compare once more before anything on GitHub
    is replaced or deleted. That step needs the owner's word. GitHub may still show an old
    commit to someone who has its hash.
-5. Set the branch names in `ci.yml` and the addresses in the README, then push the new branch as
+5. Set the branch names in `ci.yml`, write the README (below), then push the new branch as
    `main`. The push and the change of the default branch each need the owner's word.
 6. **`master` stays, as v4's branch, and is not renamed.** Every installed v4 reads
    `mov_release_revision.txt` from `raw.githubusercontent.com/zcobell/MetOceanViewer/master/` for its
    update check, and GitHub does not redirect raw addresses of a renamed branch. To tell v4's users of
    v5, that file on `master` names 5.0.0 and its page; the owner decides whether.
+
+**The README** (owner, 2027-01-02) is written anew for v5 before `main` is pushed, when the networks and
+the name are settled, and checked again before 5.0.0. It holds: what the program does, in two sentences; new
+pictures; download and the first start (the text of `packaging/first-start.md`); what it reads and which
+networks, by region; the command line; building, in short; where the rest is documented; credits and
+the data's terms; license; where v4 is. Everything of v4 goes: its text, its pictures, the Travis and Codacy
+badges. Every address in it is opened once. GitHub's description, topics and home page are part of it.
+
+| Badge | Shows | Needs |
+|---|---|---|
+| CI | `ci.yml` on `main` | CI running on `main` (paused by the owner since 2026-12-19) |
+| Coverage | Codecov, `main` | the same, and the owner's Codecov account |
+| Release | the newest release; with pre-releases until 5.0.0 | a v5 release |
+| License | GPL-3.0-or-later | nothing |
+| Platforms | macOS, Windows, Linux | nothing |
+
+A badge goes in once what it shows is there, so none reads "unknown" or shows v4.
 
 From now on, comments in new code give their reason and cite no document or decision number, so
 that step 2 does not grow.
@@ -135,3 +152,4 @@ that step 2 does not grow.
 1. The tag first and a draft to publish (§2), or everything public without a last look.
 2. Decided (2027-01-02): a public test version before 5.0.0, named 5.0.0-alpha.1.
 3. Decided (decision 170) and done: the DMG's window says how to open the application the first time.
+4. Whether CI runs again on pushes to `main`; two of the README's badges need it.
