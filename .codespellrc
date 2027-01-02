@@ -5,6 +5,7 @@
 # ndims), "fpr" (gpg --with-colons fingerprint records), "degreee" (the CF unit
 # spelling degreeE, which codespell reads as a typo), "lond" (the journal
 # abbreviation "Proc. R. Soc. Lond."), "linz" (Land Information New Zealand),
-# "ahd" (Australian Height Datum).
-ignore-words-list = thirdparty,gage,pres,nd,fpr,degreee,lond,linz,ahd
+# "ahd" (Australian Height Datum), "coment" (the name of a page of the Japan
+# Meteorological Agency), "re-use" (in the words of a licence).
+ignore-words-list = thirdparty,gage,pres,nd,fpr,degreee,lond,linz,ahd,coment,re-use
 skip = ./build*,./MetOceanViewer,./MetOceanData,./MetOceanHWMStats,./MetOceanInstaller,./ProcessCrmsDatabase,./libraries,./thirdparty,./.git,./.claude,./docs/provider-apis,./tests/fixtures,./packaging/licenses

@@ -398,3 +398,33 @@ TEST_CASE("events written as a text give the same events", "[io][wire][xml]") {
   CHECK(text == "<r a=\"&#10;&#34;&#62;\"><b>1 &#38; 2</b><c></c> t&#10;</r>");
   CHECK(xml_written(events(text)) == text);
 }
+
+TEST_CASE("attributes of a namespace are accepted where they are asked for",
+          "[io][xml]") {
+  const auto starts = [](std::string_view text) {
+    auto scanner = xml::Scanner::open(text, ReadContext{},
+                                      xml::QualifiedAttributes::accepted);
+    REQUIRE(scanner.has_value());
+    return scanner->next();
+  };
+  SECTION("with their names as they are written") {
+    const auto event = starts(R"(<a xmlns="u" xmlns:x="v" x:b="1" b="2"/>)");
+    REQUIRE(event.has_value());
+    const auto* const tag = std::get_if<xml::Start>(&*event);
+    REQUIRE(tag != nullptr);
+    CHECK(tag->attributes ==
+          std::vector<xml::Attribute>{{.name = "xmlns", .value = "u"},
+                                      {.name = "xmlns:x", .value = "v"},
+                                      {.name = "x:b", .value = "1"},
+                                      {.name = "b", .value = "2"}});
+  }
+  SECTION("and nothing else is") {
+    for (const std::string_view text :
+         {R"(<a x:b:c="1"/>)", R"(<a x:="1"/>)", R"(<a :b="1"/>)",
+          R"(<a xmla="1"/>)", R"(<a xml:lang="en"/>)", R"(<x:a/>)",
+          R"(<a x:b="1" x:b="2"/>)"}) {
+      INFO(text);
+      CHECK(parse_error_in(starts(text)).code() == ParseErrc::corrupt_record);
+    }
+  }
+}

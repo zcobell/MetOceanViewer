@@ -181,7 +181,8 @@ void append_utf8(std::string& out, std::uint32_t c) {
 }  // namespace
 
 std::expected<Scanner, Error> Scanner::open(std::string_view text,
-                                            const ReadContext& ctx) {
+                                            const ReadContext& ctx,
+                                            QualifiedAttributes qualified) {
   const std::uintmax_t limit = std::min(ctx.limits.max_text_bytes, max_bytes);
   if (text.size() > limit) {
     return std::unexpected{
@@ -192,7 +193,7 @@ std::expected<Scanner, Error> Scanner::open(std::string_view text,
   if (ctx.stop.stop_requested()) {
     return std::unexpected{Error{Cancelled{}}};
   }
-  Scanner s{text, ctx.stop};
+  Scanner s{text, ctx.stop, qualified};
   if (text.starts_with(utf8_bom)) {
     s.pos_ = utf8_bom.size();
   }
@@ -344,6 +345,32 @@ std::expected<std::string_view, Error> Scanner::free_name() {
     return fail();
   }
   return n;
+}
+
+// The name of an attribute: where they are accepted, also `prefix:name` and
+// the declaration of a namespace.
+std::expected<std::string_view, Error> Scanner::attribute_name() {
+  if (qualified_ == QualifiedAttributes::refused) {
+    return free_name();
+  }
+  const std::size_t start = pos_;
+  const auto first = name();
+  if (not first) {
+    return first;
+  }
+  const bool is_prefix = consume(":");
+  if (is_prefix) {
+    if (const auto local = name(); not local) {
+      return local;
+    }
+  }
+  constexpr std::string_view reserved = "xml";
+  if (*first != "xmlns" and core::ascii::equal_ignore_case(
+                                first->substr(0, reserved.size()), reserved)) {
+    pos_ = start;
+    return fail();
+  }
+  return text_.substr(start, pos_ - start);
 }
 
 std::expected<char, Error> Scanner::opening_quote() {
@@ -510,7 +537,7 @@ Scanner::Step Scanner::quoted(std::string& out) {
 
 Scanner::Step Scanner::attribute(std::vector<Attribute>& into) {
   const std::size_t at = pos_;
-  const auto n = free_name();
+  const auto n = attribute_name();
   if (not n) {
     return std::unexpected{n.error()};
   }

@@ -82,6 +82,11 @@ inline constexpr std::size_t max_depth = 16;
 /// The longest text scanned, which is the longest body a fetch accepts.
 inline constexpr std::uintmax_t max_bytes = std::uintmax_t{64} << 20;
 
+/// Whether an attribute may have a name in a namespace (`xsi:type`) or
+/// declare one (`xmlns`, `xmlns:xsi`). Its name is then given as it is written.
+/// An element's name has none in either case.
+enum class QualifiedAttributes : std::uint8_t { refused, accepted };
+
 /// Scans a text as the part of XML 1.0 below, one event at a time, and
 /// refuses everything else, so a service that changes its format is noticed:
 ///
@@ -120,14 +125,17 @@ class Scanner {
  public:
   /// `text` must outlive the scanner and the names of its events.
   [[nodiscard]] static std::expected<Scanner, Error> open(
-      std::string_view text, const ReadContext& ctx);
+      std::string_view text, const ReadContext& ctx,
+      QualifiedAttributes qualified = QualifiedAttributes::refused);
   /// Not of a temporary string, which would leave the names dangling.
   template <std::same_as<std::string> Temporary>
-  static std::expected<Scanner, Error> open(Temporary&& text,
-                                            const ReadContext& ctx) = delete;
+  static std::expected<Scanner, Error> open(
+      Temporary&& text, const ReadContext& ctx,
+      QualifiedAttributes qualified = QualifiedAttributes::refused) = delete;
   template <std::same_as<std::string> Temporary>
-  static std::expected<Scanner, Error> open(const Temporary&& text,
-                                            const ReadContext& ctx) = delete;
+  static std::expected<Scanner, Error> open(
+      const Temporary&& text, const ReadContext& ctx,
+      QualifiedAttributes qualified = QualifiedAttributes::refused) = delete;
 
   /// The next event. After Finished it is Finished again, and after an error
   /// the same error.
@@ -142,8 +150,9 @@ class Scanner {
   using Step = std::expected<void, Error>;
   enum class Place : std::uint8_t { before_root, inside, after_root };
 
-  Scanner(std::string_view text, core::StopToken stop)
-      : text_{text}, stop_{std::move(stop)} {}
+  Scanner(std::string_view text, core::StopToken stop,
+          QualifiedAttributes qualified)
+      : text_{text}, stop_{std::move(stop)}, qualified_{qualified} {}
 
   [[nodiscard]] std::expected<Event, Error> advance();
   /// The error of `code` at pos_.
@@ -164,6 +173,7 @@ class Scanner {
 
   [[nodiscard]] std::expected<std::string_view, Error> name();
   [[nodiscard]] std::expected<std::string_view, Error> free_name();
+  [[nodiscard]] std::expected<std::string_view, Error> attribute_name();
   [[nodiscard]] std::expected<char, Error> opening_quote();
   [[nodiscard]] std::expected<Attribute, Error> pseudo_attribute();
   [[nodiscard]] Step declaration();
@@ -180,6 +190,7 @@ class Scanner {
 
   std::string_view text_;
   core::StopToken stop_;
+  QualifiedAttributes qualified_;
   std::size_t pos_ = 0;
   Place place_ = Place::before_root;
   /// The open elements' names, the root's first.
