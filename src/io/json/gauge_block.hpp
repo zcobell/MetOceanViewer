@@ -7,6 +7,7 @@
 #pragma once
 
 #include <cstddef>
+#include <optional>
 #include <string_view>
 
 #include "../json_blocks.hpp"
@@ -23,11 +24,12 @@ inline constexpr std::size_t max_offered_series = 4096;
 extern const Keep gauge_block_keep;
 
 /// The block of a station of `network`. `path` is where its unknown members
-/// are said to be. A type, role, unit or native datum that is not known is
-/// `bad_member` in any version, since a series is nothing without them; a
-/// datum among the heights is an unknown token.
-[[nodiscard]] Decoded<GaugeBlock> gauge_block_of(Decoder& d, const Value& block,
-                                                 core::DataSource network,
-                                                 std::string_view path);
+/// and words are said to be. A series is nothing without its role, its native
+/// datum and the unit of its heights, so a word for one that is not known
+/// leaves out the series, and no other names it as its prediction. nullopt
+/// for a gauge that has no series left, or a type that is not known.
+[[nodiscard]] Decoded<std::optional<GaugeBlock>> gauge_block_of(
+    Decoder& d, const Value& block, core::DataSource network,
+    std::string_view path);
 
 }  // namespace mov::io::detail::json

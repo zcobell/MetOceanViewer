@@ -9,6 +9,7 @@
 
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <expected>
 #include <functional>
 #include <map>
@@ -32,9 +33,17 @@ namespace mov::io::detail::json {
 struct Fault {
   std::size_t offset;
   Error error;
-  /// Nothing but a word that this reader does not know: in a file of a newer
-  /// minor version, no damage.
-  bool unknown_word = false;
+  /// Whether it is damage, or leaves out no more than the part it is in.
+  enum class Means : std::uint8_t {
+    damage,
+    /// A word that this reader does not know: in a file of a newer minor
+    /// version, no damage.
+    unknown_word,
+    /// A network that the format has and this program was built without: in
+    /// no file damage.
+    network_not_built
+  };
+  Means means = Means::damage;
 };
 
 template <class T>

@@ -690,6 +690,32 @@ TEST_CASE("a newer minor's block of an unknown network is skipped",
   check_at(document("ndbc", stations), "\"bom\"", ParseErrc::bad_member);
 }
 
+TEST_CASE("a newer minor's gauge in words this reader does not know",
+          "[io][catalog][version][gauge]") {
+  const auto gauge = [](std::string_view id, std::string_view datum) {
+    return std::format(
+        R"({{"id":"{}","name":"a","lon":10,"lat":60,"kartverket":{{)"
+        R"("type":"kartverket.tide_gauge","series":[{{"key":"obs",)"
+        R"("label":"Level","quantity":"water_level","unit":"m",)"
+        R"("role":"observed","zero":{{"datum":"{}","heights":[{{}}]}}}}]}}}})",
+        id, datum);
+  };
+  const std::string stations = gauge("AAA", "CD") + "," + gauge("BBB", "EVRF");
+  const auto read = cat::parse(document("kartverket", stations, "1.2"));
+  REQUIRE(read.has_value());
+  const auto& catalog =
+      std::get<io::Catalog<core::provider::Kartverket>>(read->value);
+  CHECK(catalog.size() == 1);
+  CHECK(catalog.find(cat::id_of<core::provider::Kartverket>("AAA")) != nullptr);
+  CHECK(read->warnings ==
+        std::vector<io::Warning>{
+            {.code = WarningCode::minor_newer, .subject = "1.2"},
+            {.code = WarningCode::newer_content_ignored,
+             .subject = "stations[].kartverket.series[].zero.datum=EVRF"}});
+  // In a file of this minor it is a word that is not one.
+  check_at(document("kartverket", stations), "\"EVRF\"", ParseErrc::bad_member);
+}
+
 TEST_CASE("a newer minor counts at most 32 distinct unknown paths",
           "[io][catalog][version]") {
   std::string members;

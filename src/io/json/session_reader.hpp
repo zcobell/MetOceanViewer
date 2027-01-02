@@ -118,8 +118,8 @@ struct CompareDraft {
   std::array<bool, SessionCompare::slots> named{};
 };
 
-// Decodes the values of one line. A Fault that is an `unknown_word` leaves out
-// the part it is in, when the file is newer: `left_out_if_newer`.
+// Decodes the values of one line. A Fault that means less than damage leaves
+// out the part it is in: `if_readable`.
 class Reader : public json::Decoder {
  public:
   Reader(std::string_view line, bool newer)
@@ -184,15 +184,17 @@ class Reader : public json::Decoder {
     return object_of(v).transform([](const json::Object* /*members*/) {});
   }
 
-  // A part whose word is not known: nullopt when the file is newer, else the
-  // fault.
+  // nullopt for a part that is sound and that this reader cannot use: one with
+  // a word that is not known, when the file is newer, or of a network that is
+  // not built. Else the fault.
   template <class T>
-  [[nodiscard]] Decoded<std::optional<T>> left_out_if_newer(
-      Decoded<T> part) const {
+  [[nodiscard]] Decoded<std::optional<T>> if_readable(Decoded<T> part) const {
     if (part) {
       return std::optional<T>{*std::move(part)};
     }
-    if (newer_ and part.error().unknown_word) {
+    const Fault::Means means = part.error().means;
+    if (means == Fault::Means::network_not_built or
+        (newer_ and means == Fault::Means::unknown_word)) {
       return std::optional<T>{};
     }
     return std::unexpected{std::move(part).error()};
@@ -276,7 +278,8 @@ class Reader : public json::Decoder {
           });
     });
   }
-  // A network whose stations a session can hold.
+  // A network whose stations a session can hold. The others of the format
+  // are Fault::Means::network_not_built, and not noted as unknown.
   using Network = core::apply_types<core::AppNetworks, std::variant>;
   [[nodiscard]] Decoded<Network> network_of(const Value& v,
                                             std::string_view path);

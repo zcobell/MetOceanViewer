@@ -7,18 +7,21 @@
 #include <array>
 #include <cstddef>
 #include <expected>
+#include <format>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <tuple>
 #include <type_traits>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "../json_blocks.hpp"
 #include "decode.hpp"
 #include "mov/core/datum.hpp"
 #include "mov/core/enum_set.hpp"
+#include "mov/core/filter_map.hpp"
 #include "mov/core/provider/gauge.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/quantity.hpp"
@@ -28,6 +31,7 @@
 #include "mov/core/units.hpp"
 #include "mov/io/detail/json.hpp"
 #include "mov/io/detail/json_write.hpp"
+#include "mov/io/detail/reporting.hpp"
 #include "mov/io/detail/station_catalog_text.hpp"
 #include "mov/io/error.hpp"
 
@@ -88,13 +92,12 @@ class GaugeDecoder {
   GaugeDecoder(Decoder& d, core::DataSource network, std::string_view path)
       : d_{d}, network_{network}, path_{path} {}
 
-  [[nodiscard]] Decoded<GaugeBlock> block_of(const Value& v) {
+  [[nodiscard]] Decoded<std::optional<GaugeBlock>> block_of(const Value& v) {
     if (auto o = d_.object_of(v); not o) {
       return std::unexpected{std::move(o).error()};
     }
     d_.note_unknown(v, gauge_block_keep, path_);
-    const auto type =
-        word_of(v, "type", [this](std::string_view s) { return type_of(s); });
+    const auto type = type_in(v);
     if (not type) {
       return std::unexpected{type.error()};
     }
@@ -115,13 +118,17 @@ class GaugeDecoder {
           return core::traverse(
               *rows, [this](const Value& row) { return offered_of(row); });
         })
-        .and_then([&](std::vector<gauge::OfferedSeries> series)
-                      -> Decoded<GaugeBlock> {
+        .and_then([&](std::vector<std::optional<gauge::OfferedSeries>> rows)
+                      -> Decoded<std::optional<GaugeBlock>> {
+          auto series = known_of(std::move(rows));
+          if (not *type or (series.empty() and not left_out_.empty())) {
+            return std::nullopt;
+          }
           auto set = gauge::OfferedSet::make(std::move(series));
           if (not set) {
             return std::unexpected{bad(**list)};
           }
-          return GaugeBlock{.type = *type,
+          return GaugeBlock{.type = **type,
                             .credit = std::move(credit),
                             .series = *std::move(set)};
         });
@@ -132,10 +139,31 @@ class GaugeDecoder {
     return d_.fault(ParseErrc::bad_member, at);
   }
 
-  [[nodiscard]] std::optional<core::StationType> type_of(
-      std::string_view token) const {
-    const auto type = core::parse_station_type_token(token);
-    return type and core::source_of(*type) == network_ ? type : std::nullopt;
+  /// One of another network is an error, and no word that is not known.
+  [[nodiscard]] Decoded<std::optional<core::StationType>> type_in(
+      const Value& block) {
+    auto type = known_word_of(block, "type", core::parse_station_type_token);
+    if (type and *type and core::source_of(**type) != network_) {
+      return std::unexpected{bad(*member(block, "type"))};
+    }
+    return type;
+  }
+
+  /// The series that are not left out, none of which is predicted by one that
+  /// is.
+  [[nodiscard]] std::vector<gauge::OfferedSeries> known_of(
+      std::vector<std::optional<gauge::OfferedSeries>> rows) const {
+    auto series =
+        core::filter_map(rows, [](std::optional<gauge::OfferedSeries>& row) {
+          return std::move(row);
+        });
+    std::ranges::for_each(series, [this](gauge::OfferedSeries& s) {
+      if (s.predicted_by and
+          std::ranges::contains(left_out_, *s.predicted_by)) {
+        s.predicted_by.reset();
+      }
+    });
+    return series;
   }
 
   /// What `read` makes of the text of a required member.
@@ -157,6 +185,33 @@ class GaugeDecoder {
       return std::unexpected{bad(**v)};
     }
     return *std::move(value);
+  }
+
+  /// The same of a word that a later version may add to: nullopt for one that
+  /// is not known, which is counted.
+  template <class Read>
+  [[nodiscard]] auto known_word_of(const Value& object, std::string_view name,
+                                   Read read)
+      -> Decoded<std::invoke_result_t<Read, std::string_view>> {
+    using Word = std::invoke_result_t<Read, std::string_view>;
+    return d_.required(object, name).and_then([&](const Value* v) {
+      return d_.string_of(*v).transform([&](std::string_view text) -> Word {
+        Word value = read(text);
+        if (not value) {
+          note_word(name, text, *v);
+        }
+        return value;
+      });
+    });
+  }
+  /// Counts a word, of a series or (`type`) of the block, that is not known.
+  void note_word(std::string_view name, std::string_view word,
+                 const Value& at) {
+    const std::string_view of = name == "type"    ? "."
+                                : name == "datum" ? ".series[].zero."
+                                                  : ".series[].";
+    d_.unknowns().add(
+        std::format("{}{}{}={}", path_, of, name, subject_of(word)), at.offset);
   }
 
   [[nodiscard]] static std::optional<core::QuantityId> quantity_of(
@@ -184,7 +239,23 @@ class GaugeDecoder {
     return key ? std::optional{*std::move(key)} : std::nullopt;
   }
 
-  [[nodiscard]] Decoded<gauge::OfferedSeries> offered_of(const Value& row) {
+  /// Heights in a unit that the registry does not know. Any text is a unit,
+  /// so nothing but the zero beside it tells.
+  [[nodiscard]] bool has_unknown_height_unit(const Value& row,
+                                             const core::QuantityId& quantity,
+                                             const core::Unit& unit) {
+    if (member(row, "zero") == nullptr or
+        not core::datum_applicable(quantity) or
+        not std::holds_alternative<core::OtherUnit>(unit)) {
+      return false;
+    }
+    note_word("unit", core::udunits(unit), *member(row, "unit"));
+    return true;
+  }
+
+  /// nullopt for one that is left out, which left_out_ has.
+  [[nodiscard]] Decoded<std::optional<gauge::OfferedSeries>> offered_of(
+      const Value& row) {
     if (auto o = d_.object_of(row); not o) {
       return std::unexpected{std::move(o).error()};
     }
@@ -208,7 +279,7 @@ class GaugeDecoder {
     if (not unit) {
       return std::unexpected{std::move(unit).error()};
     }
-    const auto role = word_of(row, "role", role_of);
+    const auto role = known_word_of(row, "role", role_of);
     if (not role) {
       return std::unexpected{role.error()};
     }
@@ -220,6 +291,8 @@ class GaugeDecoder {
       }
       predicted_by = *std::move(by);
     }
+    bool is_known = role->has_value() and
+                    not has_unknown_height_unit(row, *quantity, *unit);
     std::optional<gauge::Zero> zero;
     if (const Value* const v = member(row, "zero")) {
       auto read = zero_of(*v);
@@ -227,29 +300,38 @@ class GaugeDecoder {
         return std::unexpected{std::move(read).error()};
       }
       zero = *std::move(read);
+      is_known = is_known and zero.has_value();
     }
     const auto days = d_.validity_of(row);
     if (not days) {
       return std::unexpected{days.error()};
     }
+    if (not is_known) {
+      left_out_.push_back(*std::move(key));
+      return std::nullopt;
+    }
     return gauge::OfferedSeries{.key = *std::move(key),
                                 .label = *std::move(label),
                                 .quantity = *std::move(quantity),
                                 .unit = *std::move(unit),
-                                .role = *role,
+                                .role = **role,
                                 .predicted_by = std::move(predicted_by),
                                 .zero = std::move(zero),
                                 .days = *days};
   }
 
-  [[nodiscard]] Decoded<gauge::Zero> zero_of(const Value& v) {
+  /// nullopt for one whose datum is not known.
+  [[nodiscard]] Decoded<std::optional<gauge::Zero>> zero_of(const Value& v) {
     if (auto o = d_.object_of(v); not o) {
       return std::unexpected{std::move(o).error()};
     }
     d_.note_unknown(v, zero_keep, std::string{path_} + ".series[].zero");
-    const auto native = word_of(v, "datum", catalog::vertical_datum_of);
+    const auto native = known_word_of(v, "datum", catalog::vertical_datum_of);
     if (not native) {
       return std::unexpected{native.error()};
+    }
+    if (not *native) {
+      return std::nullopt;
     }
     const auto list = d_.required(v, "heights");
     if (not list) {
@@ -258,17 +340,17 @@ class GaugeDecoder {
     return d_.array_of(**list)
         .and_then([&](const Array* rows) {
           return core::traverse(*rows, [&](const Value& row) {
-            return heights_of(row, *native);
+            return heights_of(row, **native);
           });
         })
-        .and_then(
-            [&](std::vector<gauge::Heights> heights) -> Decoded<gauge::Zero> {
-              auto zero = gauge::Zero::make(*native, std::move(heights));
-              if (not zero) {
-                return std::unexpected{bad(**list)};
-              }
-              return *std::move(zero);
-            });
+        .and_then([&](std::vector<gauge::Heights> heights)
+                      -> Decoded<std::optional<gauge::Zero>> {
+          auto zero = gauge::Zero::make(**native, std::move(heights));
+          if (not zero) {
+            return std::unexpected{bad(**list)};
+          }
+          return *std::move(zero);
+        });
   }
 
   [[nodiscard]] Decoded<gauge::Heights> heights_of(const Value& v,
@@ -321,6 +403,8 @@ class GaugeDecoder {
   Decoder& d_;
   core::DataSource network_;
   std::string_view path_;
+  /// The keys of the series that are left out.
+  std::vector<gauge::SeriesKey> left_out_;
 };
 
 }  // namespace
@@ -328,9 +412,10 @@ class GaugeDecoder {
 constinit const Keep gauge_block_keep{.fields = block_fields,
                                       .unknown_names = true};
 
-Decoded<GaugeBlock> gauge_block_of(Decoder& d, const Value& block,
-                                   core::DataSource network,
-                                   std::string_view path) {
+Decoded<std::optional<GaugeBlock>> gauge_block_of(Decoder& d,
+                                                  const Value& block,
+                                                  core::DataSource network,
+                                                  std::string_view path) {
   return GaugeDecoder{d, network, path}.block_of(block);
 }
 

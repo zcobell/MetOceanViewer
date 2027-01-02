@@ -402,6 +402,29 @@ TEST_CASE("nothing compared is one thing", "[io][session]") {
   CHECK_FALSE(read->value.work.compare.has_value());
 }
 
+TEST_CASE("a network that is known and not built leaves out what names it",
+          "[io][session]") {
+  // In every version: the file is sound, and the program lacks the network.
+  const std::string text = written(make::full());
+  constexpr std::string_view of_buoy =
+      R"("station":{"network":"ndbc","id":"42040")";
+  const auto instead = GENERATE(as<std::string_view>{}, "kartverket", "uk_ea");
+  const std::string other = with_first(
+      text, of_buoy,
+      std::format(R"("station":{{"network":"{}","id":"OSL")", instead));
+  for (const std::string_view version : {"1.0", "1.1", "1.2"}) {
+    CAPTURE(instead, version);
+    const auto read = parse(as_version(other, version));
+    REQUIRE(read.has_value());
+    CHECK(has(read->warnings, WarningCode::session_station_dropped, "OSL"));
+  }
+  // One that nobody knows is damage in this version.
+  const std::string nobody =
+      with_first(text, of_buoy, R"("station":{"network":"bom","id":"1")");
+  CHECK(must(damage_of(parse(as_version(nobody, "1.1")))).code ==
+        ParseErrc::bad_member);
+}
+
 TEST_CASE("an alternative that is not known is a word that is not known",
           "[io][session]") {
   const std::string text = written(make::full());

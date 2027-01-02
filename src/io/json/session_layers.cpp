@@ -268,9 +268,8 @@ Decoded<core::NativePoint> Reader::native_of(const Value& v) {
 // The network of a layer's station. One that is not known is no reason to
 // leave the station out: it has no source then, as in station netCDF.
 Decoded<std::optional<core::DataSource>> Reader::source_of(const Value& v) {
-  return left_out_if_newer(token_of(v,
-                                    "work.layers[].stations.station[].network",
-                                    core::parse_served_source));
+  return if_readable(token_of(v, "work.layers[].stations.station[].network",
+                              core::parse_served_source));
 }
 
 Decoded<core::FileStation> Reader::file_station_of(const Value& v) {
@@ -320,7 +319,7 @@ Decoded<std::optional<StationsDraft>> Reader::stations_of(
     const Value& v, std::string_view name, std::vector<Warning>& warnings) {
   // For information only: a layer of a kind that is not known is shown too.
   const auto kind = [this](const Value& s) {
-    return left_out_if_newer(
+    return if_readable(
         token_of(s, "work.layers[].stations.kind", [](std::string_view word) {
           const auto known = std::ranges::find(
               station_kinds, word, [](FileType k) { return to_token(k); });
@@ -330,8 +329,7 @@ Decoded<std::optional<StationsDraft>> Reader::stations_of(
   };
   // How it looks is no reason to leave the layer out either.
   const auto line = [this](const Value& s) {
-    return left_out_if_newer(
-        token_of(s, "work.layers[].stations.line", line_tokens));
+    return if_readable(token_of(s, "work.layers[].stations.line", line_tokens));
   };
   return opened(v, stations_keep, "work.layers[].stations")
       .and_then([&] {

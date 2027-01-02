@@ -10,6 +10,7 @@
 #include <chrono>
 #include <expected>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -24,6 +25,7 @@
 #include "mov/core/quantity.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/time.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/core/units.hpp"
 #include "mov/io/detail/json.hpp"
 #include "mov/io/error.hpp"
@@ -116,7 +118,7 @@ std::string written(const GaugeBlock& block) {
 }
 
 struct ReadBack {
-  json::Decoded<GaugeBlock> block;
+  json::Decoded<std::optional<GaugeBlock>> block;
   json::Unknowns unknowns;
 };
 
@@ -163,12 +165,12 @@ TEST_CASE("a gauge block is written and read back", "[io][catalog][gauge]") {
       R"("unit":"m3 s-1","role":"observed"}]})");
 
   const auto back = read(body);
-  REQUIRE(back.block.has_value());
-  CHECK(back.block->type == block.type);
-  CHECK(back.block->credit == block.credit);
-  CHECK(back.block->series == block.series);
+  const GaugeBlock& got = must(must(back.block));
+  CHECK(got.type == block.type);
+  CHECK(got.credit == block.credit);
+  CHECK(got.series == block.series);
   CHECK_FALSE(back.unknowns.first());
-  CHECK(written(*back.block) == body);
+  CHECK(written(got) == body);
 }
 
 TEST_CASE("a gauge block's unknown members and datums are counted",
@@ -180,9 +182,60 @@ TEST_CASE("a gauge block's unknown members and datums are counted",
                std::pair{R"({"above")", R"({"extra":1,"above")"},
                std::pair{R"("MSL":1.3)", R"("MSL":1.3,"XYZ":1)"});
   const auto back = read(replaced(std::string{one_series}, from, to));
-  REQUIRE(back.block.has_value());
   CHECK(back.unknowns.first().has_value());
-  CHECK(back.block->series == read(one_series).block->series);
+  const auto plain = read(one_series);
+  CHECK(must(must(back.block)).series == must(must(plain.block)).series);
+}
+
+TEST_CASE("a series in words that are not known is left out, and counted",
+          "[io][catalog][gauge]") {
+  // A level, the flow beside it and the level's prediction.
+  constexpr std::string_view three =
+      R"({"type":"kartverket.tide_gauge","series":[{"key":"obs","label":"Level",)"
+      R"("quantity":"water_level","unit":"m","role":"observed",)"
+      R"("predicted_by":"pre","zero":{"datum":"CD","heights":[{}]}},)"
+      R"({"key":"flow","label":"Flow","quantity":"discharge",)"
+      R"("unit":"m3 s-1","role":"observed"},)"
+      R"({"key":"pre","label":"Tide","quantity":"water_level_prediction",)"
+      R"("unit":"ft","role":"predicted","zero":{"datum":"LAT","heights":[{}]}}]})";
+  const auto keys = [](const json::Decoded<std::optional<GaugeBlock>>& block) {
+    const GaugeBlock known = must(must(block));
+    return mov::core::to_vector(
+        known.series.view() |
+        std::views::transform([](const gauge::OfferedSeries& s) {
+          return std::string{s.key.view()};
+        }));
+  };
+  REQUIRE(keys(read(three).block) ==
+          std::vector<std::string>{"obs", "flow", "pre"});
+
+  SECTION("a datum, a unit or a role") {
+    const auto [from, to] =
+        GENERATE(std::pair{R"("datum":"CD")", R"("datum":"XYZ")"},
+                 std::pair{R"("unit":"m",)", R"("unit":"furlong",)"},
+                 std::pair{R"("unit":"m","role":"observed")",
+                           R"("unit":"m","role":"nowcast")"});
+    CAPTURE(to);
+    const auto back = read(replaced(std::string{three}, from, to));
+    CHECK(keys(back.block) == std::vector<std::string>{"flow", "pre"});
+    CHECK(back.unknowns.first().has_value());
+  }
+  SECTION("a prediction that is left out is no series' partner") {
+    const auto back =
+        read(replaced(std::string{three}, R"("LAT")", R"("XYZ")"));
+    CHECK(keys(back.block) == std::vector<std::string>{"obs", "flow"});
+    const GaugeBlock known = must(must(back.block));
+    CHECK_FALSE(known.series.view().front().predicted_by);
+  }
+  SECTION("with its last series or its type goes the station") {
+    const auto [from, to] =
+        GENERATE(std::pair{R"("datum":"CD")", R"("datum":"XYZ")"},
+                 std::pair{"kartverket.tide_gauge", "kartverket.lake"});
+    const auto back = read(replaced(std::string{one_series}, from, to));
+    REQUIRE(back.block.has_value());
+    CHECK_FALSE(back.block->has_value());
+    CHECK(back.unknowns.first().has_value());
+  }
 }
 
 TEST_CASE("a gauge block that says what cannot be is refused",
@@ -194,20 +247,19 @@ TEST_CASE("a gauge block that says what cannot be is refused",
   };
   const auto c = GENERATE(
       Case{R"("type":"kartverket.tide_gauge",)", ""},
-      Case{"kartverket.tide_gauge", "kartverket.lake"},
       // Another network's type.
       Case{"kartverket.tide_gauge", "geonet.tide_gauge"},
       Case{R"("key":"obs",)", ""}, Case{R"("key":"obs")", R"("key":"a,b")"},
       Case{R"("key":"obs")", R"("key":"")"},
       Case{R"("quantity":"water_level")", R"("quantity":"Water Level")"},
-      Case{R"("unit":"m")", R"("unit":"furlong")"}, Case{R"("unit":"m",)", ""},
-      Case{R"("role":"observed")", R"("role":"forecast")"},
+      Case{R"("unit":"m",)", ""}, Case{R"("unit":"m")", R"("unit":" ")"},
+      // A height that says nothing of its zero.
+      Case{R"(,"zero":{"datum":"CD","heights":[{"above":{"MSL":1.3}}]})", ""},
       // A partner that is not offered, and a zero of what is no height.
       Case{R"("role":"observed",)",
            R"("role":"observed","predicted_by":"pre",)"},
       Case{R"("quantity":"water_level","unit":"m")",
            R"("quantity":"wind_speed","unit":"m s-1")"},
-      Case{R"("datum":"CD")", R"("datum":"XYZ")"},
       Case{R"([{"above":{"MSL":1.3}}])", "[]"},
       // The first heights may have no day; the others have one each, in order.
       Case{R"({"above":{"MSL":1.3}})",

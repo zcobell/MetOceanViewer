@@ -290,6 +290,10 @@ does not know. A **minor** version only adds. Line 1 stays as it is in all versi
   the `datum` of a CO-OPS station are CO-OPS' own nine), and the tokens of the networks of plain gauges
   as the `network` of a layer's station. What is picked of a plain gauge is not in it yet.
   **A file says the lowest version that has all it uses**, so that one without any of these says `1.0`.
+- **A network of this format that the program does not serve** is no error, in a file of any minor version:
+  the file is as its version says, and the program lacks the network. Its station, selection, pair or
+  answer is left out, with the warning for it below, and its `network` in a layer's station is absent. A
+  word that names no network of the version is an error, as any other.
 - **The registry of quantities grows**, and a token that was a file's own when it was written can be
   one of the registry now. The registry wins: a `standard_name` beside it is ignored, and a `datum`
   that the quantity cannot have is dropped (`session_datum_dropped`). A height can so become none, and

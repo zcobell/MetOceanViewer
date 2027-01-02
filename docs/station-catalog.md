@@ -174,7 +174,7 @@ Each series:
 | `unit` | string | yes | Of the values as MetOceanViewer gives them, as udunits text. |
 | `role` | token | yes | `observed`, or `predicted` (tide tables). |
 | `predicted_by` | string | no | The `key` of the prediction of this observed series. |
-| `zero` | object | no | The zero its heights are counted from; absent for what is no height. Two series of one gauge can have different ones. |
+| `zero` | object | of a height | The zero its heights are counted from: present exactly when the quantity is a height that has a datum and the unit is one of length. Two series of one gauge can have different ones. Where nobody knows its height above another datum, `heights` is `[{"above":{}}]`. |
 | `first`, `last` | date | no | The series' period, as for a station. |
 
 A `zero` has `datum`, the datum token of the zero itself (`STND` and `CD` mean the zero of this series
@@ -251,7 +251,7 @@ the value at fault (of its object when a member is missing) and the text from th
 | Warning | When |
 |---|---|
 | `minor_newer` | The file's minor version is newer than the reader's (subject: the version). |
-| `newer_content_ignored` | In such a file, the members and tokens the reader does not know, ignored, one warning per place with its count. The subject is a path: `licence`, `sources[].hash`, `stations[].tz`, `stations[].coops.currents`, and for a token `stations[].coops.met[]=rain_fall` or `stations[].coops.predictions=currents_only`. Past 32 distinct places the rest are counted under `other`. An ignored token leaves its default: an unknown `predictions` is `none`. |
+| `newer_content_ignored` | In such a file, the members and tokens the reader does not know, ignored, one warning per place with its count. The subject is a path: `licence`, `sources[].hash`, `stations[].tz`, `stations[].coops.currents`, and for a token `stations[].coops.met[]=rain_fall` or `stations[].coops.predictions=currents_only`. Past 32 distinct places the rest are counted under `other`. An ignored token leaves its default: an unknown `predictions` is `none`. A plain gauge's series (§6.4) with an unknown `role`, `zero.datum` or unit of a height (`stations[].kartverket.series[].role=forecast`) is left out, since its values would be shown as something else; so is a `predicted_by` that names it, and a gauge that has no other series or is of an unknown `type`. |
 
 ### 8.3 Order of checks
 
@@ -299,7 +299,7 @@ back sorted by id however the file orders them.
 | File | Reader behavior |
 |---|---|
 | Major 1, minor ≤ the reader's | Read strictly: unknown members and tokens are errors (C8). |
-| Major 1, newer minor | `minor_newer`; unknown members and tokens are ignored and counted (§8.2), a block of a network the reader does not know among them. |
+| Major 1, newer minor | `minor_newer`; unknown members and tokens are ignored and counted (§8.2), a block of a network the reader does not know among them. What of a plain gauge cannot be read without an unknown token is left out with it. |
 | Major 1, a `provider` the reader does not know | `unknown_provider` (§8.1), in any minor: the catalog of a newer program's network. A reader that loads several catalogs skips it and reads the others; MetOceanViewer opens each network's catalog by name, so it never meets one. |
 | Any other major | `unsupported_version`. |
 

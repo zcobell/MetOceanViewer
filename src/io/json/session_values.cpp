@@ -69,19 +69,21 @@ Fault Reader::unknown_word(const Value& v, std::string_view path,
                            std::string_view word) {
   unknowns().add(std::string{path} + "=" + subject_of(word), v.offset);
   Fault unknown = fault(ParseErrc::bad_member, v);
-  unknown.unknown_word = true;
+  unknown.means = Fault::Means::unknown_word;
   return unknown;
 }
 
 Fault Reader::no_alternative(const Value& v, const Keep& keep) const {
   Fault none = fault(ParseErrc::bad_member, v);
   const json::Object* const members = json::as_object(v);
-  none.unknown_word =
+  const bool has_a_later_one =
       members != nullptr and
       not std::ranges::all_of(*members, [&keep](const json::Member& m) {
         return std::ranges::contains(keep.fields, std::string_view{m.name},
                                      &Field::name);
       });
+  none.means =
+      has_a_later_one ? Fault::Means::unknown_word : Fault::Means::damage;
   return none;
 }
 
@@ -277,16 +279,27 @@ Decoded<core::SeriesMeta> Reader::meta_in(const Value& v, std::string_view path,
 
 Decoded<Reader::Network> Reader::network_of(const Value& v,
                                             std::string_view path) {
-  return token_of(v, path, [](std::string_view word) {
+  const auto is_named = [](std::string_view word) {
+    return [word]<class P>() { return core::to_token(P::source) == word; };
+  };
+  return word_of(v).and_then([&](std::string_view word) -> Decoded<Network> {
     std::optional<Network> named;
     std::ignore = core::any_of_types(core::AppNetworks{}, [&]<class P>() {
-      const bool is_it = core::to_token(P::source) == word;
+      const bool is_it = is_named(word).template operator()<P>();
       if (is_it) {
         named = P{};
       }
       return is_it;
     });
-    return named;
+    if (named) {
+      return *named;
+    }
+    if (core::any_of_types(core::EveryNetwork{}, is_named(word))) {
+      Fault absent = fault(ParseErrc::bad_member, v);
+      absent.means = Fault::Means::network_not_built;
+      return std::unexpected{std::move(absent)};
+    }
+    return std::unexpected{unknown_word(v, path, word)};
   });
 }
 
@@ -452,7 +465,7 @@ Decoded<std::optional<StationPick>> Reader::pick_of(const Value& v,
         const auto choice = [&](auto provider) {
           return choice_in(provider, v, path);
         };
-        return left_out_if_newer(by_network(v, path, choice))
+        return if_readable(by_network(v, path, choice))
             .transform([](std::optional<NetworkChoice> known) {
               return std::move(known).transform([](NetworkChoice&& c) {
                 return std::visit(

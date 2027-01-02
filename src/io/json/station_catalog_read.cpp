@@ -374,7 +374,9 @@ class CatalogDecoder : public json::Decoder {
 
   // ---- a station ----
 
-  [[nodiscard]] Decoded<AnyEntry> station_of(const Value& station) {
+  // nullopt for a station that says nothing this reader knows.
+  [[nodiscard]] Decoded<std::optional<AnyEntry>> station_of(
+      const Value& station) {
     if (auto o = object_of(station); not o) {
       return std::unexpected{std::move(o).error()};
     }
@@ -419,24 +421,29 @@ class CatalogDecoder : public json::Decoder {
       Ndbc /*provider*/, const Value& block, std::string_view /*id*/) {
     return ndbc_of(block);
   }
+  // nullopt for a gauge that a later version says in words of its own.
   template <core::PlainGauge P>
-  [[nodiscard]] Decoded<core::Capabilities<P>> caps_of(
+  [[nodiscard]] Decoded<std::optional<core::Capabilities<P>>> caps_of(
       P /*provider*/, const Value& block, std::string_view /*id*/) {
     return json::gauge_block_of(
                *this, block, P::source,
                std::string{"stations[]."}.append(tokens::block_name<P>()))
         // Moved from, which clang-tidy does not see in a template.
-        // NOLINTNEXTLINE(performance-unnecessary-value-param)
-        .transform([](detail::GaugeBlock read) {
-          return core::Capabilities<P>{.type = read.type,
-                                       .credit = std::move(read.credit),
-                                       .series = std::move(read.series)};
+        // NOLINTBEGIN(performance-unnecessary-value-param)
+        .transform([](std::optional<detail::GaugeBlock> read) {
+          return std::move(read).transform([](detail::GaugeBlock gauge) {
+            return core::Capabilities<P>{.type = gauge.type,
+                                         .credit = std::move(gauge.credit),
+                                         .series = std::move(gauge.series)};
+          });
         });
+    // NOLINTEND(performance-unnecessary-value-param)
   }
 
+  // As caps_of: nullopt for a station that is left out.
   template <class P>
-  [[nodiscard]] Decoded<AnyEntry> entry_of(const Value& station,
-                                           const Value& block) {
+  [[nodiscard]] Decoded<std::optional<AnyEntry>> entry_of(const Value& station,
+                                                          const Value& block) {
     const auto id_value = required(station, "id");
     if (not id_value) {
       return std::unexpected{id_value.error()};
@@ -464,15 +471,19 @@ class CatalogDecoder : public json::Decoder {
     if (not validity) {
       return std::unexpected{std::move(validity).error()};
     }
-    auto caps = caps_of(P{}, block, id->value());
+    Decoded<std::optional<core::Capabilities<P>>> caps =
+        caps_of(P{}, block, id->value());
     if (not caps) {
       return std::unexpected{std::move(caps).error()};
+    }
+    if (not *caps) {
+      return std::nullopt;
     }
     return AnyEntry{CatalogEntry<P>{.station = {.id = *id,
                                                 .name = *std::move(name),
                                                 .location = *location,
                                                 .validity = *validity},
-                                    .caps = *std::move(caps)}};
+                                    .caps = **std::move(caps)}};
   }
 
   [[nodiscard]] Decoded<core::Location> location_of(
@@ -566,13 +577,16 @@ class Stations {
       fault_ = std::move(entry).error();
       return {};
     }
+    if (not *entry) {
+      return {};
+    }
     std::visit(
         [&]<class P>(CatalogEntry<P>& e) {
           auto& bucket = std::get<Bucket<P>>(buckets_);
           bucket.first = bucket.first.value_or(element.offset);
           bucket.entries.push_back(std::move(e));
         },
-        *entry);
+        **entry);
     return {};
   }
 

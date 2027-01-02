@@ -69,7 +69,7 @@ Decoded<std::vector<LayerPart>> Reader::layers_of(
     // settings do not fit.
     std::optional<std::optional<LayerDraft>> draft;
     if (not std::holds_alternative<UnknownLines>(*lines)) {
-      auto read = left_out_if_newer(layer_of(layer, warnings));
+      auto read = if_readable(layer_of(layer, warnings));
       if (not read) {
         return std::unexpected{std::move(read).error()};
       }
@@ -298,7 +298,7 @@ Decoded<std::optional<SessionMeasure>> Reader::measure_of(
   };
   return opened(v, measure_keep, path)
       .and_then([&] {
-        return left_out_if_newer(at(v, "of", [&](const Value& s) {
+        return if_readable(at(v, "of", [&](const Value& s) {
           return token_of(s, std::string{path} + ".of", word);
         }));
       })
@@ -385,7 +385,7 @@ Decoded<CompareDraft> Reader::compare_of(const Value& v,
         });
   };
   const auto range_known = [this](const Value& r) {
-    return left_out_if_newer(range_of(r, "work.compare.range"));
+    return if_readable(range_of(r, "work.compare.range"));
   };
   return opened(v, compare_keep, "work.compare")
       .and_then([&] {
@@ -530,10 +530,10 @@ Decoded<SessionView> Reader::view_of(const Value& v, const LayerPlaces& layers,
                                 });
   };
   const auto range = [this](const Value& r) {
-    return left_out_if_newer(range_of(r, "view.range"));
+    return if_readable(range_of(r, "view.range"));
   };
   const auto datum = [this](const Value& s) {
-    return left_out_if_newer(
+    return if_readable(
         token_of(s, "view.picked_datum", catalog::coops_datum_of));
   };
   return opened(v, view_keep, "view")
@@ -569,7 +569,7 @@ Decoded<SessionView> Reader::view_of(const Value& v, const LayerPlaces& layers,
 
 Decoded<SessionDisplay> Reader::display_of(const Value& v) {
   const auto units = [this](const Value& s) {
-    return left_out_if_newer(token_of(s, "display.units", unit_tokens));
+    return if_readable(token_of(s, "display.units", unit_tokens));
   };
   return opened(v, display_keep, "display")
       .and_then([&] {
