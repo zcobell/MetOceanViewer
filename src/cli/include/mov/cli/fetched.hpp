@@ -40,11 +40,15 @@ namespace mov::cli {
 wanted_series(const core::gauge::OfferedSet& offered,
               const std::optional<core::gauge::SeriesKeys>& wanted);
 
-/// A plain gauge's columns, and from when on the height of a zero is known if
-/// values before it became gaps.
+/// A plain gauge's columns.
 struct GaugeColumns {
   std::vector<core::TimeSeries> columns;
+  /// From when on the height of a zero is known, if values before it became
+  /// gaps.
   std::optional<core::Time> gaps_before;
+  /// The series that the datum asked for does not apply to, a flow for one:
+  /// they are as they came.
+  std::vector<core::gauge::SeriesKey> without_datum;
 };
 /// Why a series is not on the datum asked for.
 struct NotOnDatum {
@@ -54,7 +58,8 @@ struct NotOnDatum {
 
 /// The answer's series in the order the station offers them, each with its
 /// label. With `datum` every height is put on it by the series' own zero: the
-/// one that came with it, else the catalog's.
+/// one that came with it, else the catalog's. What is no height is named in
+/// `without_datum`.
 [[nodiscard]] std::expected<GaugeColumns, NotOnDatum> columns_of(
     core::gauge::Answer answer, const core::gauge::OfferedSet& offered,
     std::optional<core::VerticalDatum> datum);

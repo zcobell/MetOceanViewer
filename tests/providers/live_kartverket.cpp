@@ -20,15 +20,14 @@
 #include "mov/providers/gauge_provider.hpp"
 #include "mov/providers/network.hpp"
 #include "mov/providers/qnam_transport.hpp"
+#include "mov/test/gauge_request.hpp"
 #include "mov/test/live.hpp"
-#include "mov/test/must.hpp"
 #include "mov/test/providers/provider_test_support.hpp"
 
 TEST_CASE("live: Kartverket serves a day of Oslo", "[live][kartverket]") {
   mov::test::require_live_api();
   namespace wk = mov::io::wire::kartverket;
   using mov::core::provider::Kartverket;
-  using mov::test::must;
   using namespace std::chrono_literals;
   using mov::test::providers::at;
 
@@ -37,13 +36,11 @@ TEST_CASE("live: Kartverket serves a day of Oslo", "[live][kartverket]") {
       std::make_unique<mov::providers::QnamTransport>()};
   mov::providers::GaugeProvider<Kartverket> provider{network};
   const auto got = mov::test::providers::finish(
-      provider.fetch(
-          {.station = mov::test::providers::station<Kartverket>("OSL"),
-           .series = must(mov::core::gauge::SeriesKeys::make(
-               {wk::observed_key(), wk::predicted_key()})),
-           .range = mov::test::providers::span(at(2026y / 12 / 1),
-                                               at(2026y / 12 / 2))},
-          {.timeout = 150s}),
+      provider.fetch(mov::test::gauge_request<Kartverket>(
+                         "OSL", {wk::observed_key(), wk::predicted_key()},
+                         mov::test::providers::span(at(2026y / 12 / 1),
+                                                    at(2026y / 12 / 2))),
+                     {.timeout = 150s}),
       180s);
   REQUIRE(got);
   if (not *got) {

@@ -20,6 +20,7 @@
 #include "mov/fetch/estimate.hpp"
 #include "mov/fetch/plan/kartverket.hpp"
 #include "mov/fetch/policy.hpp"
+#include "mov/test/gauge_request.hpp"
 
 namespace {
 
@@ -103,13 +104,10 @@ TEST_CASE("how long many requests take, roughly", "[fetch][estimate]") {
 TEST_CASE("a plain gauge's samples are those of each series it asks for",
           "[fetch][estimate]") {
   using core::gauge::SeriesKey;
-  using core::gauge::SeriesKeys;
   using core::provider::Kartverket;
   const auto samples = [](std::vector<SeriesKey> keys) {
-    return mov::fetch::estimated_samples(core::gauge::Request<Kartverket>{
-        .station = core::StationId<Kartverket>::make("OSL").value(),
-        .series = SeriesKeys::make(std::move(keys)).value(),
-        .range = last(days{2})});
+    return mov::fetch::estimated_samples(mov::test::gauge_request<Kartverket>(
+        "OSL", std::move(keys), last(days{2})));
   };
   const SeriesKey observed = SeriesKey::make("obs").value();
   CHECK(samples({observed}) == 288);

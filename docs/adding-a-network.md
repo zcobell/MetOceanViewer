@@ -4,6 +4,24 @@
 in `networks-design.md` §4, with Kartverket as the example, and `built = true`. This page still holds for the
 view, the app and the user interface, and for a network with a data model of its own.
 
+**What a plain gauge's files must do**, beside what the compiler asks for:
+
+- The test `test_built_gauges.cpp` of io, fetch, providers and cli calls every entry point of every built network. A
+  file with a wrong name is not in the build: then that test does not link, and the linker names the
+  function and the network. It needs `tests/fixtures/io/station_catalog/<token>.json`, a catalog with a
+  few stations.
+- A parser takes the station that was asked for and refuses another's answer. It gives an error, never "no
+  data" and never a silent gap, for what it knows and cannot read.
+- "Too many requests" in the body of a 200 is `ServiceError::rate_limited`, and the origin's row says
+  `limits_in_body = true`.
+- What one request can ask for is a type of the io part that only checked ranges make
+  (`wire::kartverket::DataWindow`), on the service's own time steps. A `Chunk` holds it, and `wire()` cannot fail.
+- A plan gives `UnknownSeries` for a key it does not know. `CatalogWire::max_stations` is some times the number of stations
+  the network has.
+- A height always has a zero: `Zero::unknown(native)` where the agency does not publish its height.
+- One test goes from recorded answers to a value on each datum, with numbers checked by hand
+  (`tests/fetch/test_kartverket.cpp`).
+
 What a new observation network (BoM, ECCC, PEGELONLINE, ...) edits, layer by layer, in the
 order a build meets them. Decision 105 made the provider lists the single source of truth:
 the variants, tuples and loops over the providers are derived from them, so most of the app

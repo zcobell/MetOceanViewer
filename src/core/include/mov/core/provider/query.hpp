@@ -277,14 +277,12 @@ make_request(const StationId<P>& station, const Capabilities<P>& caps,
   if (not range) {
     return std::unexpected{RangeOutOfBounds{}};  // a new value, as above
   }
-  const auto missing = std::ranges::find_if(
-      query.series.view(),
-      [&](const auto& key) { return caps.series.find(key) == nullptr; });
-  if (missing != query.series.view().end()) {
-    return std::unexpected{gauge::NotOffered{.series = *missing}};
+  auto request =
+      gauge::Request<P>::make(station, caps.series, query.series, *range);
+  if (not request) {
+    return std::unexpected{std::move(request).error()};
   }
-  return gauge::Request<P>{
-      .station = station, .series = query.series, .range = *range};
+  return *std::move(request);
 }
 
 }  // namespace mov::core

@@ -30,6 +30,7 @@
 #include "mov/test/fixture.hpp"
 #include "mov/test/must.hpp"
 #include "mov/test/scratch_dir.hpp"
+#include "mov/test/time_range_strings.hpp"
 
 namespace {
 
@@ -81,6 +82,20 @@ io::Read<core::gauge::Answer> values_in(std::string_view body) {
   return read(wk::read_data(gauge("OSL"), body, xml_type, {}));
 }
 
+io::Read<core::DatumTable> levels_in(std::string_view code,
+                                     std::string_view body) {
+  return read(wk::read_levels(gauge(code), body, xml_type, {}));
+}
+
+/// Whether `reply` is an answer that contradicts itself or the request.
+template <class T>
+bool is_inconsistent(const wk::Reply<T>& reply) {
+  const auto* const error =
+      reply ? nullptr : std::get_if<io::FormatError>(&reply.error());
+  return error != nullptr and
+         error->code == io::FormatErrc::inconsistent_metadata;
+}
+
 std::string replaced(std::string text, std::string_view from,
                      std::string_view to) {
   const std::size_t found = text.find(from);
@@ -114,18 +129,38 @@ TEST_CASE("kartverket: requests ask for English, UTC and chart datum",
         "/tideapi.php?tide_request=stationlevels&stationcode=OSL&refcode=cd"
         "&lang=en");
   const auto request = [](wk::Values values, core::Time to) {
-    return wk::data_target(gauge("OSL"), values, window(at(0min), to));
+    return query_of(wk::data_target(
+        gauge("OSL"), values,
+        must(wk::DataWindow::over(window(at(0min), to))).front()));
   };
-  CHECK(query_of(must(request(wk::Values::observed, at(60min)))) ==
+  CHECK(request(wk::Values::observed, at(60min)) ==
         "/tideapi.php?tide_request=stationdata&stationcode=OSL&refcode=cd"
         "&fromtime=2026-12-01T00:00&totime=2026-12-01T00:59&datatype=obs"
         "&interval=10&tzone=0&lang=en");
-  CHECK(query_of(must(request(wk::Values::predicted, at(1min))))
-            .contains("&totime=2026-12-01T00:00&datatype=pre&"));
-  CHECK(query_of(must(request(wk::Values::both, at(1min))))
-            .contains("&datatype=all&"));
-  CHECK_FALSE(wk::data_target(gauge("OSL"), wk::Values::both,
-                              window(at(0min) + 1s, at(0min) + 2s)));
+  CHECK(request(wk::Values::predicted, at(1min))
+            .contains("&totime=2026-12-01T00:09&datatype=pre&"));
+  CHECK(request(wk::Values::both, at(1min)).contains("&datatype=all&"));
+}
+
+TEST_CASE("kartverket: a range is asked for in whole steps of the service",
+          "[io][wire][kartverket]") {
+  const auto windows = [](core::Time begin, core::Time end) {
+    return core::to_vector(must(wk::DataWindow::over(window(begin, end))) |
+                           std::views::transform(&wk::DataWindow::range));
+  };
+  // Seconds between two values of the service hold none.
+  CHECK(windows(at(3min) + 1s, at(3min) + 2s) ==
+        std::vector{window(at(0min), at(10min))});
+  CHECK(windows(at(0min), at(10min)) ==
+        std::vector{window(at(0min), at(10min))});
+  // A year and a minute: no window of a minute is left over at its end.
+  const core::Time year_later = at(0min) + 365 * 24h;
+  CHECK(windows(at(0min), year_later + 1min) ==
+        std::vector{window(at(0min), year_later),
+                    window(year_later, year_later + 10min)});
+  // The service reads four digits of a year.
+  CHECK_FALSE(wk::DataWindow::over(
+      window(at(0min), at(0min) + std::chrono::years{8000})));
 }
 
 TEST_CASE("kartverket: the list gives each gauge's name and position",
@@ -168,8 +203,7 @@ TEST_CASE("kartverket: a gauge that cannot be used is left out and counted",
 
 TEST_CASE("kartverket: a gauge's levels are a table above chart datum",
           "[io][wire][kartverket]") {
-  const auto oslo =
-      read(wk::read_levels(answer("levels_OSL.xml"), xml_type, {})).value;
+  const auto oslo = levels_in("OSL", answer("levels_OSL.xml")).value;
   CHECK(height(oslo, VerticalDatum::nn2000) == Approx(0.747));
   CHECK(height(oslo, VerticalDatum::msl) == Approx(0.719));
   CHECK(height(oslo, VerticalDatum::lat) == Approx(0.300));
@@ -177,17 +211,37 @@ TEST_CASE("kartverket: a gauge's levels are a table above chart datum",
   CHECK(height(oslo, VerticalDatum::mhw) == Approx(0.867));
   CHECK(height(oslo, VerticalDatum::mlw) == Approx(0.570));
   // Svalbard has no NN2000.
-  const auto ny_alesund =
-      read(wk::read_levels(answer("levels_NYA.xml"), xml_type, {})).value;
+  const auto ny_alesund = levels_in("NYA", answer("levels_NYA.xml")).value;
   CHECK_FALSE(ny_alesund.knows(VerticalDatum::nn2000));
   CHECK(height(ny_alesund, VerticalDatum::msl) == Approx(0.952));
   // Heights above another level would be read wrong by its height.
-  CHECK_FALSE(wk::read_levels(replaced(answer("levels_OSL.xml"),
+  CHECK_FALSE(wk::read_levels(gauge("OSL"),
+                              replaced(answer("levels_OSL.xml"),
                                        R"(reflevel="CD")", R"(reflevel="MSL")"),
                               xml_type, {}));
   CHECK_FALSE(wk::read_levels(
+      gauge("OSL"),
       replaced(answer("levels_OSL.xml"), R"(unit="cm")", R"(unit="m")"),
       xml_type, {}));
+}
+
+TEST_CASE("kartverket: levels that cannot be used are an error",
+          "[io][wire][kartverket]") {
+  const std::string oslo = answer("levels_OSL.xml");
+  const auto levels = [](std::string_view body) {
+    return wk::read_levels(gauge("OSL"), body, xml_type, {});
+  };
+  // Another gauge's, or nobody's.
+  CHECK(is_inconsistent(levels(answer("levels_NYA.xml"))));
+  CHECK(is_inconsistent(levels(replaced(oslo, R"(code="OSL")", ""))));
+  CHECK(is_inconsistent(levels(
+      replaced(oslo, "<location ", R"(<station code="BGO"/><location )"))));
+  // A level that is a datum, and has no height: the others alone would look
+  // like a gauge that is not surveyed.
+  CHECK(is_inconsistent(levels(replaced(oslo, R"(value="74.7")", ""))));
+  CHECK(is_inconsistent(levels(replaced(oslo, R"("74.7")", R"("n/a")"))));
+  // One that is no datum here is passed over, whatever it says.
+  CHECK(levels(replaced(oslo, R"("331.2")", R"("n/a")")).has_value());
 }
 
 TEST_CASE("kartverket: observed values are meters above chart datum",
@@ -226,9 +280,12 @@ TEST_CASE("kartverket: what is not a value of the series is not taken for one",
               replaced(observed, R"(type="observation")", R"(type="forecast")"))
               .value.empty());
   }
-  SECTION("another gauge's") {
-    CHECK(values_in(replaced(observed, R"(code="OSL")", R"(code="BGO")"))
-              .value.empty());
+  SECTION("another gauge's, which was not asked for") {
+    for (const std::string_view code : {R"(code="BGO")", ""}) {
+      CHECK(is_inconsistent(
+          wk::read_data(gauge("OSL"), replaced(observed, R"(code="OSL")", code),
+                        xml_type, {})));
+    }
   }
   SECTION("an estimate, and a value that is none") {
     const auto got = values_in(replaced(
@@ -258,15 +315,24 @@ TEST_CASE("kartverket: errors come with HTTP 200", "[io][wire][kartverket]") {
   CHECK(values_in(answer("no_data.xml")).value.empty());
   CHECK(refusal(wk::read_data(gauge("QQQ"), answer("unknown_station.xml"),
                               xml_type, {})) == ServiceErrc::invalid_parameter);
-  CHECK(refusal(wk::read_levels(answer("bad_levels.xml"), xml_type, {})) ==
+  CHECK(refusal(wk::read_levels(gauge("OSL"), answer("bad_levels.xml"),
+                                xml_type, {})) ==
         ServiceErrc::invalid_parameter);
   CHECK(
       refusal(wk::read_levels(
+          gauge("OSL"),
           "<tide><error>Invalid reference level codenumber (X)</error></tide>",
           xml_type, {})) == ServiceErrc::datum_unavailable);
-  CHECK(refusal(wk::read_levels("<html/>", "text/html", {})) ==
+  CHECK(refusal(wk::read_levels(gauge("OSL"), "<html/>", "text/html", {})) ==
         ServiceErrc::unexpected_content);
-  CHECK(refusal(wk::read_levels("<other/>", xml_type, {})) ==
+  CHECK(refusal(wk::read_levels(gauge("OSL"), "<other/>", xml_type, {})) ==
         ServiceErrc::unexpected_content);
-  CHECK_FALSE(wk::read_levels("<tide>", xml_type, {}));
+  CHECK_FALSE(wk::read_levels(gauge("OSL"), "<tide>", xml_type, {}));
+  // The words may stand below the error, and after another element of it.
+  CHECK(refusal(wk::read_levels(
+            gauge("OSL"),
+            "<tide><error><code/><text>Unknown station</text></error></tide>",
+            xml_type, {})) == ServiceErrc::invalid_parameter);
+  CHECK(refusal(wk::read_levels(gauge("OSL"), "<tide><error/></tide>", xml_type,
+                                {})) == ServiceErrc::unknown);
 }

@@ -36,12 +36,13 @@ struct DataWire {
   using Request = core::gauge::Request<Kartverket>;
   struct Chunk {
     core::StationId<Kartverket> station;
-    core::TimeRange window;
-    io::wire::Composed request;
+    io::wire::kartverket::Values values;
+    io::wire::kartverket::DataWindow window;
     friend bool operator==(const Chunk&, const Chunk&) = default;
   };
 
-  /// UnsupportedRange for years that the service cannot be asked for.
+  /// UnsupportedRange for years that the service cannot be asked for, and
+  /// UnknownSeries for a key that is not one of Kartverket's two.
   [[nodiscard]] static std::expected<std::vector<Chunk>, Error> chunks(
       const Request& request, core::Time now);
   [[nodiscard]] static std::expected<std::vector<Chunk>, Error> next(
@@ -53,15 +54,19 @@ struct DataWire {
     return Origin::kartverket;
   }
   [[nodiscard]] static UnitLabel label(const Chunk& chunk) noexcept {
-    return Window{.range = chunk.window};
+    return Window{.range = chunk.window.range()};
   }
   [[nodiscard]] static WireRequest wire(const Chunk& chunk) {
-    return WireRequest{.target = chunk.request};
+    return WireRequest{.target = io::wire::kartverket::data_target(
+                           chunk.station, chunk.values, chunk.window)};
   }
   [[nodiscard]] static ParseResult<core::gauge::Answer> parse(
       const Chunk& chunk, const Body& body, const io::ReadContext& ctx);
   [[nodiscard]] static core::TimeRange range(const Request& request) noexcept {
-    return request.range;
+    return request.range();
+  }
+  [[nodiscard]] static core::gauge::SeriesKeys series(const Request& request) {
+    return request.series();
   }
 };
 
@@ -69,6 +74,8 @@ struct DataWire {
 /// whose levels fail keeps the heights it had, or has none.
 struct CatalogWire {
   using Provider = Kartverket;
+  /// Kartverket lists 33.
+  static constexpr std::size_t max_stations = 1'000;
   struct List {
     friend constexpr bool operator==(List, List) = default;
   };

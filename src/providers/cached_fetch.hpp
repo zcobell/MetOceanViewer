@@ -97,10 +97,15 @@ template <class V>
 
 /// `request` over the range of `other`.
 template <class R>
-  requires requires(R r) { r.range; }
+  requires requires(R r) { r.range = r.range; }
 [[nodiscard]] R over_range_of(R request, const R& other) {
   request.range = other.range;
   return request;
+}
+template <core::PlainGauge P>
+[[nodiscard]] core::gauge::Request<P> over_range_of(
+    core::gauge::Request<P> request, const core::gauge::Request<P>& other) {
+  return std::move(request).over(other.range());
 }
 [[nodiscard]] inline core::usgs::Request over_range_of(
     const core::usgs::Request& request, const core::usgs::Request& other) {

@@ -45,6 +45,7 @@
 #include "mov/core/station.hpp"
 #include "mov/core/stop_token.hpp"
 #include "mov/core/to_vector.hpp"
+#include "mov/core/traverse.hpp"
 #include "mov/core/unit_system.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/fetch/estimate.hpp"
@@ -107,10 +108,21 @@ template <class F>
 inline constexpr bool asks_plain_gauge =
     core::PlainGauge<typename Traits<F>::P>;
 
+template <class F>
+struct AskedOf {
+  using Request = decltype(request_for(
+      std::declval<const core::StationId<typename Traits<F>::P>&>(),
+      std::declval<const F&>()));
+};
+template <core::PlainGauge P>
+struct AskedOf<GaugeFetch<P>> {
+  using Request = core::gauge::Request<P>;
+};
+
 /// The request of the entry's station.
 template <class F>
-auto request_to(const io::CatalogEntry<typename Traits<F>::P>& entry,
-                const F& f) {
+std::expected<typename AskedOf<F>::Request, core::gauge::NotOffered> request_to(
+    const io::CatalogEntry<typename Traits<F>::P>& entry, const F& f) {
   if constexpr (asks_plain_gauge<F>) {
     return request_for(entry, f);
   } else {
@@ -203,6 +215,11 @@ Delivered delivered(const io::CatalogEntry<P>& entry, Value value, const F& f) {
     if (columns->gaps_before) {
       out.warnings.push_back(height_unknown_before(*columns->gaps_before, id));
     }
+    std::ranges::transform(columns->without_datum,
+                           std::back_inserter(out.warnings),
+                           [&](const core::gauge::SeriesKey& series) {
+                             return datum_not_applied(series, id);
+                           });
     return out;
   } else {
     return {.payload = payload_of(entry, std::move(value), f)};
@@ -527,6 +544,22 @@ class FetchSession final : public Session {
       finish(CommandResult{.outcome = RunOutcome::no_data});
       return;
     }
+    auto requests = core::traverse(stations_, [this](const auto& entry) {
+      return request_to(entry, target())
+          .transform_error([&](const core::gauge::NotOffered& none) {
+            return station_diagnostic(
+                Severity::error, entry.station.id.value(),
+                fetch::Failure{.error = fetch::UnknownSeries{none.series},
+                               .unit = std::nullopt});
+          });
+    });
+    if (not requests) {
+      // The selection keeps only stations that offer what is asked for.
+      report(requests.error());
+      finish(CommandResult{.outcome = RunOutcome::failed});
+      return;
+    }
+    requests_ = *std::move(requests);
     if (auto bound =
             check_memory(per_station(), stations_.size(), command_.max_samples);
         not bound) {
@@ -544,7 +577,7 @@ class FetchSession final : public Session {
 
   /// One station's estimate (every station's request has the same shape).
   [[nodiscard]] std::uint64_t per_station() const {
-    return fetch::estimated_samples(request_to(stations_.front(), target()));
+    return fetch::estimated_samples(requests_.front());
   }
 
   [[nodiscard]] const auto& target_offer() const {
@@ -581,8 +614,8 @@ class FetchSession final : public Session {
       }
     }
     out += dry_run_note(target());
-    for (const auto& entry : stations_) {
-      auto urls = planned(request_to(entry, target()), now);
+    for (const auto& [entry, request] : std::views::zip(stations_, requests_)) {
+      auto urls = planned(request, now);
       if (not urls) {
         report(station_diagnostic(
             Severity::error, entry.station.id.value(),
@@ -633,8 +666,7 @@ class FetchSession final : public Session {
       // which may run the stage at once; that erases the entry (or clears
       // them all), and then the chain is not kept.
       pending_.emplace(i, providers::KeptChain{});
-      auto head =
-          provider_.fetch(request_to(stations_[i], target()), options());
+      auto head = provider_.fetch(requests_[i], options());
       // keep() delivers the last count to on_progress before the stage, even
       // synchronously inside this call; on_progress only records and prints,
       // so it does not re-enter launch_more().
@@ -777,6 +809,8 @@ class FetchSession final : public Session {
   FetchCommand command_;
   Provider provider_;
   std::vector<io::CatalogEntry<P>> stations_;
+  /// That of each station.
+  std::vector<typename AskedOf<F>::Request> requests_;
   std::vector<std::optional<StationDone>> results_;
   // Each station in flight by index: the futures of their continuations,
   // which cancel_pending() cancels. (The catalog's load is not held: see

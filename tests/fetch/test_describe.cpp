@@ -123,6 +123,7 @@ TEST_CASE("every fetch error has a description", "[fetch][describe]") {
       f::PagingError{.rule = f::PagingRule::link_repeated, .page = 2},
       f::DuplicateSeries{.id = *core::usgs::TimeSeriesId::make(
                              "66a4e3fb8abe42fcb0942b5c0fe98f68")},
+      f::UnknownSeries{.key = core::gauge::SeriesKey::make("obs").value()},
       f::UnitWithoutExchanges{},
       f::UnitLimit{.max = 10},
       f::ClockOutOfRange{.time = t0()},
@@ -154,6 +155,8 @@ TEST_CASE("every fetch error has a description", "[fetch][describe]") {
       io::FormatError{.code = io::FormatErrc::time_not_midnight, .subject = ""},
       io::FormatError{.code = io::FormatErrc::unknown_provider,
                       .subject = "bom"},
+      io::FormatError{.code = io::FormatErrc::too_many_stations,
+                      .subject = "1001"},
       core::Cancelled{}};
   for (const auto& e : errors) {
     CHECK(not describe(e).empty());

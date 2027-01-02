@@ -571,10 +571,14 @@ TEST_CASE("Pictures of a recorded gauge",
       recorded("ui/chart/coops_8729840_observed.json.gz",
                coops::Observation{.series = core::coops::Observed::six_minute,
                                   .datum = core::coops::Datum::mllw}));
-  view::DisplayedSeries shown = view::display_series(
-      {{.series = observed, .role = view::InputRole::observed},
-       {.series = predicted, .role = view::InputRole::predicted}},
-      core::UnitSystem::metric);
+  view::DisplayedSeries shown =
+      view::display_series({{.series = observed,
+                             .role = view::InputRole::observed,
+                             .surface = std::nullopt},
+                            {.series = predicted,
+                             .role = view::InputRole::predicted,
+                             .surface = std::nullopt}},
+                           core::UnitSystem::metric);
   REQUIRE(shown.series.size() == 3);
   std::vector<app::ChartSeries> series;
   for (view::ShownSeries& s : shown.series) {

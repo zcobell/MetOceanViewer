@@ -12,6 +12,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -204,6 +205,73 @@ TEST_CASE("an offered set has unique keys and sound predictions",
   in_flow_unit.unit = core::DischargeUnit::cubic_meter_per_second;
   CHECK(OfferedSet::make({in_flow_unit}) ==
         std::unexpected{Error::zero_of_no_height});
+  // Nobody knowing how high it lies is Zero::unknown, and not no zero.
+  OfferedSeries without_zero = level("x");
+  without_zero.zero = std::nullopt;
+  CHECK(OfferedSet::make({without_zero}) ==
+        std::unexpected{Error::height_without_zero});
+}
+
+TEST_CASE("the heights that two answers know of one zero are joined",
+          "[core][gauge]") {
+  const auto zero = [](std::optional<core::Time> since, VerticalDatum datum,
+                       double metres) {
+    return Zero::make(
+               VerticalDatum::stnd,
+               {Heights{.since = since,
+                        .table = table(VerticalDatum::stnd, datum, metres)}})
+        .value();
+  };
+  const Zero first = zero(std::nullopt, VerticalDatum::nhn, 1.0);
+  const Zero later = zero(at_ms(100), VerticalDatum::nhn, 2.0);
+  CHECK(Zero::joined(first, later) == moved_zero());
+  CHECK(Zero::joined(later, first) == moved_zero());
+  CHECK(Zero::joined(moved_zero(), moved_zero()) == moved_zero());
+  CHECK(Zero::joined(first, moved_zero()) == moved_zero());
+
+  // Of one time each may know another datum.
+  const Zero both =
+      must(Zero::joined(first, zero(std::nullopt, VerticalDatum::msl, 1.25)));
+  CHECK(both.heights().size() == 1);
+  CHECK(both.reaches(VerticalDatum::nhn));
+  CHECK(both.reaches(VerticalDatum::msl));
+  CHECK(Zero::joined(first, Zero::unknown(VerticalDatum::stnd)) == first);
+
+  // Two heights of one time.
+  CHECK(Zero::joined(moved_zero(), zero(at_ms(100), VerticalDatum::nhn, 2.1)) ==
+        std::nullopt);
+  // A hundredth of a millimeter is the rounding of a table's sums.
+  CHECK(Zero::joined(first, zero(std::nullopt, VerticalDatum::nhn, 1.00001)) ==
+        first);
+  CHECK(Zero::joined(first, Zero::unknown(VerticalDatum::cd)) == std::nullopt);
+}
+
+TEST_CASE("a surface is of a zero and the datum that is shown",
+          "[core][gauge]") {
+  const Zero near = moved_zero();
+  const Zero far = Zero::make(VerticalDatum::stnd,
+                              {Heights{.since = std::nullopt,
+                                       .table = table(VerticalDatum::stnd,
+                                                      VerticalDatum::cd, 9.0)}})
+                       .value();
+  const auto of = [](std::string_view name, const Zero& zero,
+                     VerticalDatum shown) {
+    return gauge::surface_of(key(name), zero, shown);
+  };
+  // Each above its own zero, which has one name.
+  CHECK(of("up", near, VerticalDatum::stnd) !=
+        of("down", far, VerticalDatum::stnd));
+  CHECK(of("obs", near, VerticalDatum::stnd) ==
+        of("pre", near, VerticalDatum::stnd));
+  // Chart datum is one surface of the station, whatever was shifted to it.
+  CHECK(of("up", Zero::unknown(VerticalDatum::cd), VerticalDatum::cd) ==
+        of("down", far, VerticalDatum::cd));
+  // Nothing tells two unknown zeros to be one.
+  const Zero unknown = Zero::unknown(VerticalDatum::stnd);
+  CHECK(of("up", unknown, VerticalDatum::stnd) !=
+        of("down", unknown, VerticalDatum::stnd));
+  CHECK(of("up", unknown, VerticalDatum::stnd) ==
+        of("up", unknown, VerticalDatum::stnd));
 }
 
 TEST_CASE("each value is shifted by the height of its time", "[core][gauge]") {
@@ -334,11 +402,16 @@ TEST_CASE("a query of a plain gauge asks for series that the station offers",
       .range = core::Between{
           .range = core::TimeRange::make(at_ms(0), at_ms(1000)).value()}};
   const auto request = core::make_request(id, caps, query, at_ms(5000));
-  CHECK(request ==
-        gauge::Request<Kartverket>{
-            .station = id,
-            .series = must(SeriesKeys::make({key("obs"), key("pre")})),
-            .range = core::TimeRange::make(at_ms(0), at_ms(1000)).value()});
+  REQUIRE(request.has_value());
+  CHECK(request->station() == id);
+  CHECK(request->series() == SeriesKeys::make({key("obs"), key("pre")}));
+  CHECK(request->range() ==
+        core::TimeRange::make(at_ms(0), at_ms(1000)).value());
+  // Nothing but make_request makes one.
+  STATIC_CHECK_FALSE(std::is_aggregate_v<gauge::Request<Kartverket>>);
+  STATIC_CHECK_FALSE(std::is_constructible_v<gauge::Request<Kartverket>,
+                                             core::StationId<Kartverket>,
+                                             SeriesKeys, core::TimeRange>);
 
   const gauge::Query other{.series = SeriesKeys{key("flow")},
                            .range = query.range};

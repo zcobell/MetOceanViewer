@@ -529,10 +529,11 @@ TEST_CASE("the footer words the interval of the times, not the line's step",
       {missing, mov::core::finite_or_missing(1.0), missing},
       mov::core::SeriesMeta{});
   REQUIRE(made.has_value());
-  const auto series =
-      std::make_shared<const view::DisplayedSeries>(view::display_series(
-          {{.series = *std::move(made), .role = view::InputRole::other}},
-          mov::core::UnitSystem::metric));
+  const auto series = std::make_shared<const view::DisplayedSeries>(
+      view::display_series({{.series = *std::move(made),
+                             .role = view::InputRole::other,
+                             .surface = std::nullopt}},
+                           mov::core::UnitSystem::metric));
   REQUIRE_FALSE(series->series.front().plot().step().has_value());
   const mov::app::Displayed shown =
       mov::app::worded(series, {.owner = pensacola(),
@@ -557,9 +558,11 @@ TEST_CASE("a tile's value has its series' digits, and its time no doubt",
         mov::core::SeriesMeta{});
     REQUIRE(made.has_value());
     const mov::app::Displayed shown = mov::app::worded(
-        std::make_shared<const view::DisplayedSeries>(view::display_series(
-            {{.series = *std::move(made), .role = view::InputRole::other}},
-            mov::core::UnitSystem::metric)),
+        std::make_shared<const view::DisplayedSeries>(
+            view::display_series({{.series = *std::move(made),
+                                   .role = view::InputRole::other,
+                                   .surface = std::nullopt}},
+                                 mov::core::UnitSystem::metric)),
         {.owner = pensacola(), .requested = {}, .zone = chicago, .now = now});
     return shown.text().tiles.front();
   };

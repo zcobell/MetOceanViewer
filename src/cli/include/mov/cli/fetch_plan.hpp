@@ -33,14 +33,17 @@ namespace mov::cli {
     const core::StationId<core::provider::Ndbc>& station,
     const NdbcFetch& fetch);
 
-/// A plain gauge's depends on what the station offers.
+/// A plain gauge's depends on what the station offers, its first series when
+/// none is named.
 template <core::PlainGauge P>
-[[nodiscard]] core::gauge::Request<P> request_for(
-    const io::CatalogEntry<P>& entry, const GaugeFetch<P>& fetch) {
-  return {.station = entry.station.id,
-          .series = fetch.series.value_or(
-              core::gauge::SeriesKeys{entry.caps.series.view().front().key}),
-          .range = fetch.range};
+[[nodiscard]] std::expected<core::gauge::Request<P>, core::gauge::NotOffered>
+request_for(const io::CatalogEntry<P>& entry, const GaugeFetch<P>& fetch) {
+  const core::gauge::OfferedSet& offered = entry.caps.series;
+  return core::gauge::Request<P>::make(
+      entry.station.id, offered,
+      fetch.series.value_or(
+          core::gauge::SeriesKeys{offered.view().front().key}),
+      fetch.range);
 }
 
 /// The run's estimate (fetch::estimated_samples per station, times

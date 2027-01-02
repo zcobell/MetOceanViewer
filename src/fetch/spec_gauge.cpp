@@ -2,10 +2,14 @@
 // Copyright (c) 2027 Zach Cobell
 
 #include <algorithm>
+#include <chrono>
 #include <expected>
+#include <functional>
 #include <iterator>
 #include <map>
 #include <optional>
+#include <ranges>
+#include <string>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -19,6 +23,7 @@
 #include "mov/fetch/error.hpp"
 #include "mov/fetch/spec/finish.hpp"
 #include "mov/fetch/spec/gauge.hpp"
+#include "mov/io/error.hpp"
 #include "mov/io/part.hpp"
 #include "mov/io/read.hpp"
 
@@ -29,35 +34,58 @@ namespace {
 namespace cg = core::gauge;
 using Pieces = std::map<cg::SeriesKey, std::vector<cg::Answered>>;
 
-/// Each series' pieces, in plan order.
-Pieces by_key(std::vector<cg::Answer> parts) {
+/// The pieces of each series of `keys`, in plan order.
+Pieces by_key(std::vector<cg::Answer> parts, const cg::SeriesKeys& keys) {
   Pieces pieces;
   // A loop with a word: a map's key cannot be moved out of a view of it.
   for (cg::Answer& part : parts) {
     while (not part.empty()) {
       auto node = part.extract(part.begin());
-      pieces[std::move(node.key())].push_back(std::move(node.mapped()));
+      if (keys.contains(node.key())) {
+        pieces[std::move(node.key())].push_back(std::move(node.mapped()));
+      }
     }
   }
   return pieces;
 }
 
-/// The first engaged `member` among the pieces.
-template <class T>
-std::optional<T> first_of(const std::vector<cg::Answered>& pieces,
-                          std::optional<T> cg::Answered::* member) {
-  const auto found =
-      std::ranges::find_if(pieces, [member](const cg::Answered& piece) {
-        return (piece.*member).has_value();
+/// What the pieces that say `member` agree on: all of them by `join`, which
+/// gives nullopt for two that contradict each other. nullopt then; else the
+/// member, itself nullopt when no piece says it.
+template <class T, class Join>
+std::optional<std::optional<T>> agreed(const std::vector<cg::Answered>& pieces,
+                                       std::optional<T> cg::Answered::* member,
+                                       Join join) {
+  using Agreed = std::optional<std::optional<T>>;
+  return std::ranges::fold_left(
+      pieces | std::views::transform(member), Agreed{std::in_place},
+      [&join](Agreed all, const std::optional<T>& next) -> Agreed {
+        if (not all or not next) {
+          return all;
+        }
+        if (not *all) {
+          return Agreed{next};
+        }
+        auto both = std::invoke(join, **all, *next);
+        return both ? Agreed{std::move(both)} : Agreed{};
       });
-  return found == pieces.end() ? std::nullopt : (*found).*member;
 }
 
 /// One series of its pieces, by the rules io::fold has for a column.
 std::expected<io::Read<cg::Answered>, Error> joined(
-    std::vector<cg::Answered> pieces, core::TimeRange range) {
-  auto zero = first_of(pieces, &cg::Answered::zero);
-  const auto mean_over = first_of(pieces, &cg::Answered::mean_over);
+    const cg::SeriesKey& key, std::vector<cg::Answered> pieces,
+    core::TimeRange range) {
+  auto zero = agreed(pieces, &cg::Answered::zero, &cg::Zero::joined);
+  const auto mean_over =
+      agreed(pieces, &cg::Answered::mean_over,
+             [](std::chrono::seconds a, std::chrono::seconds b) {
+               return a == b ? std::optional{a} : std::nullopt;
+             });
+  if (not zero or not mean_over) {
+    return std::unexpected{
+        Error{io::FormatError{.code = io::FormatErrc::inconsistent_metadata,
+                              .subject = std::string{key.view()}}}};
+  }
   std::vector<io::Part> columns;
   columns.reserve(pieces.size());
   for (cg::Answered& piece : pieces) {
@@ -72,8 +100,8 @@ std::expected<io::Read<cg::Answered>, Error> joined(
         auto series = columns_of(std::move(whole.value));
         return io::Read<cg::Answered>{
             .value = {.series = core::slice(std::move(series.front()), range),
-                      .zero = std::move(zero),
-                      .mean_over = mean_over},
+                      .zero = *std::move(zero),
+                      .mean_over = *mean_over},
             .warnings = std::move(whole.warnings)};
       });
 }
@@ -87,14 +115,15 @@ bool has_rows(const cg::Answer& answer) noexcept {
 }
 
 std::expected<io::Read<cg::Answer>, Error> join(std::vector<cg::Answer> parts,
+                                                const cg::SeriesKeys& keys,
                                                 core::TimeRange range,
                                                 const core::StopToken& stop) {
   io::Read<cg::Answer> out;
-  for (auto& [key, pieces] : by_key(std::move(parts))) {
+  for (auto& [key, pieces] : by_key(std::move(parts), keys)) {
     if (stop.stop_requested()) {
       return std::unexpected{Error{core::Cancelled{}}};
     }
-    auto series = joined(std::move(pieces), range);
+    auto series = joined(key, std::move(pieces), range);
     if (not series) {
       return std::unexpected{std::move(series).error()};
     }

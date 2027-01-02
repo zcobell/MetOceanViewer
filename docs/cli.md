@@ -272,7 +272,9 @@ in any case); without it heights are as the network gives them, above chart datu
 station's own zero (`STND`). The program does the conversion, with the heights that the network
 publishes. A zero may have been moved: values of a time for which its height is not known become gaps,
 with a `fetch.height_unknown` warning. A series that the station does not offer, or a datum that it
-cannot be put on, is a usage error before any request is sent.
+cannot be put on, is a usage error before any request is sent. So is a `--datum` when no series asked for is a
+height. Beside a height, a series that is none (a discharge) comes as it is, with a
+`fetch.datum_not_applied` warning.
 
 **Running.**
 

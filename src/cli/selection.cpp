@@ -137,11 +137,19 @@ std::expected<void, std::string> gauge_offer(
   if (not datum) {
     return {};
   }
-  // One whose height the catalog does not know can come with its data.
+  const auto is_height = [](const core::gauge::OfferedSeries* s) {
+    return s->zero.has_value();
+  };
+  if (std::ranges::none_of(*series, is_height)) {
+    return std::unexpected{
+        std::string{"no series asked for is a height above a datum"}};
+  }
+  // A zero whose height the catalog does not know can come with its data.
   const bool reached =
       std::ranges::any_of(*series, [&](const core::gauge::OfferedSeries* s) {
-        return core::datum_applicable(s->quantity) and
-               (not s->zero or s->zero->reaches(*datum));
+        return s->zero and
+               (s->zero->reaches(*datum) or
+                *s->zero == core::gauge::Zero::unknown(s->zero->native()));
       });
   if (not reached) {
     return std::unexpected{

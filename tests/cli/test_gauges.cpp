@@ -18,14 +18,17 @@
 
 #include "cli_harness.hpp"
 #include "mov/cli/command.hpp"
+#include "mov/cli/describe.hpp"
 #include "mov/cli/fetch_plan.hpp"
 #include "mov/cli/fetched.hpp"
 #include "mov/cli/network_command.hpp"
 #include "mov/cli/selection.hpp"
 #include "mov/cli/to_command.hpp"
 #include "mov/core/datum.hpp"
+#include "mov/core/geo.hpp"
 #include "mov/core/provider/gauge.hpp"
 #include "mov/core/provider/kartverket.hpp"
+#include "mov/core/provider/station_type.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/sample.hpp"
 #include "mov/core/station.hpp"
@@ -33,12 +36,14 @@
 #include "mov/core/timeseries.hpp"
 #include "mov/core/to_vector.hpp"
 #include "mov/core/units.hpp"
+#include "mov/io/station_catalog.hpp"
 #include "mov/test/must.hpp"
 
 namespace {
 
 namespace cli = mov::cli;
 namespace core = mov::core;
+namespace io = mov::io;
 namespace cg = mov::core::gauge;
 using Catch::Approx;
 using core::LengthUnit;
@@ -193,6 +198,63 @@ TEST_CASE("each column is put on the datum by its own zero", "[cli][gauge]") {
   const auto nhn = cli::columns_of(answer(), set, VerticalDatum::nhn);
   REQUIRE_FALSE(nhn);
   CHECK(nhn.error().series == key("up"));
+}
+
+TEST_CASE("a datum is for heights: a fetch without one is refused",
+          "[cli][gauge]") {
+  cg::OfferedSeries flow = offered("flow", zero({}, 1.0));
+  flow.quantity = Quantity::discharge;
+  flow.unit = core::DischargeUnit::cubic_meter_per_second;
+  flow.zero = std::nullopt;
+  cg::OfferedSeries unleveled = offered("new", zero({}, 1.0));
+  unleveled.zero = cg::Zero::unknown(VerticalDatum::stnd);
+  const auto set = must(
+      cg::OfferedSet::make({flow, offered("up", zero({}, 1.0)), unleveled}));
+  const auto asked = [&](std::vector<cg::SeriesKey> keys) {
+    return cli::gauge_offer(set, cg::SeriesKeys::make(std::move(keys)),
+                            VerticalDatum::msl);
+  };
+  const auto refused_flow = asked({key("flow")});
+  REQUIRE_FALSE(refused_flow);
+  CHECK(refused_flow.error().contains("height"));
+  CHECK(asked({key("flow"), key("up")}));
+  // What its zero is can come with its values.
+  CHECK(asked({key("new")}));
+  CHECK_FALSE(
+      cli::gauge_offer(set, cg::SeriesKeys{key("up")}, VerticalDatum::nhn));
+
+  // Asked for with a height, the flow comes as it is, and that is told.
+  cg::Answer answer;
+  answer.emplace(key("flow"), answered());
+  answer.emplace(key("up"), answered());
+  const auto msl =
+      must(cli::columns_of(std::move(answer), set, VerticalDatum::msl));
+  REQUIRE(msl.columns.size() == 2);
+  CHECK(msl.without_datum == std::vector{key("flow")});
+  CHECK(cli::datum_not_applied(key("flow"), "OSL").message ==
+        "station OSL: series flow is not a height: --datum does not apply to "
+        "it");
+}
+
+TEST_CASE("a fetch asks for what the station offers", "[cli][gauge]") {
+  const io::CatalogEntry<Kartverket> entry{
+      .station = {.id = must(core::StationId<Kartverket>::make("OSL")),
+                  .name = must(core::StationText::make("Oslo")),
+                  .location =
+                      must(core::Location::make({.lat = 59.9, .lon = 10.7})),
+                  .validity = {}},
+      .caps = {
+          .type = core::StationType::kartverket_tide_gauge,
+          .credit = std::nullopt,
+          .series = must(cg::OfferedSet::make(
+              {offered("b", zero({}, 1.0)), offered("a", zero({}, 1.0))}))}};
+  Fetch fetch = fetch_of({});
+  const auto first = must(cli::request_for(entry, fetch));
+  CHECK(first.series() == cg::SeriesKeys{key("b")});
+  fetch.series = cg::SeriesKeys{key("c")};
+  const auto none = cli::request_for(entry, fetch);
+  REQUIRE_FALSE(none);
+  CHECK(none.error() == cg::NotOffered{key("c")});
 }
 
 TEST_CASE("values before the height is known are gaps, and that is told",

@@ -160,13 +160,15 @@ struct NamedNote {
 struct SeriesInput {
   core::TimeSeries series;
   InputRole role;
+  /// core::gauge::surface_of a plain gauge's heights; nullopt of every other
+  /// series. Without a default: a gauge's that is forgotten would share its
+  /// axis with another zero.
+  std::optional<core::gauge::Surface> surface;
   SeriesNote note{};
   SeriesOrigin origin{};
   /// The digits its values come with, where the values no longer say so
   /// (adjusted_digits); nullopt for those of the values.
   std::optional<ValueDigits> digits{};
-  /// Which zero a plain gauge's heights are above, while they are on its own.
-  std::optional<core::gauge::Surface> surface{};
   friend bool operator==(const SeriesInput&, const SeriesInput&) = default;
 };
 

@@ -21,9 +21,7 @@
 #include "mov/core/station.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/to_vector.hpp"
-#include "mov/core/traverse.hpp"
 #include "mov/core/units.hpp"
-#include "mov/core/windows.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/fetch/plan/kartverket.hpp"
 #include "mov/io/read.hpp"
@@ -38,12 +36,21 @@ namespace cg = core::gauge;
 using Gauge = core::GaugeStation<Kartverket>;
 using Entry = io::CatalogEntry<Kartverket>;
 
-[[nodiscard]] wk::Values values_of(const cg::SeriesKeys& keys) {
-  const bool observed = keys.contains(wk::observed_key());
-  const bool predicted = keys.contains(wk::predicted_key());
-  return observed and predicted ? wk::Values::both
-         : predicted            ? wk::Values::predicted
-                                : wk::Values::observed;
+[[nodiscard]] std::expected<wk::Values, Error> values_of(
+    const cg::SeriesKeys& keys) {
+  const cg::SeriesKey observed = wk::observed_key();
+  const cg::SeriesKey predicted = wk::predicted_key();
+  const auto unknown =
+      std::ranges::find_if(keys.view(), [&](const cg::SeriesKey& key) {
+        return key != observed and key != predicted;
+      });
+  if (unknown != keys.view().end()) {
+    return std::unexpected{Error{UnknownSeries{.key = *unknown}}};
+  }
+  // There is at least one.
+  return not keys.contains(predicted)  ? wk::Values::observed
+         : not keys.contains(observed) ? wk::Values::predicted
+                                       : wk::Values::both;
 }
 
 /// A wire reply as a parse's result.
@@ -120,21 +127,23 @@ using Tables = std::map<core::StationId<Kartverket>, core::DatumTable>;
 
 std::expected<std::vector<DataWire::Chunk>, Error> DataWire::chunks(
     const Request& request, core::Time now) {
-  const wk::Values values = values_of(request.series);
-  const auto is_due = [&](const core::TimeRange& window) {
-    return values != wk::Values::observed or window.begin() <= now;
+  const auto values = values_of(request.series());
+  if (not values) {
+    return std::unexpected{values.error()};
+  }
+  const auto windows = wk::DataWindow::over(request.range());
+  if (not windows) {
+    return std::unexpected{Error{UnsupportedRange{.range = request.range()}}};
+  }
+  const auto is_due = [&](const wk::DataWindow& window) {
+    return *values != wk::Values::observed or window.range().begin() <= now;
   };
-  return core::traverse(
-      core::split(request.range, wk::max_window) | std::views::filter(is_due),
-      [&](const core::TimeRange& window) -> std::expected<Chunk, Error> {
-        auto composed = wk::data_target(request.station, values, window);
-        if (not composed) {
-          return std::unexpected{Error{UnsupportedRange{.range = window}}};
-        }
-        return Chunk{.station = request.station,
-                     .window = window,
-                     .request = *std::move(composed)};
-      });
+  return core::to_vector(
+      *windows | std::views::filter(is_due) |
+      std::views::transform([&](const wk::DataWindow& window) {
+        return Chunk{
+            .station = request.station(), .values = *values, .window = window};
+      }));
 }
 
 ParseResult<cg::Answer> DataWire::parse(const Chunk& chunk, const Body& body,
@@ -188,7 +197,7 @@ ParseResult<CatalogWire::Page> CatalogWire::parse(const Chunk& chunk,
   using Result = std::expected<SlotResult<Page>, Error>;
   if (const auto* const levels = std::get_if<LevelsOf>(&chunk)) {
     return lifted<Page>(
-        wk::read_levels(body.text, body.content_type, ctx),
+        wk::read_levels(levels->station, body.text, body.content_type, ctx),
         [levels](const core::DatumTable& table) -> Result {
           return Page{Heights{.station = levels->station, .table = table}};
         });

@@ -19,6 +19,7 @@
 #include <variant>
 #include <vector>
 
+#include "mov/core/provider/gauge.hpp"
 #include "mov/core/provider/ndbc.hpp"
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/time.hpp"
@@ -112,6 +113,13 @@ struct UnsupportedRange {
                                    UnsupportedRange) = default;
 };
 
+/// A plain gauge's request named a series that the network's plan does not
+/// know: a catalog of another version of the program offers it.
+struct UnknownSeries {
+  core::gauge::SeriesKey key;
+  friend bool operator==(const UnknownSeries&, const UnknownSeries&) = default;
+};
+
 /// Which paging rule a page broke (docs/providers-design.md §5.2, N B1).
 enum class PagingRule : std::uint8_t {
   no_progress,  ///< its first row is not after the previous page's last
@@ -201,9 +209,9 @@ using Error =
     detail::Prepend<io::Error, TransportError, HttpError, RateLimited,
                     ServiceError, NoData, AmbiguousSeries, WrongCollection,
                     DeadlineExceeded, Unalignable, UnsupportedRange,
-                    PagingError, DuplicateSeries, UnitWithoutExchanges,
-                    UnitLimit, ClockOutOfRange, TaskFailed, OutOfMemory,
-                    UnitMismatch, MetaMismatch>::type;
+                    UnknownSeries, PagingError, DuplicateSeries,
+                    UnitWithoutExchanges, UnitLimit, ClockOutOfRange,
+                    TaskFailed, OutOfMemory, UnitMismatch, MetaMismatch>::type;
 static_assert(detail::unique_alternatives<Error>,
               "every alternative of fetch::Error is a distinct type");
 

@@ -12,6 +12,7 @@
 #include <format>
 #include <functional>
 #include <optional>
+#include <ranges>
 #include <ratio>
 #include <set>
 #include <string>
@@ -30,7 +31,9 @@
 #include "mov/core/station.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/core/units.hpp"
+#include "mov/core/windows.hpp"
 #include "mov/io/detail/civil_time.hpp"
 #include "mov/io/detail/json_write.hpp"
 #include "mov/io/detail/normalize.hpp"
@@ -123,6 +126,25 @@ using core::VerticalDatum;
   return ServiceError::make(Origin::kartverket, code, words);
 }
 
+// What an `error` element refuses: the first words in it, or in an element of
+// it. `scanner` has just read its tag.
+[[nodiscard]] std::expected<ServiceError, Error> refusal_in(
+    xml::Scanner& scanner) {
+  // The elements that are open, the error's own among them.
+  std::size_t open = 1;
+  while (open > 0) {
+    const auto event = scanner.next();
+    if (not event) {
+      return std::unexpected{event.error()};
+    }
+    if (const auto* const text = std::get_if<xml::Text>(&*event)) {
+      return refusal(text->value);
+    }
+    open = std::holds_alternative<xml::Start>(*event) ? open + 1 : open - 1;
+  }
+  return refusal("");  // it says nothing
+}
+
 // Reads `body` and hands `take` each start tag but those of an error, whose
 // text is the reply then. `take` gives the error that a tag is, if any.
 template <std::invocable<const xml::Start&> Take>
@@ -139,7 +161,6 @@ template <std::invocable<const xml::Start&> Take>
     return std::unexpected{std::move(scanner).error()};
   }
   bool is_root = true;
-  bool in_error = false;
   // A loop with a word: an error, in the text or of it, ends it.
   while (true) {
     const auto event = scanner->next();
@@ -149,26 +170,19 @@ template <std::invocable<const xml::Start&> Take>
     if (std::holds_alternative<xml::Finished>(*event)) {
       return std::nullopt;
     }
-    if (const auto* const text = std::get_if<xml::Text>(&*event);
-        text != nullptr and in_error) {
-      return refusal(text->value);
-    }
-    if (in_error and std::holds_alternative<xml::End>(*event)) {
-      return refusal("");
-    }
     const auto* const tag = std::get_if<xml::Start>(&*event);
     if (tag == nullptr) {
       continue;
     }
-    in_error = tag->name == "error";
-    if (not in_error) {
-      if (is_root and tag->name != "tide") {
-        return ServiceError::make(Origin::kartverket,
-                                  ServiceErrc::unexpected_content, tag->name);
-      }
-      if (std::optional<Error> wrong = take(*tag)) {
-        return std::unexpected{*std::move(wrong)};
-      }
+    if (tag->name == "error") {
+      return refusal_in(*scanner);
+    }
+    if (is_root and tag->name != "tide") {
+      return ServiceError::make(Origin::kartverket,
+                                ServiceErrc::unexpected_content, tag->name);
+    }
+    if (std::optional<Error> wrong = take(*tag)) {
+      return std::unexpected{*std::move(wrong)};
     }
     is_root = false;
   }
@@ -284,9 +298,21 @@ constexpr std::array levels{
                                   std::string{subject});
 }
 
+/// Whether a `location` is `station`.
+[[nodiscard]] bool is_of(const xml::Start& tag, const Station& station) {
+  return says(tag, "code", station.value());
+}
+
 class Levels {
  public:
+  explicit Levels(Station station) : station_{std::move(station)} {}
+
   [[nodiscard]] std::optional<Error> take(const xml::Start& tag) {
+    if (tag.name == "location" or tag.name == "station") {
+      is_ours_ = true;
+      return is_of(tag, station_) ? std::nullopt
+                                  : std::optional{inconsistent(tag.name)};
+    }
     if (tag.name == "locationlevel") {
       if (not says(tag, "unit", "cm") or not says(tag, "reflevel", "CD")) {
         return inconsistent("locationlevel");
@@ -299,17 +325,21 @@ class Levels {
       return std::nullopt;
     }
     const auto level = std::ranges::find(levels, *code, &Level::code);
-    const auto value = number(tag, "value");
-    if (level != levels.end() and value) {
-      heights_.push_back(
-          {.datum = level->datum, .height = centimetres(*value)});
+    if (level == levels.end()) {
+      return std::nullopt;
     }
+    const auto value = number(tag, "value");
+    if (not value) {
+      return inconsistent(std::format("reflevel:{}", level->code));
+    }
+    heights_.push_back({.datum = level->datum, .height = centimetres(*value)});
     return std::nullopt;
   }
 
   [[nodiscard]] std::expected<Read<core::DatumTable>, Error> read() const {
-    if (not listed_) {
-      return std::unexpected{inconsistent("locationlevel")};
+    if (not listed_ or not is_ours_) {
+      return std::unexpected{
+          inconsistent(listed_ ? "location" : "locationlevel")};
     }
     const auto table =
         core::DatumTable::from_heights(VerticalDatum::cd, heights_);
@@ -320,6 +350,8 @@ class Levels {
   }
 
  private:
+  Station station_;
+  bool is_ours_ = false;
   bool listed_ = false;
   std::vector<core::DatumHeight> heights_;
 };
@@ -341,7 +373,7 @@ struct Rows {
                                  .label = "",
                                  .unit = core::Unit{core::LengthUnit::meter}})
       .assume_datum(VerticalDatum::cd)
-      .value_or(core::SeriesMeta{});
+      .value();
 }
 
 class Data {
@@ -351,10 +383,9 @@ class Data {
 
   [[nodiscard]] std::optional<Error> take(const xml::Start& tag) {
     if (tag.name == "location") {
-      const std::string* const code = attribute(tag, "code");
-      ours_ = code != nullptr and *code == station_.value();
       into_ = nullptr;
-      return std::nullopt;
+      is_ours_ = is_of(tag, station_);
+      return is_ours_ ? std::nullopt : std::optional{inconsistent(tag.name)};
     }
     if (tag.name == "data") {
       return begin(tag);
@@ -393,12 +424,11 @@ class Data {
  private:
   // A block of values. A forecast, or what a later version adds, is not read.
   [[nodiscard]] std::optional<Error> begin(const xml::Start& tag) {
-    into_ = not ours_                            ? nullptr
-            : says(tag, "type", observed_.type)  ? &observed_
+    into_ = says(tag, "type", observed_.type)    ? &observed_
             : says(tag, "type", predicted_.type) ? &predicted_
                                                  : nullptr;
-    if (into_ != nullptr and
-        not(says(tag, "unit", "cm") and says(tag, "reflevelcode", "CD"))) {
+    if (into_ != nullptr and not(is_ours_ and says(tag, "unit", "cm") and
+                                 says(tag, "reflevelcode", "CD"))) {
       return inconsistent("data");
     }
     return std::nullopt;
@@ -422,7 +452,7 @@ class Data {
 
   std::string_view body_;
   Station station_;
-  bool ours_ = false;
+  bool is_ours_ = false;
   Rows observed_{.type = "observation",
                  .flag = "obs",
                  .quantity = core::Quantity::water_level};
@@ -454,20 +484,32 @@ Composed levels_target(const Station& station) {
                 {.name = "lang", .value = "en"}});
 }
 
-std::optional<Composed> data_target(const Station& station, Values values,
-                                    core::TimeRange window) {
+std::optional<std::vector<DataWindow>> DataWindow::over(core::TimeRange range) {
   // 64 bits: std::chrono::minutes may have 32, too few for year 9999.
-  using Minutes = std::chrono::duration<std::int64_t, std::ratio<60>>;
-  if (window.begin() < io::detail::imeds_first or
-      window.end() > io::detail::imeds_end) {
+  using Step = std::chrono::duration<std::int64_t, std::ratio<600>>;
+  static_assert(Step{1} == cadence);
+  constexpr core::WindowSpan longest =
+      core::WindowSpan::of<365, std::chrono::days>();
+  if (range.begin() < io::detail::imeds_first or
+      range.end() > io::detail::imeds_end) {
     return std::nullopt;
   }
-  const core::Time first = std::chrono::ceil<Minutes>(window.begin());
-  const core::Time last =
-      std::chrono::ceil<Minutes>(window.end()) - Minutes{1};  // the end is open
-  if (last < first) {
-    return std::nullopt;
-  }
+  // The range is not empty, and no less so on the grid.
+  const auto on_the_grid =
+      core::TimeRange::make(std::chrono::floor<Step>(range.begin()),
+                            std::chrono::ceil<Step>(range.end()))
+          .value();
+  return core::to_vector(
+      core::split(on_the_grid, longest) |
+      std::views::transform(
+          [](const core::TimeRange& window) { return DataWindow{window}; }));
+}
+
+Composed data_target(const Station& station, Values values,
+                     const DataWindow& window) {
+  const core::Time first = window.range().begin();
+  // The end is open, and the service's is not.
+  const core::Time last = window.range().end() - std::chrono::minutes{1};
   return asked({{.name = "tide_request", .value = "stationdata"},
                 {.name = "stationcode", .value = std::string{station.value()}},
                 {.name = "refcode", .value = "cd"},
@@ -494,10 +536,11 @@ Reply<std::vector<Gauge>> read_station_list(std::string_view body,
       });
 }
 
-Reply<core::DatumTable> read_levels(std::string_view body,
+Reply<core::DatumTable> read_levels(const Station& station,
+                                    std::string_view body,
                                     std::string_view content_type,
                                     const ReadContext& ctx) {
-  Levels found;
+  Levels found{station};
   auto scanned = scan(body, content_type, ctx, [&found](const xml::Start& tag) {
     return found.take(tag);
   });

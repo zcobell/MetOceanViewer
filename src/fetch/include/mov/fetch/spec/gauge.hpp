@@ -9,8 +9,10 @@
 
 #include <chrono>
 #include <concepts>
+#include <cstddef>
 #include <expected>
 #include <memory>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -26,6 +28,7 @@
 #include "mov/fetch/spec/catalog_of.hpp"
 #include "mov/fetch/spec/wire.hpp"
 #include "mov/fetch/steps.hpp"
+#include "mov/io/error.hpp"
 #include "mov/io/read.hpp"
 #include "mov/io/read_limits.hpp"
 #include "mov/io/station_catalog.hpp"
@@ -35,8 +38,9 @@ namespace mov::fetch::gauge {
 
 /// What a network writes of the stage that reads its data: which exchanges a
 /// request needs, and how each is spelled and read. A Chunk is one exchange
-/// and carries all that its parse needs. A series whose rows lie outside the
-/// range may come back whole: Spec cuts it.
+/// and carries all that its parse needs. What an exchange brings beside what
+/// was asked for (another series, rows outside the range) may come back whole:
+/// Spec cuts it.
 template <class W>
 concept Wire =
     requires(const typename W::Request& request, const typename W::Chunk& chunk,
@@ -55,21 +59,26 @@ concept Wire =
       {
         W::parse(chunk, body, ctx)
       } -> std::same_as<ParseResult<core::gauge::Answer>>;
+      // What the caller asked for: the answer holds no other series, and no
+      // row of another time.
       { W::range(request) } -> std::same_as<core::TimeRange>;
+      { W::series(request) } -> std::same_as<core::gauge::SeriesKeys>;
     };
 
 /// Whether any series of the answer has a row.
 [[nodiscard]] bool has_rows(const core::gauge::Answer& answer) noexcept;
 
-/// The parts of one fetch as its answer. A series' rows are joined in plan
-/// order, as io::fold joins a column: at equal times the earlier part's row
-/// stays, and the other is counted in a warning. They are cut to `range`, and
-/// a series without a row in it is left out; an answer without any is NoData.
-/// Its zero, and what its values are means over, are those of the first part
-/// that says so.
+/// The parts of one fetch as its answer: the series of `keys`. A series' rows
+/// are joined in plan order, as io::fold joins a column: at equal times the
+/// earlier part's row stays, and the other is counted in a warning. They are
+/// cut to `range`, and a series without a row in it is left out; an answer
+/// without any is NoData. Its zero has the heights that any part knows
+/// (core::gauge::Zero::joined). Two heights of one time, and two lengths that
+/// the values are means over, are `inconsistent_metadata` (subject: the key):
+/// either of them may be the wrong one.
 [[nodiscard]] std::expected<io::Read<core::gauge::Answer>, Error> join(
-    std::vector<core::gauge::Answer> parts, core::TimeRange range,
-    const core::StopToken& stop);
+    std::vector<core::gauge::Answer> parts, const core::gauge::SeriesKeys& keys,
+    core::TimeRange range, const core::StopToken& stop);
 
 /// The stage that reads a network's data: a WireSpec made of its Wire.
 template <Wire W>
@@ -110,7 +119,7 @@ struct Spec {
   [[nodiscard]] static std::expected<io::Read<Value>, Error> merge(
       const Request& request, std::vector<Part> parts,
       const core::StopToken& stop) {
-    return join(std::move(parts), W::range(request), stop);
+    return join(std::move(parts), W::series(request), W::range(request), stop);
   }
   [[nodiscard]] static WireRequest wire(const Target& target) {
     return W::wire(target);
@@ -135,7 +144,9 @@ struct CatalogRequest {
 
 /// What a network writes of the stage that makes its catalog. A Page is what
 /// one exchange gives; the exchanges that a list leads to (one for each
-/// station) come from `next`.
+/// station) come from `next`. `max_stations` is the most that the network can
+/// have, with room to grow: a list of more is not this network's, and without
+/// a bound it could ask for a request each.
 template <class W>
 concept CatalogWire =
     core::PlainGauge<typename W::Provider> and
@@ -144,6 +155,8 @@ concept CatalogWire =
              const UnitOutcome<typename W::Page>& outcome, const Body& body,
              const io::ReadContext& ctx, std::vector<typename W::Page> pages) {
       requires std::equality_comparable<typename W::Chunk>;
+      requires std::same_as<decltype(W::max_stations), const std::size_t>;
+      requires W::max_stations > 0;
       { W::chunks() } -> std::same_as<std::vector<typename W::Chunk>>;
       {
         W::next(chunk, outcome)
@@ -189,7 +202,7 @@ struct CatalogSpec {
   [[nodiscard]] static std::expected<std::vector<Unit>, Error> next(
       const Request& /*request*/, const Unit& unit,
       const UnitOutcome<Parsed>& outcome) {
-    return W::next(unit, outcome);
+    return bounded(W::next(unit, outcome));
   }
   [[nodiscard]] static Part into_part(Received<Parsed> received) {
     return std::move(received).into_first();
@@ -203,8 +216,12 @@ struct CatalogSpec {
     if (stop.stop_requested()) {
       return std::unexpected{Error{core::Cancelled{}}};
     }
-    return catalog::catalog_of<typename W::Provider>(
-        request.header, W::entries(request, std::move(parts)));
+    auto entries = W::entries(request, std::move(parts));
+    return bounded(std::move(entries.value)).and_then([&](auto stations) {
+      return catalog::catalog_of<typename W::Provider>(
+          request.header, {.value = std::move(stations),
+                           .warnings = std::move(entries.warnings)});
+    });
   }
   [[nodiscard]] static WireRequest wire(const Target& target) {
     return W::wire(target);
@@ -213,6 +230,19 @@ struct CatalogSpec {
                                                  const Body& body,
                                                  const io::ReadContext& ctx) {
     return W::parse(target, body, ctx);
+  }
+
+ private:
+  /// `all`, one for each station, unless the network cannot have that many.
+  template <class T>
+  [[nodiscard]] static std::expected<std::vector<T>, Error> bounded(
+      std::vector<T> all) {
+    if (all.size() > W::max_stations) {
+      return std::unexpected{
+          Error{io::FormatError{.code = io::FormatErrc::too_many_stations,
+                                .subject = std::to_string(all.size())}}};
+    }
+    return all;
   }
 };
 

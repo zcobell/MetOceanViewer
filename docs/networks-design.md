@@ -178,9 +178,11 @@ describes all eleven networks here. CO-OPS, USGS and NDBC keep their own code.
 6. **A request names a set of keys.** An observed series and its prediction go in one request
    (D160), and Queensland's one body is not fetched twice. What the user sees as one row of the menu is
    one set of keys.
-7. **Chunks are the network's plan.** The rules differ: 365 days and a check of the last time
-   (Kartverket), calendar years (IOOS, Victoria, South Australia), whole days plus `latest` (GeoNet). Shared
-   code joins the parts, cuts them to the range and turns an empty one into a gap. Nothing else.
+7. **Chunks are the network's plan.** The rules differ: whole 10 minute steps, at most 365 days of them
+   (Kartverket), calendar years (IOOS, Victoria, South Australia), whole days plus `latest` (GeoNet). A type of
+   the network's io part holds the rule (`wire::kartverket::DataWindow`), so that a chunk is a checked window
+   and `wire()` cannot fail; a plan does not check times in the answer. A window may reach beyond the range.
+   Shared code joins the parts, keeps the series that were asked for, and cuts them to the range. Nothing else.
 8. **Every visit names its cases.** A visit over `StationChoice`, `ProviderRequest` or `RawSeries` has
    one branch constrained by `core::PlainGauge`, and no `auto` branch. A network that fits none does
    not compile.
@@ -197,14 +199,28 @@ deleted `&&` overloads, includes, and private constructors.
 - `NetworkFacts` has a header of its own (`network_facts.hpp`), and the ranges of a query too (`query_range.hpp`).
 - `on_datum` returns `ShiftError`, as `core::shift` does: a height may also fail to convert. `gaps_before` is
   the time from which the height is known, set only when values before it became gaps.
-- `OfferedSet` refuses a zero of a series that is no height (`zero_of_no_height`). `Zero::unknown(native)` is a
-  zero whose height is not known. `keys_of` gives the keys of a menu's row, and `zero_of` the zero that holds.
-- `surface_of` gives the identity of "A surface is a series' zero" below: the zero, and the series' key too when
-  the zero is called `STND` and its height is not known.
-- The catalog's stage is written as the data's is: a `CatalogWire` (`chunks`, `next`, `wire`, `parse`, `entries`)
-  makes a `CatalogSpec`. Its request is `CatalogRequest<P>{header, current}` for a build and a refresh alike, so
-  `Network<P>` has no `build` and `refresh`.
-- `join` answers `NoData` when no row lies in the range.
+- A series of an `OfferedSet` has a zero exactly when it is a height: `make` refuses a zero of another series
+  (`zero_of_no_height`) and a height without one (`height_without_zero`). Where the agency does not give the
+  zero's height it is `Zero::unknown(native)`. `keys_of` gives the keys of a menu's row, and `zero_of` the zero
+  that holds.
+- `Request` has a private constructor: `core::make_request`, or `Request::make` with what the station offers,
+  is the only way to one. A plan still gives the error `fetch::UnknownSeries` for a key that it does not know (an
+  old catalog may offer it) and never takes another series in its place.
+- `surface_of(key, zero, shown)` alone makes a `Surface`, the identity of "A surface is a series' zero" below. On a
+  national datum every series has the same surface. On `STND` it is the zero, and the series' key too when
+  the zero's height is not known. No call has a default for it: each says which one, or that there is none.
+- A `Wire` also has `series(request)`: the keys that were asked for. `join` leaves out every other series of a
+  body, so that the parser can read all it finds.
+- `join` unites what the parts say of a series' zero (`Zero::joined`): the heights of all, by `since`. Two
+  heights of one time that differ by more than rounding are `inconsistent_metadata`, as are two `mean_over`.
+  It answers `NoData` when no row lies in the range.
+- The catalog's stage is written as the data's is: a `CatalogWire` (`chunks`, `next`, `wire`, `parse`, `entries`,
+  `max_stations`) makes a `CatalogSpec`. A list of more than `max_stations` is the error `too_many_stations`, before
+  a request for each station goes out. Its request is `CatalogRequest<P>{header, current}` for a build and a
+  refresh alike, so `Network<P>` has no `build` and `refresh`.
+- A parser that reads the answer for one station takes the station and refuses another's answer
+  (`inconsistent_metadata`): a wrong code is an error, and never "no data". A known level whose height cannot be
+  read is an error too; one that the service does not list is absent.
 - `fetch::Fetched::newer_from` is the time of the next data.
 - `core::AppNetworks`, `core::app_station_types`, `core::AppRequest` and `providers::AppProviders` are the three networks that view and
   app know. N3b deletes them.
@@ -641,8 +657,9 @@ residual (`view/series_ops.cpp`) take two series of one station on `STND` or `CD
 at a station (the UK's `Stage` and `Downstream Stage`, GeoNet's two sensors, Japan's observed and predicted levels)
 that puts them on one axis and subtracts one from the other. N3a gives both the series' zero as the identity
 (`core::gauge::surface_of`, in `view::SeriesInput` and `ShownSeries`), with a test for each: two zeros, two axes,
-and no residual. The residual is refused in `view::display_series`, which alone knows both series' zeros. N3b
-fills in the `surface` of a plain gauge's series.
+and no residual. The residual is refused in `view::display_series`, which alone knows both series' zeros; it is
+refused too for a plain gauge's pair of which one surface is missing. N3b fills in the `surface` of a plain
+gauge's series. Two zeros shifted to one national datum share the axis and have a residual again.
 
 ### 2.4 Ids, escaping, file names
 
@@ -658,7 +675,8 @@ Written once, for every network:
   quoting.
 - **File names.** For an id, each byte outside `[A-Za-z0-9_-]` becomes `~` and two hex digits:
   `uk_ea-SU37~2F63`. Different ids so give different names, and today's names do not change. Over 96 bytes,
-  the first 87, `~`, and eight hex digits of the id's FNV-1a hash. This replaces the `static_assert` in
+  the first 87, `~`, and eight hex digits of the id's FNV-1a hash. An id with both capitals and small letters
+  gets the hash too, since Windows and macOS take `Ab` and `aB` for one file. This replaces the `static_assert` in
   `view::catalog_stem`. It lands in N3a as a function of `core`, so the CLI has it too.
 
 ### 2.5 File formats

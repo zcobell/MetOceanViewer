@@ -58,8 +58,8 @@ template <gauge::Fetched P>
 [[nodiscard]] std::uint64_t estimated_samples(
     const core::gauge::Request<P>& request) noexcept {
   return saturating_multiply(
-      samples_over(request.range, gauge::Network<P>::cadence(request)),
-      request.series.view().size());
+      samples_over(request.range(), gauge::Network<P>::cadence(request)),
+      request.series().view().size());
 }
 
 /// The requests that a fetch of `request` made at `now` starts with: one for

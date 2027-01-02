@@ -4,6 +4,7 @@
 #include "mov/core/provider/gauge.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <expected>
 #include <functional>
@@ -19,6 +20,7 @@
 #include "core_access.hpp"
 #include "mov/core/datum.hpp"
 #include "mov/core/datum_shift.hpp"
+#include "mov/core/filter_map.hpp"
 #include "mov/core/meta.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/sample.hpp"
@@ -26,11 +28,59 @@
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
 #include "mov/core/to_vector.hpp"
+#include "mov/core/traverse.hpp"
 #include "mov/core/units.hpp"
 #include "mov/core/utf8.hpp"
 #include "series_rebuild.hpp"
 
 namespace mov::core::gauge {
+
+namespace {
+
+/// Two heights of one service that differ by less are one, written with
+/// different reference levels: agencies give them in millimeters at best.
+constexpr Length height_rounding = Length::in(1e-4, LengthUnit::meter);
+
+/// The heights above `native` that either table knows; nullopt where one datum
+/// has two.
+std::optional<DatumTable> table_of_both(VerticalDatum native,
+                                        const DatumTable& first,
+                                        const DatumTable& second) {
+  const auto height_in = [native](const DatumTable& table,
+                                  VerticalDatum datum) {
+    return table.offset(datum, native);
+  };
+  // Not const: a filter_view remembers where it begins.
+  auto known_to_second =
+      every_vertical_datum |
+      std::views::filter([&](VerticalDatum d) { return second.knows(d); });
+  const auto is_other_height = [&](VerticalDatum datum) {
+    const auto a = height_in(first, datum);
+    const auto b = height_in(second, datum);
+    return a and b and
+           std::abs((*a - *b).as(LengthUnit::meter)) >
+               height_rounding.as(LengthUnit::meter);
+  };
+  if (std::ranges::any_of(known_to_second, is_other_height)) {
+    return std::nullopt;
+  }
+  if (std::ranges::all_of(known_to_second,
+                          [&](VerticalDatum d) { return first.knows(d); })) {
+    return first;
+  }
+  const auto heights =
+      filter_map(every_vertical_datum, [&](VerticalDatum datum) {
+        const DatumTable& from = first.knows(datum) ? first : second;
+        const auto height = height_in(from, datum);
+        return height ? std::optional{DatumHeight{.datum = datum,
+                                                  .height = *height}}
+                      : std::nullopt;
+      });
+  const auto both = DatumTable::from_heights(native, heights);
+  return both ? std::optional{*both} : std::nullopt;
+}
+
+}  // namespace
 
 std::expected<SeriesKey, StationIdError> SeriesKey::make(std::string text) {
   if (text.empty()) {
@@ -86,6 +136,35 @@ Zero Zero::unknown(VerticalDatum native) {
                        .table = DatumTable::from_heights(native, {}).value()}}};
 }
 
+std::optional<Zero> Zero::joined(const Zero& a, const Zero& b) {
+  if (a.native() != b.native()) {
+    return std::nullopt;
+  }
+  std::vector<Heights> all;
+  all.reserve(a.heights_.size() + b.heights_.size());
+  // In time order, and a's before b's of one time.
+  std::ranges::merge(a.heights_, b.heights_, std::back_inserter(all), {},
+                     &Heights::since, &Heights::since);
+  return traverse(all | std::views::chunk_by(
+                            [](const Heights& before, const Heights& after) {
+                              return before.since == after.since;
+                            }),
+                  [&a](const auto& of_one_time) -> std::optional<Heights> {
+                    const Heights& one = of_one_time.front();
+                    if (std::ranges::size(of_one_time) == 1) {
+                      return one;
+                    }
+                    return table_of_both(a.native(), one.table,
+                                         of_one_time[1].table)
+                        .transform([&one](const DatumTable& both) {
+                          return Heights{.since = one.since, .table = both};
+                        });
+                  })
+      .transform([&a](std::vector<Heights> heights) {
+        return Zero{a.native(), std::move(heights)};
+      });
+}
+
 bool Zero::reaches(VerticalDatum to) const noexcept {
   return std::ranges::any_of(
       heights_, [to](const Heights& h) { return h.table.knows(to); });
@@ -126,12 +205,17 @@ std::expected<OfferedSet, OfferedSet::Error> OfferedSet::make(
   if (std::ranges::any_of(series, badly_predicted)) {
     return std::unexpected{Error::bad_prediction};
   }
-  const auto is_no_height = [](const OfferedSeries& s) {
-    return s.zero and (not datum_applicable(s.quantity) or
-                       not std::holds_alternative<LengthUnit>(s.unit));
+  const auto is_height = [](const OfferedSeries& s) {
+    return datum_applicable(s.quantity) and
+           std::holds_alternative<LengthUnit>(s.unit);
   };
-  if (std::ranges::any_of(series, is_no_height)) {
-    return std::unexpected{Error::zero_of_no_height};
+  const auto odd_zero =
+      std::ranges::find_if(series, [&](const OfferedSeries& s) {
+        return s.zero.has_value() != is_height(s);
+      });
+  if (odd_zero != series.end()) {
+    return std::unexpected{odd_zero->zero ? Error::zero_of_no_height
+                                          : Error::height_without_zero};
   }
   return OfferedSet{std::move(series)};
 }
@@ -141,14 +225,16 @@ const OfferedSeries* OfferedSet::find(const SeriesKey& key) const& noexcept {
   return found == series_.end() ? nullptr : &*found;
 }
 
-Surface surface_of(const SeriesKey& series, const Zero& zero) {
+Surface surface_of(const SeriesKey& series, const Zero& zero,
+                   VerticalDatum shown) {
+  if (shown != VerticalDatum::stnd) {
+    return Surface{shown, std::nullopt, std::nullopt};
+  }
   const bool is_known =
-      zero.native() != VerticalDatum::stnd or
       std::ranges::any_of(every_vertical_datum, [&zero](VerticalDatum datum) {
         return datum != zero.native() and zero.reaches(datum);
       });
-  return {.zero = zero,
-          .series = is_known ? std::nullopt : std::optional{series}};
+  return Surface{shown, zero, is_known ? std::nullopt : std::optional{series}};
 }
 
 const Zero* zero_of(const Answered& answered,

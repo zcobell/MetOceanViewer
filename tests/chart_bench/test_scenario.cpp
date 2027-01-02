@@ -145,7 +145,8 @@ TEST_CASE("The stations of a scenario share a value axis",
     const view::ShownSeries shown = make_series(scenario(name), station);
     return view::axis_key(
         shown.series().meta(),
-        view::ProjectStationRef{.layer = view::LayerId{1}, .station = station});
+        view::ProjectStationRef{.layer = view::LayerId{1}, .station = station},
+        std::nullopt);
   };
   CHECK(axis("compare", 0) == axis("compare", 1));
   CHECK(axis("predicted", 0) == axis("predicted", 5));

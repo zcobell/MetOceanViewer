@@ -199,7 +199,8 @@ TEST_CASE("chart_subject: the station, its parameter and the range",
         {{.series = *core::TimeSeries::make(
               {test_now()}, {core::finite_or_missing(1.0)},
               core::SeriesMeta::make({.quantity = core::Quantity::wind_speed})),
-          .role = view::InputRole::other}},
+          .role = view::InputRole::other,
+          .surface = std::nullopt}},
         core::UnitSystem::metric);
     const auto of = [&](std::optional<view::NdbcColumn> column,
                         const view::DisplayedSeries& shown) {

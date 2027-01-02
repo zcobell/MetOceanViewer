@@ -82,7 +82,7 @@ core::TimeRange hours(int first, int end) {
 const core::TimeRange whole_day = hours(0, 24);
 
 view::SeriesInput input(core::TimeSeries series, InputRole role) {
-  return {.series = std::move(series), .role = role};
+  return {.series = std::move(series), .role = role, .surface = std::nullopt};
 }
 
 std::vector<core::Time> times_of(const view::Comparison& row) {

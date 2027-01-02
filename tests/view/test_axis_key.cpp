@@ -95,7 +95,8 @@ enum class Shares : std::uint8_t {
 Shares sharing(const core::SeriesMeta& a, const core::SeriesMeta& b) {
   const auto share = [&](const view::StationRef& of_a,
                          const view::StationRef& of_b) {
-    return view::axis_key(a, of_a) == view::axis_key(b, of_b);
+    return view::axis_key(a, of_a, std::nullopt) ==
+           view::axis_key(b, of_b, std::nullopt);
   };
   const bool station_alone = share(station(0), station(0));
   const bool file = share(station(0), station(1));
@@ -269,15 +270,17 @@ Conflict conflict_in_a_table(const core::SeriesMeta& a,
 }
 
 AxisKey water_key(std::uint32_t owner = 0) {
-  return view::axis_key(level(VerticalDatum::mllw), station(owner));
+  return view::axis_key(level(VerticalDatum::mllw), station(owner),
+                        std::nullopt);
 }
 AxisKey wind_key(std::uint32_t owner = 0) {
   return view::axis_key(
       meta(Quantity::wind_speed, core::SpeedUnit::meter_per_second),
-      station(owner));
+      station(owner), std::nullopt);
 }
 AxisKey gage_key(std::uint32_t owner) {
-  return view::axis_key(level(VerticalDatum::stnd), station(owner));
+  return view::axis_key(level(VerticalDatum::stnd), station(owner),
+                        std::nullopt);
 }
 
 /// Every sequence of at most `longest` elements of `pool`, the empty one
@@ -399,7 +402,7 @@ TEST_CASE("axis_key holds what a pane's title names", "[view][axis_key]") {
   const AxisKey predicted =
       view::axis_key(meta(Quantity::water_level_prediction, LengthUnit::foot,
                           VerticalDatum::mllw),
-                     station(0));
+                     station(0), std::nullopt);
   CHECK(predicted.quantity() == core::QuantityId{Quantity::water_level});
   CHECK(predicted.unit() == view::AxisUnit{core::Unit{LengthUnit::foot}});
   CHECK(predicted.datum() ==
@@ -408,14 +411,15 @@ TEST_CASE("axis_key holds what a pane's title names", "[view][axis_key]") {
   const AxisKey gage = gage_key(3);
   CHECK(gage.datum() ==
         view::AxisDatum{view::StationDatum{.datum = VerticalDatum::stnd,
-                                           .station = station(3)}});
-  const AxisKey unset = view::axis_key({}, station(4));
+                                           .station = station(3),
+                                           .surface = std::nullopt}});
+  const AxisKey unset = view::axis_key({}, station(4), std::nullopt);
   const view::AxisSource file{view::LayerId{1}};
   CHECK(unset.datum() == view::AxisDatum{view::UnsetDatum{.source = file}});
   CHECK(unset.unit() == view::AxisUnit{view::UnsetUnit{.source = file}});
   const view::AxisSource network{
       std::get<view::CatalogRef<core::provider::Coops>>(gauge("8761724"))};
-  const AxisKey of_a_gauge = view::axis_key({}, gauge("8761724"));
+  const AxisKey of_a_gauge = view::axis_key({}, gauge("8761724"), std::nullopt);
   CHECK(of_a_gauge.unit() ==
         view::AxisUnit{view::UnsetUnit{.source = network}});
   const AxisKey wind = wind_key();
@@ -458,32 +462,34 @@ TEST_CASE("member_panes: a pane per member, split where an axis must be",
   const core::SeriesMeta water = level(VerticalDatum::mllw);
   const core::SeriesMeta wind =
       meta(Quantity::wind_speed, core::SpeedUnit::meter_per_second);
-  const view::MemberAxis gage{level(VerticalDatum::stnd), station(3)};
+  const view::MemberAxis gage{level(VerticalDatum::stnd), station(3),
+                              std::nullopt};
   CHECK(gage.member() == station(3));
   CHECK(gage.key() == gage_key(3));
 
   // One series each: a pane each, though the axes are equal.
-  const std::vector<view::MemberAxis> single{{water, station(2)},
-                                             {water, station(0)}};
+  const std::vector<view::MemberAxis> single{{water, station(2), std::nullopt},
+                                             {water, station(0), std::nullopt}};
   CHECK(view::member_panes(single) ==
         std::vector<AxisGroup>{{.key = water_key(), .series = {0}},
                                {.key = water_key(), .series = {1}}});
 
   // Interleaved: member 0's two water levels share a pane, and its wind's
   // comes next, before member 1's.
-  const std::vector<view::MemberAxis> several{{water, station(0)},
-                                              {water, station(1)},
-                                              {wind, station(0)},
-                                              {water, station(0)}};
+  const std::vector<view::MemberAxis> several{
+      {water, station(0), std::nullopt},
+      {water, station(1), std::nullopt},
+      {wind, station(0), std::nullopt},
+      {water, station(0), std::nullopt}};
   CHECK(view::member_panes(several) ==
         std::vector<AxisGroup>{{.key = water_key(), .series = {0, 3}},
                                {.key = wind_key(), .series = {2}},
                                {.key = water_key(), .series = {1}}});
 
-  const std::vector<view::MemberAxis> pool{{water, station(0)},
-                                           {wind, station(0)},
-                                           {water, station(1)},
-                                           {wind, station(1)}};
+  const std::vector<view::MemberAxis> pool{{water, station(0), std::nullopt},
+                                           {wind, station(0), std::nullopt},
+                                           {water, station(1), std::nullopt},
+                                           {wind, station(1), std::nullopt}};
   CHECK(std::ranges::all_of(
       sequences(pool, 5), [](const std::vector<view::MemberAxis>& series) {
         return are_the_member_panes(view::member_panes(series), series);
@@ -497,8 +503,8 @@ TEST_CASE(
   // Observed, predicted, residual.
   const std::vector<AxisGroup> panes = view::axis_groups(std::vector<AxisKey>{
       water_key(), water_key(),
-      view::axis_key(meta(Quantity::difference, LengthUnit::meter),
-                     station(0))});
+      view::axis_key(meta(Quantity::difference, LengthUnit::meter), station(0),
+                     std::nullopt)});
   REQUIRE(panes.size() == 2);
 
   CHECK(view::shown_groups(panes, {true, true, true}) == panes);
@@ -515,37 +521,38 @@ TEST_CASE(
 
 TEST_CASE("two zeros of one station are two axes", "[view][axis_key]") {
   namespace cg = core::gauge;
-  const auto surface = [](std::string_view series, double msl) {
-    return cg::surface_of(
-        must(cg::SeriesKey::make(std::string{series})),
-        must(cg::Zero::make(
-            VerticalDatum::stnd,
-            {{.since = std::nullopt,
-              .table = must(core::DatumTable::from_heights(
-                  VerticalDatum::stnd, std::array{core::DatumHeight{
-                                           .datum = VerticalDatum::msl,
-                                           .height = core::Length::in(
-                                               msl, LengthUnit::meter)}}))}})));
+  const auto zero = [](double msl) {
+    return must(cg::Zero::make(
+        VerticalDatum::stnd,
+        {{.since = std::nullopt,
+          .table = must(core::DatumTable::from_heights(
+              VerticalDatum::stnd,
+              std::array{core::DatumHeight{
+                  .datum = VerticalDatum::msl,
+                  .height = core::Length::in(msl, LengthUnit::meter)}}))}}));
   };
-  const auto key = [&](VerticalDatum datum, const cg::Surface& from) {
-    return view::axis_key(level(datum), station(0), from);
+  // As whoever shows the series makes it: the surface of the datum shown.
+  const auto key = [](std::string_view series, const cg::Zero& from,
+                      VerticalDatum shown) {
+    return view::axis_key(
+        level(shown), station(0),
+        cg::surface_of(must(cg::SeriesKey::make(std::string{series})), from,
+                       shown));
   };
-  const auto upstream = surface("stage", 1.0);
-  const auto downstream = surface("downstream", 2.0);
-  CHECK(key(VerticalDatum::stnd, upstream) !=
-        key(VerticalDatum::stnd, downstream));
-  CHECK(key(VerticalDatum::stnd, upstream) ==
-        key(VerticalDatum::stnd, surface("predicted", 1.0)));
-  // On a common datum they are comparable, wherever they were measured from.
-  CHECK(key(VerticalDatum::msl, upstream) ==
-        key(VerticalDatum::msl, downstream));
+  const cg::Zero upstream = zero(1.0);
+  const cg::Zero downstream = zero(2.0);
+  CHECK(key("stage", upstream, VerticalDatum::stnd) !=
+        key("downstream", downstream, VerticalDatum::stnd));
+  CHECK(key("stage", upstream, VerticalDatum::stnd) ==
+        key("predicted", upstream, VerticalDatum::stnd));
+  // On another datum they are comparable, wherever they were measured from;
+  // on the chart datum of their station too.
+  for (const VerticalDatum shown : {VerticalDatum::msl, VerticalDatum::cd}) {
+    CHECK(key("stage", upstream, shown) ==
+          key("downstream", downstream, shown));
+  }
   // Two that say nothing of their heights are not known to be one.
-  const auto unknown = [](std::string_view series, VerticalDatum native) {
-    return cg::surface_of(must(cg::SeriesKey::make(std::string{series})),
-                          cg::Zero::unknown(native));
-  };
-  CHECK(key(VerticalDatum::stnd, unknown("stage", VerticalDatum::stnd)) !=
-        key(VerticalDatum::stnd, unknown("downstream", VerticalDatum::stnd)));
-  CHECK(key(VerticalDatum::cd, unknown("obs", VerticalDatum::cd)) ==
-        key(VerticalDatum::cd, unknown("pre", VerticalDatum::cd)));
+  const cg::Zero unknown = cg::Zero::unknown(VerticalDatum::stnd);
+  CHECK(key("stage", unknown, VerticalDatum::stnd) !=
+        key("downstream", unknown, VerticalDatum::stnd));
 }

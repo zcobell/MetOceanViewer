@@ -69,12 +69,12 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data,
     require(std::ranges::adjacent_find(ids) == ids.end());
   }
 
-  const auto levels = wk::read_levels(text, type, {});
+  static const wk::Station oslo = wk::Station::make("OSL").value();
+  const auto levels = wk::read_levels(oslo, text, type, {});
   if (const auto* table = value_of(levels, text)) {
     require(table->knows(core::VerticalDatum::cd));
   }
 
-  static const wk::Station oslo = wk::Station::make("OSL").value();
   const auto values = wk::read_data(oslo, text, type, {});
   if (const auto* answer = value_of(values, text)) {
     for (const auto& [key, answered] : *answer) {

@@ -57,8 +57,9 @@ struct CommonDatum {
 struct StationDatum {
   core::VerticalDatum datum;
   StationRef station;
-  /// Which zero, where the station can have several (a plain gauge).
-  std::optional<core::gauge::Surface> surface = std::nullopt;
+  /// Which zero, where the station can have several (a plain gauge); nullopt
+  /// of a network whose stations have one each.
+  std::optional<core::gauge::Surface> surface;
   friend bool operator==(const StationDatum&, const StationDatum&) = default;
 };
 
@@ -124,8 +125,8 @@ class AxisKey {
   Fields f_;
 };
 
-/// The axis of a series of `owner`, measured from `surface` while it is on a
-/// station's datum. Total.
+/// The axis of a series of `owner`, measured from `surface` (StationDatum)
+/// while it is on a station's datum. Total.
 ///
 /// It is at least as strict as io::assemble, which puts an export's series
 /// in one variable: series of one token with equal keys never give a
@@ -137,7 +138,7 @@ class AxisKey {
 /// converts a unit where the chart compares the units as displayed.
 [[nodiscard]] AxisKey axis_key(
     const core::SeriesMeta& meta, const StationRef& owner,
-    const std::optional<core::gauge::Surface>& surface = std::nullopt);
+    const std::optional<core::gauge::Surface>& surface);
 
 /// One pane: its value axis, and the series drawn on it.
 struct AxisGroup {
@@ -160,7 +161,7 @@ struct AxisGroup {
 class MemberAxis {
  public:
   MemberAxis(const core::SeriesMeta& meta, StationRef member,
-             const std::optional<core::gauge::Surface>& surface = std::nullopt)
+             const std::optional<core::gauge::Surface>& surface)
       : key_{axis_key(meta, member, surface)}, member_{std::move(member)} {}
 
   [[nodiscard]] const StationRef& member() const& noexcept { return member_; }

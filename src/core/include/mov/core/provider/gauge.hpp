@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <chrono>
 #include <compare>
 #include <cstddef>
@@ -108,6 +109,11 @@ class Zero {
       VerticalDatum native, std::vector<Heights> heights);
   /// Of a surface whose height above any other is not known.
   [[nodiscard]] static Zero unknown(VerticalDatum native);
+  /// What two answers of one service know of one zero: the heights of both, by
+  /// time. Those of one time are one table, which takes `a`'s height where
+  /// the two differ by the rounding of their numbers. nullopt where they
+  /// differ by more, or have two native datums: nobody can say which is right.
+  [[nodiscard]] static std::optional<Zero> joined(const Zero& a, const Zero& b);
 
   [[nodiscard]] VerticalDatum native() const noexcept { return native_; }
   [[nodiscard]] std::span<const Heights> heights() const& noexcept {
@@ -140,7 +146,8 @@ struct OfferedSeries {
   Role role;
   /// Of an observed series: its prediction.
   std::optional<SeriesKey> predicted_by;
-  /// Of a height, and of nothing else.
+  /// Exactly when the values are heights, to which a datum applies.
+  /// Zero::unknown where nobody gave its height.
   std::optional<Zero> zero;
   ValidRange days;
   friend bool operator==(const OfferedSeries&, const OfferedSeries&) = default;
@@ -158,9 +165,10 @@ class OfferedSet {
     /// A predicted_by that names no predicted series of the set, or that a
     /// predicted series has.
     bad_prediction,
-    /// A zero of a series that is not a height (core::datum_applicable), or
-    /// whose unit is no length.
+    /// A zero of a series that is not a height: one of a quantity that has a
+    /// datum (core::datum_applicable), in a unit of length.
     zero_of_no_height,
+    height_without_zero,
   };
   [[nodiscard]] static std::expected<OfferedSet, Error> make(
       std::vector<OfferedSeries> series);
@@ -183,16 +191,6 @@ class OfferedSet {
   std::vector<OfferedSeries> series_;
 };
 
-/// Asks for no datum: values come on the native one, and a change of datum is
-/// a change of how they are shown (on_datum), which fetches nothing.
-template <PlainGauge P>
-struct Request {
-  StationId<P> station;
-  SeriesKeys series;
-  TimeRange range;
-  friend bool operator==(const Request&, const Request&) = default;
-};
-
 /// What is wanted of a station; the view keeps the datum beside it.
 struct Query {
   SeriesKeys series;
@@ -204,6 +202,55 @@ struct Query {
 struct NotOffered {
   SeriesKey series;
   friend bool operator==(const NotOffered&, const NotOffered&) = default;
+};
+
+/// Series that a station offers, over a range: a Wire need not expect a key
+/// that its network does not have. It asks for no datum: values come on the
+/// native one, and a change of datum is a change of how they are shown
+/// (on_datum), which fetches nothing.
+template <PlainGauge P>
+class Request {
+ public:
+  /// NotOffered with the first series that is not in `offered`. Of a Query it
+  /// is made by core::make_request.
+  [[nodiscard]] static std::expected<Request, NotOffered> make(
+      StationId<P> station, const OfferedSet& offered, SeriesKeys series,
+      TimeRange range) {
+    const auto missing =
+        std::ranges::find_if(series.view(), [&offered](const SeriesKey& key) {
+          return offered.find(key) == nullptr;
+        });
+    if (missing != series.view().end()) {
+      return std::unexpected{NotOffered{.series = *missing}};
+    }
+    return Request{std::move(station), std::move(series), range};
+  }
+
+  [[nodiscard]] const StationId<P>& station() const& noexcept {
+    return station_;
+  }
+  [[nodiscard]] const StationId<P>& station() const&& = delete;
+  [[nodiscard]] const SeriesKeys& series() const& noexcept { return series_; }
+  [[nodiscard]] const SeriesKeys& series() const&& = delete;
+  [[nodiscard]] TimeRange range() const noexcept { return range_; }
+
+  /// The same series of the station over another range.
+  [[nodiscard]] Request over(TimeRange range) && {
+    range_ = range;
+    return std::move(*this);
+  }
+
+  friend bool operator==(const Request&, const Request&) = default;
+
+ private:
+  Request(StationId<P> station, SeriesKeys series, TimeRange range)
+      : station_{std::move(station)},
+        series_{std::move(series)},
+        range_{range} {}
+
+  StationId<P> station_;
+  SeriesKeys series_;
+  TimeRange range_;
 };
 
 /// Why a query makes no request.
@@ -243,17 +290,32 @@ static_assert(std::is_nothrow_move_constructible_v<Answer> and
 [[nodiscard]] const Zero* zero_of(const Answered& answered,
                                   const OfferedSeries* offered) noexcept;
 
-/// Which surface of its station a series is measured from while it is on the
-/// native datum of `zero`. Two series of one station are on one surface when
-/// theirs are equal.
-struct Surface {
-  Zero zero;
-  /// The series itself, when nothing tells its surface from another of the same
-  /// name: a zero (STND) whose height is not known. Chart datum is one surface.
-  std::optional<SeriesKey> series;
+/// Which surface of its station a series' heights are above, on the datum that
+/// they are shown on. Two series of one station are on one surface when theirs
+/// are equal. Only STND names a surface of each series: its own zero. Every
+/// other datum (chart datum too) is one surface of the station, whatever zero
+/// the values were shifted from.
+class Surface {
+ public:
   friend bool operator==(const Surface&, const Surface&) = default;
+  friend Surface surface_of(const SeriesKey& series, const Zero& zero,
+                            VerticalDatum shown);
+
+ private:
+  Surface(VerticalDatum shown, std::optional<Zero> zero,
+          std::optional<SeriesKey> series) noexcept
+      : shown_{shown}, zero_{std::move(zero)}, series_{std::move(series)} {}
+
+  VerticalDatum shown_;
+  /// The zero that STND is here.
+  std::optional<Zero> zero_;
+  /// The series itself, when nothing is known that tells its zero from
+  /// another.
+  std::optional<SeriesKey> series_;
 };
-[[nodiscard]] Surface surface_of(const SeriesKey& series, const Zero& zero);
+/// That of `series`, whose zero is `zero`, while it is shown on `shown`.
+[[nodiscard]] Surface surface_of(const SeriesKey& series, const Zero& zero,
+                                 VerticalDatum shown);
 
 struct OnDatum {
   TimeSeries series;

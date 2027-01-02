@@ -20,10 +20,10 @@ Head<Result<typename GaugeProvider<P>::Value>> GaugeProvider<P>::fetch(
   static_assert(fetch::gauge::Fetched<P>);
   using Plan = typename fetch::gauge::Network<P>::Plan;
   const auto term =
-      detail::term_of(fetch::gauge::Network<P>::host(request.station),
-                      request.range.end(), *network_);
+      detail::term_of(fetch::gauge::Network<P>::host(request.station()),
+                      request.range().end(), *network_);
   Request key = request;
-  auto station = request.station;
+  auto station = request.station();
   return detail::fetch_as_asked<Plan, Value>(
       *network_, std::move(key), std::move(request), options,
       [station = std::move(station)](core::gauge::Answer&& answer) {

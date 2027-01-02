@@ -79,7 +79,8 @@ using view::SeriesInput;
 }
 
 [[nodiscard]] SeriesInput input(const core::TimeSeries& series) {
-  return SeriesInput{.series = series, .role = role_of(series)};
+  return SeriesInput{
+      .series = series, .role = role_of(series), .surface = std::nullopt};
 }
 
 [[nodiscard]] std::vector<SeriesInput> inputs_of(
@@ -90,17 +91,21 @@ using view::SeriesInput;
             return std::vector<SeriesInput>{input(s)};
           },
           [](const core::ObsVsPred& pair) {
-            return std::vector<SeriesInput>{
-                {.series = pair.observed, .role = InputRole::observed},
-                {.series = pair.predicted, .role = InputRole::predicted}};
+            return std::vector<SeriesInput>{{.series = pair.observed,
+                                             .role = InputRole::observed,
+                                             .surface = std::nullopt},
+                                            {.series = pair.predicted,
+                                             .role = InputRole::predicted,
+                                             .surface = std::nullopt}};
           },
           [](const fetch::coops::PartialPair& partial) {
             const InputRole role =
                 partial.missing == fetch::coops::PairHalf::observed
                     ? InputRole::predicted
                     : InputRole::observed;
-            return std::vector<SeriesInput>{
-                {.series = partial.present, .role = role}};
+            return std::vector<SeriesInput>{{.series = partial.present,
+                                             .role = role,
+                                             .surface = std::nullopt}};
           },
           [](const fetch::coops::WindSeries& wind) {
             return std::vector<SeriesInput>{input(wind.speed), input(wind.gust),
@@ -131,7 +136,8 @@ template <std::invocable<core::Quantity> Find>
   if (series == nullptr) {
     return {};
   }
-  return {{.series = *series, .role = InputRole::other}};
+  return {
+      {.series = *series, .role = InputRole::other, .surface = std::nullopt}};
 }
 
 [[nodiscard]] std::vector<SeriesInput> inputs_of(
@@ -262,6 +268,7 @@ namespace {
               view::digits_of(computed), computed.meta().unit());
           return SeriesInput{.series = std::move(computed),
                              .role = role_in(project.role, InputRole::other),
+                             .surface = std::nullopt,
                              .note = note,
                              .origin = series.origin(),
                              .digits = digits};
@@ -316,7 +323,9 @@ std::vector<SeriesInput> all_inputs(const RawSeries& raw) {
   return core::to_vector(
       buoy->value.data.columns() | std::views::values |
       std::views::transform([](const core::TimeSeries& column) {
-        return SeriesInput{.series = column, .role = InputRole::other};
+        return SeriesInput{.series = column,
+                           .role = InputRole::other,
+                           .surface = std::nullopt};
       }));
 }
 

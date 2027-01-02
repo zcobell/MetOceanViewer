@@ -85,6 +85,9 @@ struct Diagnostic {
                                   std::string_view station);
 /// Values of `station` before `known_from` are left out: how high its zero was
 /// then is not known.
+/// The warning that --datum does not apply to a series of the station.
+[[nodiscard]] Diagnostic datum_not_applied(const core::gauge::SeriesKey& series,
+                                           std::string_view station);
 [[nodiscard]] Diagnostic height_unknown_before(core::Time known_from,
                                                std::string_view station);
 

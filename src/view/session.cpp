@@ -750,7 +750,9 @@ class Places {
       .inputs = core::to_vector(
           series | std::views::transform([](const io::AnswerSeries& s) {
             const auto& [role, of] = s;
-            return SeriesInput{.series = *of, .role = from_file(role)};
+            return SeriesInput{.series = *of,
+                               .role = from_file(role),
+                               .surface = std::nullopt};
           }))}}};
 }
 

@@ -26,6 +26,8 @@ a gauge measures, and 33 requests are saved.
 - One value every 10 minutes, in centimeters above chart datum. Times are UTC with `tzone=0`. `totime` is
   inclusive.
 - A range of more than 366 days is cut without a word, so the program asks for at most 365 days at a time.
+- A range without one of the service's times in it is an error there. So every window begins and ends at a whole
+  10 minutes, which may be beyond the range that was asked for; what lies outside is cut off afterwards.
 - A value's `flag` is `obs` or `pre`; one with any other flag is a gap.
 - `locationdata` is not used: it is a model of a place, and differed from the gauge by 0.4 cm at Bergen.
 
@@ -35,6 +37,8 @@ height that it publishes: 74.3 cm at Oslo, where `stationlevels` says 74.7. Over
 0.4 to 0.7 cm. The published height is used, so that every datum of a gauge comes from one table.
 
 **Errors** come with HTTP 200: `<error>` as the root element or inside it, in words and without a code. A
-`<location>` without `<data>` is an answer without values.
+`<location>` without `<data>` is an answer without values. An answer for another gauge than the one asked for is an
+error, and so is a level of the list above whose height cannot be read. A station list of more than 1,000 gauges
+is refused, since each of them costs a request.
 
 The recorded answers are in `tests/fixtures/io/kartverket/`.

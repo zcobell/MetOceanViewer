@@ -28,6 +28,7 @@
 #include "mov/providers/network.hpp"
 #include "mov/providers/transport.hpp"
 #include "mov/test/fixture.hpp"
+#include "mov/test/gauge_request.hpp"
 #include "mov/test/must.hpp"
 #include "mov/test/providers/fake_transport.hpp"
 #include "mov/test/providers/manual_clocks.hpp"
@@ -49,27 +50,28 @@ QString asked(const HttpRequest& request, const char* name) {
   return QUrlQuery{request.url}.queryItemValue(QString::fromLatin1(name));
 }
 
-FakeResponse recorded(const std::string& name) {
+/// A recorded answer; one of Oslo as if it were of `gauge`.
+FakeResponse recorded(const std::string& name, const QString& gauge = "OSL") {
+  QByteArray body = QByteArray::fromStdString(
+      mov::test::read_bytes(mov::test::fixture("io/kartverket/" + name)));
+  body.replace("code=\"OSL\"", "code=\"" + gauge.toUtf8() + '"');
   return FakeResponse{
-      .what =
-          FakeAnswer{.body = QByteArray::fromStdString(mov::test::read_bytes(
-                         mov::test::fixture("io/kartverket/" + name))),
-                     .content_type = "text/xml; charset=utf-8"}};
+      .what = FakeAnswer{.body = std::move(body),
+                         .content_type = "text/xml; charset=utf-8"}};
 }
 
 /// The service with its four gauges, each with Oslo's levels.
 FakeResponse service(const HttpRequest& request) {
   const QString what = asked(request, "tide_request");
-  return recorded(what == "stationlist"     ? "stations.xml"
-                  : what == "stationlevels" ? "levels_OSL.xml"
-                                            : "both.xml");
+  if (what == "stationlevels") {
+    return recorded("levels_OSL.xml", asked(request, "stationcode"));
+  }
+  return recorded(what == "stationlist" ? "stations.xml" : "both.xml");
 }
 
 core::gauge::Request<Kartverket> both_series(core::TimeRange range) {
-  return {.station = station<Kartverket>("OSL"),
-          .series = must(core::gauge::SeriesKeys::make(
-              {wk::observed_key(), wk::predicted_key()})),
-          .range = range};
+  return mov::test::gauge_request<Kartverket>(
+      "OSL", {wk::observed_key(), wk::predicted_key()}, range);
 }
 
 }  // namespace
@@ -84,7 +86,7 @@ TEST_CASE("a plain gauge's series come as one result of its station",
   const auto got = finish(provider.fetch(request));
   REQUIRE(got);
   REQUIRE(*got);
-  CHECK((*got)->value.station == request.station);
+  CHECK((*got)->value.station == request.station());
   CHECK((*got)->value.data.size() == 2);
   REQUIRE(fake.log->requests.size() == 1);
   CHECK(asked(fake.log->requests.front(), "datatype") == "all");
@@ -115,6 +117,29 @@ TEST_CASE("the latest values of a plain gauge are kept until there are newer",
   CHECK(newer <= start + 1h);
   clocks.pass(1min);
   CHECK(fetch(start + 1min).newer_from == newer);
+  CHECK(fake.log->requests.size() == 1);
+}
+
+TEST_CASE("an answer that is given again says when there is newer",
+          "[providers][gauge]") {
+  // Asked for while the range's last values could still come, and given again
+  // when they no longer can: what is shown may lack them all the same.
+  const core::TimeRange range =
+      span(at(2027y / 1 / 2, 1h), at(2027y / 1 / 2, 9h));
+  const core::Time start = range.end() + 2h - 1min;
+  ManualClocks clocks{start};
+  auto fake =
+      fake_network(service, NetworkOptions{.clock_sources = clocks.sources()});
+  GaugeProvider<Kartverket> provider{*fake.network};
+  const auto newer_from = [&] {
+    const auto r = finish(provider.fetch(both_series(range)));
+    REQUIRE(r);
+    REQUIRE(*r);
+    return (*r)->newer_from;
+  };
+  const core::Time newer = must(newer_from());
+  clocks.pass(2min);
+  CHECK(newer_from() == newer);
   CHECK(fake.log->requests.size() == 1);
 }
 

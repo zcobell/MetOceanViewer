@@ -151,7 +151,8 @@ TEST_CASE("a shown series has the digits of its data in the unit shown",
   const auto shown = [](core::Unit unit, core::UnitSystem system) {
     return view::display_series(
         {{.series = series({12.34, 1.0, 23.5}, std::move(unit)),
-          .role = view::InputRole::other}},
+          .role = view::InputRole::other,
+          .surface = std::nullopt}},
         system);
   };
   const LabelNotation two = FixedNotation{.decimals = 2};
@@ -178,10 +179,12 @@ TEST_CASE("a residual has the digits of the finer of its pair",
   };
   const auto shown = view::display_series(
       {{.series = at_mllw(series({0.5, 0.75})),
-        .role = view::InputRole::observed},
+        .role = view::InputRole::observed,
+        .surface = std::nullopt},
        {.series = at_mllw(series({0.254, 0.25}, core::LengthUnit::meter,
                                  core::Quantity::water_level_prediction)),
-        .role = view::InputRole::predicted}},
+        .role = view::InputRole::predicted,
+        .surface = std::nullopt}},
       core::UnitSystem::metric);
   REQUIRE(shown.series.size() == 3);
   CHECK(shown.series[0].notation() ==

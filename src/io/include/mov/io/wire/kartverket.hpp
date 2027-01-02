@@ -49,17 +49,33 @@ using Reply = std::expected<std::variant<Read<T>, ServiceError>, Error>;
 /// not read.
 enum class Values : std::uint8_t { observed, predicted, both };
 
-/// Every 10 minutes of `window`, in centimeters above chart datum. The service
-/// cuts a longer window than `max_window` without a word. nullopt if the window
-/// has no whole minute, or is outside the years 0000 to 9999.
-[[nodiscard]] std::optional<Composed> data_target(const Station& station,
-                                                  Values values,
-                                                  core::TimeRange window);
-
-/// A day less than the service's own limit of 366 days.
-inline constexpr core::WindowSpan max_window =
-    core::WindowSpan::of<365, std::chrono::days>();
 inline constexpr std::chrono::minutes cadence{10};
+
+/// What one exchange can ask for: whole steps of `cadence`, at most 365 days of
+/// them (a day less than what the service cuts a request to, without a word),
+/// in the years 0000 to 9999.
+class DataWindow {
+ public:
+  /// The windows that hold `range`, one after the other. They begin and end on
+  /// the grid, so the first and the last reach beyond a range that does not: a
+  /// window of a few minutes may hold no value of the service's, which answers
+  /// it with an error. nullopt outside those years.
+  [[nodiscard]] static std::optional<std::vector<DataWindow>> over(
+      core::TimeRange range);
+
+  [[nodiscard]] core::TimeRange range() const noexcept { return range_; }
+
+  friend bool operator==(const DataWindow&, const DataWindow&) = default;
+
+ private:
+  explicit DataWindow(core::TimeRange range) noexcept : range_{range} {}
+
+  core::TimeRange range_;
+};
+
+/// Every 10 minutes of `window`, in centimeters above chart datum.
+[[nodiscard]] Composed data_target(const Station& station, Values values,
+                                   const DataWindow& window);
 
 // ---- answers ---------------------------------------------------------------
 
@@ -70,17 +86,19 @@ inline constexpr std::chrono::minutes cadence{10};
 read_station_list(std::string_view body, std::string_view content_type,
                   const ReadContext& ctx);
 
-/// Each level that is a datum (LAT, MSL, MLW, MHW, HAT, NN2000) above chart
-/// datum. A gauge may lack some. `inconsistent_metadata` for levels that are
-/// counted from another level.
-[[nodiscard]] Reply<core::DatumTable> read_levels(std::string_view body,
+/// Each level of `station` that is a datum (LAT, MSL, MLW, MHW, HAT, NN2000)
+/// above chart datum. A gauge may lack some. `inconsistent_metadata` for the
+/// levels of another gauge, those that are counted from another level, and a
+/// level that is there without a height.
+[[nodiscard]] Reply<core::DatumTable> read_levels(const Station& station,
+                                                  std::string_view body,
                                                   std::string_view content_type,
                                                   const ReadContext& ctx);
 
 /// The observed and the predicted values of `station`, in meters above chart
 /// datum. A value whose flag says that it is another thing (an estimate) is
 /// Missing. A series without a value is absent, so a location without data is
-/// an empty answer.
+/// an empty answer. `inconsistent_metadata` for the values of another gauge.
 [[nodiscard]] Reply<core::gauge::Answer> read_data(
     const Station& station, std::string_view body,
     std::string_view content_type, const ReadContext& ctx);

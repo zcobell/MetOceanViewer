@@ -247,6 +247,7 @@ TEST_CASE("a computed speed brings its own station's components alone",
               hourly({.quantity = q, .unit = core::SpeedUnit::meter_per_second},
                      {value}),
           .role = view::InputRole::other,
+          .surface = std::nullopt,
           .origin = origin};
     };
     constexpr core::ColumnIndex u{0};
@@ -319,6 +320,7 @@ TEST_CASE("a station netCDF file has a comment on what the user changed",
     auto inputs = std::vector<view::SeriesInput>{
         {.series = level_on(VerticalDatum::mllw).front(),
          .role = view::InputRole::observed,
+         .surface = std::nullopt,
          .note = std::move(note)}};
     const auto chart = station_chart(
         gauge("8761724", std::move(name)),
@@ -356,15 +358,19 @@ TEST_CASE("a data file holds no series that is computed from others",
       std::make_shared<const view::DisplayedSeries>(view::display_series(
           {{.series = speed(Quantity::wind_u, 3.0),
             .role = view::InputRole::other,
+            .surface = std::nullopt,
             .origin = view::FromColumn{core::ColumnIndex{0}}},
            {.series = speed(Quantity::wind_v, 4.0),
             .role = view::InputRole::other,
+            .surface = std::nullopt,
             .origin = view::FromColumn{core::ColumnIndex{1}}},
            {.series = speed(Quantity::wind_gust, 6.0),
             .role = view::InputRole::other,
+            .surface = std::nullopt,
             .origin = view::FromColumn{core::ColumnIndex{2}}},
            {.series = speed(Quantity::wind_speed, 5.0),
             .role = view::InputRole::other,
+            .surface = std::nullopt,
             .origin = view::FromComponents{{core::ColumnIndex{0},
                                             core::ColumnIndex{1}}}}},
           core::UnitSystem::metric));
@@ -463,6 +469,7 @@ TEST_CASE("a compared station's computed speed gives its components to a file",
                           .label = std::string{core::token(q)}},
                          {value}),
         .role = view::InputRole::other,
+        .surface = std::nullopt,
         .origin = origin};
   };
   constexpr core::ColumnIndex u{0};

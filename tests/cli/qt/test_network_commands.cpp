@@ -1499,13 +1499,18 @@ namespace {
 
 /// Kartverket's service: four gauges with Oslo's levels, and eight hours.
 FakeResponse kartverket(const HttpRequest& r) {
-  const QString what =
-      QUrlQuery{r.url}.queryItemValue(QStringLiteral("tide_request"));
+  const QUrlQuery query{r.url};
+  const QString what = query.queryItemValue(QStringLiteral("tide_request"));
   const std::string name = what == "stationlist"     ? "stations.xml"
                            : what == "stationlevels" ? "levels_OSL.xml"
                                                      : "both.xml";
+  QByteArray body = fixture_bytes("io/kartverket/" + name);
+  if (what == "stationlevels") {
+    const QString gauge = query.queryItemValue(QStringLiteral("stationcode"));
+    body.replace("code=\"OSL\"", "code=\"" + gauge.toUtf8() + '"');
+  }
   return FakeResponse{
-      .what = FakeAnswer{.body = fixture_bytes("io/kartverket/" + name),
+      .what = FakeAnswer{.body = std::move(body),
                          .content_type = "text/xml; charset=utf-8"}};
 }
 

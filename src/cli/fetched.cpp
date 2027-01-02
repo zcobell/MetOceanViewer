@@ -102,6 +102,9 @@ std::expected<GaugeColumns, NotOnDatum> columns_of(
     const gauge::Zero* const zero = gauge::zero_of(answered, &series);
     core::TimeSeries values =
         std::move(answered.series).with_label(std::string{series.label.view()});
+    if (datum and zero == nullptr) {
+      out.without_datum.push_back(series.key);
+    }
     if (not datum or zero == nullptr) {
       out.columns.push_back(std::move(values));
       continue;
