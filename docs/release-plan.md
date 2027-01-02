@@ -127,8 +127,8 @@ commits, without the working documents and without decisions made and undone. On
    update check, and GitHub does not redirect raw addresses of a renamed branch. To tell v4's users of
    v5, that file on `master` names 5.0.0 and its page; the owner decides whether.
 
-**The README** (owner, 2027-01-02) is written anew for v5 before `main` is pushed, when the networks and
-the name are settled, and checked again before 5.0.0. It holds: what the program does, in two sentences; the
+**The README** (owner, 2027-01-02) is written anew for v5 before `main` is pushed, when the networks are
+in, and checked again before 5.0.0. It holds: what the program does, in two sentences; the
 screenshots below; download and the first start (the text of `packaging/first-start.md`); what it reads and which
 networks, by region; the command line; building, in short; where the rest is documented; credits and
 the data's terms; license; where v4 is. Everything of v4 goes: its text, its pictures, the Travis and Codacy
@@ -165,3 +165,4 @@ that step 2 does not grow.
 2. Decided (2027-01-02): a public test version before 5.0.0, named 5.0.0-alpha.1.
 3. Decided (decision 170) and done: the DMG's window says how to open the application the first time.
 4. Whether CI runs again on pushes to `main`; two of the README's badges need it.
+5. Decided (2027-01-02): the name stays MetOceanViewer.
