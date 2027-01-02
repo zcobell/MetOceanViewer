@@ -1,6 +1,7 @@
 # New gauge networks: design
 
-Status: **design** (2027-01-01), revised after its architecture review. Adds gauges of the US (IOOS), the
+Status: **design** (2027-01-01), revised after its architecture review and after the
+owner decided that nobody writes to an agency. Adds gauges of the US (IOOS), the
 UK, Germany, Norway, Australia and New Zealand before 5.0. The checklist of files a network touches is
 `adding-a-network.md`; the earlier survey is `research/gauge-networks.md`. Where this page and the
 survey differ, this page is newer.
@@ -19,9 +20,12 @@ confirmed. Each package rechecks its facts before it is coded (CLAUDE.md).
 | IOOS (`ioos`) | water level | 669, of which 89 are not copies (§3.1) | years, varies | as published | ready |
 | GeoNet (`geonet`) | tide level (New Zealand) | 22 | since 2022-10-30 at the latest | gauge's own zero | ready |
 | Queensland (`qld_rivers`, `qld_tides`) | river level and discharge; tide level and predictions | 174; about 50 | decades; 7 days | own zero; LAT | ready |
-| NZ councils (`nz_councils`) | river level and flow | about 500 flow sites on 7 servers | decades | own zero | licences open |
-| Western Australia (`wa_tides`) | tide level | about 25 | to about 3 months ago | LAT | later |
-| BoM Water Data Online (`bom`) | river level and discharge, all Australia | 2,828 reporting | decades | own zero | **needs BoM's word** |
+| South Australia (`sa_water`) | river level and discharge, tide level | 245 river, 18 tide | decades, varies | own zero | ready |
+| Victoria (`vic_rivers`) | river level and discharge | not counted; the site says about 900 (§3.6) | decades | own zero | ready |
+| Western Australia (`wa_tides`) | tide level | about 25 | to about 3 months ago | LAT | after 5.0 |
+
+Only sources whose own published terms allow this use are built. Nobody writes to an agency (owner). New
+Zealand has **no river gauges** in 5.0 (§3.5), and the Bureau of Meteorology is out (§3.6).
 
 Three things decide the shape of the work:
 
@@ -30,7 +34,7 @@ Three things decide the shape of the work:
 2. Every network now has its own hand-written menu, session entry and CLI entry. Nine more of those is
    too much. The new networks share one path (§2.3), and each then needs only
    files of its own (§4).
-3. Australia has no single open real-time service we may use today. Queensland does (§3.6).
+3. Australia has no national service that we may use. Three states have one (§3.6).
 
 ## 1. What assumes US data today
 
@@ -38,15 +42,14 @@ Three things decide the shape of the work:
 |---|---|---|
 | `core/datum.hpp`, `DatumTable` | every table contains MSL (`MissingMsl`) | UK, Germany, Australia, New Zealand |
 | `core/datum.hpp`, `VerticalDatum` | US datums and tidal levels only | all but IOOS |
-| `io/wire/origin.hpp`, `Origin` | a fixed host, always https | NZ councils (many hosts, some http), BoM (http) |
+| `fetch/spec/wire.hpp`, `WireRequest` | every request is a GET | South Australia's station list |
 | `fetch/policy.hpp`, `classify` | only NDBC's 404 means "absent"; only CO-OPS' 400 is read | ERDDAP 404 is "no rows"; Tilde 404 is "unknown station" |
-| `io/wire/ndbc_xml.cpp` | one flat file of self-closing elements | Kartverket, Hilltop |
+| `io/wire/ndbc_xml.cpp` | one flat file of self-closing elements | Kartverket |
 | `view::StationChoice`, `QueryState` | the datum menu and `picked_datum` are `coops::Datum` | every network with datums |
 | `io/session.hpp` | `SessionView::picked_datum` is `coops::Datum` | same |
-| `view::includes_predictions`, D160 | predictions are CO-OPS' | Kartverket, Queensland |
-| `view/export.cpp`, `catalog_stem` | an id can be used in a file name | UK ids with spaces and slashes, Hilltop site names |
+| `view::includes_predictions`, D160 | predictions are CO-OPS' | Kartverket, Queensland tides |
+| `view/export.cpp`, `catalog_stem` | an id can be used in a file name | UK ids with spaces and slashes |
 | `SettingsDialog.qml`, About | names three US agencies; no place for licence text | all |
-| catalog refresh | one service per network | NZ councils (one may be down) |
 
 Already right: the country level in the Data panel (D113), `country_table` (has all six countries),
 `history_limit.hpp` (`KeepsDays`), the open provider lists (D105), UTC inside, units on every series.
@@ -64,12 +67,11 @@ Append to `VerticalDatum`, so existing orders stay:
 | `nn` | `NN` | Normalnull, Germany's older datum | yes |
 | `nn2000` | `NN2000` | Norway 2000 | yes |
 | `ahd` | `AHD` | Australian Height Datum | yes |
-| `nzvd2016` | `NZVD2016` | New Zealand 2016 | yes |
 | `cd` | `CD` | chart datum, as the agency defines it | **no**: each agency's is different |
 
 `nn` is separate from `nhn`: 103 German level series give NN, and the two differ by centimetres that
-vary with place. We do not convert between them. `ahd` and `nzvd2016` have no source yet (§3.5, §3.6).
-They are added with the first source that has them, not before.
+vary with place. We do not convert between them. `ahd` comes with
+South Australia (§3.6), so N3a adds it, not N1. New Zealand's datum has no source and is not added.
 
 `DatumTable` becomes "the heights this station knows, above one of them". MSL is the pivot when known;
 otherwise the first known datum in enumerator order. `offset(from, to)` keeps its contract.
@@ -89,9 +91,10 @@ offset ourselves.
 ### 2.2 Wire and fetch
 
 - **Origins as a table.** `Origin` stays an enum; `base`, `host_of`, `policy` and the 404/400 meaning
-  move to one row per origin, so a network adds one row. Every origin is https unless its row says
-  `http_only`, which needs a comment naming the probe that showed https fails. For such an origin the
-  app sends no key and follows no redirect to another host.
+  move to one row per origin, so a network adds one row. Every origin is https; the sources that needed
+  http are gone, so there is no `http_only`.
+- **A form body.** `WireRequest` gets an optional form (names and values, encoded at the Qt edge). With
+  one, the request is a POST that reads, and is retried like a GET. N3a.
 - **404 meanings.** A row says what a 404 is: `fail`, `absent` or `read_body` (ERDDAP says in the body
   whether there were no rows or no such dataset).
 - **XML.** Generalize `ndbc_xml.cpp` into a small pull scanner in `src/io/wire/xml_scan.*`: nested
@@ -114,7 +117,8 @@ Starting limits, per host. Only Kartverket publishes a number:
 | Kartverket | 2 | 200 ms | "about 20 requests per second" (doc) |
 | Tilde | 2 | 200 ms | none published |
 | Queensland CKAN, Hydstra | 1 | 500 ms | answers of 2 to 10 s (probed) |
-| each council server | 1 | 1 s | small servers; a year of one site took 13 s (probed) |
+| South Australia | 1 | 1 s | a year of 5-minute values took 9 s (probed) |
+| Victoria | 1 | 5 s, and 60 s after error 221 | its answer names a limit: 150 (MB per hour) (probed) |
 
 ### 2.3 One path for plain gauges
 
@@ -151,7 +155,7 @@ describes all nine networks here. CO-OPS, USGS and NDBC keep their own code.
    (D160), and Queensland's one body is not fetched twice. What the user sees as one row of the menu is
    one set of keys.
 7. **Chunks are the network's plan.** The rules differ: 365 days and a check of the last time
-   (Kartverket), 90 days (councils), calendar years (IOOS), whole days plus `latest` (GeoNet). Shared
+   (Kartverket), calendar years (IOOS, Victoria, South Australia), whole days plus `latest` (GeoNet). Shared
    code joins the parts, cuts them to the range and turns an empty one into a gap. Nothing else.
 8. **Every visit names its cases.** A visit over `StationChoice`, `ProviderRequest` or `RawSeries` has
    one branch constrained by `core::PlainGauge`, and no `auto` branch. A network that fits none does
@@ -208,7 +212,7 @@ struct Kartverket {
 namespace mov::core::gauge {
 
 /// The network's own name of a series ("W", "level-stage-i-15_min-mASD").
-/// Not empty, UTF-8, no control characters, at most 128 bytes.
+/// Not empty, UTF-8, no comma or control character, at most 128 bytes.
 class SeriesKey {
  public:
   static std::expected<SeriesKey, StationIdError> make(std::string text);
@@ -540,7 +544,7 @@ Read on `p6-compare-stations`. It adds four visits over the providers, and the s
 
 | P19 | Plain gauge |
 |---|---|
-| `app::host_of(GaugeRef)` | `fetch::gauge::Network<P>::host(station)`; the councils have a host each |
+| `app::host_of(GaugeRef)` | `fetch::gauge::Network<P>::host(station)` |
 | `first_requests`, `estimated_samples` | `initial()` of the plan's first spec (and 1 for a second stage); range over `cadence()` |
 | `measured_alone` drops CO-OPS' prediction | the same key set without the predicted keys |
 | `PairQuestion::answers`, `same_series` | `same_choice` above: a run on another datum asks nothing again |
@@ -554,15 +558,13 @@ must redo these visits.
 Written once, for every network:
 
 - **Id.** `StationId<P>::make` trims, then applies the network's `canonical` and `valid_id`. Inner spaces
-  stay. A new id rule allows printable characters only and at most 80 bytes.
-- **Id with a source** (councils): `<council>:<site>`, the form `tide::station_namespace` checks for
-  Harmonics. The council token is `[a-z][a-z0-9-]{0,31}`; the first colon ends it; the site may hold more.
+  stay. A new id rule allows printable characters only, no comma, and at most 80 bytes.
 - **URL.** A plan puts raw text in `io::wire::Composed`; `providers/url.cpp` encodes it. That gives `%20`
   for a space, never `+`, and `%2B` for a plus. `,`, `:` and `/` are not encoded there, so a path segment
   with a `/` (`SU37/63`) needs the encoder to escape `/` inside a segment: N2 or N3a, with a test.
-- **CLI.** `--station` splits at commas today. For CO-OPS, USGS and NDBC that stays. For a plain gauge the
-  option takes one id and may be repeated, since site names may hold commas; the same for `--series`. The
-  shell's quotes are the only quoting.
+- **CLI.** `--station` splits at commas today, and `--series` will. That works for every network, since no id
+  and no series key holds a comma; the catalog build drops one that does. The shell's quotes are the only
+  quoting.
 - **File names.** For an id, each byte outside `[A-Za-z0-9_-]` becomes `~` and two hex digits:
   `uk_ea-SU37~2F63`. Different ids so give different names, and today's names do not change. Over 96 bytes,
   the first 87, `~`, and eight hex digits of the id's FNV-1a hash. This replaces the `static_assert` in
@@ -588,7 +590,7 @@ netCDF `vertical_datum` attribute takes the new tokens; the IOOS compliance chec
   copies add "copy of NOAA CO-OPS", from the station's credit.
 - **Attribution.** A "Data sources" list in Settings › About, one row per network from
   `NetworkFacts`: credit, licence, link. Details shows a one-line credit under the chart, with the station's
-  own where it has one (IOOS' institution, the council).
+  own where it has one (IOOS' institution, Victoria's owner).
   Exports carry it: netCDF `acknowledgement` and `license`, and a header line in CSV.
 - **History limits.** The Range calendar stops at the limit, and a range that starts earlier shows
   `history_note`: "The Environment Agency keeps about 4 weeks. Data before 4 December are not
@@ -722,78 +724,32 @@ Federal waterways only. State gauges (most small rivers) are not in it.
   is WGS84, which is the position's. GeoNet's metadata repository has tidal constants but no zero height
   that I found. LINZ publishes readmes for some ports (Wellington's reference mark is 2.306 m on NZVD2016,
   search) and a page on correcting raw readings, but these describe LINZ's own records, and the LINZ site
-  refuses programs. So: **gauge zero, no conversion**, until a table is confirmed (§6).
+  refuses programs. So: **gauge zero, no conversion**: a gauge is drawn
+  beside a run, without statistics.
 - **Errors** unknown station 404 `not found`; no data: 200 with `"data":[]`.
 - **Licence** CC BY 3.0 NZ. Credit GeoNet as its data policy words it.
 
-**Rivers: the regional councils.** There is no open national service. NIWA's station data are not open for
-commercial use (search). LAWA shows council data, and I found no API. Most councils run Hilltop, one XML
-protocol.
+**Rivers: none in 5.0.** There is no open national service, and only one council states an open licence for its
+river data. So that nobody starts again:
 
-| Council | Server on 2027-01-01 | Flow sites | Licence of the feed |
-|---|---|---|---|
-| Greater Wellington | answers, https | 138 | CC BY 4.0 stated for its map data; feed not stated |
-| Northland | answers, http | 103 | not found |
-| Southland | answers, http | 75 | not found |
-| Taranaki | answers, https | 71 | not found |
-| Marlborough | answers, http | 52 | not found |
-| Gisborne | answers, http | 45 | has "conditions of use" (search); page refuses programs |
-| West Coast | answers, https | 23 | not found |
-| Waikato | KiWIS, http port 8080 | 47 (58 level) | not found |
-| Hawke's Bay | 522 from its gateway | | **CC BY 4.0** |
-| Horizons, Tasman, Nelson | time out | | not found |
-| Otago | refuses the connection | | not found |
-| Canterbury | API behind a sign-up | (132) | not found |
-| Auckland | web portal behind a disclaimer page | | not found |
-| Bay of Plenty | not reached at the address I tried | | not found |
+- **Hawke's Bay** states CC BY 4.0 on its time series page, for data of a Hilltop server
+  (`data.hbrc.govt.nz/Envirodata/EMAR.hts`). The server's gateway answered 522 each of the three times it was
+  asked on 1 and 2 January 2027 (UTC). If it comes back it is a small network of its own. Hilltop is XML, reads
+  `%20` but not `+`, gives times as New Zealand Standard Time without saying so, and reports errors in a 200.
+- **Greater Wellington, Northland, Southland, Taranaki, Marlborough, Gisborne, West Coast** have servers that
+  answer, and no published licence for the feed that I could find. Out.
+- **Waikato**: its terms want written consent for environmental data. Out.
+- **Horizons, Tasman, Nelson, Otago** did not answer. **Canterbury** wants a sign-up, **Auckland** has a
+  disclaimer page first, **Bay of Plenty** was not reached. None was looked at further. Out.
+- **NIWA**'s station data are not open for commercial use (search); **LAWA** has no API that I found. Out.
 
-One probe each from one place; a timeout may be my address or my network.
-
-- **One network, a table of servers.** To a user it is one thing, "Regional councils". A row has the
-  council, URL, licence, credit, and the names it uses for level and flow (Southland says `Water Level`
-  where others say `Stage`). A council down makes only its own gauges fail; the refresh keeps its old
-  entries. Adding a council is a row and a fixture. Separate networks would put 14 rows in the panel.
-- **Id** `<council>:<site name>`. Names are up to 62 characters with spaces, `/`, `#`, `@` and brackets.
-  §2.4 has the rules.
-- **Station list** `SiteList&Location=LatLong&Measurement=Flow`, and the same for level. Level lists also
-  hold bores (Wellington has 714 stage sites, 138 with flow), so **take sites that have flow, plus sites
-  named in a council's own river or tide collection** (`CollectionList`; Wellington has "River and Stream
-  Levels" and "Tide Levels"). Then one `MeasurementList` per site for units and dates.
-- **Tide sites** Wellington, Northland and Marlborough have harbour sites. They get the type
-  `nz_councils.tide_gauge`.
-- **Request** `GetData&Site=&Measurement=&From=&To=`. **Encode a space as `%20`; Hilltop does not read `+`**
-  (probed). Chunk by 90 days: a year of 5-minute data was 4.8 MB and 13 s.
-- **Values** mm and m³/s as the answer's `Units` says. Times have no zone; they are New Zealand Standard
-  Time, +12:00 all year (the newest value fitted that, not summer time). Read the units from every answer.
-- **Errors** HTTP 200 with `<Error>`: "No data…" covers both no data and no such site.
-
-**Missing against NOAA and USGS:** no predictions; no national datum on tide gauges or rivers;
-GeoNet's record starts in 2022 or later; several regions have no working open server; checks of data
-quality vary by council. In return, river data are real time and go back decades.
+**Missing against NOAA and USGS:** rivers; predictions; a national datum; GeoNet's record starts in 2022 or
+later.
 
 ### 3.6 Australia
 
-**What is possible.** There are two kinds of source: the Bureau of Meteorology (BoM), national but not
-cleared, and the states, of which Queensland is clearly open.
-
-**BoM Water Data Online (rivers).** `http://www.bom.gov.au/waterdata/services`, KiWIS, JSON. 6,788 level
-stations, 2,828 with data in the last week. Level in m, discharge in m³/s, back to the 1960s, every change
-stored (`DMQaQc.Merged.AsStored.1`) plus hourly and daily means, quality codes 10 to 210.
-
-- **Permission.** BoM's web pages answered my requests with a block: the site "does not support web
-  scraping", and anyone reaching "Bureau data through automated means … should stop", with a pointer to a
-  registered service. The data service on the same host kept answering, and BoM does advertise web
-  services (search). The two disagree. I stopped probing. Licences also differ by the agency that owns
-  each station (search). **We should not ship this without BoM's word** (§6).
-- **Reliability.** 8 requests over five minutes: 5 answered in under a second, 3 gave HTTP 500 "Could not
-  access WDP". The three asked for unusual fields or functions, so they may be refusals and not outages.
-  The planned test over a whole session was not done, for the reason above.
-- **Freshness.** The newest value was 13 hours old. It is a daily feed, not real time.
-- **If allowed:** ids are station numbers, at most 14 characters of `[A-Za-z0-9._-]`. One
-  `getTimeseriesList` for the list, `getTimeseriesValues` by year. Gauge zero only: no height of it was
-  found. A 500 is retried twice with backoff; then "The Bureau's service did not answer", with a Retry.
-
-BoM's flood warning river heights are faster, but are web pages, covered by the same block. Not used.
+Three states publish river levels under an open licence, and two of them tides. Each is its own network and
+is labelled with its state. There is no national one.
 
 **Queensland rivers.** `https://water-monitoring.information.qld.gov.au/cgi/webservice.exe`, Hydstra, JSON.
 The answer itself says `CC_40_BY`.
@@ -811,29 +767,94 @@ The answer itself says `CC_40_BY`.
 - **Request** `https://www.data.qld.gov.au/api/3/action/datastore_search` with the site as a filter: no need
   for the 4.7 MB file. 10-minute level, prediction and residual; about 50 live sites. Values are text,
   `-99.000` is missing, times are Unix seconds.
-- **Datum** LAT, as the site pages say. Two sites (Boigu, Tewantin) differ from their own prediction by about 1.5 m; leave
-  them out until Queensland answers. Karumba has every row twice: accept equal repeats.
+- **Datum** LAT, as the site pages say. Two sites (Boigu, Tewantin) differ from their own prediction by about
+  1.5 m; they are left out. Karumba has every row twice: accept equal repeats.
 - **History** 7 days: `KeepsDays{7}`. Yearly archive files exist for some 70 gauges, but only part can be
   asked by site, and each needs a mapping. Later work.
 - **Predictions** yes, for the same 7 days only.
 
-**Western Australia tides.** Text files in a public bucket, one per gauge, about 25 current ones. Clean:
-5 minutes, cm, AWST, `-9999`, "LAT, 2.608 m below benchmark HG 7". The one opened was republished on 1 January 2027, yet it
-ends on 30 September 2026. Good for hindcasts, not for today. The licence is CC BY for the station layer (search); the files' own
-needs asking.
+**South Australia** (`sa_water`, "Water Data SA"). `https://water.data.sa.gov.au`, an Aquarius WebPortal.
 
-**Others.** Victoria runs the same Hydstra service and it answers; its catalogue entries disagree on the
-licence (none, CC BY 3.0, CC BY 4.0), and the archive of the one gauge tried ended 18 days ago (its
-telemetry source was not read). WaterNSW blocked the request
-outright. South Australia and Tasmania have Aquarius web portals; I did not look for an API. NSW tides
-(Manly Hydraulics Laboratory) have no open feed I could confirm. BoM's sea level programme publishes
-monthly statistics and hourly files on the blocked site. IMOS was not checked beyond its front page.
+- **Terms.** The page footer says CC BY 4.0, as does the entry "Real-Time Water Data" on data.sa.gov.au.
+  `robots.txt` is empty. The footer's Disclaimer is that of sa.gov.au: no warranty, and nothing against
+  programs. The export form shows an "Export URL" with the words "This URL can be copied and used to download
+  the data directly for easier automatic exporting" (probed). That address is what we use.
+  The portal's JSON address (`/api/v1/export/`) answered "restricted to Administrators": **not used, not to
+  be tried again**. The form's CSV needs no sign-in.
+- **Station list** A POST to `/Data/Data_List`, the request of the portal's own List page: one per parameter
+  (47 discharge, 23 water level, 24 tide height), all rows on one page. JSON with id, name, position and the
+  first and last time of each data set; 820 kB for all three, 1 to 5 s each. It is the page's address and not
+  a published one, so it may change; then the refresh fails and the snapshot stays.
+- **Count**, with data in the last week, field visits left out: 245 river stations (239 with level, 149 with
+  discharge, 143 with both) and 18 tide stations. Four of the 18 are sea gauges (Venus Bay, Robe, Stenhouse Bay,
+  Cowell), three of them since November 2025 only. The other 14 stand in the Coorong and at the Murray
+  barrages, and go back to 1976.
+- **Id rule** `[A-Z0-9-]`, at most 9 characters (`A5030502`). Types `sa_water.river`, `sa_water.tide_gauge`.
+- **Series** The key is the data set's name without `@<station>`: `Water Level.Best Available--Continuous`. A
+  station has several for one sensor. Take the first of: Best Available--Continuous, Best Available, Telem,
+  Master. `--Secondary` and `--Downstream` are series of their own. Drop Field Visits, hourly means,
+  ratings and calculated totals. Discharge in ML/day is converted.
+- **Request** `/Export/DataSet?DataSet=<key>@<station>&DateRange=Custom&StartTime=&EndTime=&Timezone=0&...`,
+  CSV. **Without `DateRange=Custom` the two times are ignored and the last 7 days come back** (probed): check
+  that the first row is inside the range. The end is inclusive. One request a calendar year: 5-minute values
+  of a year are 105,000 rows, 760 kB compressed, 9 s. A tide gauge at 1 minute is five times that, so by quarter.
+- **Values** m and m³/s, named in the heading line. UTC with `Timezone=0`; the station's own is +09:30 all
+  year. Each has a grade code, an approval level, qualifiers and an interpolation type. I saw grades 1 and 30
+  and approval 900 and found no list of what they mean: draw all, and say "may be unchecked".
+- **Freshness** 5 to 90 minutes old. **History** the whole record, some from the 1930s.
+- **Datum** Gauge zero (`stnd`). "Elevation" has no datum and is not used. **Nine River Murray stations also have
+  a daily level series with "(mAHD)" in its name**: these are offered on `ahd`, beside the continuous one.
+  Nothing else says what its zero is. The Coorong gauges read close to sea level and may be on AHD, but the
+  portal does not say so, and we do not guess.
+- **Errors** HTTP 200 always. An unknown data set gives the heading without a name; an empty range gives the
+  heading with a name and no rows.
+- **Limits** none found. The form refuses too many data sets at once; we ask for one.
 
-**Recommendation for 5.0:** Queensland rivers and tides, labelled as Queensland. Add BoM's rivers when BoM
-says yes, and Western Australia as the first addition after that.
+**Victoria** (`vic_rivers`). `https://data.water.vic.gov.au/WMIS/cgi/webservice.exe`, Hydstra, the protocol of
+Queensland. (`/cgi/` redirects there with a broken address: use this one.)
 
-**Missing against NOAA and USGS:** until BoM agrees, every state but Queensland. No Australian Height
-Datum anywhere. Tides: 7 days of history, and predictions for the same days only. With BoM: no real time.
+- **Terms.** The site's Copyright page: "We encourage the sharing and re-use of information provided on this
+  website", all of it under CC BY 4.0, except pictures and "content supplied by third parties". Credit:
+  "© State of Victoria (Department of Energy, Environment and Climate Action)". `robots.txt` allows all. This
+  is the site that holds the data, so it goes before the catalogue entries, which disagree. Each answer
+  names the station's owner (`org_name`): **the build keeps the stations of the State's department only**,
+  which is how the exception is kept. How many that leaves is not known.
+- **Station list** `get_db_info` on `site`, type `VIR`, active: 962 numbers of 6 digits with positions, one for
+  each place; the types for groundwater are others. Then `get_variable_list` with `datasource`
+  `PUBLISH` in lots of 200, for the variables, first and last times. Keep level (100.00) with data in the last
+  60 days. The site speaks of "approximately 900 surface water sites"; **how many are live I could not count**,
+  because of the limit below.
+- **Request** `get_ts_traces`, `datasource` `PUBLISH` (marked "available for release", archive and telemetry
+  joined): level `100.00` to `100.00` in m, discharge `100.00` to `140.00` in m³/s. At Murchison on the
+  Goulburn: 15-minute values, the newest under two hours old, the record from 1881. By year: 35,000 rows,
+  1.6 MB, 5 s. Times at +10:00 all year.
+- **Limit** After 1.5 MB in 24 s the answer was an error, 221: "over your limit of 150.0", a rate per hour.
+  So: one request at a time, 5 s apart; 221 becomes `fetch::RateLimited` with a pause of 60 s. A model run
+  against many gauges over a year will be slow here, and the estimate of P19 should say so. The refresh reads the
+  lots with a minute between them. I stopped asking when this came.
+- **Quality codes** come with their meaning in each answer. 151 and above is poor data, which the site itself
+  does not draw: a gap. Code 3 is telemetry, unchecked; its text says
+  "must not be archived", which I read as a note to the agency's own staff. An export should carry the code.
+- **Datum** gauge zero. `elevdatum` is empty at every station.
+
+**Western Australia tides**: after 5.0. Text files in a public bucket, one per gauge, about 25 current ones:
+5 minutes, cm, AWST, `-9999`, "LAT, 2.608 m below benchmark HG 7". The one opened ended on 30 September
+2026, so they serve hindcasts only. The department's page puts coastal data under CC BY 4.0, and in another
+section forbids changing "the Information"; that section is written for charts. Read it again before
+starting, and leave it out if the doubt stays.
+
+**Out**, and why:
+
+- **Bureau of Meteorology.** The widest source (2,828 river stations reporting), but its site answered with a
+  block: it "does not support web scraping", and automated means "should stop". It wants a registered
+  service, and the licence differs by station. No request goes to bom.gov.au from anyone, tests included.
+- **New South Wales**: WaterNSW blocked the request. Manly Hydraulics Laboratory has no open feed I could
+  confirm.
+- **Tasmania**: a page of conditions must be accepted before the data. We do not step around it.
+
+**Missing against NOAA and USGS:** New South Wales, Tasmania and Western Australia; a national datum, but for
+nine daily series; tides outside Queensland and South Australia. Predictions are Queensland's only, for the last 7
+days.
 
 ## 4. Work packages
 
@@ -849,13 +870,16 @@ Sizes: S one sitting for an agent, M a few, L several with a review round betwee
 | N7 | **UK Environment Agency: the acceptance test of the seam** | M | N3b | neckbeard-nate (lead), bryce-lelbach, conor-hoekstra, architecture-clarity-reviewer |
 | N8 | IOOS | M | N7 | neckbeard-nate (lead), bryce-lelbach, conor-hoekstra |
 | N9 | GeoNet | S | N7 | same |
-| N10 | Queensland rivers (Hydstra) and tides (CKAN) | M | N7 | same |
-| N11 | NZ councils (Hilltop): Wellington first, then a row each | L | N7, licences | same, plus ben-deane for the server table |
-| N12 | BoM rivers (KiWIS; Waikato can reuse it) | M | N7, BoM's answer | same |
-| N13 | Western Australia tides | S | N7 | same |
+| N10 | Queensland and Victoria rivers (Hydstra): one parser, two networks | M | N7 | same |
+| N11 | South Australia: CSV export, station list by POST, choice of series | M | N7 | same |
+| N12 | Queensland tides (CKAN) | S | N7 | same |
+| N13 | Western Australia tides, after 5.0 | S | N7 | same |
 | N14 | End: schemas and docs checked, package size, live tests | S | each release group | architecture-clarity-reviewer, documentation-reviewer, prose-editor |
 
-N5 and N6 (Kartverket, PEGELONLINE) are now part of N3a and N3b. The other numbers stay.
+N5 and N6 (Kartverket, PEGELONLINE) are now part of N3a and N3b. N11 and N12 were the New Zealand councils and
+the Bureau, which are dropped; the numbers now stand for other work.
+
+N10 has one file more than the template: `io/json/hydstra.cpp`, which both its networks use.
 
 **N1 is being built now. Nothing in it must change.** A `DatumTable` stays one zero's heights; one per
 series, and the day it holds from, are N3a's `Zero` around it. N3a relies on two things that §2.1 already
@@ -891,10 +915,11 @@ agents of N7 to N13, so it is N3b's work and not the end's.
 ### What N3 lands in advance
 
 Nine branches that each add an enumerator, a table row and a glyph collide in every one of those files, and
-the icon font is binary. So N3 lands these for all seven ready networks (Kartverket, PEGELONLINE, UK, IOOS,
-GeoNet, both of Queensland), N3a its layers and N3b its own:
+the icon font is binary. So N3 lands these for all nine ready networks (Kartverket, PEGELONLINE, UK, IOOS,
+GeoNet, both of Queensland, Victoria, South Australia), N3a its layers and N3b its own:
 
-- `DataSource` and `StationType` with their tokens, and the schemas' enums. N1 has the datums;
+- `DataSource` and `StationType` with their tokens, and the schemas' enums. N1 has the
+  datums but `ahd`, which N3a adds;
 - the origin rows, with host limits (§2.2);
 - the map's layers, `view::CatalogLayer` and its table. It stays one table, because its order is the order
   of drawing. Its checks, and the map, skip the layers of a network that is not built;
@@ -909,10 +934,10 @@ built as they do an unknown one. Two steps go by token: CMake takes each
 `update_station_snapshot.sh` asks the CLI for the names.
 
 Tests that write out rows today (`test_shell.cpp`, `test_station_layers.cpp`, the search chips) take their
-expected rows from the tables. One test with literal rows stays, for the order of countries and networks. It covers `EveryNetwork`, built
-or not, so that no network's branch changes it.
+expected rows from the tables. One test with literal rows stays, for the order of countries and networks. It
+covers `EveryNetwork`, built or not, so that no network's branch changes it.
 
-The councils, BoM and Western Australia get the same by one commit on `p6-joint` when they are cleared.
+A later network (Western Australia) gets the same by one commit on `p6-joint`.
 
 ### Merging
 
@@ -920,10 +945,10 @@ The councils, BoM and Western Australia get the same by one commit on `p6-joint`
    are run again on the result.
 2. A fix to shared code is its own commit on `p6-joint`, reviewed there, never inside a network's branch. The
    other branches get it by rebasing.
-3. Order: N7, then N9, N10, N8 as they are ready. N11 to N13 do not hold 5.0 back. A network that is not
-   ready keeps `built = false`.
+3. Order: N7, then N9, N10, N11, N12, N8 as they are ready. A network that is not ready for 5.0 keeps
+   `built = false`.
 
-**Side by side:** N1 and N2 share no file. N4 and N7 after N3b. N8 to N10 after N7, each in its own worktree.
+**Side by side:** N1 and N2 share no file. N4 and N7 after N3b. N8 to N12 after N7, each in its own worktree.
 
 **Tests, every network:** the parser on recorded answers, trimmed to a few rows: a normal one, an empty
 one, each error body, a missing value, a daylight-saving change where times are local. A fuzz target per
@@ -933,34 +958,31 @@ in §3. One live test. No fixture holds a personal name or address: some answers
 
 **Shared tests (N3a, N3b):** a table without MSL, both ways; two series of one quantity with different zeros;
 a change of datum that fetches nothing; values before `since` as gaps; one request for an observed series and
-its prediction; an id with a space, a slash and a comma through URL, CLI, file name and session; a
+its prediction; an id with a space and a slash through URL, CLI, file name and session; a
 session with a plain gauge saved and opened; an older reader, and one where the network is not built, skipping
 the new tokens; the scanner against nesting, entities and cut input; a range partly and wholly before a
 `KeepsDays` limit.
 
 ## 5. Not verified
 
-- The LINZ and BoM documentation pages refused programs; those facts come from search excerpts.
-- Whether `https` works for BoM and for the councils reached by http.
+- LINZ's pages refused programs; what is said of them comes from search excerpts.
 - How long GeoNet accepts as one range beyond a year, and whether it has a rate limit.
 - UK: whether every `stageScale.datum` is on Ordnance Datum.
 - UK: whether the station page gives the height of a downstream stage's zero.
 - IOOS: how many of the 890 datasets have observed levels, and not only predictions.
-- Hilltop quality codes, and the time zone at councils other than Wellington.
+- South Australia: what the grade codes and approval levels mean; the zero of any gauge but the nine daily series;
+  whether the address of the station list is stable.
+- Victoria: how many gauges are live, and how many belong to the State's department; what exactly the limit
+  counts, and whether compressed answers count less.
 
-## 6. Questions for the owner
+## 6. Decided by the owner
 
-Answered:
+- A gauge in two networks shows in both, so all 669 IOOS stations show.
+- Nobody writes to an agency. What an agency's published terms do not allow is not built.
+- No request goes to bom.gov.au or linz.govt.nz. When any site answers with a block or a request to stop, we
+  stop for that site at once.
 
-- **IOOS copies.** A gauge in two networks shows in both, so all 669 show until told otherwise.
-- **BoM and the councils.** The owner sends the letters; the drafts are not in the repository. Until an
-  answer, nobody sends a request to bom.gov.au or linz.govt.nz, for a probe, a fixture or a live test. Without
-  one, BoM is not built, and only councils with a stated licence ship: that is Hawke's Bay, whose server was
-  down.
+Open, with what happens without an answer:
 
-Open:
-
-1. **Is Queensland alone enough to say "Australia" in 5.0?** *Recommendation:* yes, if the panel and the
-   release notes say Queensland. *Without an answer:* that.
-2. **GeoNet heights.** *Recommendation:* ship on the gauge's own zero, and ask GeoNet and LINZ by letter for
-   the height of each zero. *Without an answer:* own zero, drawn beside a run but without statistics.
+1. **"Australia" in 5.0 is Queensland, Victoria and South Australia.** *Recommendation:* name the three states in
+   the panel and the release notes. *Without an answer:* that.
