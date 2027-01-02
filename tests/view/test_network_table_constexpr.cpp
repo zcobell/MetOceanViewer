@@ -25,7 +25,10 @@ namespace view = mov::view;
 using ST = core::StationType;
 using DS = core::DataSource;
 
+constexpr view::CountryCode australia = *view::CountryCode::make("AU");
 constexpr view::CountryCode canada = *view::CountryCode::make("CA");
+constexpr view::CountryCode germany = *view::CountryCode::make("DE");
+constexpr view::CountryCode norway = *view::CountryCode::make("NO");
 
 /// The provider's network.
 constexpr view::Network network(DS s) {
@@ -108,9 +111,10 @@ TEST_CASE("the rows' labels", "[view][network]") {
 }
 
 TEST_CASE(
-    "networks are listed by country, then rank, whatever the table's order",
+    "networks are listed by region, country, then rank, whatever the table's "
+    "order",
     "[view][network]") {
-  using Table = std::array<view::NetworkInfo, 5>;
+  using Table = std::array<view::NetworkInfo, 8>;
   constexpr Table table{view::NetworkInfo{.source = DS::usgs,
                                           .label = "global",
                                           .country = view::International{},
@@ -120,19 +124,31 @@ TEST_CASE(
                                           .country = view::united_states,
                                           .display_rank = 1},
                         view::NetworkInfo{.source = DS::usgs,
-                                          .label = "canada second",
-                                          .country = canada,
+                                          .label = "norway",
+                                          .country = norway,
+                                          .display_rank = 0},
+                        view::NetworkInfo{.source = DS::usgs,
+                                          .label = "germany second",
+                                          .country = germany,
                                           .display_rank = 7},
                         view::NetworkInfo{.source = DS::usgs,
                                           .label = "us first",
                                           .country = view::united_states,
                                           .display_rank = 0},
                         view::NetworkInfo{.source = DS::usgs,
-                                          .label = "canada first",
+                                          .label = "germany first",
+                                          .country = germany,
+                                          .display_rank = 2},
+                        view::NetworkInfo{.source = DS::usgs,
+                                          .label = "australia",
+                                          .country = australia,
+                                          .display_rank = 0},
+                        view::NetworkInfo{.source = DS::usgs,
+                                          .label = "canada",
                                           .country = canada,
-                                          .display_rank = 2}};
+                                          .display_rank = 0}};
   STATIC_REQUIRE(view::listed_order(table) ==
-                 std::array<std::size_t, 5>{4, 2, 3, 1, 0});
+                 std::array<std::size_t, 8>{6, 5, 3, 2, 7, 4, 1, 0});
   // Today's: CO-OPS, USGS, NDBC.
   STATIC_REQUIRE(view::display_order ==
                  std::array{view::network_of<core::provider::Coops>,

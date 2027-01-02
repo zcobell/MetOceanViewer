@@ -10,7 +10,7 @@ import MetOceanViewer.Design
 // The Data panel (docs/gui-design.md §6.6): "Projects" first, a ProjectRow per
 // project layer and the drop zone (large while there is none, a line after
 // them), then "Observation networks" (decision 113): its heading with the
-// network count and Collapse all, a filter over the country, network and
+// network count and Collapse all, a filter over the region, network and
 // type names with a line saying what it matches, and the network tree. A
 // drop lands anywhere in the window (AddDataDropArea); the zone says so.
 // The Add data button is pinned under it (Shell.qml, SidePanel's footer).
@@ -169,7 +169,7 @@ ColumnLayout {
         Layout.topMargin: Tokens.space1
         // Far more than any name; a paste cannot be a book.
         maximumLength: 100
-        placeholderText: panel.networks.countryLevel ? qsTr("Filter countries, networks and types") : qsTr("Filter networks and types")
+        placeholderText: panel.networks.regionLevel ? qsTr("Filter regions, networks and types") : qsTr("Filter networks and types")
         onTextChanged: {
             if (filter.text !== panel.networks.filter)
                 panel.networks.filter = filter.text;

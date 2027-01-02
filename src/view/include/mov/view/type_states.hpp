@@ -20,9 +20,11 @@ namespace mov::view {
 
 /// Each station type's switch as the user last had it, by the type's
 /// network-qualified token ("ndbc.fixed", core::to_token): true for on. Both
-/// states are kept, not only the types that are on, so a type the map lacks,
-/// one a later version added, starts at its own default. Tokens no station
-/// type has (a later version's) are kept as they are.
+/// states are kept, not only the types that are on, so that a type the map
+/// lacks, one a later version added, is known for new: it starts as on a first
+/// run, at its default in the home region and off in the others
+/// (NetworkTree::saved_shown). Tokens no station type has (a later version's)
+/// are kept as they are.
 using TypeStates = std::map<std::string, bool, std::less<>>;
 
 /// Whether `key` can be a station type's token, of any version:
@@ -38,11 +40,6 @@ static_assert(std::ranges::all_of(core::station_type_table,
                                     return is_type_key(row.token);
                                   }),
               "every station type's token can be saved");
-
-/// The types on: each at its state in `saved`, or as in `defaults` when
-/// `saved` lacks it.
-[[nodiscard]] core::TypeSet saved_types(const TypeStates& saved,
-                                        core::TypeSet defaults);
 
 /// `saved` with every station type's state set from `shown`; the tokens no
 /// station type has stay.

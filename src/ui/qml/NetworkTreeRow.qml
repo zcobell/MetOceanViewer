@@ -8,15 +8,16 @@ import QtQuick.Layouts
 import MetOceanViewer.Design
 
 // One row of the Data panel's network tree (NetworkTree.qml; docs/gui-design.md
-// §6.6, decision 113), indented by its depth: a country (its code, or a globe
-// for International), a network (its color dot) or a station type. A country or
-// network has a chevron that opens and closes it, a caption under its name, and
-// an eye for every type under it: filled while all are shown, an outline while
-// some are, a struck one while none is. A type has a switch; its name starts
-// under its network's. Each row counts its stations in view, the counts ending
-// at one edge: the eyes and switches have one column. The filter's words are
-// marked where they are in the name. The model holds every value: a click asks
-// it (show, toggle), and the row shows what it then says.
+// §6.6, decision 113), indented by its depth: a region, a network (its color
+// dot) or a station type. A region or network has a chevron that opens and
+// closes it, a caption under its name, and an eye for every type under it:
+// filled while all are shown, an outline while some are, a struck one while
+// none is. A type has a switch; its name starts under its network's. Where its
+// region has several countries, a network's caption starts with its own. Each
+// row counts its stations in view, the counts ending at one edge: the eyes and
+// switches have one column. The filter's words are marked where they are in the
+// name and the country. The model holds every value: a click asks it (show,
+// toggle), and the row shows what it then says.
 //
 // The tree is one Tab stop: neither the eye nor the switch takes the focus,
 // and screen readers get the row, a tree item named with its state.
@@ -27,39 +28,53 @@ Item {
     required property int index
     required property int kind
     required property string provider
-    required property string badge
+    // The country a network's row names, or empty.
+    required property string country
     required property string label
     required property int depth
     required property bool expandable
     required property bool expanded
-    required property bool shown
-    required property bool partlyShown
+    required property int coverage
     required property string caption
+    // What a screen reader hears of the coverage and the caption.
+    required property string spoken
     required property var inView
     required property bool countKnown
     // Start and length, by turns, of each part of the label the filter
     // matches.
     required property list<int> marks
+    // The same of the country.
+    required property list<int> countryMarks
     // The model, which shows, hides, opens and closes.
     required property NetworkTreeListModel rows
     // The keyboard's current row, and whether the tree shows its ring.
     property bool current: false
     property bool ringShown: false
 
-    readonly property bool isCountry: row.kind === NetworkTreeListModel.Country
+    readonly property bool isRegion: row.kind === NetworkTreeListModel.Region
     readonly property bool isType: row.kind === NetworkTreeListModel.Type
-    // Some or all of the row's types are shown.
-    readonly property bool anyShown: row.shown || row.partlyShown
+    // All of the row's types are shown; any of them is.
+    readonly property bool allShown: row.coverage === NetworkTreeListModel.Shown
+    readonly property bool anyShown: row.coverage !== NetworkTreeListModel.Hidden
+    // The line under the name: the country, then the caption.
+    readonly property string captionLine: [row.country, row.caption].filter(part => part !== "").join(" · ")
+    // The name has the first line to itself and the count is on the caption's:
+    // the long names of regions and agencies need the width.
+    readonly property bool wideName: (row.isRegion || row.country !== "") && row.captionLine !== ""
     // "1,234 in view", in the user's locale; empty while not known.
     readonly property string countText: row.countKnown ? qsTr("%1 in view").arg(Number(row.inView).toLocaleString(Qt.locale(), "f", 0)) : ""
-    readonly property string stateText: row.shown ? qsTr("shown") : row.partlyShown ? qsTr("some types shown") : qsTr("hidden")
+    // A region that is off draws none, as its caption says: the caption has
+    // the width.
+    readonly property bool countShown: !row.isRegion || row.anyShown
 
     // The row was clicked: the tree makes it the current one.
     signal activated
 
-    // Asks the model to show the types under the row, or to hide them.
-    function show(on: bool) {
-        row.rows.setShown(row.index, on);
+    // Asks the model for what a click on the eye or the switch does: a row
+    // that draws anything is hidden, a hidden one shows what it had
+    // (view::LastShown).
+    function clickEye() {
+        row.rows.clickEye(row.index);
     }
     // Asks the model to open the row's group, or to close it.
     function open(on: bool) {
@@ -67,23 +82,24 @@ Item {
     }
 
     objectName: `networkRow${row.index}`
-    // Between networks; the first row stands at the tree's top.
+    // Above a region and a network, but not above the first row, which stands
+    // at the tree's top.
     readonly property real gapAbove: row.isType || row.index === 0 ? 0 : Tokens.space1
 
     // The design note's 34 px pitch, a caption or not.
     implicitHeight: Tokens.controlHeight + row.gapAbove
 
     Accessible.role: Accessible.TreeItem
-    Accessible.name: [row.label, row.stateText, row.caption, row.countText, row.expandable ? (row.expanded ? qsTr("expanded") : qsTr("collapsed")) : ""].filter(part => part !== "").join(", ")
-    Accessible.description: qsTr("level %1").arg(row.depth + 1)
+    Accessible.name: [row.label, row.country, row.spoken, row.countShown ? row.countText : "", row.expandable ? (row.expanded ? qsTr("expanded") : qsTr("collapsed")) : ""].filter(part => part !== "").join(", ")
+    Accessible.description: (row.anyShown ? qsTr("level %1, Space hides it") : qsTr("level %1, Space shows it")).arg(row.depth + 1)
     Accessible.checkable: true
-    Accessible.checked: row.shown
-    Accessible.checkStateMixed: row.partlyShown
+    Accessible.checked: row.allShown
+    Accessible.checkStateMixed: row.coverage === NetworkTreeListModel.PartlyShown
     Accessible.selected: row.current
     // A screen reader's toggle flips the eye or switch, its press does what a
     // click on the row does; a type has only the switch.
-    Accessible.onToggleAction: row.show(!row.shown)
-    Accessible.onPressAction: row.expandable ? row.open(!row.expanded) : row.show(!row.shown)
+    Accessible.onToggleAction: row.clickEye()
+    Accessible.onPressAction: row.expandable ? row.open(!row.expanded) : row.clickEye()
 
     Rectangle {
         anchors.fill: parent
@@ -134,114 +150,70 @@ Item {
             opacity: row.expandable ? 1 : 0
         }
 
-        // A country's code, or International's globe.
-        Rectangle {
-            visible: row.isCountry && row.badge !== ""
-            implicitWidth: code.implicitWidth + 2 * Tokens.space1
-            implicitHeight: code.implicitHeight + 2
-            radius: Tokens.radiusSmall / 2
-            color: "transparent"
-            border.color: Tokens.outlineStrong
-            border.width: Tokens.outlineWidth
-
-            TextLabel {
-                id: code
-
-                anchors.centerIn: parent
-                text: row.badge
-                color: Tokens.textSecondary
-                font.pixelSize: Tokens.overlineSize
-                font.weight: Tokens.weightSemiBold
-                Accessible.ignored: true
-            }
-        }
-
-        Icon {
-            visible: row.isCountry && row.badge === ""
-            glyph: Icons.language
-            size: Tokens.iconSize - 2
-            color: Tokens.textSecondary
-        }
-
         // A network's color.
         Rectangle {
-            visible: !row.isCountry && !row.isType
+            visible: !row.isRegion && !row.isType
             implicitWidth: Tokens.providerDotSize
             implicitHeight: Tokens.providerDotSize
             radius: height / 2
             color: Tokens.sourceColor(row.provider, null)
         }
 
-        ColumnLayout {
+        GridLayout {
             Layout.fillWidth: true
-            spacing: 0
+            columns: 2
+            columnSpacing: content.spacing
+            rowSpacing: 0
 
-            TextLabel {
+            MarkedLabel {
                 id: name
 
                 objectName: "name"
                 Layout.fillWidth: true
+                Layout.columnSpan: row.wideName ? 2 : 1
+                // Up to the eye's own button, which has room around its icon.
+                Layout.rightMargin: row.wideName ? -content.spacing : 0
                 text: row.label
+                marks: row.marks
                 color: row.anyShown ? Tokens.textPrimary : Tokens.textSecondary
-                font.weight: row.isType ? Tokens.weightRegular : row.isCountry ? Tokens.weightSemiBold : Tokens.weightMedium
+                font.weight: row.isType ? Tokens.weightRegular : row.isRegion ? Tokens.weightSemiBold : Tokens.weightMedium
                 // The row carries the name.
                 Accessible.ignored: true
 
-                // The filter's marks, behind the words it matches.
-                Repeater {
-                    model: row.marks.length / 2
-
-                    delegate: Rectangle {
-                        id: mark
-
-                        required property int index
-                        readonly property int start: row.marks[2 * mark.index]
-
-                        objectName: `matchMark${mark.index}`
-                        visible: mark.width > 0
-                        x: before.advanceWidth - 1
-                        y: (name.height - mark.height) / 2
-                        z: -1
-                        // Not past the label, which elides a long name.
-                        width: Math.max(0, Math.min(marked.advanceWidth + 2, name.width - mark.x))
-                        height: name.font.pixelSize + Tokens.space1
-                        radius: 2
-                        color: Tokens.warningSoft
-
-                        TextMetrics {
-                            id: before
-
-                            font: name.font
-                            text: row.label.substring(0, mark.start)
-                        }
-
-                        TextMetrics {
-                            id: marked
-
-                            font: name.font
-                            text: row.label.substr(mark.start, row.marks[2 * mark.index + 1])
-                        }
-                    }
+                // A name or a caption too long for the row, in whole.
+                ToolTip {
+                    objectName: "whole"
+                    visible: pointer.containsMouse && (name.truncated || caption.truncated)
+                    text: [row.label, row.captionLine].filter(part => part !== "").join(" · ")
                 }
             }
 
-            TextLabel {
+            NumberLabel {
+                objectName: "count"
+                Layout.row: row.wideName ? 1 : 0
+                Layout.column: 1
+                Layout.rowSpan: row.wideName ? 1 : 2
+                visible: row.countShown
+                text: row.countText
+                color: Tokens.textSecondary
+                font.pixelSize: Tokens.labelSize
+                Accessible.ignored: true
+            }
+
+            MarkedLabel {
+                id: caption
+
                 objectName: "caption"
+                Layout.row: 1
+                Layout.column: 0
                 Layout.fillWidth: true
-                visible: row.caption !== ""
-                text: row.caption
+                visible: text !== ""
+                text: row.captionLine
+                marks: row.countryMarks
                 color: Tokens.textSecondary
                 font.pixelSize: Tokens.captionSize
                 Accessible.ignored: true
             }
-        }
-
-        NumberLabel {
-            objectName: "count"
-            text: row.countText
-            color: Tokens.textSecondary
-            font.pixelSize: Tokens.labelSize
-            Accessible.ignored: true
         }
 
         // The eye or the switch, each in the middle of one column, a switch's
@@ -260,13 +232,19 @@ Item {
                 fillsWhenChecked: true
                 focusPolicy: Qt.NoFocus
                 glyph: row.anyShown ? Icons.visibility : Icons.visibility_off
-                text: row.isCountry ? qsTr("Show the networks of %1").arg(row.label) : qsTr("Show %1 stations").arg(row.label)
+                // What a click does.
+                text: {
+                    if (row.isRegion)
+                        return (row.anyShown ? qsTr("Hide the networks of %1") : qsTr("Show the networks of %1")).arg(row.label);
+                    return (row.anyShown ? qsTr("Hide %1 stations") : qsTr("Show %1 stations")).arg(row.label);
+                }
                 Accessible.ignored: true
-                onToggled: row.show(eye.checked)
-
-                // Not a plain binding, which a click would break.
-                Binding {
-                    eye.checked: row.shown
+                checked: row.allShown
+                // The click has checked it, which hiding a row that was partly
+                // shown would leave so: what it is bound to stays false.
+                onToggled: {
+                    row.clickEye();
+                    eye.checked = Qt.binding(() => row.allShown);
                 }
             }
 
@@ -278,10 +256,10 @@ Item {
                 visible: row.isType
                 focusPolicy: Qt.NoFocus
                 Accessible.ignored: true
-                onToggled: row.show(typeSwitch.checked)
+                onToggled: row.clickEye()
 
                 Binding {
-                    typeSwitch.checked: row.shown
+                    typeSwitch.checked: row.allShown
                 }
             }
         }

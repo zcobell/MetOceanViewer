@@ -408,7 +408,7 @@ struct RecentFileList {
 /// The codec of `state/networkGroups` (decision 113: the Data panel's groups
 /// the user opened or closed) and `state/networkTypes` (decision 122: the
 /// station types' switches): keys separated by commas, each after "+" (open,
-/// on) or "-" (closed, off): "+country:US,-network:ndbc". Reading drops an
+/// on) or "-" (closed, off): "+region:europe,-network:ndbc". Reading drops an
 /// entry that is not a sign and an `is_key`, and those past max_state_keys
 /// different keys (state_key.hpp), and keeps the rest; a key given twice
 /// keeps its last state.
@@ -531,7 +531,7 @@ struct Remembered {
   /// when the user last left it (decision 104). Closed at first, so the
   /// map has the space.
   bool side_panel_open = false;
-  /// `state/networkGroups`: the Data panel's groups (countries, networks) the
+  /// `state/networkGroups`: the Data panel's groups (regions, networks) the
   /// user opened or closed (decision 113); the others have their default.
   GroupStates network_groups = {};
   /// `state/networkTypes`: every station type's switch in the Data panel as

@@ -119,13 +119,19 @@ Research on the candidate networks is in `research/gauge-networks.md`.
 16. **[compile]** A row of `view::network_table` (`src/view/include/mov/view/network_table.hpp`)
     at the place of the network in `CatalogProviders`: its label in the Data panel, the
     toasts and the log; its `country` (of the agency that runs it, or `International{}`;
-    plan decision 113), with a row of `country_table` (`country.hpp`) for a country's first
-    network, unless it has one; and its `display_rank`, its place among that country's
-    networks in the Data panel, the search's chips and Settings' Data sources
-    (`display_order`), unique within the country. The static_asserts beside the table
-    check the name and the rank, and one in `tests/view/test_state_keys_constexpr.cpp`
-    that its settings key can be saved. A second country's network makes the Data panel
-    show its country level.
+    plan decision 113), with a row of `country_table` (`country.hpp`), its name and its
+    region, for a country's first network, unless it has one; and its `display_rank`, its
+    place among that country's networks in the Data panel, the search's chips and Settings'
+    Data sources (`display_order`), unique within the country. The static_asserts beside the
+    table check the country and the rank, and one in `tests/view/test_state_keys_constexpr.cpp`
+    that its settings keys can be saved. A second region's network makes the Data panel
+    show its region level. A country outside every region needs a new `Region`: the
+    enumerator, and its cases in the three switches beside it, which the compiler asks for.
+    The rows of `country_table` count, not the networks: a region's second country there
+    makes its networks' rows name theirs, before that country has a network. Where the region has
+    several countries the row names the network's own, so the label need not; it has about
+    200 px at the body size before it is cut short ("Environment Agency (England)" fits;
+    `tests/ui/test_network_tree.cpp` checks the planned networks).
 17. **[compile]** The map layer: a `CatalogLayer` enumerator, a case of `is_last`, and a row
     of `catalog_layer_table` (`station_layer.hpp`) with its marker and its types. The
     static_assert there checks that each row's source is a network and its types are that

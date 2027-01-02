@@ -31,6 +31,7 @@
 #include "mov/view/network_table.hpp"
 #include "mov/view/network_tree.hpp"
 #include "mov/view/pairing.hpp"
+#include "mov/view/type_states.hpp"
 #include "mov/view/type_visibility.hpp"
 
 namespace mov::app {
@@ -46,7 +47,7 @@ using core::provider::Usgs;
   return fold_for_search(to_qstring(name));
 }
 
-/// The catalog's network tree, the home country first.
+/// The catalog's network tree, the home region first.
 [[nodiscard]] view::NetworkTree catalog_tree(
     std::optional<view::CountryCode> home) {
   return view::NetworkTree{view::catalog_networks(), home, fold};
@@ -98,6 +99,7 @@ StationLayers::StationLayers(view::NetworkTree tree, QObject* parent)
       shown_{view::catalog_type_set(
           tree.start_shown(view::catalog_shown(view::default_shown_types)))},
       network_tree_{std::move(tree), view::catalog_shown(shown_),
+                    view::catalog_shown(view::default_shown_types),
                     [this](const view::ShownTypes& shown) {
                       set_shown(view::catalog_type_set(shown));
                     }} {}
@@ -172,6 +174,11 @@ void StationLayers::set_shown(core::TypeSet shown) {
   shown_ = shown;
   recount();
   Q_EMIT shownChanged();
+}
+
+void StationLayers::show_saved(const view::TypeStates& saved) {
+  set_shown(view::catalog_type_set(network_tree_.tree().saved_shown(
+      saved, view::catalog_shown(view::default_shown_types))));
 }
 
 template <io::CatalogProvider P>

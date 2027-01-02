@@ -41,6 +41,7 @@ mov_add_module(
         letter_column.cpp
         map_description.cpp
         nested_rings.cpp
+        last_shown.cpp
         network_tree.cpp
         observed_choice.cpp
         pairing.cpp

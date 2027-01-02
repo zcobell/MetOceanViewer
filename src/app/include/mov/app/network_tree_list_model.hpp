@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "mov/view/group_states.hpp"
+#include "mov/view/last_shown.hpp"
 #include "mov/view/network_tree.hpp"
 
 namespace mov::app {
@@ -36,7 +37,7 @@ struct TreeCounts {
 };
 
 /// The Data panel's "Observation networks" (docs/gui-design.md §6.6, decision
-/// 113): the rows of a view::NetworkTree that show, country › network ›
+/// 113): the rows of a view::NetworkTree that show, region › network ›
 /// type, each with its eye or switch, its caption and its count in view.
 /// It holds the user's open groups, the filter and what the open state
 /// was before the filter; the shown types and the counts are its owner's
@@ -72,42 +73,49 @@ class NetworkTreeListModel : public QAbstractListModel {
   Q_PROPERTY(bool nothingMatches READ nothingMatches NOTIFY filterChanged FINAL)
   /// How many networks the tree holds ("3 networks" by the heading).
   Q_PROPERTY(int networkCount READ networkCount CONSTANT FINAL)
-  /// The countries are a level of the tree (two countries or more).
-  Q_PROPERTY(bool countryLevel READ countryLevel CONSTANT FINAL)
+  /// The regions are a level of the tree (two regions or more).
+  Q_PROPERTY(bool regionLevel READ regionLevel CONSTANT FINAL)
 
  public:
   /// What a row is.
-  enum class RowKind : quint8 { Country, Network, Type };
+  enum class RowKind : quint8 { Region, Network, Type };
   Q_ENUM(RowKind)
+  /// How much of the types under a row is shown (view::Coverage): its eye or
+  /// switch.
+  enum class Coverage : quint8 { Hidden, PartlyShown, Shown };
+  Q_ENUM(Coverage)
 
   enum Role : int {
     /// The row's RowKind.
     KindRole = Qt::UserRole + 1,
     /// The network's provider token: its color and glyph
-    /// (Tokens.sourceStyles); empty on a country row.
+    /// (Tokens.sourceStyles); empty on a region row.
     ProviderRole,
-    /// The type's token; empty on a country or network row.
+    /// The type's token; empty on a region or network row.
     TypeRole,
-    /// A country row's code ("US"); empty for International and on the
-    /// other rows.
-    BadgeRole,
+    /// The country a network row names ("Norway"); empty where there is
+    /// no need to, and on the other rows (view::NetworkTree::named_country).
+    CountryRole,
     /// The row's name.
     LabelRole,
-    /// 0 on the top level, then 1 and 2.
+    /// How far the row is indented: 0 on the top level, and one more than
+    /// its parent's below it. The last of the roles that never change
+    /// (node_data).
     DepthRole,
-    /// A country or network row, which opens and closes.
+    /// A region or network row, which opens and closes.
     ExpandableRole,
-    /// An open country or network row.
+    /// An open region or network row.
     ExpandedRole,
-    /// The eye or switch is on: every type under the row is shown.
-    ShownRole,
-    /// Some of the types under the row are shown, not all.
-    PartlyShownRole,
+    /// The row's Coverage.
+    CoverageRole,
     /// The words under the name ("4 networks · 3 on", "Fixed stations
     /// off"); empty for none.
     CaptionRole,
+    /// What a screen reader hears of the coverage and the caption
+    /// (view::TreeRow::spoken).
+    SpokenRole,
     /// Stations in view: of a type, shown or not; of a network, the
-    /// stations drawn (each once); of a country, its networks' sum.
+    /// stations drawn (each once); of a region, its networks' sum.
     /// Undefined in QML while not known.
     InViewRole,
     /// Whether InViewRole is known.
@@ -116,6 +124,8 @@ class NetworkTreeListModel : public QAbstractListModel {
     /// start, length, start, length... in UTF-16 units: a QList<int>, empty
     /// for none.
     MarksRole,
+    /// The same in CountryRole's text.
+    CountryMarksRole,
   };
 
   /// What the user's switch asks: the shown types after the flip.
@@ -124,9 +134,11 @@ class NetworkTreeListModel : public QAbstractListModel {
   using EditGroups = std::function<void(view::GroupStates)>;
 
   /// `tree` with `shown` and no counts; the groups at their defaults until
-  /// set_saved_groups.
+  /// set_saved_groups. `defaults` are the types on by default, in every region
+  /// (view::LastShown).
   NetworkTreeListModel(view::NetworkTree tree, view::ShownTypes shown,
-                       EditShown on_edit, QObject* parent = nullptr);
+                       view::ShownTypes defaults, EditShown on_edit,
+                       QObject* parent = nullptr);
   NetworkTreeListModel(const NetworkTreeListModel&) = delete;
   NetworkTreeListModel& operator=(const NetworkTreeListModel&) = delete;
   NetworkTreeListModel(NetworkTreeListModel&&) = delete;
@@ -158,14 +170,14 @@ class NetworkTreeListModel : public QAbstractListModel {
   }
   [[nodiscard]] bool nothingMatches() const;
   [[nodiscard]] int networkCount() const;
-  [[nodiscard]] bool countryLevel() const noexcept {
-    return tree_.has_country_level();
+  [[nodiscard]] bool regionLevel() const noexcept {
+    return tree_.has_region_level();
   }
 
-  /// The user flipped the eye or switch of `row` to `on`: passes the shown
-  /// types that makes (NetworkTree::with_node) to the editor. An index
-  /// that is not a row is ignored, as in every call below.
-  Q_INVOKABLE void setShown(int row, bool on);
+  /// The user clicked the eye or switch of `row`: passes the shown types that
+  /// makes (view::LastShown::clicked) to the editor. An index that is not a
+  /// row is ignored, as in every call below.
+  Q_INVOKABLE void clickEye(int row);
   /// Opens or closes the group at `row`; a type row is ignored.
   Q_INVOKABLE void setExpanded(int row, bool open);
   /// Opens `row`'s group and every group beside it (the `*` key).
@@ -214,11 +226,9 @@ class NetworkTreeListModel : public QAbstractListModel {
   [[nodiscard]] QVariant node_data(const view::TreeRow& row, int role) const;
   /// data() for the other roles: the row's state now.
   [[nodiscard]] QVariant row_data(const Row& at, int role) const;
-  /// MarksRole's value.
-  [[nodiscard]] QList<int> marks(view::NodeIndex node) const;
-
   view::NetworkTree tree_;
   view::ShownTypes shown_;
+  view::LastShown last_shown_;
   TreeCounts counts_;
   view::GroupStates saved_;
   /// While a filter is typed: the groups the rows follow.

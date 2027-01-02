@@ -894,8 +894,8 @@ The answer itself says `CC_40_BY`.
 **Victoria** (`vic_rivers`). `https://data.water.vic.gov.au/WMIS/cgi/webservice.exe`, Hydstra, the protocol of
 Queensland. (`/cgi/` redirects there with a broken address: use this one.)
 
-- **Terms.** The site's Copyright page: "We encourage the sharing and re-use of information provided on this
-  website", all of it under CC BY 4.0, except pictures and "content supplied by third parties". Credit:
+- **Terms.** The site's Copyright page: sharing and reusing what the
+  website provides is encouraged, all of it under CC BY 4.0, except pictures and "content supplied by third parties". Credit:
   "© State of Victoria (Department of Energy, Environment and Climate Action)". `robots.txt` allows all. This
   is the site that holds the data, so it goes before the catalogue entries, which disagree. Each answer
   names the station's owner (`org_name`): **the build keeps the stations of the State's department only**,
