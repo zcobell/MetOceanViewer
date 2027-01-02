@@ -497,7 +497,14 @@ class CompareData : public QObject {
 
   /// The members' ids in slot order: a copy, for a loop that tells.
   [[nodiscard]] std::vector<MemberId> ids() const;
+  /// Null for a member that has left, or that nobody has told of yet.
   [[nodiscard]] Entry* entry(MemberId id);
+  /// The same of a member that is known to be here: the application ends, with
+  /// the id, where it is not.
+  [[nodiscard]] Entry& entry_of(MemberId id);
+  [[nodiscard]] const Entry& entry_of(MemberId id) const;
+  /// The set's member `id`, on the same terms.
+  [[nodiscard]] const Member& member_of(MemberId id) const;
   /// Whether `ready` shows member `id` as it is to be shown now.
   [[nodiscard]] bool is_current(MemberId id, const Ready& ready) const;
   /// The display inputs of member `id`, which is in the set.
