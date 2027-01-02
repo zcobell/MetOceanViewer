@@ -8,9 +8,11 @@
 
 #include <catch2/catch_test_macros.hpp>
 #include <cstddef>
+#include <expected>
 #include <ranges>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -174,6 +176,11 @@ TEST_CASE("everything outside the grammar is refused where it is",
            Case{.text = "<a>&#xD800;</a>", .offset = 3},
            Case{.text = "<a>&#x110000;</a>", .offset = 3},
            Case{.text = "<a>&#X41;</a>", .offset = 3},
+           Case{.text = "<a>&#1114112;</a>", .offset = 3},
+           // As U+0041 would be in 32 bits.
+           Case{.text = "<a>&#4294967361;</a>", .offset = 3},
+           Case{.text = "<a>&#x;</a>", .offset = 3},
+           Case{.text = "<a>&#0000000000;</a>", .offset = 3},
            // No CDATA section, no processing instruction, no namespace.
            Case{.text = "<a><![CDATA[x]]></a>", .offset = 3},
            Case{.text = "<a>x]]>y</a>", .offset = 4},
@@ -205,6 +212,38 @@ TEST_CASE("everything outside the grammar is refused where it is",
     CHECK(parse_error_in(r).line() == 1);
     CHECK(parse_error_in(r).column() == c.offset);
   }
+}
+
+TEST_CASE("a reference's value counts, not its digits", "[io][wire][xml]") {
+  CHECK(texts("<a>&#00000000065;&#x0000000000042;&#x10FFFF;&#1114111;</a>") ==
+        std::vector<xml::Text>{
+            {.value = "AB\xF4\x8F\xBF\xBF\xF4\x8F\xBF\xBF", .offset = 3}});
+}
+
+TEST_CASE("a text cut anywhere says that it ends there", "[io][wire][xml]") {
+  constexpr std::string_view whole =
+      "<?xml version=\"1.0\" encoding='UTF-8'?>\n"
+      "<!-- by hand --><tide><at name='Troms\xC3\xB8' names=\"b&#38;c\"/>\n"
+      "<unit>cm &amp; m</unit ><!-- - --></tide>";
+  REQUIRE(xml_events(whole).has_value());
+  for (const std::size_t length :
+       std::views::iota(std::size_t{1}, whole.size())) {
+    const std::string_view cut = whole.substr(0, length);
+    INFO(cut);
+    const auto r = xml_events(cut);
+    CHECK(parse_error_in(r).code() == ParseErrc::corrupt_record);
+    CHECK(parse_error_in(r).context().starts_with("the text ends "));
+  }
+  // What is wrong before the end is shown as it is.
+  for (const std::string_view wrong : {"<a>&x;", "<a></b", "<a b c", "<a><1"}) {
+    INFO(wrong);
+    CHECK(not parse_error_in(xml_events(wrong))
+                  .context()
+                  .starts_with("the text ends "));
+  }
+  CHECK(parse_error_in(xml_events("<a>")).context() == "the text ends here");
+  CHECK(parse_error_in(xml_events("<a>1 &am")).context() ==
+        "the text ends after \"&am\"");
 }
 
 TEST_CASE("an error says its line", "[io][wire][xml]") {
@@ -279,6 +318,78 @@ TEST_CASE("a stop request ends a long scan", "[io][wire][xml]") {
   CHECK(std::holds_alternative<mov::io::Cancelled>(r.error()));
   CHECK(polls == 4);
 }
+
+namespace {
+
+/// Reads up to the start of `name`, skips that element, and gives what comes
+/// next.
+std::expected<xml::Event, mov::io::Error> after_skipping(
+    xml::Scanner& scanner, std::string_view name) {
+  while (true) {
+    auto event = scanner.next();
+    REQUIRE(event.has_value());
+    REQUIRE(not std::holds_alternative<xml::Finished>(*event));
+    const auto* start = std::get_if<xml::Start>(&*event);
+    if (start != nullptr and start->name == name) {
+      break;
+    }
+  }
+  return scanner.skip().and_then([&] { return scanner.next(); });
+}
+
+}  // namespace
+
+TEST_CASE("an element is skipped through its end", "[io][wire][xml]") {
+  constexpr std::string_view text =
+      "<r><a x='1'>1<a><b/>2</a>3</a><c/>4<d></d></r>";
+  const auto skipped = [&](std::string_view name) {
+    auto scanner = xml::Scanner::open(text, {});
+    REQUIRE(scanner.has_value());
+    const auto next = after_skipping(*scanner, name);
+    REQUIRE(next.has_value());
+    return *next;
+  };
+  // An element of its own name inside it does not end it.
+  CHECK(std::get<xml::Start>(skipped("a")).name == "c");
+  CHECK(std::get<xml::Text>(skipped("b")).value == "2");
+  CHECK(std::get<xml::Text>(skipped("c")).value == "4");
+  CHECK(std::get<xml::End>(skipped("d")) == xml::End{.name = "r"});
+  CHECK(std::holds_alternative<xml::Finished>(skipped("r")));
+}
+
+TEST_CASE("only an element that is open is skipped", "[io][wire][xml]") {
+  auto scanner = xml::Scanner::open("<r>1<a>2</a>3</r>", {});
+  REQUIRE(scanner.has_value());
+  // None has started.
+  CHECK(scanner->skip().has_value());
+  CHECK(std::get<xml::Start>(scanner->next().value()).name == "r");
+  CHECK(std::get<xml::Text>(scanner->next().value()).value == "1");
+  CHECK(std::get<xml::Start>(scanner->next().value()).name == "a");
+  // From inside it, too.
+  CHECK(std::get<xml::Text>(scanner->next().value()).value == "2");
+  CHECK(scanner->skip().has_value());
+  CHECK(scanner->skip().has_value());  // over by now
+  CHECK(std::get<xml::Text>(scanner->next().value()).value == "3");
+  CHECK(std::holds_alternative<xml::End>(scanner->next().value()));
+  CHECK(std::holds_alternative<xml::Finished>(scanner->next().value()));
+}
+
+TEST_CASE("what is skipped is checked all the same", "[io][wire][xml]") {
+  auto scanner = xml::Scanner::open("<r><a>&x;</a></r>", {});
+  REQUIRE(scanner.has_value());
+  const auto r = after_skipping(*scanner, "a");
+  CHECK(parse_error_in(r).column() == 6);
+  CHECK(scanner->next() == r);
+}
+
+// The names of the events are views of the text, so it is not a temporary.
+template <class Text>
+concept scannable = requires(Text&& text, const ReadContext& ctx) {
+  xml::Scanner::open(std::forward<Text>(text), ctx);
+};
+static_assert(scannable<const std::string&> and scannable<std::string&> and
+              scannable<std::string_view> and scannable<decltype(("<a/>"))>);
+static_assert(not scannable<std::string> and not scannable<const std::string>);
 
 TEST_CASE("events written as a text give the same events", "[io][wire][xml]") {
   const auto first =

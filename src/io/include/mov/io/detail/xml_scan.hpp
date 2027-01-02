@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -110,7 +111,8 @@ inline constexpr std::uintmax_t max_bytes = std::uintmax_t{64} << 20;
 ///
 /// The whole text must be UTF-8 of XML characters (no control byte but tab,
 /// CR and LF, no U+FFFE or U+FFFF). Errors: ParseError `corrupt_record` at
-/// the first byte outside the grammar (context: the text from there),
+/// the first byte outside the grammar (context: the text from there, or, when
+/// it goes no further, as a body cut short does, that it ends),
 /// `empty_input` for a blank text, `too_large` for a text over max_bytes or
 /// the context's max_text_bytes, an element over max_attributes or below
 /// max_depth; Cancelled (polled every 4096 events).
@@ -119,10 +121,22 @@ class Scanner {
   /// `text` must outlive the scanner and the names of its events.
   [[nodiscard]] static std::expected<Scanner, Error> open(
       std::string_view text, const ReadContext& ctx);
+  /// Not of a temporary string, which would leave the names dangling.
+  template <std::same_as<std::string> Temporary>
+  static std::expected<Scanner, Error> open(Temporary&& text,
+                                            const ReadContext& ctx) = delete;
+  template <std::same_as<std::string> Temporary>
+  static std::expected<Scanner, Error> open(const Temporary&& text,
+                                            const ReadContext& ctx) = delete;
 
   /// The next event. After Finished it is Finished again, and after an error
   /// the same error.
   [[nodiscard]] std::expected<Event, Error> next();
+
+  /// Goes past the element of the last Start, whatever it holds: the next
+  /// event is the one after its End. What is skipped is checked as if it were
+  /// read. Nothing when its End has been given, or no element has started.
+  [[nodiscard]] std::expected<void, Error> skip();
 
  private:
   using Step = std::expected<void, Error>;
@@ -132,8 +146,14 @@ class Scanner {
       : text_{text}, stop_{std::move(stop)} {}
 
   [[nodiscard]] std::expected<Event, Error> advance();
+  /// The error of `code` at pos_.
   [[nodiscard]] std::unexpected<Error> fail(
       ParseErrc code = ParseErrc::corrupt_record) const;
+  /// What began at `start` is not of the grammar, seen at pos_: the error is
+  /// where it began.
+  [[nodiscard]] std::unexpected<Error> fail_from(std::size_t start);
+  [[nodiscard]] std::unexpected<Error> cut_short() const;
+  [[nodiscard]] bool ends_here() const noexcept;
   [[nodiscard]] bool at_end() const noexcept { return pos_ >= text_.size(); }
   [[nodiscard]] std::string_view rest() const noexcept;
   bool consume(std::string_view literal) noexcept;
@@ -150,8 +170,7 @@ class Scanner {
   [[nodiscard]] Step comment();
   [[nodiscard]] Step misc();
   [[nodiscard]] Step reference(std::string& out);
-  [[nodiscard]] Step character_reference(std::string& out, std::uint32_t base,
-                                         std::size_t max_digits);
+  [[nodiscard]] Step character_reference(std::string& out, std::uint32_t base);
   [[nodiscard]] Step quoted(std::string& out);
   [[nodiscard]] Step attribute(std::vector<Attribute>& into);
   [[nodiscard]] std::expected<std::optional<Text>, Error> text();
@@ -165,6 +184,8 @@ class Scanner {
   Place place_ = Place::before_root;
   /// The open elements' names, the root's first.
   std::vector<std::string_view> open_;
+  /// The depth of the last Start's element.
+  std::optional<std::size_t> last_start_;
   /// The last event was a self-closing start tag: its End is due.
   bool end_due_ = false;
   std::size_t events_ = 0;

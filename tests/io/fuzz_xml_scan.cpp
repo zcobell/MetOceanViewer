@@ -10,6 +10,7 @@
 //  - names follow the grammar, an element's attributes differ;
 //  - what it accepts it accepts again written from its events, with the same
 //    events, so each reference is replaced exactly once;
+//  - an element skipped leaves the events after its End;
 //  - a refusal is a ParseError at a line of the text.
 
 #include <algorithm>
@@ -116,6 +117,34 @@ bool same(const xml::Event& a, const xml::Event& b) {
       a, b);
 }
 
+/// Skips the element of the `index`th event, a Start, and compares what
+/// follows with the events after its End.
+void check_skip(std::string_view text, const std::vector<xml::Event>& events,
+                std::size_t index) {
+  auto scanner = xml::Scanner::open(text, {});
+  require(scanner.has_value());
+  for (std::size_t i = 0; i <= index; ++i) {
+    require(scanner->next() == events[i]);
+  }
+  require(scanner->skip().has_value());
+  // The depth after each event, from the Start's 1: its End brings it to 0.
+  std::size_t depth = 0;
+  const auto end = std::ranges::find_if(
+      events.begin() + static_cast<std::ptrdiff_t>(index), events.end(),
+      [&depth](const xml::Event& event) {
+        depth += std::holds_alternative<xml::Start>(event) ? 1U : 0U;
+        depth -= std::holds_alternative<xml::End>(event) ? 1U : 0U;
+        return depth == 0;
+      });
+  require(end != events.end());
+  require(std::ranges::all_of(end + 1, events.end(),
+                              [&scanner](const xml::Event& event) {
+                                return scanner->next() == event;
+                              }));
+  const auto last = scanner->next();
+  require(last.has_value() and std::holds_alternative<xml::Finished>(*last));
+}
+
 }  // namespace
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data,
@@ -137,5 +166,15 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data,
   const std::string again = xml_written(*events);
   const auto second = xml_events(again);
   require(second.has_value() and std::ranges::equal(*events, *second, same));
+  // One of its elements, another for another length.
+  const auto start = std::ranges::find_if(
+      events->begin() + static_cast<std::ptrdiff_t>(size % events->size()),
+      events->end(), [](const xml::Event& event) {
+        return std::holds_alternative<xml::Start>(event);
+      });
+  if (start != events->end()) {
+    check_skip(text, *events,
+               static_cast<std::size_t>(start - events->begin()));
+  }
   return 0;
 }

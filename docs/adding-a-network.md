@@ -73,13 +73,13 @@ Research on the candidate networks is in `research/gauge-networks.md`.
    With an `update_interval`, the provider's `fetch` passes its `FetchOptions` on to
    `fetch_as_asked` (`data_providers.cpp`), as the others do: that keys a request for the latest
    data by its span, so the same question is not sent twice within the interval.
-9. **[unchecked]** The provider's wire parsers (`src/io/wire/`), with their fixtures, fuzz
-   targets and tests (house rule: every parser gets a test). XML is read with
-   `detail::xml::Scanner`. An id that may hold a `/` goes in `Composed::segments`, not in
-   `path`. A quantity outside the registry is
-   generic, and the chart gives each station its own pane for it unless the series names a datum. A
-   generic quantity that cannot be a height goes in `core::detail::datum_free_tokens`
-   (`quantity.hpp`), after a check of the network's official description of it.
+9. **[unchecked]** The provider's wire parsers (`src/io/wire/`), with their fixtures, fuzz targets
+   and tests (house rule: every parser gets a test). XML is read with `detail::xml::Scanner`. An
+   element that is not wanted is passed over with its `skip()`. An id that may hold a `/` goes in
+   `Composed::segments`, not in `path`. A quantity outside the registry is generic, and the chart
+   gives each station its own pane for it unless the series names a datum. A generic quantity that
+   cannot be a height goes in `core::detail::datum_free_tokens` (`quantity.hpp`), after a check of
+   the network's official description of it.
 10. **[unchecked]** The format docs and schemas that list provider tokens:
     `station-catalog.md` §4 and §6 and `schemas/station-catalog-v1.schema.json` (the
     `provider` enum and the block), `series-json.md` §4 and `schemas/series-v1.schema.json`

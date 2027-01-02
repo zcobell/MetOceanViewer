@@ -31,12 +31,15 @@ constexpr std::string_view utf8_bom{"\xEF\xBB\xBF"};
 constexpr std::string_view xml_space{" \t\r\n"};
 constexpr std::size_t stop_poll_events = 4096;
 
-// The largest XML character, and how many digits a reference to it may have.
+// The largest XML character.
 constexpr std::uint32_t max_code_point = 0x10FFFF;
-constexpr std::size_t max_hex_digits = 6;
-constexpr std::size_t max_decimal_digits = 7;
 constexpr std::uint32_t hex_base = 16;
 constexpr std::uint32_t decimal_base = 10;
+
+// The marks of more than one character. A text that stops inside one has been
+// cut there.
+constexpr std::array<std::string_view, 6> marks{"<!--", "-->", "<?xml",
+                                                "?>",   "/>",  "</"};
 
 struct Entity {
   std::string_view name;
@@ -137,6 +140,23 @@ void append_utf8(std::string& out, std::uint32_t c) {
   return std::nullopt;
 }
 
+// Whether `rest` is the first bytes of a UTF-8 character whose others are not
+// there.
+[[nodiscard]] bool is_cut_character(std::string_view rest) {
+  constexpr std::size_t longest = 4;
+  // The lowest and the highest continuation byte: every lead byte takes one of
+  // them next.
+  constexpr std::array<std::string_view, 2> others{"\x80\x80\x80",
+                                                   "\xBF\xBF\xBF"};
+  return not rest.empty() and rest.size() < longest and
+         std::ranges::any_of(
+             others,
+             [rest](std::string_view other) {
+               const std::string whole = std::string{rest} + std::string{other};
+               return core::utf8_sequence_length(whole) > rest.size();
+             });
+}
+
 [[nodiscard]] bool declaration_ok(const std::vector<Attribute>& a) {
   std::size_t i = 0;
   if (a.empty() or a[0].name != "version" or a[0].value != "1.0") {
@@ -181,7 +201,7 @@ std::expected<Scanner, Error> Scanner::open(std::string_view text,
   }
   if (const auto bad = first_bad_character(text)) {
     s.pos_ = *bad;
-    return s.fail();
+    return is_cut_character(s.rest()) ? s.cut_short() : s.fail();
   }
   if (s.rest().starts_with("<?xml")) {
     if (auto d = s.declaration(); not d) {
@@ -231,8 +251,43 @@ std::expected<Event, Error> Scanner::advance() {
   return Event{Finished{}};
 }
 
+std::expected<void, Error> Scanner::skip() {
+  // A start tag inside it is the last one then.
+  const auto depth = last_start_;
+  while (depth and open_.size() >= *depth) {
+    if (auto event = next(); not event) {
+      return std::unexpected{std::move(event).error()};
+    }
+  }
+  return {};
+}
+
 std::unexpected<Error> Scanner::fail(ParseErrc code) const {
+  if (code == ParseErrc::corrupt_record and ends_here()) {
+    return cut_short();
+  }
   return std::unexpected{Error{error_at_offset(code, text_, pos_)}};
+}
+
+std::unexpected<Error> Scanner::fail_from(std::size_t start) {
+  const bool cut = ends_here();
+  pos_ = start;
+  return cut ? cut_short() : fail();
+}
+
+// The error of a text that ends before what began at pos_ does.
+std::unexpected<Error> Scanner::cut_short() const {
+  return std::unexpected{Error{ParseError::make(
+      ParseErrc::corrupt_record, where_of(text_, pos_),
+      at_end() ? std::string{"the text ends here"}
+               : "the text ends after \"" + std::string{rest()} + "\"")}};
+}
+
+// Whether nothing is left, or only the beginning of a mark.
+bool Scanner::ends_here() const noexcept {
+  return std::ranges::any_of(marks, [this](std::string_view mark) {
+    return mark.starts_with(rest());
+  });
 }
 
 std::string_view Scanner::rest() const noexcept {
@@ -377,14 +432,14 @@ Scanner::Step Scanner::misc() {
 
 // A reference from its '&', appended to `out`; a bad one is reported there.
 Scanner::Step Scanner::reference(std::string& out) {
-  const std::size_t amp = pos_;
+  const std::size_t start = pos_;
   const auto replaced = [&]() -> Step {
     ++pos_;
     if (consume("#x")) {
-      return character_reference(out, hex_base, max_hex_digits);
+      return character_reference(out, hex_base);
     }
     if (consume("#")) {
-      return character_reference(out, decimal_base, max_decimal_digits);
+      return character_reference(out, decimal_base);
     }
     const auto entity =
         std::ranges::find_if(predefined, [this](const Entity& e) {
@@ -392,6 +447,7 @@ Scanner::Step Scanner::reference(std::string& out) {
                  rest().substr(e.name.size()).starts_with(';');
         });
     if (entity == predefined.end()) {
+      pos_ = end_of_run(is_name_char);
       return fail();
     }
     pos_ += entity->name.size() + 1;
@@ -400,25 +456,28 @@ Scanner::Step Scanner::reference(std::string& out) {
   };
   auto r = replaced();
   if (not r) {
-    pos_ = amp;
-    return fail();
+    return fail_from(start);
   }
   return r;
 }
 
-Scanner::Step Scanner::character_reference(std::string& out, std::uint32_t base,
-                                           std::size_t max_digits) {
+Scanner::Step Scanner::character_reference(std::string& out,
+                                           std::uint32_t base) {
   std::uint32_t c = 0;
-  std::size_t digits = 0;
+  const std::size_t first = pos_;
   while (not at_end() and text_[pos_] != ';') {
     const auto d = digit_value(text_[pos_]);
-    if (not d or *d >= base or ++digits > max_digits) {
+    if (not d or *d >= base) {
       return fail();
     }
     c = c * base + *d;
+    // As long as it passes this, the next step cannot overflow.
+    if (c > max_code_point) {
+      return fail();
+    }
     ++pos_;
   }
-  if (digits == 0 or not consume(";") or not is_xml_char(c)) {
+  if (pos_ == first or not consume(";") or not is_xml_char(c)) {
     return fail();
   }
   append_utf8(out, c);
@@ -455,7 +514,8 @@ Scanner::Step Scanner::attribute(std::vector<Attribute>& into) {
   if (not n) {
     return std::unexpected{n.error()};
   }
-  if (std::ranges::contains(into, *n, &Attribute::name)) {
+  // At the end of the text the name can go on, in the whole one.
+  if (not at_end() and std::ranges::contains(into, *n, &Attribute::name)) {
     pos_ = at;
     return fail();
   }
@@ -522,8 +582,7 @@ std::expected<Event, Error> Scanner::start_tag() {
   const auto n = consume("<") ? free_name()
                               : std::expected<std::string_view, Error>{fail()};
   if (not n) {
-    pos_ = at;  // what follows the '<' is no element of ours
-    return fail();
+    return fail_from(at);  // what follows the '<' is no element of ours
   }
   if (open_.size() == max_depth) {
     pos_ = at;
@@ -551,6 +610,7 @@ std::expected<Event, Error> Scanner::start_tag() {
   tag.end = pos_;
   end_due_ = tag.self_closing;
   open_.push_back(*n);
+  last_start_ = open_.size();
   place_ = Place::inside;
   return Event{std::move(tag)};
 }
@@ -561,6 +621,9 @@ std::expected<Event, Error> Scanner::end_tag() {
   const std::size_t at = pos_;
   const auto n = name();
   if (not n or *n != open_.back()) {
+    if (not n or open_.back().starts_with(*n)) {
+      return fail_from(at);
+    }
     pos_ = at;
     return fail();
   }

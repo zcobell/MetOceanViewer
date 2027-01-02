@@ -963,13 +963,15 @@ fetch handles before any body is read (§5.3).
 **The scanner.** `detail::xml::Scanner` (`detail/xml_scan.hpp`, which has the exact grammar)
 reads the XML of every network that sends any. It is a pull scanner of a strict subset, not an XML
 parser, so it stays in io, Qt-free and fuzzed (D21). `next()` gives one event at a time: `Start` (name and
-attributes), `End`, `Text` (not for white space alone) and `Finished`. It accepts an optional
+attributes), `End`, `Text` (not for white space alone) and `Finished`; `skip()` goes past the
+element of the last `Start`. It accepts an optional
 byte order mark and XML declaration (version 1.0, encoding UTF-8), comments, nested elements,
 text, and quoted attribute values, with the five predefined entities and character references.
 It refuses everything else with `ParseError{corrupt_record}` at its place: a DTD, and with it
 every other entity; CDATA; a processing instruction; a namespace; invalid UTF-8; a literal tab,
 CR or LF in an attribute value, which XML would normalize. Deeper than 16 elements, more than 64
-attributes on one, or a text over the body cap (64 MiB) is `too_large`. Whatever the scanner
+attributes on one, or a text over the body cap (64 MiB) is `too_large`. The error of a body that
+was cut short says that the text ends there. Whatever the scanner
 accepts, `QXmlStreamReader` reads the same way: a `qt` test checks it (§10.4).
 
 `read_active_stations(text, ctx)` takes from it only one `stations` element of empty `station`
@@ -2514,7 +2516,7 @@ then the deferred deletions flushed (`flush_deferred_deletes`).
 | `fuzz_usgs_catalog` (1-byte reader prefix) | ids pass `StationId<Usgs>` unchanged; `ValidRange` ordered; rows plus `series_skipped` never exceed the features |
 | `fuzz_ndbc_stdmet` (1-byte file-kind prefix) | columns equal the recognized header tokens; masked counts plus `MM` words bound Missing; no present sample equals its column's 9-filled value |
 | `fuzz_ndbc_active_stations` | the subset is closed: an accepted document rewritten canonically scans to the same attributes. `mov_io_ndbc_xml_reference_tests` (label `qt`) checks the seeds and mutants against `QXmlStreamReader` |
-| `fuzz_xml_scan` | events nest within the depth cap and end in `Finished` or an error that stays; an accepted document rewritten from its events scans to the same events. `mov_io_xml_scan_reference_tests` (label `qt`) checks the seeds and mutants against `QXmlStreamReader` |
+| `fuzz_xml_scan` | events nest within the depth cap and end in `Finished` or an error that stays; an accepted document rewritten from its events scans to the same events; an element skipped leaves the events after its end. `mov_io_xml_scan_reference_tests` (label `qt`) checks the seeds and mutants against `QXmlStreamReader` |
 | `fuzz_gunzip` (HE §6.7; 1-byte mode prefix) | output within the cap; only `GzipError`; an accepted body plus a byte is `trailing_bytes` at the old end; compress-then-inflate is the identity |
 | `fuzz_json_depth` | the pre-scan's verdict equals a reference depth count; nothing deeper reaches nlohmann |
 | `fuzz_station_catalog` | `parse(format(c)) == c` with no warning, and `format` is idempotent |

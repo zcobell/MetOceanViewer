@@ -18,7 +18,6 @@
 #include "mov/fetch/origin.hpp"
 #include "mov/fetch/policy.hpp"
 #include "mov/fetch/retry.hpp"
-#include "mov/io/detail/xml_scan.hpp"
 #include "mov/io/wire/origin.hpp"
 #include "mov/io/wire/service.hpp"
 
@@ -318,8 +317,6 @@ TEST_CASE("the default exchange limits", "[fetch][limits]") {
   STATIC_REQUIRE(limits.min_bytes_per_window == 65536);
   STATIC_REQUIRE(limits.throughput_window == seconds{60});
   STATIC_REQUIRE(limits.max_body_bytes == 67108864);
-  // What a fetch accepts, the XML scanner reads.
-  STATIC_REQUIRE(mov::io::detail::xml::max_bytes == limits.max_body_bytes);
 }
 
 TEST_CASE("the throughput floor fails a drip, not a slow start",

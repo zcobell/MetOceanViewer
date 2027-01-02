@@ -25,6 +25,7 @@
 #include "mov/core/to_vector.hpp"
 #include "mov/core/total_size.hpp"
 #include "mov/fetch/error.hpp"
+#include "mov/fetch/limits.hpp"
 #include "mov/fetch/paging.hpp"
 #include "mov/fetch/plan/coops.hpp"
 #include "mov/fetch/plan/usgs.hpp"
@@ -32,6 +33,7 @@
 #include "mov/fetch/spec/coops.hpp"
 #include "mov/fetch/spec/usgs.hpp"
 #include "mov/fetch/spec/wire.hpp"
+#include "mov/io/detail/xml_scan.hpp"
 #include "mov/io/read.hpp"
 #include "mov/io/warning.hpp"
 #include "mov/io/wire/coops.hpp"
@@ -46,6 +48,9 @@ namespace {
 namespace wc = io::wire::coops;
 namespace wu = io::wire::usgs;
 namespace wn = io::wire::ndbc;
+
+static_assert(io::detail::xml::max_bytes == ExchangeLimits{}.max_body_bytes,
+              "the XML scanner reads every body that an exchange accepts");
 
 std::unexpected<Error> cancelled() {
   return std::unexpected{Error{core::Cancelled{}}};
