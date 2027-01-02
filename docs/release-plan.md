@@ -96,7 +96,8 @@ job has to move to `macos-26` before then.
    release's own jobs. A tag on `v5` would keep the old history on GitHub for good, and its source
    archive would hold the working documents. The owner publishes the draft or deletes it. A repair is
    `alpha.2`; someone on an alpha is told of 5.0.0, but not of the next alpha.
-8. Just before 5.0.0, `main` becomes the default branch.
+8. Just before 5.0.0, `main` becomes the default branch, and `ci.yml` runs again: for pull requests, and
+   for pushes to `main`, whose runs the README's badges show.
 9. At 5.0.0: protect `v*` tags, tag, test the draft, publish.
 
 ## 7. Before the move to `main` (owner, 2026-12-29 and 2027-01-02)
@@ -120,7 +121,7 @@ commits, without the working documents and without decisions made and undone. On
 4. Keep the old history as a bundle outside GitHub, and compare once more before anything on GitHub
    is replaced or deleted. That step needs the owner's word. GitHub may still show an old
    commit to someone who has its hash.
-5. Set the branch names in `ci.yml`, write the README (below), then push the new branch as
+5. Write the README (below), then push the new branch as
    `main`. The push and the change of the default branch each need the owner's word.
 6. **`master` stays, as v4's branch, and is not renamed.** Every installed v4 reads
    `mov_release_revision.txt` from `raw.githubusercontent.com/zcobell/MetOceanViewer/master/` for its
@@ -136,7 +137,7 @@ badges. Every address in it is opened once. GitHub's description, topics and hom
 
 | Badge | Shows | Needs |
 |---|---|---|
-| CI | `ci.yml` on `main` | CI running on `main` (paused by the owner since 2026-12-19) |
+| CI | `ci.yml` on `main` | CI running again (at 5.0.0, §6 step 8) |
 | Coverage | Codecov, `main` | the same, and the owner's Codecov account |
 | Release | the newest release; with pre-releases until 5.0.0 | a v5 release |
 | License | GPL-3.0-or-later | nothing |
@@ -164,5 +165,5 @@ that step 2 does not grow.
 1. The tag first and a draft to publish (§2), or everything public without a last look.
 2. Decided (2027-01-02): a public test version before 5.0.0, named 5.0.0-alpha.1.
 3. Decided (decision 170) and done: the DMG's window says how to open the application the first time.
-4. Whether CI runs again on pushes to `main`; two of the README's badges need it.
+4. Decided (2027-01-02): CI runs again for pull requests from 5.0.0 on `main` on; until then it stays paused.
 5. Decided (2027-01-02): the name stays MetOceanViewer.
