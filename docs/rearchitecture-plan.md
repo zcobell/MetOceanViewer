@@ -989,7 +989,11 @@ style A). The mockups are not in the repository.
      distinct within one. A filter over country, network and type names and a Collapse
      all button head the list. Projects moves above Observation networks. The design is
      mockup option A of the G17 design note (outside the repository, decision 79);
-     `docs/gui-design.md` §6.6 states it.
+     `docs/gui-design.md` §6.6 states it. **Amended 2027-01-01 (owner):** the top level is
+     the region in place of the country: North America, Europe, Australia and New Zealand,
+     Japan, International. What is said above of countries holds for regions; within the
+     home region the home country comes first. A network's row names its country where the
+     region has several, and the filter finds it.
 115. **A new provider is a minor file-format change (decided 2026-12-22).** Adding a network
      to the station catalog, series JSON or station netCDF bumps the format's minor, not its
      major, so no network needs a format 2.0 or a migration. A reader skips what it does not
