@@ -23,6 +23,7 @@
 #include "mov/core/geo.hpp"
 #include "mov/core/meta.hpp"
 #include "mov/core/overloaded.hpp"
+#include "mov/core/provider/gauge.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/sample.hpp"
 #include "mov/core/station.hpp"
@@ -44,6 +45,7 @@ namespace view = mov::view;
 using core::LengthUnit;
 using core::Quantity;
 using core::VerticalDatum;
+using mov::test::must;
 using view::AxisGroup;
 using view::AxisKey;
 
@@ -509,4 +511,41 @@ TEST_CASE(
         std::vector<AxisGroup>{panes[1]});
   CHECK(view::shown_groups(panes, {false, false, false}).empty());
   CHECK(view::shown_groups({}, {}).empty());
+}
+
+TEST_CASE("two zeros of one station are two axes", "[view][axis_key]") {
+  namespace cg = core::gauge;
+  const auto surface = [](std::string_view series, double msl) {
+    return cg::surface_of(
+        must(cg::SeriesKey::make(std::string{series})),
+        must(cg::Zero::make(
+            VerticalDatum::stnd,
+            {{.since = std::nullopt,
+              .table = must(core::DatumTable::from_heights(
+                  VerticalDatum::stnd, std::array{core::DatumHeight{
+                                           .datum = VerticalDatum::msl,
+                                           .height = core::Length::in(
+                                               msl, LengthUnit::meter)}}))}})));
+  };
+  const auto key = [&](VerticalDatum datum, const cg::Surface& from) {
+    return view::axis_key(level(datum), station(0), from);
+  };
+  const auto upstream = surface("stage", 1.0);
+  const auto downstream = surface("downstream", 2.0);
+  CHECK(key(VerticalDatum::stnd, upstream) !=
+        key(VerticalDatum::stnd, downstream));
+  CHECK(key(VerticalDatum::stnd, upstream) ==
+        key(VerticalDatum::stnd, surface("predicted", 1.0)));
+  // On a common datum they are comparable, wherever they were measured from.
+  CHECK(key(VerticalDatum::msl, upstream) ==
+        key(VerticalDatum::msl, downstream));
+  // Two that say nothing of their heights are not known to be one.
+  const auto unknown = [](std::string_view series, VerticalDatum native) {
+    return cg::surface_of(must(cg::SeriesKey::make(std::string{series})),
+                          cg::Zero::unknown(native));
+  };
+  CHECK(key(VerticalDatum::stnd, unknown("stage", VerticalDatum::stnd)) !=
+        key(VerticalDatum::stnd, unknown("downstream", VerticalDatum::stnd)));
+  CHECK(key(VerticalDatum::cd, unknown("obs", VerticalDatum::cd)) ==
+        key(VerticalDatum::cd, unknown("pre", VerticalDatum::cd)));
 }

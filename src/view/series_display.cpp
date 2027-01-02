@@ -8,6 +8,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstddef>
+#include <expected>
 #include <format>
 #include <optional>
 #include <ranges>
@@ -61,15 +62,34 @@ ShownSeries shown(SeriesInput input, core::UnitSystem units,
   const ValueDigits digits =
       input.digits ? *input.digits : digits_of(input.series);
   auto converted = core::convert(input.series, units);
+  auto surface = std::move(input.surface);
   if (not converted) {
     return ShownSeries::make(std::move(input.series), role, other_index, digits,
-                             input.origin, std::move(input.note));
+                             input.origin, std::move(input.note))
+        .measured_from(std::move(surface));
   }
   const double scale =
       scale_between(input.series.meta().unit(), converted->meta().unit());
   return ShownSeries::make(*std::move(converted), role, other_index,
                            scaled(digits, scale), input.origin,
-                           std::move(input.note));
+                           std::move(input.note))
+      .measured_from(std::move(surface));
+}
+
+/// core::residual, but of two zeros of one station: both are called STND or CD,
+/// and the height between them is not known.
+std::expected<core::TimeSeries, core::ResidualErrc> residual_of(
+    const ShownSeries& observed, const ShownSeries& predicted) {
+  const auto on_own_zero = [](const ShownSeries& series) {
+    const auto datum = series.series().meta().datum();
+    return datum and not core::comparable_across_stations(*datum);
+  };
+  if (on_own_zero(observed) and on_own_zero(predicted) and
+      observed.surface() != predicted.surface()) {
+    return std::unexpected{core::ResidualErrc::datums_differ};
+  }
+  return core::residual(core::ObsVsPred{.observed = observed.series(),
+                                        .predicted = predicted.series()});
 }
 
 /// Whether a speed among `inputs` is computed from `column`.
@@ -285,8 +305,7 @@ DisplayedSeries display_series(std::vector<SeriesInput> inputs,
     out.tiles = tiles_of(out.series, std::nullopt);
     return out;
   }
-  auto residual = core::residual(core::ObsVsPred{
-      .observed = observed->series(), .predicted = predicted->series()});
+  auto residual = residual_of(*observed, *predicted);
   if (residual) {
     out.series.push_back(ShownSeries::make(
         *std::move(residual), SeriesRole::residual, 0,

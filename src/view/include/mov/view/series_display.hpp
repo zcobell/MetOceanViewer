@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "mov/core/meta.hpp"
+#include "mov/core/provider/gauge.hpp"
 #include "mov/core/series_ops.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
@@ -164,6 +165,8 @@ struct SeriesInput {
   /// The digits its values come with, where the values no longer say so
   /// (adjusted_digits); nullopt for those of the values.
   std::optional<ValueDigits> digits{};
+  /// Which zero a plain gauge's heights are above, while they are on its own.
+  std::optional<core::gauge::Surface> surface{};
   friend bool operator==(const SeriesInput&, const SeriesInput&) = default;
 };
 
@@ -192,6 +195,19 @@ class ShownSeries {
     hidden_at_first_ = true;
     return std::move(*this);
   }
+
+  /// The same series, whose SeriesInput has `surface`.
+  [[nodiscard]] ShownSeries measured_from(
+      std::optional<core::gauge::Surface> surface) && {
+    surface_ = std::move(surface);
+    return std::move(*this);
+  }
+  [[nodiscard]] const std::optional<core::gauge::Surface>& surface()
+      const& noexcept {
+    return surface_;
+  }
+  [[nodiscard]] const std::optional<core::gauge::Surface>& surface() const&& =
+      delete;
 
   ShownSeries(const ShownSeries&) = default;
   ShownSeries(ShownSeries&&) = default;
@@ -263,6 +279,7 @@ class ShownSeries {
   ValueDigits digits_;
   SeriesOrigin origin_;
   SeriesNote note_;
+  std::optional<core::gauge::Surface> surface_;
   bool hidden_at_first_ = false;
 };
 

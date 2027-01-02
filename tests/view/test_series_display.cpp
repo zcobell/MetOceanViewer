@@ -21,6 +21,7 @@
 
 #include "mov/core/datum.hpp"
 #include "mov/core/meta.hpp"
+#include "mov/core/provider/gauge.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/sample.hpp"
 #include "mov/core/series_ops.hpp"
@@ -41,6 +42,7 @@ namespace core = mov::core;
 namespace view = mov::view;
 using namespace std::chrono_literals;
 using Catch::Approx;
+using mov::test::must;
 using view::InputRole;
 using view::SeriesRole;
 using view::TileKind;
@@ -651,4 +653,37 @@ TEST_CASE("components that give no speed stay as they are",
   CHECK(quantities(own) ==
         Quantities{wind_u, wind_v, wind_speed, wind_direction});
   CHECK(visible(own) == std::vector{true, true, true, true});
+}
+
+TEST_CASE("two zeros of one station have no residual",
+          "[view][series_display]") {
+  namespace cg = core::gauge;
+  const auto at = [](core::Quantity quantity, core::VerticalDatum datum) {
+    return must(series(quantity, {1.0, 2.0}).assume_datum(datum));
+  };
+  const auto error_of = [&](core::VerticalDatum datum,
+                            std::optional<cg::Surface> observed,
+                            std::optional<cg::Surface> predicted) {
+    return view::display_series(
+               {{.series = at(core::Quantity::water_level, datum),
+                 .role = InputRole::observed,
+                 .surface = std::move(observed)},
+                {.series = at(core::Quantity::water_level_prediction, datum),
+                 .role = InputRole::predicted,
+                 .surface = std::move(predicted)}},
+               core::UnitSystem::english)
+        .residual_error;
+  };
+  const auto unknown = [](std::string_view key) {
+    return cg::surface_of(must(cg::SeriesKey::make(std::string{key})),
+                          cg::Zero::unknown(core::VerticalDatum::stnd));
+  };
+  CHECK(error_of(core::VerticalDatum::stnd, unknown("obs"), unknown("pre")) ==
+        core::ResidualErrc::datums_differ);
+  CHECK_FALSE(
+      error_of(core::VerticalDatum::stnd, unknown("obs"), unknown("obs")));
+  // Of a network whose stations have one zero each.
+  CHECK_FALSE(error_of(core::VerticalDatum::stnd, std::nullopt, std::nullopt));
+  CHECK_FALSE(
+      error_of(core::VerticalDatum::msl, unknown("obs"), unknown("pre")));
 }

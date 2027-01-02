@@ -4,6 +4,7 @@
 #pragma once
 
 #include <cstddef>
+#include <optional>
 #include <span>
 #include <utility>
 #include <variant>
@@ -11,6 +12,7 @@
 
 #include "mov/core/datum.hpp"
 #include "mov/core/meta.hpp"
+#include "mov/core/provider/gauge.hpp"
 #include "mov/core/provider/networks.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/type_list.hpp"
@@ -50,10 +52,13 @@ struct CommonDatum {
 };
 
 /// A datum that means something at its own station only: STND, its zero, or CD,
-/// chart datum there. Two of them at one station are two surfaces.
+/// chart datum there. Two of them at one station are two surfaces, and so are
+/// two zeros.
 struct StationDatum {
   core::VerticalDatum datum;
   StationRef station;
+  /// Which zero, where the station can have several (a plain gauge).
+  std::optional<core::gauge::Surface> surface = std::nullopt;
   friend bool operator==(const StationDatum&, const StationDatum&) = default;
 };
 
@@ -113,13 +118,14 @@ class AxisKey {
 
   explicit AxisKey(Fields f) noexcept : f_{std::move(f)} {}
 
-  friend AxisKey axis_key(const core::SeriesMeta& meta,
-                          const StationRef& owner);
+  friend AxisKey axis_key(const core::SeriesMeta& meta, const StationRef& owner,
+                          const std::optional<core::gauge::Surface>& surface);
 
   Fields f_;
 };
 
-/// The axis of a series of `owner`. Total.
+/// The axis of a series of `owner`, measured from `surface` while it is on a
+/// station's datum. Total.
 ///
 /// It is at least as strict as io::assemble, which puts an export's series
 /// in one variable: series of one token with equal keys never give a
@@ -129,8 +135,9 @@ class AxisKey {
 /// hold. A table lets any two stations share STND, an unset datum or an unset
 /// unit, because each column is labeled with its own station, and it
 /// converts a unit where the chart compares the units as displayed.
-[[nodiscard]] AxisKey axis_key(const core::SeriesMeta& meta,
-                               const StationRef& owner);
+[[nodiscard]] AxisKey axis_key(
+    const core::SeriesMeta& meta, const StationRef& owner,
+    const std::optional<core::gauge::Surface>& surface = std::nullopt);
 
 /// One pane: its value axis, and the series drawn on it.
 struct AxisGroup {
@@ -152,8 +159,9 @@ struct AxisGroup {
 /// from one owner, so a series is never put on another station's axis.
 class MemberAxis {
  public:
-  MemberAxis(const core::SeriesMeta& meta, StationRef member)
-      : key_{axis_key(meta, member)}, member_{std::move(member)} {}
+  MemberAxis(const core::SeriesMeta& meta, StationRef member,
+             const std::optional<core::gauge::Surface>& surface = std::nullopt)
+      : key_{axis_key(meta, member, surface)}, member_{std::move(member)} {}
 
   [[nodiscard]] const StationRef& member() const& noexcept { return member_; }
   [[nodiscard]] const StationRef& member() const&& = delete;

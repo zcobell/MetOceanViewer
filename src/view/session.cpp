@@ -715,8 +715,9 @@ class Places {
   const auto& [range, choice, fetched, name, location, inputs] =
       answer->parts();
   const auto series_of = [&answer](const SeriesInput& input) {
-    // The rest is of a file's series: a network's has the usual ones.
-    const auto& [series, role, note, origin, digits] = input;
+    // The rest is of a file's series, or of a plain gauge's, which no session
+    // holds: the others have the usual ones.
+    const auto& [series, role, note, origin, digits, surface] = input;
     return io::AnswerSeries{
         .role = to_file(role),
         // The series, kept by its answer.
