@@ -330,7 +330,7 @@ QString example(const QLocale& locale, const view::ShiftExample& example,
       parts << plain_line(core::symbol(*example.unit));
     }
     if (datum) {
-      parts << QStringLiteral("above") << to_qstring(core::to_string(*datum));
+      parts << QStringLiteral("above") << to_qstring(core::label(*datum));
     }
     return parts.join(QLatin1Char{' '});
   };

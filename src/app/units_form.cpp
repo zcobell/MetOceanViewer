@@ -81,7 +81,7 @@ template <std::ranges::random_access_range R>
   return to_qstring(core::symbol(unit));
 }
 [[nodiscard]] QString datum_name(core::VerticalDatum datum) {
-  return to_qstring(core::to_string(datum));
+  return to_qstring(core::label(datum));
 }
 
 }  // namespace

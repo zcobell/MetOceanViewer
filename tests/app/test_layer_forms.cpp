@@ -272,6 +272,9 @@ TEST_CASE("heights are put on another datum", "[app][layer_forms]") {
   rig.shift.open(rig.key());
   CHECK_FALSE(rig.shift.datumNames().contains(QStringLiteral("NAVD88")));
   CHECK_FALSE(rig.shift.datumNames().contains(QStringLiteral("STND")));
+  CHECK_FALSE(rig.shift.datumNames().contains(QStringLiteral("Chart datum")));
+  CHECK(rig.shift.datumNames().contains(
+      QStringLiteral("Ordnance Datum (Newlyn)")));
   rig.shift.setAmount(QStringLiteral("0.2"));
   rig.shift.setOnAnotherDatum(true);
   CHECK(rig.shift.datumIndex() == -1);

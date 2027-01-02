@@ -427,10 +427,10 @@ const RunStation& drawn_station(
 /// A water level is asked for on `picked`, else on the datum of the first shown
 /// run beside the gauge, in the layers' order, that the gauge has then
 /// (decision 133), else on the gauge's default; the choice says whose datum it
-/// is (DatumBy). A run without a datum, or on its station's own zero (STND),
-/// leaves it to the next. The measured level and the tide are asked for on one
-/// datum: it is that of all runs beside the gauge, whichever they are compared
-/// with.
+/// is (DatumBy). A run without a datum, or on one that means something at its
+/// own station only (STND, CD), leaves it to the next. The measured level and
+/// the tide are asked for on one datum: it is that of all runs beside the
+/// gauge, whichever they are compared with.
 ///
 /// Of a station of observations it is its ProjectStation, which asks nothing.
 /// nullopt when `partner` does not have it, or is gone.

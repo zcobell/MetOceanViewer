@@ -49,8 +49,10 @@ struct CommonDatum {
   friend constexpr bool operator==(CommonDatum, CommonDatum) = default;
 };
 
-/// The station's own zero (STND).
+/// A datum that means something at its own station only: STND, its zero, or CD,
+/// chart datum there. Two of them at one station are two surfaces.
 struct StationDatum {
+  core::VerticalDatum datum;
   StationRef station;
   friend bool operator==(const StationDatum&, const StationDatum&) = default;
 };
@@ -77,7 +79,7 @@ using AxisUnit = std::variant<core::Unit, UnsetUnit>;
 /// The value axis a series is drawn on; two series share a pane when theirs
 /// are equal. Made only by axis_key, so it holds an axis quantity
 /// (core::axis_quantity: never a prediction or a gust), a CommonDatum is
-/// never STND, and a quantity that cannot carry a datum has NoDatum.
+/// never STND or CD, and a quantity that cannot carry a datum has NoDatum.
 class AxisKey {
  public:
   // Copied out of line (axis_key.cpp): inlined into the copy of a vector of

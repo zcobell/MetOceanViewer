@@ -1056,19 +1056,19 @@ cursor is always inside the window: once a pan, a zoom or new content leaves it 
   and no wind speed minus gust), so `core::residual` is unchanged.
 - **`view::axis_key(const SeriesMeta&, const StationRef& owner) -> AxisKey`**, a class with
   `quantity()`, `unit()`, `datum()` and a defaulted `==`. That `==` is D88's rule. Only `axis_key`
-  makes a key, so a key never holds a prediction, nor STND as a `CommonDatum`:
+  makes a key, so a key never holds a prediction, nor STND or CD as a `CommonDatum`:
 
   ```cpp
   struct NoDatum {};                                  // the quantity has none (wind, residual)
   struct CommonDatum { core::VerticalDatum datum; };  // compares from station to station
-  struct StationDatum { StationRef station; };        // STND: one station's own zero
+  struct StationDatum { core::VerticalDatum datum; StationRef station; };  // STND, CD: one station's
   using AxisSource = std::variant<CatalogRef<P>..., LayerId>;  // a network's station, or a file
   struct UnsetDatum { AxisSource source; };           // applicable, but the series names none
   using AxisDatum = std::variant<NoDatum, CommonDatum, StationDatum, UnsetDatum>;
   using AxisUnit = std::variant<core::Unit, UnsetUnit /* {AxisSource source} */>;
   ```
 
-  `core::comparable_across_stations(VerticalDatum)`, an exhaustive switch, tells `CommonDatum`
+  `core::comparable_across_stations(VerticalDatum)`, a column of core's table of datums, tells `CommonDatum`
   from `StationDatum`. So a gauge's observed and predicted series share a pane, and so do wind
   speed and gust. The residual (`difference`, no datum) gets its own pane, as does direction.
   Two USGS gage heights (STND) at two sites never share one. Decided: Q8.
