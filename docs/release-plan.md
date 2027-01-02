@@ -128,8 +128,8 @@ commits, without the working documents and without decisions made and undone. On
    v5, that file on `master` names 5.0.0 and its page; the owner decides whether.
 
 **The README** (owner, 2027-01-02) is written anew for v5 before `main` is pushed, when the networks and
-the name are settled, and checked again before 5.0.0. It holds: what the program does, in two sentences; new
-pictures; download and the first start (the text of `packaging/first-start.md`); what it reads and which
+the name are settled, and checked again before 5.0.0. It holds: what the program does, in two sentences; the
+screenshots below; download and the first start (the text of `packaging/first-start.md`); what it reads and which
 networks, by region; the command line; building, in short; where the rest is documented; credits and
 the data's terms; license; where v4 is. Everything of v4 goes: its text, its pictures, the Travis and Codacy
 badges. Every address in it is opened once. GitHub's description, topics and home page are part of it.
@@ -143,6 +143,18 @@ badges. Every address in it is opened once. GitHub's description, topics and hom
 | Platforms | macOS, Windows, Linux | nothing |
 
 A badge goes in once what it shows is there, so none reads "unknown" or shows v4.
+
+Its screenshots (owner, 2027-01-02) are of the finished application with real data, light and dark,
+each with a description for screen readers and the map's credits in view:
+
+1. The main window: the map with gauges of several networks, the Data panel and a chart of observation
+   and prediction. First in the README, in the light or dark that the reader's GitHub uses.
+2. Compare: a model run against a gauge, with its statistics.
+3. High-water marks: the map and the scatter plot.
+4. A region outside the US, such as Norway or Germany.
+
+The model run and the marks in them are ones the owner may show. The files are in `docs/images/`, under
+300 KB each, and one command makes them all, so that a later release can renew them.
 
 From now on, comments in new code give their reason and cite no document or decision number, so
 that step 2 does not grow.
