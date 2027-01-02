@@ -321,6 +321,10 @@ class QnamExchange final : public ExchangeControl {
     q.setRawHeader("If-None-Match",
                    QByteArray{tag.data(), static_cast<qsizetype>(tag.size())});
   }
+  if (request.form) {
+    q.setHeader(QNetworkRequest::ContentTypeHeader,
+                QStringLiteral("application/x-www-form-urlencoded"));
+  }
   return q;
 }
 
@@ -349,7 +353,9 @@ Exchange QnamTransport::open(HttpRequest request, QObject* receiver, Done done,
       .connections = {},
   });
   state->clock.start();
-  QNetworkReply* reply = manager_->get(network_request(request, limits_));
+  const QNetworkRequest asked = network_request(request, limits_);
+  QNetworkReply* reply = request.form ? manager_->post(asked, *request.form)
+                                      : manager_->get(asked);
   // The exchange owns the reply alone (B23): not the manager's child.
   reply->setParent(nullptr);
   ++*live_;

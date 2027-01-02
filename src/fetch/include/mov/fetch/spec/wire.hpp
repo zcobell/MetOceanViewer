@@ -17,6 +17,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "mov/fetch/error.hpp"
 #include "mov/fetch/policy.hpp"
@@ -58,11 +59,22 @@ class EntityTag {
   std::string text_;
 };
 
-/// What one exchange puts on the wire: the target, and the entity tag of a
-/// conditional request (`If-None-Match`, the update check only).
+/// One field of a form: plain text, encoded where it is sent.
+struct FormField {
+  std::string name;
+  std::string value;
+  friend bool operator==(const FormField&, const FormField&) = default;
+};
+using Form = std::vector<FormField>;
+
+/// What one exchange puts on the wire: the target, the entity tag of a
+/// conditional request (`If-None-Match`, the update check only), and the form
+/// of a service that is asked by POST. Such a request reads, as a GET does:
+/// it may be sent again, and its answer may be kept.
 struct WireRequest {
   io::wire::Target target;
   std::optional<EntityTag> if_none_match = std::nullopt;
+  std::optional<Form> form = std::nullopt;
   friend bool operator==(const WireRequest&, const WireRequest&) = default;
 };
 
@@ -89,7 +101,9 @@ struct Body {
 };
 
 /// What a parse gives the machine: the slot's page, or Absent, with the
-/// parse's warnings.
+/// parse's warnings. A service that says "too many requests" in its answer and
+/// not in the status is RateLimited{origin, retry_after}: the machine then
+/// holds the host and asks again, as after a 429.
 template <class Parsed>
 using ParseResult = std::expected<io::Read<SlotResult<Parsed>>, Error>;
 

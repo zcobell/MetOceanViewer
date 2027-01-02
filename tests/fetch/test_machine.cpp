@@ -237,6 +237,38 @@ TEST_CASE("a 429 cools the origin down and holds its other sends",
   CHECK(sc.sends()[0].target == sends[0].target);
 }
 
+TEST_CASE("an answer that says too many requests is as a 429",
+          "[fetch][machine][cool-down]") {
+  const Error limited{
+      RateLimited{.origin = Origin::coops_data, .retry_after = seconds{60}}};
+  Script<ToySpec> sc{ToyRequest{.units = 1}, Options{}};
+  const auto send = sc.sends().at(0);
+  SECTION("the host is held, and the exchange is tried again") {
+    sc.respond(send.id, 200);
+    sc.parse_failed(send.id, limited);
+    CHECK(sc.all<CoolDown>() ==
+          std::vector<CoolDown>{{.origin = Origin::coops_data,
+                                 .for_ = seconds{60},
+                                 .from = PauseFrom::server}});
+    const Wait wait = sc.first<Wait>();
+    CHECK(wait.delay == seconds{60});
+    CHECK(wait.pause == PauseFrom::server);
+    sc.advance(wait.delay);
+    sc.elapse(wait.id);
+    REQUIRE(sc.sends().size() == 1);
+    CHECK(sc.sends()[0].target == send.target);
+  }
+  SECTION("and it ends by the same bound") {
+    const RetryPolicy one = *RetryPolicy::make({.max_attempts = 1});
+    Script<ToySpec> once{ToyRequest{.units = 1}, Options{.retry = one}};
+    const auto only = once.sends().at(0);
+    once.respond(only.id, 200);
+    once.parse_failed(only.id, limited);
+    CHECK(once.all<CoolDown>().size() == 1);
+    CHECK(once.finish().result.error().error == limited);
+  }
+}
+
 TEST_CASE("a wait says whose pause it is", "[fetch][machine][cool-down]") {
   Script<ToySpec> sc{ToyRequest{.units = 1},
                      Options{.deadline = t0 + std::chrono::hours{1}}};

@@ -666,3 +666,22 @@ TEST_CASE("B23: after an update check and a fetch, no reply and no job is left",
   }
   CHECK(server.requests().size() == 2);
 }
+
+TEST_CASE("a form is posted, and its reply read", "[providers][qnam]") {
+  const LocalHttpServer server{[](const ReceivedRequest& request) {
+    return ServerReply{.body = request.method + " " + request.body};
+  }};
+  QnamTransport transport;
+  HttpRequest request = get(server.url("/search?page=1"));
+  request.form = QByteArray{"station=SU37%2F63&type=Stage"};
+  const Completion got = exchange(transport, request);
+  CHECK(body(got) == "POST station=SU37%2F63&type=Stage");
+  REQUIRE(server.requests().size() == 1);
+  const ReceivedRequest& seen = server.requests().front();
+  CHECK(seen.target == "/search?page=1");
+  CHECK(seen.headers.at("content-type") == "application/x-www-form-urlencoded");
+  // An empty form is a POST too, and no form is a GET.
+  request.form = QByteArray{""};
+  CHECK(body(exchange(transport, request)) == "POST ");
+  CHECK(body(exchange(transport, get(server.url("/")))) == "GET ");
+}

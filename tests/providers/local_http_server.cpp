@@ -96,9 +96,15 @@ void LocalHttpServer::on_connection() {
           if (state->answered or end < 0) {
             return;
           }
+          ReceivedRequest request = parse_request(state->buffer.left(end));
+          const QByteArray sent = state->buffer.mid(end + 4);
+          const auto length = request.headers.find("content-length");
+          if (length != request.headers.end() and
+              sent.size() < length->second.toLongLong()) {
+            return;  // the rest of the body comes with a later call
+          }
+          request.body = sent;
           state->answered = true;
-          const ReceivedRequest request =
-              parse_request(state->buffer.left(end));
           requests_.push_back(request);
           const ServerReply reply = handler_(request);
           if (reply.silent) {

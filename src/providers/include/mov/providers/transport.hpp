@@ -25,7 +25,7 @@
 
 namespace mov::providers {
 
-/// One HTTP GET as the transport sends it.
+/// One HTTP request as the transport sends it: a GET, or a POST of `form`.
 struct HttpRequest {
   QUrl url;
   fetch::Origin origin;
@@ -34,6 +34,8 @@ struct HttpRequest {
   /// parameter. The transport reveals it into the header, the one place.
   std::optional<ApiKey> api_key = std::nullopt;
   std::optional<fetch::EntityTag> if_none_match = std::nullopt;
+  /// The encoded form (application/x-www-form-urlencoded).
+  std::optional<QByteArray> form = std::nullopt;
 };
 
 /// A response: the status and the headers the machine reads, and the body

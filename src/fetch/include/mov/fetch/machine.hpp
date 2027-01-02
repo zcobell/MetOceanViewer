@@ -435,8 +435,9 @@ class Machine {
         cx);
   }
 
-  /// A 429: the origin always cools down for the server's wait (or a
-  /// backoff), then the exchange is retried when it may be.
+  /// A 429, or an answer that says the same: the origin always cools down for
+  /// the server's wait (or a backoff), then the exchange is retried when it may
+  /// be.
   void on_rate_limited(SlotRef ref,
                        std::optional<std::chrono::seconds> server_wait,
                        const Context& cx) {
@@ -471,6 +472,10 @@ class Machine {
         on_parse_error(ref, std::move(parsed).error(), cx);
         return;
       }
+      if (std::holds_alternative<RateLimited>(error)) {
+        on_parse_error(ref, std::move(parsed).error(), cx);
+        return;
+      }
       if (std::holds_alternative<TaskFailed>(error) or
           std::holds_alternative<OutOfMemory>(error) or
           std::holds_alternative<core::Cancelled>(error)) {
@@ -483,6 +488,10 @@ class Machine {
   }
 
   void on_parse_error(SlotRef ref, Error error, const Context& cx) {
+    if (const auto* const limited = std::get_if<RateLimited>(&error)) {
+      on_rate_limited(ref, limited->retry_after, cx);
+      return;
+    }
     const auto* service = std::get_if<ServiceError>(&error);
     // station_or_system once; a gateway failure as long as attempts remain.
     const bool transient =

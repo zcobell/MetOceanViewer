@@ -4,11 +4,15 @@
 #include "mov/providers/url.hpp"
 
 #include <QByteArray>
+#include <QByteArrayList>
 #include <QUrl>
+#include <algorithm>
+#include <iterator>
 #include <string_view>
 #include <variant>
 
 #include "mov/core/overloaded.hpp"
+#include "mov/fetch/spec/wire.hpp"
 #include "mov/io/wire/origin.hpp"
 
 namespace mov::providers {
@@ -56,6 +60,16 @@ QUrl to_qurl(const io::wire::Target& target) {
                              QUrl::StrictMode);
                        }},
       target);
+}
+
+QByteArray to_form_body(const fetch::Form& form) {
+  QByteArrayList fields;
+  fields.reserve(static_cast<qsizetype>(form.size()));
+  std::ranges::transform(
+      form, std::back_inserter(fields), [](const fetch::FormField& field) {
+        return encoded(field.name, {}) + '=' + encoded(field.value, {});
+      });
+  return fields.join('&');
 }
 
 }  // namespace mov::providers

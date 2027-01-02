@@ -41,6 +41,8 @@ struct ReceivedRequest {
   QByteArray target;
   /// Header names lower-cased.
   std::map<QByteArray, QByteArray> headers;
+  /// The Content-Length bytes after them.
+  QByteArray body{};
 };
 
 class LocalHttpServer final : public QObject {

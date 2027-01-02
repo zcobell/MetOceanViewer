@@ -118,6 +118,7 @@ HttpRequest NetworkAccess::request(const Network& n,
     r.api_key = n.key_;
   }
   r.if_none_match = wire.if_none_match;
+  r.form = wire.form.transform(to_form_body);
   return r;
 }
 
