@@ -13,7 +13,7 @@
 #include <compare>
 #include <cstddef>
 #include <cstdint>
-#include <ranges>
+#include <tuple>
 #include <utility>
 
 #include "mov/fetch/origin.hpp"
@@ -177,55 +177,69 @@ inline constexpr std::array<Priority, 3> every_priority{
 class Host {
  public:
   /// Its place in every_host, for an array of one value per host.
-  [[nodiscard]] constexpr std::size_t index() const noexcept;
+  [[nodiscard]] constexpr std::size_t index() const noexcept { return index_; }
   /// Its first origin's row, whose limits every origin on it has.
-  [[nodiscard]] constexpr const io::wire::OriginRow& row() const noexcept {
-    return io::wire::row_of(first_);
-  }
+  [[nodiscard]] constexpr const io::wire::OriginRow& row() const noexcept;
   /// In the order of every_host.
   friend constexpr auto operator<=>(Host, Host) = default;
 
  private:
   friend constexpr Host host_of(Origin origin) noexcept;
 
-  explicit constexpr Host(Origin first) noexcept : first_{first} {}
+  explicit constexpr Host(std::uint8_t index) noexcept : index_{index} {}
 
-  /// The first origin on it.
-  Origin first_;
+  std::uint8_t index_;
 };
-
-[[nodiscard]] constexpr Host host_of(Origin origin) noexcept {
-  return Host{std::ranges::find(io::wire::origin_table,
-                                io::wire::host_name(io::wire::row_of(origin)),
-                                io::wire::host_name)
-                  ->origin};
-}
 
 namespace detail {
 
-/// Whether `origin` is the first on its host, which so is listed once.
-[[nodiscard]] constexpr bool names_its_host(Origin origin) noexcept {
-  return host_of(origin).row().origin == origin;
+/// The first origin on `origin`'s host, by the names in the rows.
+[[nodiscard]] constexpr Origin first_on_host(Origin origin) noexcept {
+  return std::ranges::find(io::wire::origin_table,
+                           io::wire::host_name(io::wire::row_of(origin)),
+                           io::wire::host_name)
+      ->origin;
 }
+
+/// The origins that are the first on their host, in order: one per host.
+inline constexpr auto first_origins = [] {
+  constexpr auto is_first = [](Origin origin) {
+    return first_on_host(origin) == origin;
+  };
+  constexpr auto count =
+      static_cast<std::size_t>(std::ranges::count_if(every_origin, is_first));
+  std::array<Origin, count> out{};
+  std::ranges::copy_if(every_origin, out.begin(), is_first);
+  return out;
+}();
+
+/// Each origin's host, as its place in first_origins: looked up at every
+/// call of the gate, where no names are compared.
+inline constexpr auto host_indices = [] {
+  std::array<std::uint8_t, every_origin.size()> out{};
+  std::ranges::transform(every_origin, out.begin(), [](Origin origin) {
+    return static_cast<std::uint8_t>(
+        std::ranges::find(first_origins, first_on_host(origin)) -
+        first_origins.begin());
+  });
+  return out;
+}();
 
 }  // namespace detail
 
-constexpr std::size_t Host::index() const noexcept {
-  return static_cast<std::size_t>(std::ranges::count_if(
-      every_origin | std::views::take(std::to_underlying(first_)),
-      detail::names_its_host));
+constexpr const io::wire::OriginRow& Host::row() const noexcept {
+  return io::wire::row_of(detail::first_origins[index_]);
+}
+
+[[nodiscard]] constexpr Host host_of(Origin origin) noexcept {
+  return Host{detail::host_indices[static_cast<std::size_t>(
+      std::to_underlying(origin))]};
 }
 
 /// Every host, in the order of its first origin.
-inline constexpr auto every_host = [] {
-  constexpr auto count = static_cast<std::size_t>(
-      std::ranges::count_if(every_origin, detail::names_its_host));
-  return [&]<std::size_t... I>(std::index_sequence<I...> /*hosts*/) {
-    std::array<Origin, count> first{};
-    std::ranges::copy_if(every_origin, first.begin(), detail::names_its_host);
-    return std::array{host_of(first[I])...};
-  }(std::make_index_sequence<count>{});
-}();
+inline constexpr auto every_host =
+    std::apply([](auto... origin) { return std::array{host_of(origin)...}; },
+               detail::first_origins);
 
 /// How hard one host is pressed, across every job and its origins: at most
 /// `max_in_flight` exchanges at once, starts at least `min_spacing` apart.

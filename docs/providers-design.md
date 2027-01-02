@@ -1596,9 +1596,9 @@ per command, on the main thread (§9.2). It owns, in destruction order: the jobs
   fetch starts. A fixed `clock_start` makes NDBC's plans, which depend on `now`,
   replayable.
 - **Key.** `set_usgs_key` stores the key and calls `OriginGate::set_key`. The key is
-  attached to a request when the row of the URL's origin (`io::wire::origin_of`) has a limit
-  for keyed clients, which only USGS' has (`takes_usgs_key`); a
-  `Q_ASSERT` checks that the spec's origin agrees.
+  attached to a request when the row of the URL's origin (`io::wire::origin_of`) has
+  `Credential::usgs_key` (`takes_usgs_key`), which a static_assert allows for the USGS API's host
+  only; a `Q_ASSERT` checks that the spec's origin agrees.
 - **User agent.** `MetOceanViewer/<version> (+https://github.com/zcobell/MetOceanViewer)`,
   on every request.
 

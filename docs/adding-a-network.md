@@ -65,8 +65,9 @@ Research on the candidate networks is in `research/gauge-networks.md`.
    server an `Origin` enumerator, its name in `is_last`, and a row of `origin_table`. The row has
    the base URL, the name in messages, the host's limits (`in_flight`, `spacing`), what a 404 and a
    400 mean (`NotFound`, `BadRequest`) and how often the service has new data (`update_interval`).
-   The request gate, the error texts, the cache and the key handling read it; nothing else needs an
-   edit. The server must answer over https. Static_asserts there check the row.
+   The request gate, the error texts and the cache read it; nothing else needs an edit. The server
+   must answer over https. `credential` is for the user's USGS key, which goes to the USGS API only.
+   Static_asserts there check the row.
    **[unchecked]** With `NotFound::read_body` the parser also gets 404 bodies: it returns
    `Absent` for "no data" and the service's refusal otherwise (`Body::status` says which it reads).
    With an `update_interval`, the provider's `fetch` passes its `FetchOptions` on to

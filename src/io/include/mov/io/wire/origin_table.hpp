@@ -43,6 +43,9 @@ enum class BadRequest : std::uint8_t {
   read_body,  ///< the body may state why the service refused
 };
 
+/// A secret of the user's that an origin is sent.
+enum class Credential : std::uint8_t { none, usgs_key };
+
 struct OriginRow {
   Origin origin;
   /// "https://host" or "https://host:port": lower case, no trailing slash.
@@ -54,8 +57,8 @@ struct OriginRow {
   /// are the server's, so every origin on it has the same.
   std::uint8_t in_flight;
   std::chrono::milliseconds spacing;
-  /// The most at once with the user's USGS key. An origin that has this is
-  /// sent the key, and no other is.
+  Credential credential = Credential::none;
+  /// The most at once with the user's USGS key, where that is more.
   std::optional<std::uint8_t> in_flight_with_usgs_key = std::nullopt;
   NotFound not_found = NotFound::fail;
   BadRequest bad_request = BadRequest::fail;
@@ -86,6 +89,7 @@ inline constexpr std::array origin_table{
               .name = "USGS Water Data API",
               .in_flight = 2,
               .spacing = std::chrono::milliseconds{0},
+              .credential = Credential::usgs_key,
               .in_flight_with_usgs_key = std::uint8_t{4}},
     OriginRow{.origin = Origin::ndbc,
               .base = "https://www.ndbc.noaa.gov",
@@ -115,7 +119,7 @@ inline constexpr std::array origin_table{
 
 /// Whether the origin is sent the USGS key.
 [[nodiscard]] constexpr bool takes_usgs_key(const OriginRow& row) noexcept {
-  return row.in_flight_with_usgs_key.has_value();
+  return row.credential == Credential::usgs_key;
 }
 
 /// Whether the row's base is https and a server, and nothing more.
@@ -128,14 +132,17 @@ inline constexpr std::array origin_table{
              std::string_view::npos;
 }
 
-/// Whether a row can be used: a server at https, and limits that let an
-/// exchange start.
+/// Whether a row can be used: a server at https, limits that let an exchange
+/// start, and none for a key that is not sent.
 [[nodiscard]] constexpr bool is_sound(const OriginRow& row) noexcept {
   const bool can_start =
       row.in_flight > 0 and
       row.in_flight_with_usgs_key.value_or(row.in_flight) >= row.in_flight and
       row.spacing >= std::chrono::milliseconds{0};
-  return names_a_server(row) and can_start and not row.name.empty() and
+  const bool key_is_sent =
+      takes_usgs_key(row) or not row.in_flight_with_usgs_key;
+  return names_a_server(row) and can_start and key_is_sent and
+         not row.name.empty() and
          row.update_interval >= std::chrono::minutes{0};
 }
 
@@ -177,6 +184,14 @@ static_assert(std::ranges::all_of(origin_table,
                                         });
                                   }),
               "origins on one server have the same limits");
+
+static_assert(std::ranges::all_of(origin_table,
+                                  [](const OriginRow& row) {
+                                    return not takes_usgs_key(row) or
+                                           host_name(row) ==
+                                               "api.waterdata.usgs.gov";
+                                  }),
+              "the user's USGS key goes to the USGS API and nowhere else");
 
 /// The origin's row.
 [[nodiscard]] constexpr const OriginRow& row_of(Origin origin) noexcept {

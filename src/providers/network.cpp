@@ -109,9 +109,8 @@ HttpRequest NetworkAccess::request(const Network& n,
   HttpRequest r{.url = to_qurl(wire.target),
                 .origin = origin,
                 .user_agent = n.options_.user_agent.toUtf8()};
-  // The key goes where the origin's row says, which is never over http,
-  // decided by the URL the request goes to; the spec's origin agrees (a
-  // fetch test checks every spec).
+  // The key goes where the origin's row says, decided by the URL the request
+  // goes to; the spec's origin agrees (a fetch test checks every spec).
   Q_ASSERT_X(io::wire::origin_of(wire.target) == origin, "fetch",
              "a target's origin is its URL's");
   if (n.key_ and io::wire::takes_usgs_key(

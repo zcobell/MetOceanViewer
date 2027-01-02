@@ -14,6 +14,7 @@
 using mov::io::wire::agree;
 using mov::io::wire::BadRequest;
 using mov::io::wire::base;
+using mov::io::wire::Credential;
 using mov::io::wire::host_name;
 using mov::io::wire::is_sound;
 using mov::io::wire::NotFound;
@@ -71,6 +72,12 @@ TEST_CASE("only USGS takes the USGS key", "[io][wire][origin][key]") {
   STATIC_REQUIRE_FALSE(takes_usgs_key(row_of(Origin::coops_metadata)));
   STATIC_REQUIRE_FALSE(takes_usgs_key(row_of(Origin::ndbc)));
   STATIC_REQUIRE_FALSE(takes_usgs_key(row_of(Origin::github)));
+  // A limit of its own with the key is not what sends it.
+  STATIC_REQUIRE_FALSE(takes_usgs_key(good));
+  STATIC_REQUIRE(takes_usgs_key(
+      with([](OriginRow& r) { r.credential = Credential::usgs_key; })));
+  STATIC_REQUIRE_FALSE(is_sound(
+      with([](OriginRow& r) { r.in_flight_with_usgs_key = std::uint8_t{4}; })));
 }
 
 TEST_CASE("no service in use withholds a request", "[io][wire][origin]") {
@@ -100,8 +107,14 @@ TEST_CASE("a base is https and a server, nothing more", "[io][wire][origin]") {
 TEST_CASE("limits that would stop every exchange are refused",
           "[io][wire][origin]") {
   STATIC_REQUIRE_FALSE(is_sound(with([](OriginRow& r) { r.in_flight = 0; })));
-  STATIC_REQUIRE_FALSE(is_sound(
-      with([](OriginRow& r) { r.in_flight_with_usgs_key = std::uint8_t{1}; })));
+  constexpr auto with_the_key = [](std::uint8_t in_flight) {
+    return with([in_flight](OriginRow& r) {
+      r.credential = Credential::usgs_key;
+      r.in_flight_with_usgs_key = in_flight;
+    });
+  };
+  STATIC_REQUIRE_FALSE(is_sound(with_the_key(1)));
+  STATIC_REQUIRE(is_sound(with_the_key(2)));
   STATIC_REQUIRE_FALSE(
       is_sound(with([](OriginRow& r) { r.spacing = milliseconds{-1}; })));
   STATIC_REQUIRE_FALSE(
