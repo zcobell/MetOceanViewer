@@ -20,6 +20,12 @@ namespace mov::app {
 
 /// How long a refresh may go without a sign of life (StallClock).
 inline constexpr std::chrono::seconds refresh_stall_timeout{120};
+/// How long a refresh may go without one more of its requests done. It runs on
+/// through the pauses a server asks for and the turns at a busy host, where
+/// StallClock stands still or starts again: without it a network whose server
+/// always asks for one more pause would keep its refresh, and the "refresh is
+/// stopping" of the next, for the whole session.
+inline constexpr std::chrono::minutes refresh_progress_timeout{15};
 
 /// The refreshed catalog replaced the one in use (its layer is installed).
 struct RefreshAccepted {
@@ -35,8 +41,15 @@ struct RefreshKept {
 };
 /// The user cancelled it before its build finished.
 struct RefreshCancelled {};
-/// No sign of life for refresh_stall_timeout, so it was stopped.
-struct RefreshStalled {};
+/// Which time limit a refresh ran into.
+enum class StallRule : std::uint8_t {
+  silent,      // no sign of life for refresh_stall_timeout
+  no_progress  // no request done for refresh_progress_timeout
+};
+/// It ran into a time limit, so it was stopped.
+struct RefreshStalled {
+  StallRule rule;
+};
 /// The refreshed catalog was accepted (and written to the cache), but its
 /// layer could not be built: the old layer stays this session.
 struct RefreshLayerFailed {

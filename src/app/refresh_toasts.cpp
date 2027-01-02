@@ -26,16 +26,28 @@ namespace {
       .kind = kind, .message = std::move(message), .origin = std::nullopt};
 }
 
-/// refresh_stall_timeout in words: "2 minutes".
-[[nodiscard]] QString stall_words() {
+/// A limit in words: "2 minutes".
+[[nodiscard]] QString in_words(std::chrono::minutes limit) {
+  return limit == std::chrono::minutes{1}
+             ? QStringLiteral("a minute")
+             : QStringLiteral("%1 minutes").arg(limit.count());
+}
+
+/// Why a refresh was stopped.
+[[nodiscard]] QString stall_words(StallRule rule) {
   using std::chrono::minutes;
-  static_assert(
-      refresh_stall_timeout % minutes{1} == std::chrono::seconds::zero(),
-      "the stall is told in whole minutes");
-  const auto n =
-      std::chrono::duration_cast<minutes>(refresh_stall_timeout).count();
-  return n == 1 ? QStringLiteral("a minute")
-                : QStringLiteral("%1 minutes").arg(n);
+  constexpr auto silence =
+      std::chrono::duration_cast<minutes>(refresh_stall_timeout);
+  static_assert(silence == refresh_stall_timeout,
+                "the stall is told in whole minutes");
+  switch (rule) {
+    case StallRule::silent:
+      return QStringLiteral("Nothing arrived for %1").arg(in_words(silence));
+    case StallRule::no_progress:
+      return QStringLiteral("It got no further for %1")
+          .arg(in_words(refresh_progress_timeout));
+  }
+  return {};
 }
 
 }  // namespace
@@ -70,14 +82,14 @@ std::optional<Toast> refresh_toast(std::string_view network,
             return toast(Toast::Kind::warning, std::move(m));
           },
           [](const RefreshCancelled&) { return std::optional<Toast>{}; },
-          [&](const RefreshStalled&) {
+          [&](const RefreshStalled& s) {
             return toast(
                 Toast::Kind::warning,
                 Message{.title = not_updated,
                         .body = QStringLiteral(
-                                    "Nothing arrived for %1, so the refresh "
-                                    "was stopped. Try again later.")
-                                    .arg(stall_words()),
+                                    "%1, so the refresh was stopped. Try "
+                                    "again later.")
+                                    .arg(stall_words(s.rule)),
                         .details = {}});
           },
           [&](const RefreshLayerFailed& f) {

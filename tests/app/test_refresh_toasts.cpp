@@ -86,6 +86,15 @@ TEST_CASE("a stalled refresh: a warning that names the stall's length",
         "again later.");
 }
 
+TEST_CASE("a refresh that gets no further says so", "[app][refresh_toast]") {
+  const Toast stalled = required(refresh_toast(
+      "NOAA CO-OPS",
+      mov::app::RefreshStalled{.rule = mov::app::StallRule::no_progress}));
+  CHECK(stalled.message.body ==
+        "It got no further for 15 minutes, so the refresh was stopped. Try "
+        "again later.");
+}
+
 TEST_CASE("a layer that could not be built: an error", "[app][refresh_toast]") {
   const Toast oom = required(
       refresh_toast("USGS", mov::app::RefreshLayerFailed{

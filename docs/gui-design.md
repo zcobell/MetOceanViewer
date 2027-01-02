@@ -866,6 +866,11 @@ GP changes `CatalogStore::refresh` in two ways so that these rules can hold:
 - **Stall.** A refresh whose build has no sign of life for 120 s (`refresh_stall_timeout`) is
   stopped as stalled, by the same clock as a station's fetch (§4.3): a large page on a slow link is
   not a stall, nor is a turn behind stations that are being loaded from the same host.
+- **No progress.** A refresh ends as stalled too when none of its requests is done for 15 minutes
+  (`refresh_progress_timeout`), whatever it waits for. The stall clock stands still in a pause the server
+  asked for, and starts again after it, so a server that always asks for one more would keep a refresh, and
+  with it every later one of the network, for the whole session. A long list does not run into it: each
+  request done starts the 15 minutes again.
 - **A request during a refresh** of the same provider joins it: that refresh now ends in a
   toast. During a stop it is refused. `refresh<P>()` returns `RefreshStart{started, joined,
   stopping, no_catalog}`; a requested call's result is kept in `state<P>().last_request` for

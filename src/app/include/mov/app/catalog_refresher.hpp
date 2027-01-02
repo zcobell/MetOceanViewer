@@ -86,7 +86,9 @@ struct ProviderRefresh {
 ///   (cancelled or stalled, its settle not yet in) is refused.
 /// - **Stall:** a refresh without a sign of life for stall_timeout is stopped
 ///   and ends RefreshStalled, by the rule of every fetch (StallClock): behind
-///   other requests to a host that answers them it waits as long as it takes.
+///   other requests to a host that answers them it waits its turn. One whose
+///   requests done do not grow for progress_timeout ends RefreshStalled too,
+///   whatever it waits for.
 /// - **Cancel** stops the build (RefreshStop): the refresh then ends
 ///   RefreshCancelled. A build that had finished is not stopped: its
 ///   settle runs on, writes the cache, and its outcome arrives as usual,
@@ -118,6 +120,8 @@ class CatalogRefresher : public QObject {
  public:
   /// How long a refresh may go without progress.
   static constexpr std::chrono::seconds stall_timeout = refresh_stall_timeout;
+  static constexpr std::chrono::minutes progress_timeout =
+      refresh_progress_timeout;
 
   /// `store`, `layers`, `toasts` and `timers` outlive the refresher; it is
   /// made and used on the Network's thread.
@@ -159,7 +163,7 @@ class CatalogRefresher : public QObject {
 
  private:
   /// Why a refresh is stopping.
-  enum class Stopping : std::uint8_t { cancelled, stalled };
+  enum class Stopping : std::uint8_t { cancelled, silent, no_progress };
 
   /// One provider's refresh machinery. Its states:
   ///   idle        not running; no build_stop, no watch, stall clock off
@@ -178,6 +182,8 @@ class CatalogRefresher : public QObject {
     std::unique_ptr<QFutureWatcher<providers::Refreshed<P>>> settle_watcher;
     providers::ProgressWatch progress_watch;
     std::unique_ptr<StallClock> stall;
+    /// Runs from the last request done.
+    std::unique_ptr<Timer> progress;
     std::optional<Stopping> stopping;
     ProviderRefresh state;
   };
@@ -195,6 +201,8 @@ class CatalogRefresher : public QObject {
   template <io::CatalogProvider P>
   void watch_settle(Slot<P>& s,
                     const QFuture<providers::Refreshed<P>>& settled);
+  /// How a refresh ends that `why` stopped.
+  [[nodiscard]] static RefreshOutcome stopped_by(Stopping why);
   template <io::CatalogProvider P>
   void on_settle_finished();
   template <io::CatalogProvider P>
