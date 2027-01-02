@@ -51,7 +51,8 @@ Three things decide the shape of the work:
 | `view/export.cpp`, `catalog_stem` | an id can be used in a file name | UK ids with spaces and slashes |
 | `SettingsDialog.qml`, About | names three US agencies; no place for licence text | all |
 
-Already right: the country level in the Data panel (D113), `country_table` (has all six countries),
+The Data panel groups networks by country (D113); it becomes a region level (§2.5). Already right:
+`country_table` (has all six countries),
 `history_limit.hpp` (`KeepsDays`), the open provider lists (D105), UTC inside, units on every series.
 
 ## 2. Shared changes
@@ -583,8 +584,12 @@ netCDF `vertical_datum` attribute takes the new tokens; the IOOS compliance chec
   (`#7b3fb5` light, `#b98cf0` dark) with the glyph `sensors`. The values are a proposal; the contrast
   test decides. Elsewhere: coast networks take the CO-OPS blue and `waves`, river networks the USGS
   green and `water_drop`. PEGELONLINE and the UK, which have both, take green.
-- **Data panel.** The country level appears by itself once a second country is installed. On first run
-  only the locale's country is on (D122), so a US user sees IOOS and nothing else new.
+- **Data panel: regions** (owner). The top level is a region in place of a country: **United States**,
+  **Europe**, **Australia and New Zealand**, and International last; the home region comes first. It appears
+  once networks of a second region are installed. Under it a network row names its country when the region
+  has more than one, and networks are ordered by country, then rank. The filter still finds a country by
+  name. A region's eye shows or hides all its networks. On first run only the home region is on (D122), so
+  a US user sees IOOS and nothing else new. Package N0.
 - **Overlapping markers.** Nothing new on the map. Copies at one point already get the "+2" label and
   the Stations-here card (D154, D161), and the card names each row's network. The rows of IOOS'
   copies add "copy of NOAA CO-OPS", from the station's credit.
@@ -635,7 +640,7 @@ Common to all: the parser gives UTC, optional values and typed errors; each snap
 
 ### 3.2 UK Environment Agency
 
-England only; the country row says "United Kingdom", the network label says "Environment Agency (England)".
+England only; the network row names the United Kingdom, the network label says "Environment Agency (England)".
 
 - **Service** `https://environment.data.gov.uk/flood-monitoring`, JSON, no key.
 - **Station list** `id/stations?parameter=level` (4,255) and `?parameter=flow` (354). Drop stations with
@@ -863,6 +868,7 @@ Sizes: S one sitting for an agent, M a few, L several with a review round betwee
 
 | # | Package | Size | After | Reviewers |
 |---|---|---|---|---|
+| N0 | Data panel: region level in place of countries (view, app, ui); shown by tests until N3b brings a second region | M | | architecture-clarity-reviewer (lead), uncle-bob-martin |
 | N1 | Datums: new enumerators, `DatumTable` without MSL, labels | M | | ben-deane (lead), sean-parent, jason-turner |
 | N2 | Origins as rows, 404 meanings, XML scanner, NDBC moved onto it | M | | neckbeard-nate (lead), bryce-lelbach |
 | N3a | The seam in core, io, fetch, providers and CLI, **with Kartverket**; the one provider list; ids and file names (§2.4); format minors; identity of all ready networks | L | N1, N2 | ben-deane (lead), neckbeard-nate, bryce-lelbach |
@@ -979,6 +985,7 @@ the new tokens; the scanner against nesting, entities and cut input; a range par
 ## 6. Decided by the owner
 
 - A gauge in two networks shows in both, so all 669 IOOS stations show.
+- The Data panel groups networks by region: the United States, Europe, Australia and New Zealand.
 - Nobody writes to an agency. What an agency's published terms do not allow is not built.
 - No request goes to bom.gov.au or linz.govt.nz. When any site answers with a block or a request to stop, we
   stop for that site at once.
