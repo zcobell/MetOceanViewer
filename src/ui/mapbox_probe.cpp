@@ -178,6 +178,8 @@ void MapboxProbe::cancel() noexcept {
       network_->findChildren<QNetworkReply*>(Qt::FindDirectChildrenOnly);
   for (QNetworkReply* const reply : replies) {
     // Its check first: the abort's finished() reaches no one.
+    // Its parent, the reply, would delete it only later.
+    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
     delete reply->findChild<QObject*>(QString::fromLatin1(check_name),
                                       Qt::FindDirectChildrenOnly);
     reply->abort();

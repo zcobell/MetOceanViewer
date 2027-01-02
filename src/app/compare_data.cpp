@@ -306,6 +306,8 @@ const CompareRange* CompareData::range() const {
 void CompareData::on_added(const Member& member) {
   const MemberId id = member.id;
   saved_->lift(view::station_of(member.choice));
+  // on_removed() deletes it when its member leaves, or its parent, this, does.
+  // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
   auto* const fetch = new StationFetch{
       providers_,
       fetch::Priority::secondary,

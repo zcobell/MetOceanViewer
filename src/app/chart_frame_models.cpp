@@ -68,6 +68,8 @@ ValueTickListModel* FrameModels::value_ticks_of(std::size_t pane_key) {
     value_ticks_.resize(pane_key + 1, nullptr);
   }
   if (value_ticks_[pane_key] == nullptr) {
+    // Its parent, owner_, deletes it.
+    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
     value_ticks_[pane_key] = new ValueTickListModel{owner_};
   }
   return value_ticks_[pane_key];

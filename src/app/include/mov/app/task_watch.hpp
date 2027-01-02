@@ -34,6 +34,8 @@ namespace mov::app {
 template <class T, class OnStart, class OnEnd>
 void watch(QObject& owner, const QFuture<T>& future, OnStart on_start,
            OnEnd on_end) {
+  // Its end deletes it, or its parent, `owner`, does if that goes first.
+  // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
   auto* const watcher = new QFutureWatcher<T>{&owner};
   QObject::connect(watcher, &QFutureWatcherBase::started, &owner,
                    std::move(on_start));

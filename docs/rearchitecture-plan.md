@@ -1381,6 +1381,8 @@ acting on one. The code's current behavior is stated so a decision can be
 
 - `core`, `io` and `fetch` never include Qt headers.
 - No raw owning pointers. No `new` outside Qt parent/child UI object creation.
+  clang-tidy's `cppcoreguidelines-owning-memory` enforces it; a Qt-parented `new` is
+  marked with a NOLINT that says who deletes the object.
 - No sentinel values in domain types; use `optional`, `variant` or `expected`.
 - No blocking calls on the GUI thread. No nested event loops. No `processEvents`. The
   `no_blocking_calls` test enforces it (`docs/providers-design.md` §2.2).
