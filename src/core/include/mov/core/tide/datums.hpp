@@ -27,20 +27,29 @@
 
 // The datums of a harmonics station (docs/harmonics-json.md 8.4-8.5,
 // docs/harmonics-engine.md 2.7 and E6): heights above the station's MSL,
-// each published by the source or computed from the harmonics. The file's
-// datum tokens are core's VerticalDatum tokens.
+// each published by the source or computed from the harmonics. Who uses them
+// needs MSL, which the types here have by definition.
 
 namespace mov::core::tide {
 
-/// The datum spelled exactly `token`, as the file spells it (upper case;
-/// parse_vertical_datum, which folds case and knows aliases, is for other
-/// sources). "MSL" is one: `offsets.datum` may name it.
+/// The datums that version 1.0 of the harmonics format names, in core's order.
+/// The list is the format's: what VerticalDatum gains is no word of a file
+/// before a version of the format takes it.
+inline constexpr std::array file_datums{
+    VerticalDatum::mhhw,   VerticalDatum::mhw,    VerticalDatum::mtl,
+    VerticalDatum::msl,    VerticalDatum::mlw,    VerticalDatum::mllw,
+    VerticalDatum::navd88, VerticalDatum::ngvd29, VerticalDatum::igld85,
+    VerticalDatum::stnd,   VerticalDatum::hat,    VerticalDatum::lat,
+    VerticalDatum::dtl};
+
+/// The one of file_datums spelled exactly `token`, as the file spells it
+/// (upper case; parse_vertical_datum, which folds case and knows aliases, is
+/// for other sources). "MSL" is one: `offsets.datum` may name it.
 [[nodiscard]] constexpr std::optional<VerticalDatum> parse_file_datum(
     std::string_view token) noexcept {
   const auto found = std::ranges::find(
-      detail::all_datums, token, [](VerticalDatum d) { return to_string(d); });
-  return found == detail::all_datums.end() ? std::nullopt
-                                           : std::optional{*found};
+      file_datums, token, [](VerticalDatum d) { return to_string(d); });
+  return found == file_datums.end() ? std::nullopt : std::optional{*found};
 }
 
 /// The datums computed_datums may hold (docs/harmonics-json.md 8.5): the
@@ -365,7 +374,8 @@ class Datums {
   [[nodiscard]] const std::optional<std::string>& published_epoch() const&& =
       delete;
 
-  /// Both sets as a core DatumTable, for shift (CD 2.11).
+  /// Both sets as a core DatumTable, for shift. It knows MSL, which the
+  /// heights are above.
   [[nodiscard]] constexpr DatumTable table() const noexcept {
     std::array<DatumHeight, detail::all_datums.size()> rows{};
     std::size_t count = 0;

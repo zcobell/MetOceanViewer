@@ -237,11 +237,16 @@ TEST_CASE("a station id's namespace is its source token",
   }());
 }
 
-TEST_CASE("the file's datum tokens are core's, spelled exactly",
+TEST_CASE("the file's datum tokens are its version's, spelled as core's",
           "[core][tide][datums][constexpr]") {
+  STATIC_REQUIRE(std::ranges::all_of(tide::file_datums, [](VerticalDatum d) {
+    return tide::parse_file_datum(mov::core::to_string(d)) == d;
+  }));
+  // A datum that core has gained since is none of the format's.
   STATIC_REQUIRE(
       std::ranges::all_of(mov::core::detail::all_datums, [](VerticalDatum d) {
-        return tide::parse_file_datum(mov::core::to_string(d)) == d;
+        return tide::parse_file_datum(mov::core::to_string(d)).has_value() ==
+               (d <= VerticalDatum::dtl);
       }));
   STATIC_REQUIRE(tide::parse_file_datum("MSL") == VerticalDatum::msl);
   STATIC_REQUIRE(tide::parse_file_datum("HAT") == VerticalDatum::hat);
@@ -367,6 +372,7 @@ TEST_CASE("Datums knows each height and whether it was published",
   STATIC_REQUIRE_FALSE(Datums{}.height(VerticalDatum::mllw));
   STATIC_REQUIRE_FALSE(Datums{}.origin(VerticalDatum::mllw));
   STATIC_REQUIRE(Datums{}.table() == mov::core::DatumTable{});
+  STATIC_REQUIRE(Datums{}.table().knows(VerticalDatum::msl));
 }
 
 TEST_CASE("Datums refuses every datum both published and computed",

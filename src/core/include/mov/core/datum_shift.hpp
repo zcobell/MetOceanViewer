@@ -29,8 +29,7 @@ using ShiftError = std::variant<UnknownUnit, NotALengthSeries,
 
 /// Expresses a series in another vertical datum: the source datum is the
 /// series' own, and table.offset(from, to) is added to every value (converted
-/// to the series' unit). Any datum shifts to any other through the table's MSL
-/// pivot.
+/// to the series' unit). Any datum that the table knows shifts to any other.
 ///
 /// Checks, in this order: the series has a unit (UnknownUnit), the unit is a
 /// LengthUnit (NotALengthSeries), a datum is engaged (UnknownSourceDatum),

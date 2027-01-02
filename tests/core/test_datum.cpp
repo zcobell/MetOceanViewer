@@ -5,13 +5,13 @@
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
 #include <cstdlib>
+#include <expected>
 #include <fstream>
 #include <limits>
 #include <map>
 #include <random>
 #include <sstream>
 #include <string>
-#include <variant>
 #include <vector>
 
 #include "datum_fixture.hpp"
@@ -21,7 +21,7 @@ using mov::core::DatumHeight;
 using mov::core::DatumTable;
 using mov::core::DatumTableError;
 using mov::core::Length;
-using mov::core::MissingMsl;
+using mov::core::MissingOffset;
 using mov::core::NonFiniteHeight;
 using mov::core::parse_vertical_datum;
 using mov::core::to_string;
@@ -34,11 +34,12 @@ using mov::test::Station;
 
 namespace {
 
-constexpr std::array all_datums{VerticalDatum::mhhw,   VerticalDatum::mhw,
-                                VerticalDatum::mtl,    VerticalDatum::msl,
-                                VerticalDatum::mlw,    VerticalDatum::mllw,
-                                VerticalDatum::navd88, VerticalDatum::ngvd29,
-                                VerticalDatum::igld85, VerticalDatum::stnd};
+constexpr std::array all_datums{
+    VerticalDatum::mhhw,   VerticalDatum::mhw,    VerticalDatum::mtl,
+    VerticalDatum::msl,    VerticalDatum::mlw,    VerticalDatum::mllw,
+    VerticalDatum::navd88, VerticalDatum::ngvd29, VerticalDatum::igld85,
+    VerticalDatum::stnd,   VerticalDatum::odn,    VerticalDatum::nhn,
+    VerticalDatum::nn,     VerticalDatum::nn2000, VerticalDatum::cd};
 
 }  // namespace
 
@@ -64,14 +65,16 @@ TEST_CASE("the NOAA and XTide fixture rows give the legacy offsets",
   }
 }
 
-TEST_CASE("a fixture station with no usable offsets has no table",
+TEST_CASE("a fixture station with no usable offsets knows its own datum only",
           "[core][datum][fixture]") {
   const auto stations = read_offsets_fixture();
   const Station& bare = stations.at("xtide:0002");
   REQUIRE(bare.bare);
   const auto table = DatumTable::from_heights(bare.reference, bare.heights);
-  REQUIRE_FALSE(table.has_value());
-  CHECK(std::holds_alternative<MissingMsl>(table.error()));
+  REQUIRE(table.has_value());
+  CHECK(table->knows(VerticalDatum::mllw));
+  CHECK(table->offset(VerticalDatum::mllw, VerticalDatum::msl) ==
+        std::unexpected{MissingOffset{VerticalDatum::msl}});
 }
 
 TEST_CASE("NOAA legacy offsets are the negated heights",
@@ -125,6 +128,13 @@ TEST_CASE("from_heights rejects a rebasing that overflows", "[core][datum]") {
   const auto table = DatumTable::from_heights(VerticalDatum::mllw, rows);
   REQUIRE_FALSE(table.has_value());
   CHECK(table.error() == DatumTableError{NonFiniteHeight{VerticalDatum::mhhw}});
+
+  // Without MSL the others are put on the first of them, MHHW here.
+  const std::array without_msl{
+      DatumHeight{.datum = VerticalDatum::mhhw, .height = metres(-1.7e308)},
+      DatumHeight{.datum = VerticalDatum::odn, .height = metres(1.7e308)}};
+  CHECK(DatumTable::from_heights(VerticalDatum::mllw, without_msl).error() ==
+        DatumTableError{NonFiniteHeight{VerticalDatum::odn}});
 }
 
 TEST_CASE("offsets are transitive on arbitrary heights (1e-12)",

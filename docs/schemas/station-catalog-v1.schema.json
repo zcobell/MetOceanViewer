@@ -353,6 +353,21 @@
             },
             "DTL": {
               "$ref": "#/$defs/height"
+            },
+            "ODN": {
+              "$ref": "#/$defs/height"
+            },
+            "NHN": {
+              "$ref": "#/$defs/height"
+            },
+            "NN": {
+              "$ref": "#/$defs/height"
+            },
+            "NN2000": {
+              "$ref": "#/$defs/height"
+            },
+            "CD": {
+              "$ref": "#/$defs/height"
             }
           }
         }

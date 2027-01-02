@@ -88,7 +88,8 @@ enum class SettingsFault : std::uint8_t {
   datum_without_length,
   /// The quantity has no vertical datum.
   no_datum_for_quantity,
-  /// STND, each station's own zero (comparable_across_stations).
+  /// STND or CD, another surface at each station
+  /// (comparable_across_stations).
   datum_of_one_station,
   /// Raise or Rebase of what is no height.
   not_a_height,
@@ -98,7 +99,8 @@ enum class SettingsFault : std::uint8_t {
   no_datum_to_leave,
   /// Rebase from another datum than the one the heights are on.
   leaves_another_datum,
-  /// Rebase of heights on STND: one length cannot be right at every station.
+  /// Rebase of heights on STND or CD: one length cannot be right at every
+  /// station.
   leaves_station_datum,
   /// Rebase onto the datum that the heights are on.
   same_datum,

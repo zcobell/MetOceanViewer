@@ -150,7 +150,9 @@ void append_block(std::string& out, const core::Capabilities<Coops>& caps) {
     append_set(m.member("datums_offered"), caps.datums_offered,
                tokens::datum_token);
   }
-  if (caps.datums) {
+  // The member's heights are above MSL. A table without it has none to write,
+  // and an empty object would be read as a station that knows MSL.
+  if (caps.datums and caps.datums->knows(core::VerticalDatum::msl)) {
     Members heights{m.member("datums")};
     for (const core::VerticalDatum d :
          core::Enumerators<core::VerticalDatum>::values) {

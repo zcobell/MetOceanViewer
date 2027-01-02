@@ -1,7 +1,7 @@
 # New gauge networks: design
 
-Status: **design, nothing built** (2027-01-01). Adds gauges of the US (IOOS), the UK, Germany,
-Norway, Australia and New Zealand before 5.0. The checklist of files a network touches is
+Status: **design** (2027-01-01); of the packages (§4), N1 is built. Adds gauges
+of the US (IOOS), the UK, Germany, Norway, Australia and New Zealand before 5.0. The checklist of files a network touches is
 `adding-a-network.md`; the earlier survey is `research/gauge-networks.md`. Where this page and the
 survey differ, this page is newer.
 
@@ -75,7 +75,9 @@ They are added with the first source that has them, not before.
 otherwise the first known datum in enumerator order. `offset(from, to)` keeps its contract.
 `height_above_msl` returns `nullopt` for a table without MSL. `MissingMsl` goes away for
 `from_heights`; the two callers that need MSL (harmonics, CO-OPS metadata) ask for it themselves.
-`core/datum_shift.hpp` needs no change.
+`core/datum_shift.hpp` needs no change. **Built** (N1; `core-design.md` §2.11): the enumerators with
+a source, their labels, the table. The tokens are in the files already, without a number: §2.4
+gives it. The harmonics format does not take them.
 
 A stage above a gauge zero stays `stnd`. With an offset in the table the app can show it on the
 national datum; without one it can not, and D135 applies as today (drawn, no statistics against a run).

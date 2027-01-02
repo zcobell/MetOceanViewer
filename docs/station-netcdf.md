@@ -448,7 +448,9 @@ coordinates. xarray promotes the byte status flag to float32 because of its `_Fi
 
 `vertical_datum` (variable attribute, `water_level*` and generic `value` quantities) holds the `VerticalDatum` enum token, upper case:
 `MLLW`, `MLW`, `MSL`, `MTL`, `MHW`, `MHHW`, `NGVD29`, `NAVD88`, `IGLD85`, `STND` (station/gauge datum), `HAT`, `LAT` and `DTL`
-(highest and lowest astronomical tide and diurnal tide level, from harmonics files; `docs/harmonics-engine.md` §2.7). A CF
+(highest and lowest astronomical tide and diurnal tide level, from harmonics files; `docs/harmonics-engine.md` §2.7), and `ODN`
+(Ordnance Datum Newlyn), `NHN` (Normalhöhennull), `NN` (Normalnull), `NN2000` (Normal Null 2000, Norway) and `CD` (chart datum as
+the agency defines it; not one surface from station to station), which are not yet numbered (§13). A CF
 `geopotential_datum_name` or `vertical_datum` long name maps onto them too ("Highest Astronomical Tide", "Lowest Astronomical
 Tide", "Diurnal Tide Level"). The enum in `core` (`VerticalDatum`) is authoritative; no datum is
 represented by **omitting** the attribute, never by `"none"`. A generic USGS parameter known not to be a height (`core::detail::datum_free_tokens`: `usgs_63680` turbidity, `usgs_00400` pH and others) carries none, like `wind_speed`. Unknown token on read => warning `W-DATUM-UNKNOWN`, datum treated as unspecified (no guessing; the text is kept in
@@ -704,6 +706,10 @@ Minor versions:
   1.1. The plan's sketch, `cell_methods = "time: <mean|minimum|maximum|point> (interval: 1
   day)"`, was not adopted: CF §7.3.2's `interval` is the spacing of the data the statistic was
   computed from, not the cell, and `point` would call a daily statistic an instant (§16.1).
+- **Not yet numbered**: the `vertical_datum` tokens `ODN`, `NHN`, `NN`, `NN2000` and `CD` (§10.2).
+  They are read and written in files that say 1.1, and a 1.1 reader without them warns
+  (`W-DATUM-UNKNOWN`) and has no datum there. The minor version that the new gauge networks bring
+  takes them in. No release has written a file.
 
 Reader policy: a `station_provider` token the reader does not know, in any minor, leaves
 that station without a source and is counted (`unknown_provider`, §12); the file is read.

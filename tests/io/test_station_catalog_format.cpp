@@ -382,6 +382,24 @@ TEST_CASE("numbers are written on the file's grid and read back on it",
   CHECK(cat::format(std::get<io::CoopsCatalog>(read->value)) == text);
 }
 
+TEST_CASE("a datum table without MSL is not written as heights above it",
+          "[io][catalog]") {
+  auto e = cat::entry<Coops>("8729840", "x", 30.4, -87.2);
+  const auto table = mov::core::DatumTable::from_heights(
+      VerticalDatum::nhn, std::vector<mov::core::DatumHeight>{
+                              {.datum = VerticalDatum::stnd,
+                               .height = Length::in(12.5, LengthUnit::meter)}});
+  REQUIRE(table.has_value());
+  e.caps.datums = *table;
+  const std::string text = cat::format(cat::catalog<Coops>({e}));
+  CHECK(text.find("datums") == std::string::npos);
+  const auto read = cat::parse(text);
+  REQUIRE(read.has_value());
+  CHECK_FALSE(std::get<io::CoopsCatalog>(read->value)
+                  .entries()[0]
+                  .caps.datums.has_value());
+}
+
 TEST_CASE("random catalogs survive the round trip", "[io][catalog][property]") {
   // A fixed seed: a failure must reproduce.
   std::seed_seq seed{2026U, 10U, 15U, 5U};

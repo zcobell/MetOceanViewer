@@ -65,7 +65,8 @@ struct Capabilities<provider::Coops> {
   /// An AIR GAP sensor with status 1 (the bridges of the air-gap list).
   bool air_gap = false;
   coops::Predictions predictions = coops::Predictions::none;
-  /// Heights from datums.json; nullopt when that failed or had no MSL.
+  /// Heights from datums.json; nullopt when that failed or had no MSL, so a
+  /// table here knows MSL.
   std::optional<DatumTable> datums;
   /// The datums.json names that are coops::Datum values. What the station
   /// serves follows from these, `observed` and `datums`: serves().
