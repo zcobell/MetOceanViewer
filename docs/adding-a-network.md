@@ -61,8 +61,20 @@ Research on the candidate networks is in `research/gauge-networks.md`.
    `PickMembers` (`src/io/session_write.cpp`).
    A new entry of `CatalogProviders` does not compile without a `choice_in`, nor a new
    alternative without its `PickMembers`.
+   **[compile]** The network's origins (`src/io/include/mov/io/wire/origin_table.hpp`): for each
+   server an `Origin` enumerator, its name in `is_last`, and a row of `origin_table`. The row has
+   the base URL, the name in messages, the host's limits (`in_flight`, `spacing`), what a 404 and a
+   400 mean (`NotFound`, `BadRequest`) and how often the service has new data (`update_interval`).
+   The request gate, the error texts, the cache and the key handling read it; nothing else needs an
+   edit. The server must answer over https. Static_asserts there check the row.
+   **[unchecked]** With `NotFound::read_body` the parser also gets 404 bodies: it returns
+   `Absent` for "no data" and the service's refusal otherwise (`Body::status` says which it reads).
+   With an `update_interval`, the range is rounded out to it before the request is made, or no
+   request ever repeats and the interval does nothing.
 9. **[unchecked]** The provider's wire parsers (`src/io/wire/`), with their fixtures, fuzz
-   targets and tests (house rule: every parser gets a test). A quantity outside the registry is
+   targets and tests (house rule: every parser gets a test). XML is read with
+   `detail::xml::Scanner`. An id that may hold a `/` goes in `Composed::segments`, not in
+   `path`. A quantity outside the registry is
    generic, and the chart gives each station its own pane for it unless the series names a datum. A
    generic quantity that cannot be a height goes in `core::detail::datum_free_tokens`
    (`quantity.hpp`), after a check of the network's official description of it.
