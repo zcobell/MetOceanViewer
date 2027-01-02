@@ -169,6 +169,7 @@ target_sources(
     mov_io
     PRIVATE
         json_blocks.cpp
+        json/gauge_block.cpp
         json/session_data.cpp
         json/session_decode.cpp
         json/session_layers.cpp
@@ -181,6 +182,9 @@ target_sources(
         json_write.cpp
         series_json.cpp
         station_catalog.cpp
+        network/coops.cpp
+        network/usgs.cpp
+        network/ndbc.cpp
         station_catalog_write.cpp
         json/station_catalog_read.cpp
         wire/coops_catalog.cpp
@@ -192,3 +196,9 @@ target_sources(mov_io PRIVATE geojson.cpp)
 # GitHub's latest release (docs/providers-design.md section 6.8): the update
 # check's target and body reader.
 target_sources(mov_io PRIVATE json/github.cpp)
+
+# The networks of plain gauges: each one's readers and its catalog.
+mov_network_files(network_files network/@.cpp wire/@.cpp json/@.cpp)
+if(network_files)
+    target_sources(mov_io PRIVATE ${network_files})
+endif()

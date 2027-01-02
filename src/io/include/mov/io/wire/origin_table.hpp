@@ -27,7 +27,18 @@ enum class Origin : std::uint8_t {
   coops_metadata,
   usgs,
   ndbc,
-  github
+  github,
+  kartverket,
+  pegelonline,
+  uk_ea,
+  eccc,
+  jma,
+  ioos,
+  geonet,
+  qld_water,
+  qld_data,
+  vic_water,
+  sa_water
 };
 
 /// What an origin's 404 means.
@@ -66,11 +77,19 @@ struct OriginRow {
   /// ago is not sent again: its answer is given again. At 0 every request
   /// for data still arriving is sent.
   std::chrono::minutes update_interval{0};
+  /// Whether it says "too many requests" in the body of a 200. Then the place
+  /// of an exchange is not free before its body is read: the next request
+  /// would go out in the very pause that the body asks for.
+  bool limits_in_body = false;
 };
 
 /// Every origin, in enumerator order. CO-OPS publishes no number for its
 /// limits, though throttling exists; USGS allows a keyed client more; NDBC is
-/// a file server; GitHub gets one request, the update check.
+/// a file server; GitHub gets one request, the update check. Of the others
+/// Kartverket (about 20 requests a second) and Canada (one a second, all day)
+/// publish a number, and the rest are pressed gently: a shared research
+/// server, services that take seconds for an answer, and Victoria's, which
+/// counts the megabytes of an hour.
 inline constexpr std::array origin_table{
     OriginRow{.origin = Origin::coops_data,
               .base = "https://api.tidesandcurrents.noaa.gov",
@@ -102,6 +121,68 @@ inline constexpr std::array origin_table{
               .name = "GitHub",
               .in_flight = 1,
               .spacing = std::chrono::milliseconds{0}},
+    OriginRow{.origin = Origin::kartverket,
+              .base = "https://vannstand.kartverket.no",
+              .name = "Kartverket tide API",
+              .in_flight = 2,
+              .spacing = std::chrono::milliseconds{200},
+              .update_interval = std::chrono::minutes{10}},
+    OriginRow{.origin = Origin::pegelonline,
+              .base = "https://pegelonline.wsv.de",
+              .name = "PEGELONLINE",
+              .in_flight = 2,
+              .spacing = std::chrono::milliseconds{200},
+              .not_found = NotFound::read_body},
+    OriginRow{.origin = Origin::uk_ea,
+              .base = "https://environment.data.gov.uk",
+              .name = "Environment Agency flood monitoring API",
+              .in_flight = 2,
+              .spacing = std::chrono::milliseconds{250},
+              .update_interval = std::chrono::minutes{15}},
+    OriginRow{.origin = Origin::eccc,
+              .base = "https://api.weather.gc.ca",
+              .name = "MSC GeoMet",
+              .in_flight = 2,
+              .spacing = std::chrono::milliseconds{500}},
+    OriginRow{.origin = Origin::jma,
+              .base = "https://www.data.jma.go.jp",
+              .name = "Japan Meteorological Agency",
+              .in_flight = 1,
+              .spacing = std::chrono::milliseconds{500},
+              .not_found = NotFound::absent},
+    OriginRow{.origin = Origin::ioos,
+              .base = "https://erddap.sensors.ioos.us",
+              .name = "IOOS sensor data server",
+              .in_flight = 1,
+              .spacing = std::chrono::milliseconds{500},
+              .not_found = NotFound::read_body},
+    OriginRow{.origin = Origin::geonet,
+              .base = "https://tilde.geonet.org.nz",
+              .name = "GeoNet Tilde API",
+              .in_flight = 2,
+              .spacing = std::chrono::milliseconds{200}},
+    OriginRow{.origin = Origin::qld_water,
+              .base = "https://water-monitoring.information.qld.gov.au",
+              .name = "Queensland water monitoring service",
+              .in_flight = 1,
+              .spacing = std::chrono::milliseconds{500},
+              .limits_in_body = true},
+    OriginRow{.origin = Origin::qld_data,
+              .base = "https://www.data.qld.gov.au",
+              .name = "Queensland open data portal",
+              .in_flight = 1,
+              .spacing = std::chrono::milliseconds{500}},
+    OriginRow{.origin = Origin::vic_water,
+              .base = "https://data.water.vic.gov.au",
+              .name = "Victoria water data service",
+              .in_flight = 1,
+              .spacing = std::chrono::milliseconds{5000},
+              .limits_in_body = true},
+    OriginRow{.origin = Origin::sa_water,
+              .base = "https://water.data.sa.gov.au",
+              .name = "Water Data SA",
+              .in_flight = 1,
+              .spacing = std::chrono::milliseconds{1000}},
 };
 
 /// The server's name: the base without scheme and port.
@@ -159,13 +240,25 @@ inline constexpr std::array origin_table{
 /// new enumerator stops the build here (-Wswitch); the static_assert below
 /// then holds only once origin_table has its row.
 [[nodiscard]] constexpr bool is_last(Origin origin) noexcept {
+  // #lizard forgives (one branch, however long the list)
   switch (origin) {
     case Origin::coops_data:
     case Origin::coops_metadata:
     case Origin::usgs:
     case Origin::ndbc:
-      return false;
     case Origin::github:
+    case Origin::kartverket:
+    case Origin::pegelonline:
+    case Origin::uk_ea:
+    case Origin::eccc:
+    case Origin::jma:
+    case Origin::ioos:
+    case Origin::geonet:
+    case Origin::qld_water:
+    case Origin::qld_data:
+    case Origin::vic_water:
+      return false;
+    case Origin::sa_water:
       break;
   }
   return true;

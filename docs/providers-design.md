@@ -1120,13 +1120,14 @@ there is one `Cancelled`.
 |---|---|
 | `TransportError{code, origin}` | the exchange failed below HTTP, after its retries |
 | `HttpError{status, origin}` | a status the exchange cannot use, after its retries; also a CO-OPS 400 whose body states no refusal (§5.3) |
-| `RateLimited{origin, retry_after}` | the origin kept answering 429, or asked for a wait longer than `max_retry_after`, this fetch or another; `retry_after` is what it said, or what is left of a pause that another was told of |
+| `RateLimited{origin, retry_after}` | the origin kept answering 429, or said the same in a 200's body (`ServiceError::rate_limited`, which `refused` maps), or asked for a wait longer than `max_retry_after`, this fetch or another; `retry_after` is what it said, or what is left of a pause that another was told of |
 | `ServiceError` | the service's own refusal, in a 200 or a CO-OPS 400: io's (`mov/io/wire/service.hpp`), with `ServiceErrc` |
 | `NoData` | every unit came back without data and none failed, or a USGS request matched no series (§5.6). Not `io::wire::NoData`, one body's "no data", which a spec turns into an `Absent` slot |
 | `AmbiguousSeries{candidates}`, `WrongCollection{requested}`, `DuplicateSeries{id}` | USGS resolution (§3.4) |
 | `DeadlineExceeded` | the fetch's deadline passed |
 | `Unalignable{range}` | the range cannot be widened to the provider's grain (only at the ends of the time line) |
 | `UnsupportedRange{TimeRange or DayRange}` | a window or file whose dates the service cannot spell |
+| `UnknownSeries{key}` | a plain gauge's plan does not know a series that the catalog offers (a catalog of another version) |
 | `PagingError{rule, page}` | a page broke a paging rule (§5.2); `page` is 1-based |
 | `UnitWithoutExchanges`, `UnitLimit{max}`, `ClockOutOfRange{time}` | a spec gave a unit no target; the plan grew past `Options::max_units`; the start's `now` or the deadline is beyond ±10,000 years |
 | `TaskFailed`, `OutOfMemory` | a parse or merge task threw: `bad_alloc` is `OutOfMemory`, anything else `TaskFailed` (a bug, since an input's faults are values) |
@@ -1268,6 +1269,7 @@ and total:
 | `TransportErrc` `host_not_found`, `tls`, `redirect_refused`, `body_too_large`, `other` | `fail` |
 | `ServiceErrc` `gateway` | `retry`, as a 5xx |
 | `ServiceErrc` `station_or_system` | `retry`, once per exchange slot (the machine counts) |
+| `ServiceErrc` `rate_limited` | `cool_down`, as a 429 |
 | every other `ServiceErrc`, `api_key_invalid` included | `fail`: never a silent retry without the key |
 
 - **A CO-OPS 400.** The spec reads the body through `coops::refusal_of`. The machine
@@ -1384,7 +1386,8 @@ clocks start when the transport starts the exchange, not when it was queued.
 **Fetch deadline.** `Options::deadline` is an absolute time. Past it the machine aborts
 everything and finishes `DeadlineExceeded`. It arms its own timer for it, since a hung
 exchange sends no event. The app sets none: the user cancels, and a fetch stops after
-120 s without a sign of life (`app::StallClock`, gui-design §4.3). The CLI's
+120 s without a sign of life (`app::StallClock`, gui-design §4.3); a refresh of a station list
+also after 15 minutes without one more of its requests done (`refresh_progress_timeout`). The CLI's
 `--timeout` sets it, per station (§9.2).
 
 ### 5.4 Parts and merging
@@ -1669,7 +1672,7 @@ thread only:
 |---|---|
 | Ownership | each `QNetworkReply` is unparented and owned by its exchange alone (B23) |
 | Abort | cuts the handlers and deletes the reply at once; a completion already posted is dropped at delivery. Only a finished reply is deleted later (it is inside its own signal) |
-| Redirects (N B2) | `UserVerifiedRedirectPolicy`, at most 3; followed only to the request's own scheme, host and port (`detail::same_origin`), else `redirect_refused` before a byte is sent there. So never from https to http, and never to another server. Under Qt's default policy raw headers, the key included, follow redirects to any origin (§1.5) |
+| Redirects (N B2) | `UserVerifiedRedirectPolicy`, at most 3; followed only to the request's own scheme, host and port (`detail::same_origin`), else `redirect_refused` before a byte is sent there. So never from https to http, and never to another server. A form is followed only by a 307 or 308, which keep it a POST. Under Qt's default policy raw headers, the key included, follow redirects to any origin (§1.5) |
 | Timeouts | `setTransferTimeout(inactivity)`; `fetch::ThroughputCheck` judges the decompressed bytes at every `readyRead` and at the final read (`too_slow`, `body_too_large`) |
 | Body cap (N S4) | `setDecompressedSafetyCheckThreshold(max_body_bytes)`. Qt's refusal of a compressed body (`UnknownContentError`, 299, with `Content-Encoding`) is `body_too_large` only for a status whose body the machine reads (`fetch::reads_body`): Qt reports statuses it has no error for, a 429 among them, as 299 too, and those are responses |
 | Status and errors | any reply with an HTTP status is a `Response` for the machine to classify; a network-level error (Qt's 1 to 199) wins over a status already received, because the body is cut |
@@ -1697,7 +1700,8 @@ fetch(request, options)                                    [the Network's thread
     Send     -> build the HttpRequest; OriginGate::enqueue
                 admitted -> Transport::start; the Exchange is kept by id
                 completed -> the answer is kept by id; post event::Completed
-                the gate place is released after the machine has seen the event
+                the gate place is released after the machine has seen the event, or,
+                where the origin's row says limits_in_body, the Parsed of its body
     Wait     -> QTimer::singleShot(delay, job) -> post event::WaitElapsed
     CoolDown -> OriginGate::cool_down
     Parse    -> QtConcurrent::run: S::parse(target, body, {limits, stop})
@@ -2027,6 +2031,9 @@ and the update check do not.
   `CacheUse::renew` too, since the service has nothing newer. CO-OPS, USGS, NDBC and GitHub have
   0, which turns the rule off. The selected station's fetch says when its range is the latest one;
   Compare asks for the instants that all its stations share, so there only an equal range repeats.
+  What a hit says of newer data (`Fetched::newer_from`) goes by the term that the result was kept for, not by
+  that of the request it answers: a range may be over by now, while this result of it is still of a time
+  when its last data were to come.
 - **Equal requests in flight** are both sent. The result of the one that was asked for later is
   kept, whichever ends first.
 - **No copy on the `Network`'s thread.** The job's merge task copies the final value on
@@ -3153,7 +3160,7 @@ bodies (`tests/fetch/test_spec_*.cpp`, pure), the providers over a
 
 | Revision 2 (§6) said | Built | Why |
 |---|---|---|
-| The provider specs are P7's (§5.7), place open | In fetch, Qt-free: `WireSpec` is `FetchSpec` plus `wire(target) -> WireRequest{Target, if_none_match}` and `parse(target, Body{text, content_type, etag}, ctx) -> expected<Read<SlotResult<Parsed>>, Error>`; `OneStage<S>` and `TwoStages<S1, Bind, S2>` name a fetch's machine, events and steps, and `SpecByTarget`/`SpecByMerge` find the spec that answers a `Parse<T>` or a `Merge<Request, Part>` | The rules that go wrong (paging, the echo rule, clipping, the folds) are tested in virtual time under fetch's 90 % gate, and the CLI runs the same specs. A target carries what its parse needs (USGS: the epoch; NDBC: the extent), because stage 2's request lives inside `Then`, out of the job's reach. |
+| The provider specs are P7's (§5.7), place open | In fetch, Qt-free: `WireSpec` is `FetchSpec` plus `wire(target) -> WireRequest{Target, method}` (`Get{if_none_match}` or `Post{form}`) and `parse(target, Body{text, content_type, etag}, ctx) -> expected<Read<SlotResult<Parsed>>, Error>`; `OneStage<S>` and `TwoStages<S1, Bind, S2>` name a fetch's machine, events and steps, and `SpecByTarget`/`SpecByMerge` find the spec that answers a `Parse<T>` or a `Merge<Request, Part>` | The rules that go wrong (paging, the echo rule, clipping, the folds) are tested in virtual time under fetch's 90 % gate, and the CLI runs the same specs. A target carries what its parse needs (USGS: the epoch; NDBC: the extent), because stage 2's request lives inside `Then`, out of the job's reach. |
 | `Transport::start(const fetch::Send&, const RequestHeaders&, receiver, Done)` | `start(HttpRequest{url, origin, user_agent, optional<ApiKey>, optional<EntityTag> if_none_match}, receiver, Done)`, `Done` taking `Completion = variant<Answered{Response, body, content_type, optional<EntityTag>}, TransportErrc>`; `Exchange` owns an `ExchangeControl`. The key is revealed into its header by the transport only. An ETag is `EntityTag` (1-1024 visible ASCII bytes) from the body onward | The Network builds the request, so a transport sees only HTTP. A failure has no body, and a malformed ETag cannot travel back into If-None-Match (P7 review, Ben 4, 7). |
 | The key "for Origin::usgs" | Attached when the URL's origin (`io::wire::origin_of(wire.target)`) is USGS, with a `Q_ASSERT` that the spec's origin agrees; a fetch test checks `S::origin(t) == origin_of(S::wire(t).target)` for every spec (Nate S3) | The URL is what goes on the wire. |
 | Redirects "only https with the request's own host and port" | The request's own scheme, host and port | Every request is https (`base()`, `Verbatim`), so it is the same rule; stated this way it is testable over loopback http, where the fourth same-origin redirect, another port and another scheme are each refused. |

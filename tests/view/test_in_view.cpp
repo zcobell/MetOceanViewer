@@ -17,6 +17,7 @@
 
 #include "mov/core/geo.hpp"
 #include "mov/core/mercator.hpp"
+#include "mov/core/provider/networks.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/io/station_catalog.hpp"
 #include "mov/test/catalogs.hpp"
@@ -40,7 +41,7 @@ using mov::test::degrees;
 /// A shown set as its type tokens, for a CAPTURE.
 std::string types_of(core::TypeSet shown) {
   std::string out;
-  for (const ST t : core::every_station_type) {
+  for (const ST t : core::app_station_types) {
     if (shown.contains(t)) {
       out += std::string{core::to_token(t)} + " ";
     }
@@ -61,7 +62,7 @@ view::InViewCounts scanned(const core::MercatorBox& b, core::TypeSet shown,
     if (not b.contains(core::to_mercator(entry.station.location))) {
       continue;
     }
-    for (const ST t : core::every_station_type) {
+    for (const ST t : core::app_station_types) {
       if (types.contains(t)) {
         ++counts.by_type[static_cast<std::size_t>(t)];
       }

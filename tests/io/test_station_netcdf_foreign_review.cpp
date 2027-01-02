@@ -708,6 +708,14 @@ TEST_CASE("datums: geopotential_datum_name and vertical_datum name one",
     CHECK(named("Normal Null 2000") == core::VerticalDatum::nn2000);
     CHECK(named("NN2000") == core::VerticalDatum::nn2000);
     CHECK(named("Chart Datum") == core::VerticalDatum::cd);
+    CHECK(named("Australian Height Datum") == core::VerticalDatum::ahd);
+    CHECK(named("Tokyo Peil") == core::VerticalDatum::tp);
+    CHECK(named("Canadian Geodetic Vertical Datum of 1928") ==
+          core::VerticalDatum::cgvd28);
+    CHECK(named("Canadian Geodetic Vertical Datum of 2013") ==
+          core::VerticalDatum::cgvd2013);
+    CHECK(named("Canadian Geodetic Vertical Datum of 2013 (CGG2013)") ==
+          core::VerticalDatum::cgvd2013);
   }
   SECTION("a datum near one of ours is not taken for it") {
     for (const char* text : {"Norway Normal Null 1954", "Norwegian Chart Datum",

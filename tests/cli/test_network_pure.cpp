@@ -33,6 +33,7 @@
 #include "mov/core/datum.hpp"
 #include "mov/core/geo.hpp"
 #include "mov/core/provider/coops.hpp"
+#include "mov/core/provider/networks.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/sample.hpp"
@@ -685,7 +686,9 @@ TEST_CASE("stations --help names every station type", "[cli][stations]") {
     words.emplace(word.begin(), word.end());
   }
   for (const core::StationTypeInfo& type : core::station_type_table) {
-    CHECK(words.contains(core::name_of(type.type)));
+    INFO(type.token);
+    CHECK((words.contains(core::name_of(type.type)) or
+           not core::is_served(type.source)));
   }
 }
 

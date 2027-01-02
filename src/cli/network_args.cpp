@@ -11,7 +11,6 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 #include <expected>
 #include <filesystem>
 #include <format>
@@ -20,6 +19,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -31,16 +31,22 @@
 #include "mov/cli/network_command.hpp"
 #include "mov/cli/to_command.hpp"
 #include "mov/core/ascii.hpp"
+#include "mov/core/datum.hpp"
 #include "mov/core/geo.hpp"
 #include "mov/core/joined.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/provider/coops.hpp"
+#include "mov/core/provider/gauge.hpp"
+#include "mov/core/provider/ndbc.hpp"
+#include "mov/core/provider/network.hpp"
+#include "mov/core/provider/networks.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/traverse.hpp"
+#include "mov/core/type_list.hpp"
 #include "mov/core/unit_system.hpp"
 #include "mov/core/units.hpp"
 #include "mov/core/windows.hpp"
@@ -102,48 +108,49 @@ std::expected<std::vector<double>, io::detail::NumberError> numbers(
 
 // ---- providers and station types ------------------------------------------
 
-/// The providers in ProviderName order: the `--provider` word, the source
-/// of its stations, and the word with its article for a message.
-struct ProviderRow {
-  std::string_view word;
-  core::DataSource source;
-  std::string_view a_word;
-};
+/// A network's word with its article, for a message.
+std::string a_network(core::DataSource network) {
+  constexpr std::array with_an{core::DataSource::ndbc, core::DataSource::eccc,
+                               core::DataSource::ioos};
+  return std::format("{} {}",
+                     std::ranges::contains(with_an, network) ? "an" : "a",
+                     network_word(network));
+}
 
-constexpr std::array provider_rows{
-    ProviderRow{.word = "coops",
-                .source = core::DataSource::noaa_coops,
-                .a_word = "a coops"},
-    ProviderRow{
-        .word = "usgs", .source = core::DataSource::usgs, .a_word = "a usgs"},
-    ProviderRow{
-        .word = "ndbc", .source = core::DataSource::ndbc, .a_word = "an ndbc"},
-};
-static_assert(static_cast<std::size_t>(ProviderName::ndbc) + 1 ==
-              provider_rows.size());
-// Every station type is of a provider in the table.
-static_assert(std::ranges::all_of(core::station_type_table,
-                                  [](const core::StationTypeInfo& type) {
-                                    return std::ranges::contains(
-                                        provider_rows, type.source,
-                                        &ProviderRow::source);
-                                  }));
-
-constexpr auto provider_words = [] {
-  std::array<std::string_view, provider_rows.size()> out{};
-  std::ranges::transform(provider_rows, out.begin(), &ProviderRow::word);
-  return out;
-}();
-
-/// The row of the provider whose stations come from `source`: one of the
-/// table's for a station type's source (the static_assert above).
-const ProviderRow& provider_row(core::DataSource source) {
-  const auto row =
-      std::ranges::find(provider_rows, source, &ProviderRow::source);
-  if (row == provider_rows.end()) {
-    std::abort();  // a station type of a source with no provider
+/// The network that `word` names, of those the program serves.
+std::expected<core::DataSource, UsageError> network_of(
+    const CommandSpec& command, std::string_view word,
+    std::string_view option) {
+  std::optional<core::DataSource> network;
+  std::ignore = core::any_of_types(core::Networks{}, [&]<class P>() {
+    if (network_word(P::source) != word) {
+      return false;
+    }
+    network = P::source;
+    return true;
+  });
+  if (not network) {
+    return Usage{bad_value(command, option, word, network_choices())};
   }
-  return *row;
+  return *network;
+}
+
+/// `f.template operator()<P>()` of the network P whose source is `network`
+/// (of network_of, so there is one).
+template <class F>
+auto for_network(core::DataSource network, F f) {
+  std::optional<decltype(f.template operator()<Coops>())> out;
+  std::ignore = core::any_of_types(core::Networks{}, [&]<class P>() {
+    if (P::source != network) {
+      return false;
+    }
+    out.emplace(f.template operator()<P>());
+    return true;
+  });
+  if (not out) {
+    std::unreachable();
+  }
+  return *std::move(out);
 }
 
 /// P's station-type names, for a message: "water_level, met, air_gap,
@@ -161,7 +168,7 @@ std::string type_token_list() {
 /// What `--type` takes for P, said for a token that is not one of P's types.
 template <core::Provider P>
 std::string type_expected(const core::StationTypeTokenError& error) {
-  const std::string_view word = provider_row(P::source).word;
+  const std::string_view word = network_word(P::source);
   return std::visit(
       core::Overloaded{[&](core::UnknownTypeToken) {
                          return std::format("{} types, separated by commas: {}",
@@ -169,8 +176,8 @@ std::string type_expected(const core::StationTypeTokenError& error) {
                        },
                        [&](core::OtherProviderTypeToken other) {
                          return std::format("{} type; {} types: {}",
-                                            provider_row(other.owner).a_word,
-                                            word, type_token_list<P>());
+                                            a_network(other.owner), word,
+                                            type_token_list<P>());
                        }},
       error);
 }
@@ -848,28 +855,103 @@ std::expected<FetchTarget, UsageError> to_ndbc(const CommandSpec& command,
                                .columns = *std::move(columns)}};
 }
 
+// ---- fetch of a plain gauge network -----------------------------------------
+
+constexpr std::array gauge_refused{
+    product_option, interval_option,  parameter_option, sublocation_option,
+    daily_option,   statistic_option, column_option,    api_key_file_option};
+
+std::expected<std::optional<core::gauge::SeriesKeys>, UsageError> parse_keys(
+    const CommandSpec& command, const Scanned& scanned) {
+  const auto value = scanned.value(series_option);
+  if (not value) {
+    return std::optional<core::gauge::SeriesKeys>{};
+  }
+  auto keys = core::traverse(
+      split_commas(*value),
+      [&](std::string_view part)
+          -> std::expected<core::gauge::SeriesKey, UsageError> {
+        auto key = core::gauge::SeriesKey::make(std::string{part});
+        if (not key) {
+          return Usage{bad_value(command, series_option.name, part,
+                                 "keys that 'stations show' lists, separated "
+                                 "by commas")};
+        }
+        return *std::move(key);
+      });
+  if (not keys) {
+    return Usage{std::move(keys).error()};
+  }
+  auto made = core::gauge::SeriesKeys::make(*std::move(keys));
+  if (not made) {
+    return Usage{bad_value(command, series_option.name, *value,
+                           "keys that 'stations show' lists, separated by "
+                           "commas")};
+  }
+  return made;
+}
+
+std::expected<std::optional<core::VerticalDatum>, UsageError> parse_datum(
+    const CommandSpec& command, const Scanned& scanned) {
+  const auto value = scanned.value(datum_option);
+  if (not value) {
+    return std::optional<core::VerticalDatum>{};
+  }
+  const auto datum = core::parse_vertical_datum(*value);
+  if (not datum or not *datum) {
+    return Usage{bad_value(command, datum_option.name, *value,
+                           "a datum that 'stations show' lists")};
+  }
+  return *datum;
+}
+
+template <core::PlainGauge P>
+std::expected<FetchTarget, UsageError> to_gauge(const CommandSpec& command,
+                                                const Scanned& scanned) {
+  if (auto r =
+          refuse(command, scanned, gauge_refused,
+                 std::format("not an option of {}", network_word(P::source)));
+      not r) {
+    return Usage{r.error()};
+  }
+  auto selection = required_selection<P>(command, scanned);
+  if (not selection) {
+    return Usage{std::move(selection).error()};
+  }
+  const auto types = area_types<P>(command, scanned, *selection);
+  if (not types) {
+    return Usage{types.error()};
+  }
+  auto keys = parse_keys(command, scanned);
+  if (not keys) {
+    return Usage{std::move(keys).error()};
+  }
+  const auto datum = parse_datum(command, scanned);
+  if (not datum) {
+    return Usage{datum.error()};
+  }
+  const auto range = parse_range(command, scanned);
+  if (not range) {
+    return Usage{range.error()};
+  }
+  return FetchTarget{GaugeFetch<P>{.selection = *std::move(selection),
+                                   .types = *types,
+                                   .series = *std::move(keys),
+                                   .datum = *datum,
+                                   .range = *range}};
+}
+
 // ---- fetch ------------------------------------------------------------------
 
-std::expected<ProviderName, UsageError> provider_of(const CommandSpec& command,
-                                                    std::string_view word,
-                                                    std::string_view option) {
-  return one_of<ProviderName>(command, option, word, provider_words,
-                              "coops, usgs or ndbc");
-}
-
-std::expected<FetchTarget, UsageError> fetch_target(const CommandSpec& command,
-                                                    const Scanned& scanned,
-                                                    ProviderName provider) {
-  switch (provider) {
-    case ProviderName::coops:
-      return to_coops(command, scanned);
-    case ProviderName::usgs:
-      return to_usgs(command, scanned);
-    case ProviderName::ndbc:
-      break;
-  }
-  return to_ndbc(command, scanned);
-}
+/// How each network's fetch is read.
+template <class P>
+constexpr auto to_target = &to_gauge<P>;
+template <>
+constexpr auto to_target<Coops> = &to_coops;
+template <>
+constexpr auto to_target<Usgs> = &to_usgs;
+template <>
+constexpr auto to_target<Ndbc> = &to_ndbc;
 
 /// A fetch's -o, checked (nullopt: none given, which only a dry run may
 /// omit), and whether it is a dry run, which writes nothing.
@@ -937,17 +1019,19 @@ std::expected<Action, UsageError> to_fetch(const CommandSpec& command,
                                            const Scanned& scanned) {
   if (scanned.positionals.empty()) {
     return Usage{usage(UsageErrc::missing_argument, command, "PROVIDER",
-                       "coops, usgs or ndbc")};
+                       network_choices())};
   }
   if (auto r = no_extra(command, scanned, 1); not r) {
     return Usage{r.error()};
   }
-  const auto provider =
-      provider_of(command, scanned.positionals.front(), "PROVIDER");
-  if (not provider) {
-    return Usage{provider.error()};
+  const auto network_named =
+      network_of(command, scanned.positionals.front(), "PROVIDER");
+  if (not network_named) {
+    return Usage{network_named.error()};
   }
-  auto target = fetch_target(command, scanned, *provider);
+  auto target = for_network(*network_named, [&]<class P>() {
+    return to_target<P>(command, scanned);
+  });
   if (not target) {
     return Usage{std::move(target).error()};
   }
@@ -990,11 +1074,11 @@ std::expected<Action, UsageError> to_fetch(const CommandSpec& command,
 
 namespace {
 
-enum class StationsVerb : std::uint8_t { list, show, build };
-constexpr std::array<std::string_view, 3> verb_words{"list", "show", "build"};
+enum class StationsVerb : std::uint8_t { list, show, build, networks };
+constexpr std::array<std::string_view, 4> verb_words{"list", "show", "build",
+                                                     "networks"};
 
-/// Each option of `stations` and the verbs it applies to (list, show,
-/// build).
+/// Each option of `stations` and the verbs it applies to; `networks` has none.
 struct Verbs {
   bool list{false};
   bool show{false};
@@ -1007,6 +1091,8 @@ struct Verbs {
         return show;
       case StationsVerb::build:
         return build;
+      case StationsVerb::networks:
+        return false;
     }
     std::unreachable();  // the switch is total
   }
@@ -1016,6 +1102,8 @@ struct VerbRule {
   Verbs applies;
 };
 constexpr std::array verb_rules{
+    VerbRule{.option = provider_option,
+             .applies = {.list = true, .show = true, .build = true}},
     VerbRule{.option = station_option,
              .applies = {.list = true, .show = true, .build = false}},
     VerbRule{.option = stations_file_option,
@@ -1102,55 +1190,46 @@ std::expected<StationsAction, UsageError> to_show(const CommandSpec& command,
 
 std::expected<StationsAction, UsageError> to_build(const CommandSpec& command,
                                                    const Scanned& scanned,
-                                                   ProviderName provider) {
+                                                   core::DataSource network) {
   const auto value =
       required(command, scanned, output_option,
                "where to write the catalog: a file, or - for standard output");
   if (not value) {
     return Usage{value.error()};
   }
-  if (provider != ProviderName::usgs and scanned.has(api_key_file_option)) {
+  if (network != core::DataSource::usgs and scanned.has(api_key_file_option)) {
     return Usage{usage(UsageErrc::not_applicable, command,
                        api_key_file_option.name, "the key is USGS's")};
   }
   if (*value == "-") {
     return StationsAction{
-        StationsBuild{.provider = provider, .output = ToStdout{}}};
+        StationsBuild{.network = network, .output = ToStdout{}}};
   }
   return path_of(command, output_option.name, *value)
       .transform([&](std::filesystem::path p) {
         return StationsAction{
-            StationsBuild{.provider = provider, .output = std::move(p)}};
+            StationsBuild{.network = network, .output = std::move(p)}};
       });
 }
 
-template <core::Provider P>
+/// The action of a verb that has a network.
 std::expected<StationsAction, UsageError> stations_action(
-    const CommandSpec& command, const Scanned& scanned, StationsVerb verb,
-    ProviderName provider) {
-  switch (verb) {
-    case StationsVerb::list:
-      return to_list<P>(command, scanned);
-    case StationsVerb::show:
-      return to_show<P>(command, scanned);
-    case StationsVerb::build:
-      break;
+    const CommandSpec& command, const Scanned& scanned, StationsVerb verb) {
+  const auto network =
+      required(command, scanned, provider_option, network_choices())
+          .and_then([&](std::string_view word) {
+            return network_of(command, word, provider_option.name);
+          });
+  if (not network) {
+    return Usage{network.error()};
   }
-  return to_build(command, scanned, provider);
-}
-
-std::expected<StationsAction, UsageError> stations_action(
-    const CommandSpec& command, const Scanned& scanned, StationsVerb verb,
-    ProviderName provider) {
-  switch (provider) {
-    case ProviderName::coops:
-      return stations_action<Coops>(command, scanned, verb, provider);
-    case ProviderName::usgs:
-      return stations_action<Usgs>(command, scanned, verb, provider);
-    case ProviderName::ndbc:
-      break;
+  if (verb == StationsVerb::build) {
+    return to_build(command, scanned, *network);
   }
-  return stations_action<Ndbc>(command, scanned, verb, provider);
+  return for_network(*network, [&]<class P>() {
+    return verb == StationsVerb::list ? to_list<P>(command, scanned)
+                                      : to_show<P>(command, scanned);
+  });
 }
 
 }  // namespace
@@ -1159,29 +1238,24 @@ std::expected<Action, UsageError> to_stations(const CommandSpec& command,
                                               const Scanned& scanned) {
   if (scanned.positionals.empty()) {
     return Usage{usage(UsageErrc::missing_argument, command, "VERB",
-                       "list, show or build")};
+                       "list, show, build or networks")};
   }
   if (auto r = no_extra(command, scanned, 1); not r) {
     return Usage{r.error()};
   }
   const auto verb =
       one_of<StationsVerb>(command, "VERB", scanned.positionals.front(),
-                           verb_words, "list, show or build");
+                           verb_words, "list, show, build or networks");
   if (not verb) {
     return Usage{verb.error()};
   }
   if (auto r = refuse_for_verb(command, scanned, *verb); not r) {
     return Usage{r.error()};
   }
-  const auto provider =
-      required(command, scanned, provider_option, "coops, usgs or ndbc")
-          .and_then([&](std::string_view word) {
-            return provider_of(command, word, provider_option.name);
-          });
-  if (not provider) {
-    return Usage{provider.error()};
-  }
-  auto action = stations_action(command, scanned, *verb, *provider);
+  auto action =
+      *verb == StationsVerb::networks
+          ? std::expected<StationsAction, UsageError>{StationsNetworks{}}
+          : stations_action(command, scanned, *verb);
   if (not action) {
     return Usage{std::move(action).error()};
   }

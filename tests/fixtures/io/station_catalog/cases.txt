@@ -10,6 +10,7 @@ coops_lists.json          ok                            valid
 worked_example.json       ok                            valid
 usgs.json                 ok                            valid
 ndbc.json                 ok                            valid
+kartverket.json           ok                            valid
 empty_ndbc.json           ok                            valid
 newer_minor.json          newer                         any
 not_catalog.json          format:not_this_format        invalid

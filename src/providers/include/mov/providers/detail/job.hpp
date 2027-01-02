@@ -52,6 +52,7 @@
 #include <new>
 #include <optional>
 #include <ranges>
+#include <set>
 #include <string_view>
 #include <tuple>
 #include <type_traits>
@@ -75,6 +76,7 @@
 #include "mov/fetch/thrown.hpp"
 #include "mov/io/error.hpp"
 #include "mov/io/read_limits.hpp"
+#include "mov/io/wire/origin_table.hpp"
 #include "mov/providers/chain.hpp"
 #include "mov/providers/detail/promise.hpp"
 #include "mov/providers/detail/result_cache.hpp"
@@ -187,7 +189,8 @@ struct CacheStore {
 
 /// One fetch of `Plan` (fetch::OneStage or TwoStages); `project` turns the
 /// plan's value into the provider's `Out` (a move, cheap); `store`, when
-/// set, caches a complete result.
+/// set, caches a complete result; `term` says how long the service has nothing
+/// newer.
 template <class Plan, class Out>
 class Job final : public JobBase {
  public:
@@ -196,10 +199,12 @@ class Job final : public JobBase {
   using Project = std::function<Out(Value&&)>;
   using Store = std::optional<CacheStore<Value>>;
 
-  Job(Network& network, fetch::JobId id, Project project, Store store)
+  Job(Network& network, fetch::JobId id, Project project, Store store,
+      CacheTerm term)
       : JobBase{network, id},
         project_{std::move(project)},
-        store_{std::move(store)} {
+        store_{std::move(store)},
+        term_{term} {
     QObject::connect(&watcher_, &QFutureWatcher<Result>::canceled, this,
                      [this] { post(fetch::event::Cancel{}); });
   }
@@ -294,7 +299,8 @@ class Job final : public JobBase {
   /// `completed`: the exchange whose gate place frees once the machine has
   /// seen the event (so a 429's cool-down reaches the gate before the
   /// next exchange to that origin is admitted), and whose body is dropped
-  /// unless the machine asked to parse it.
+  /// unless the machine asked to parse it. Of an origin that says its limits
+  /// in the body that is the Parsed, and else the Completed.
   void post(Event e,
             std::optional<fetch::ExchangeId> completed = std::nullopt) {
     if (finished_) {
@@ -324,7 +330,7 @@ class Job final : public JobBase {
         // A body the machine did not parse (a retry, a 304, an absent
         // file) is not kept.
         bodies_.erase(q.completed->value);
-        if (not finished_) {
+        if (not finished_ and not read_in_place_.contains(q.completed->value)) {
           NetworkAccess::release(network(), this->id(), *q.completed);
         }
       }
@@ -500,6 +506,9 @@ class Job final : public JobBase {
     }
     Answered answered = std::move(body->second);
     bodies_.erase(body);
+    if (io::wire::row_of(S::origin(parse.target)).limits_in_body) {
+      read_in_place_.insert(parse.id.value);
+    }
     auto stop = std::make_shared<std::atomic<bool>>(false);
     stops_.insert_or_assign(parse.id.value, stop);
     QtConcurrent::run([target = parse.target, answered = std::move(answered),
@@ -518,8 +527,10 @@ class Job final : public JobBase {
       });
     }).then(this, [this, id = parse.id](QFuture<ParseResult> f) {
       stops_.erase(id.value);
+      const bool has_its_place = read_in_place_.erase(id.value) != 0;
       post(fetch::event::Parsed<Parsed>{.id = id,
-                                        .parsed = providers::take_finished(f)});
+                                        .parsed = providers::take_finished(f)},
+           has_its_place ? std::optional{id} : std::nullopt);
     });
   }
 
@@ -623,7 +634,8 @@ class Job final : public JobBase {
     Result result =
         std::move(finish.result).transform([this](fetch::Fetched<V> f) {
           return fetch::Fetched<Out>{.value = project_(std::move(f.value)),
-                                     .trail = std::move(f.trail)};
+                                     .trail = std::move(f.trail),
+                                     .newer_from = term_.newer_from(began_)};
         });
     // A finished promise without a result crashes its continuation (§1.5):
     // the result goes in unless the caller cancelled, which cancels the
@@ -666,6 +678,7 @@ class Job final : public JobBase {
 
   Project project_;
   Store store_;
+  CacheTerm term_;
   /// begin()'s time.
   core::Time began_{};
   QPromise<Result> promise_;
@@ -707,6 +720,9 @@ class Job final : public JobBase {
   std::map<std::uint32_t, fetch::PauseFrom> pauses_;
   /// Responses until their event is handled (and parsed, if asked).
   std::map<std::uint32_t, Answered> bodies_;
+  /// The exchanges whose body is being read and whose place at the gate is not
+  /// free yet (OriginRow::limits_in_body).
+  std::set<std::uint32_t> read_in_place_;
   /// Stop flags of the parses in flight, and of the merge.
   std::map<std::uint32_t, std::shared_ptr<std::atomic<bool>>> stops_;
   std::shared_ptr<std::atomic<bool>> merge_stop_;
@@ -729,11 +745,12 @@ template <class Plan, class Out>
 [[nodiscard]] Head<Result<Out>> start_job(
     Network& network, typename Plan::Request request,
     const FetchOptions& options, typename Job<Plan, Out>::Project project,
-    typename Job<Plan, Out>::Store store = std::nullopt) {
+    typename Job<Plan, Out>::Store store = std::nullopt,
+    CacheTerm term = {.settled = true}) {
   assert_on_network_thread(network);
   auto job = std::make_unique<Job<Plan, Out>>(
       network, NetworkAccess::next_job_id(network), std::move(project),
-      std::move(store));
+      std::move(store), term);
   Job<Plan, Out>& ref = *job;
   QFuture<Result<Out>> future = ref.future();
   std::shared_ptr<ProgressFeed> progress = ref.progress_feed();
@@ -757,29 +774,31 @@ template <class Plan, class Out>
 /// and the promise's destructor cancels and finishes the future, so a copy
 /// not yet started is skipped too.
 template <class V, class Out, class F>
-[[nodiscard]] Head<Result<Out>> from_cache(Network& network, Cached<V> hit,
+[[nodiscard]] Head<Result<Out>> from_cache(Network& network, Hit<V> hit,
                                            F project) {
   QPromise<Result<Out>> promise;
   promise.start();
   QFuture<Result<Out>> future = promise.future();
   std::ignore =
-      QtConcurrent::run(
-          [hit = std::move(hit), project = std::move(project),
-           wanted = future]() noexcept -> std::optional<Result<Out>> {
-            if (wanted.isCanceled()) {
-              return std::nullopt;
-            }
-            auto copy = guarded_fetch<fetch::Fetched<Out>>([&] {
-              return fetch::Fetched<Out>{.value = project(V{*hit.value}),
-                                         .trail = hit.trail,
-                                         .cached_at = hit.asked};
-            });
-            if (not copy) {
-              return Result<Out>{std::unexpected{fetch::Failure{
-                  .error = std::move(copy).error(), .unit = std::nullopt}}};
-            }
-            return Result<Out>{*std::move(copy)};
-          })
+      QtConcurrent::run([hit = std::move(hit.cached), term = hit.term,
+                         project = std::move(project),
+                         wanted =
+                             future]() noexcept -> std::optional<Result<Out>> {
+        if (wanted.isCanceled()) {
+          return std::nullopt;
+        }
+        auto copy = guarded_fetch<fetch::Fetched<Out>>([&] {
+          return fetch::Fetched<Out>{.value = project(V{*hit.value}),
+                                     .trail = hit.trail,
+                                     .cached_at = hit.asked,
+                                     .newer_from = term.newer_from(hit.asked)};
+        });
+        if (not copy) {
+          return Result<Out>{std::unexpected{fetch::Failure{
+              .error = std::move(copy).error(), .unit = std::nullopt}}};
+        }
+        return Result<Out>{*std::move(copy)};
+      })
           .then(&network,
                 [promise = std::move(promise)](
                     QFuture<std::optional<Result<Out>>> copied) mutable {

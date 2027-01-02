@@ -241,7 +241,7 @@ TEST_CASE("a daily file: time_basis, bounds and cell_methods (orthogonal)",
       path, {daily("USGS-1", {19723, 19724, 19725}, {v(1), v(2), missing}),
              daily("USGS-2", {19723, 19724, 19725}, {v(3), v(4), v(5)})});
   const Inspect f{path};
-  CHECK(f.text("", "metoceanviewer_format_version") == "1.1");
+  CHECK(f.text("", "metoceanviewer_format_version") == "1.2");
   CHECK(f.dim("time") == 3);
   CHECK(f.dim("nv") == 2);
   CHECK(not f.has_var("sublocation"));

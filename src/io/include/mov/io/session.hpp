@@ -56,7 +56,9 @@
 namespace mov::io {
 
 inline constexpr unsigned session_major = 1;
-inline constexpr unsigned session_minor = 0;
+/// 1.1 has the national datums. A file is written with the lowest minor that
+/// has all it uses.
+inline constexpr unsigned session_minor = 1;
 
 /// What a session may hold (docs/session-format.md, "Limits"). The reader and
 /// the writer keep the same ones, so what is saved can be opened.

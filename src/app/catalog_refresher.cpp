@@ -54,28 +54,29 @@ template <io::CatalogProvider P>
 template <io::CatalogProvider P>
 void log_outcome(const RefreshOutcome& outcome) {
   const char* name = log_name<P>();
-  std::visit(core::Overloaded{
-                 [&](const RefreshAccepted& a) {
-                   qInfo(
-                       "%s station list refreshed: %llu stations (was %llu)%s",
-                       name, static_cast<unsigned long long>(a.stations),
-                       static_cast<unsigned long long>(a.previous),
-                       a.write_error ? ", not saved" : "");
-                 },
-                 [&](const RefreshKept& k) {
-                   qWarning("%s station list kept: %s", name,
-                            qUtf8Printable(to_message(k.problem).body));
-                 },
-                 [&](const RefreshCancelled&) {
-                   qInfo("%s station list refresh cancelled", name);
-                 },
-                 [&](const RefreshStalled&) {
-                   qWarning("%s station list refresh stalled", name);
-                 },
-                 [&](const RefreshLayerFailed&) {
-                   qWarning("%s station list refreshed but not shown", name);
-                 }},
-             outcome);
+  std::visit(
+      core::Overloaded{
+          [&](const RefreshAccepted& a) {
+            qInfo("%s station list refreshed: %llu stations (was %llu)%s", name,
+                  static_cast<unsigned long long>(a.stations),
+                  static_cast<unsigned long long>(a.previous),
+                  a.write_error ? ", not saved" : "");
+          },
+          [&](const RefreshKept& k) {
+            qWarning("%s station list kept: %s", name,
+                     qUtf8Printable(to_message(k.problem).body));
+          },
+          [&](const RefreshCancelled&) {
+            qInfo("%s station list refresh cancelled", name);
+          },
+          [&](const RefreshStalled& s) {
+            qWarning("%s station list refresh stalled (%s)", name,
+                     s.rule == StallRule::silent ? "silent" : "no progress");
+          },
+          [&](const RefreshLayerFailed&) {
+            qWarning("%s station list refreshed but not shown", name);
+          }},
+      outcome);
 }
 
 [[nodiscard]] constexpr bool refused(RefreshStart r) noexcept {
@@ -99,7 +100,9 @@ template <io::CatalogProvider P>
 void CatalogRefresher::make_slot(TimerSource& timers) {
   Slot<P>& s = slot<P>();
   s.stall = std::make_unique<StallClock>(
-      timers, stall_timeout, [this] { stop(slot<P>(), Stopping::stalled); });
+      timers, stall_timeout, [this] { stop(slot<P>(), Stopping::silent); });
+  s.progress =
+      timers.make_timer([this] { stop(slot<P>(), Stopping::no_progress); });
   s.settle_watcher =
       std::make_unique<QFutureWatcher<providers::Refreshed<P>>>();
   QObject::connect(s.settle_watcher.get(), &QFutureWatcherBase::finished, this,
@@ -141,6 +144,7 @@ RefreshStart CatalogRefresher::start(RefreshTrigger trigger) {
         on_progress(s, generation, progress);
       });
   s.stall->start();
+  s.progress->start(progress_timeout);
   watch_settle(s, refreshing.settled);
   Q_EMIT changed();
   return RefreshStart::started;
@@ -169,6 +173,18 @@ void CatalogRefresher::watch_settle(
   s.settle_watcher->setFuture(settled);
 }
 
+RefreshOutcome CatalogRefresher::stopped_by(Stopping why) {
+  switch (why) {
+    case Stopping::silent:
+      return RefreshStalled{.rule = StallRule::silent};
+    case Stopping::no_progress:
+      return RefreshStalled{.rule = StallRule::no_progress};
+    case Stopping::cancelled:
+      break;
+  }
+  return RefreshCancelled{};
+}
+
 template <io::CatalogProvider P>
 void CatalogRefresher::on_settle_finished() {
   Slot<P>& s = slot<P>();
@@ -178,9 +194,8 @@ void CatalogRefresher::on_settle_finished() {
   }
   stop_watching(s);
   if (settled.isCanceled()) {
-    finish(s, s.stopping == Stopping::stalled
-                  ? RefreshOutcome{RefreshStalled{}}
-                  : RefreshOutcome{RefreshCancelled{}});
+    // A Network that goes cancels it too.
+    finish(s, stopped_by(s.stopping.value_or(Stopping::cancelled)));
     return;
   }
   on_settled(s, providers::take_finished(settled));
@@ -230,6 +245,9 @@ void CatalogRefresher::on_progress(Slot<P>& s, std::uint64_t generation,
   s.stall->hear(progress);
   if (std::optional<fetch::Units>& told = s.state.running->progress;
       told != progress.units) {
+    if (progress.units.done != told.value_or(fetch::Units{}).done) {
+      s.progress->start(progress_timeout);
+    }
     told = progress.units;
     Q_EMIT changed();
   }
@@ -261,6 +279,7 @@ void CatalogRefresher::stop(Slot<P>& s, Stopping why) {
 template <io::CatalogProvider P>
 void CatalogRefresher::stop_watching(Slot<P>& s) {
   s.stall->stop();
+  s.progress->stop();
   s.progress_watch = providers::ProgressWatch{};
 }
 
@@ -373,7 +392,8 @@ QString refresh_status(const ProviderRefresh& state) {
           },
           [](const RefreshStalled&) {
             return QStringLiteral(
-                "Not updated: nothing arrived, so the refresh was stopped.");
+                "Not updated: nothing new arrived, so the refresh was "
+                "stopped.");
           },
           [](const RefreshLayerFailed&) {
             return QStringLiteral(

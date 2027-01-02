@@ -5,12 +5,13 @@
 
 #include <string>
 
+#include "mov/core/provider/networks.hpp"
 #include "mov/core/provider/station_type.hpp"
 
 namespace mov::view {
 
 TypeStates with_shown(TypeStates saved, core::TypeSet shown) {
-  for (const core::StationType type : core::every_station_type) {
+  for (const core::StationType type : core::app_station_types) {
     saved.insert_or_assign(std::string{core::to_token(type)},
                            shown.contains(type));
   }

@@ -7,6 +7,7 @@
 #include <cstdint>
 
 #include "mov/core/mercator.hpp"
+#include "mov/core/provider/networks.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/view/station_payload.hpp"
 
@@ -18,7 +19,7 @@ InViewCounts count_in_view(const StationPayload& payload,
   const auto stations = payload.stations();
   payload.index().for_each_in(box, [&](std::uint32_t i) {
     const core::TypeSet types = stations[i].types;
-    for (const core::StationType t : core::every_station_type) {
+    for (const core::StationType t : core::app_station_types) {
       if (types.contains(t)) {
         ++counts.by_type[static_cast<std::size_t>(t)];
       }

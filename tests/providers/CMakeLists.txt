@@ -20,6 +20,8 @@ mov_add_test(
         test_api_key.cpp
         test_url.cpp
         test_providers.cpp
+        test_gauge_provider.cpp
+        test_built_gauges.cpp
         test_network.cpp
         test_job_tasks.cpp
         test_catalog_store.cpp
@@ -54,14 +56,15 @@ endif()
 # APIs as io reads them, and one fetch per provider through the real
 # transport. Run by build directory:
 #   MOV_LIVE_API=1 ctest --test-dir build/<preset> -L live
+mov_network_files(live_gauge_tests live_@.cpp)
 mov_add_test(
     mov_providers_live_tests
     LIVE
     QT
-    SOURCES main.cpp live_client.cpp test_live_wire.cpp test_live_providers.cpp
+    SOURCES main.cpp live_client.cpp test_live_wire.cpp test_live_providers.cpp ${live_gauge_tests}
     LIBRARIES mov::providers mov::test_providers Qt6::Core Qt6::Network Qt6::Concurrent
 )
-# One executable, nine cases. A bad night: each of five wire checks may
+# One executable, ten cases. A bad night: each of five wire checks may
 # spend two 30 s inactivity timeouts and the 5 s pause per request (the USGS
 # chain four requests), each of four provider fetches its 150 s deadline;
 # about 21 minutes in all. A ctest timeout reads as a failure, so 30.

@@ -35,18 +35,20 @@ namespace {
 
 [[nodiscard]] std::vector<view::AxisGroup> overlay_panes(
     const std::vector<ChartSeries>& series) {
-  return view::axis_groups(core::to_vector(
-      series | std::views::transform([](const ChartSeries& s) {
-        return view::axis_key(shown(s).series().meta(), s.owner);
-      })));
+  return view::axis_groups(
+      core::to_vector(series | std::views::transform([](const ChartSeries& s) {
+                        return view::axis_key(shown(s).series().meta(), s.owner,
+                                              shown(s).surface());
+                      })));
 }
 
 [[nodiscard]] std::vector<view::AxisGroup> stacked_panes(
     const std::vector<ChartSeries>& series) {
-  return view::member_panes(core::to_vector(
-      series | std::views::transform([](const ChartSeries& s) {
-        return view::MemberAxis{shown(s).series().meta(), s.owner};
-      })));
+  return view::member_panes(
+      core::to_vector(series | std::views::transform([](const ChartSeries& s) {
+                        return view::MemberAxis{shown(s).series().meta(),
+                                                s.owner, shown(s).surface()};
+                      })));
 }
 
 }  // namespace

@@ -258,8 +258,10 @@ enum class FormatErrc : std::uint8_t {
                           // no CF cell method for (subject: the code)
   time_not_midnight,      // a day of a daily file that is not 00:00
   // station catalog, continued
-  unknown_provider,  // a catalog of a network this reader does not know,
-                     // a newer program's (subject: its token; decision 115)
+  unknown_provider,   // a catalog of a network this reader does not know,
+                      // a newer program's (subject: its token; decision 115)
+  too_many_stations,  // a network's list of more stations than it can have
+                      // (subject: how many)
   // session (docs/session-format.md)
   unsupported_feature,  // what the file says one must know to read it, and
                         // this reader does not (subject: its name)

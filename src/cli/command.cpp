@@ -6,13 +6,17 @@
 #include <algorithm>
 #include <cstddef>
 #include <expected>
+#include <format>
 #include <optional>
+#include <ranges>
+#include <string>
 #include <utility>
 #include <vector>
 
 #include "mov/cli/network_command.hpp"
 #include "mov/core/geo.hpp"
 #include "mov/core/hwm.hpp"
+#include "mov/core/joined.hpp"
 #include "mov/core/provider/coops.hpp"
 #include "mov/core/units.hpp"
 
@@ -30,6 +34,15 @@ std::optional<TextFormat> text_format(OutputFormat format) {
       return TextFormat::json;
   }
   std::unreachable();  // the switch is total
+}
+
+std::string network_choices() {
+  // All but the last with a comma: "coops, usgs or ndbc".
+  return std::format(
+      "{} or {}",
+      core::joined(network_words | std::views::take(network_words.size() - 1),
+                   ", "),
+      network_words.back());
 }
 
 std::optional<CoopsChoice> CoopsChoice::of(core::coops::Product product) {

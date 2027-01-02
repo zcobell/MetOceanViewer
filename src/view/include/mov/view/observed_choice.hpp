@@ -14,6 +14,7 @@
 #include "mov/core/datum.hpp"
 #include "mov/core/provider/capabilities.hpp"
 #include "mov/core/provider/coops.hpp"
+#include "mov/core/provider/networks.hpp"
 #include "mov/core/provider/query_defaults.hpp"
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/quantity.hpp"
@@ -304,13 +305,13 @@ concept Observed =
         ObservedOf<P>::choice(gauge, series, time, wanted)
       } -> std::same_as<std::optional<ObservedChoice>>;
     };
-static_assert(core::all_of_types(io::CatalogProviders{},
+static_assert(core::all_of_types(core::AppNetworks{},
                                  []<class P>() { return Observed<P>; }),
               "every network has an ObservedOf: docs/adding-a-network.md");
 
 /// Whether a network has observations of `quantity` at all.
 [[nodiscard]] constexpr bool is_observed(core::Quantity quantity) noexcept {
-  return core::any_of_types(io::CatalogProviders{}, [quantity]<class P>() {
+  return core::any_of_types(core::AppNetworks{}, [quantity]<class P>() {
     return ObservedOf<P>::has(quantity);
   });
 }

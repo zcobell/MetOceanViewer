@@ -18,11 +18,13 @@
 #include <string_view>
 #include <vector>
 
+#include "mov/cli/fetched.hpp"
 #include "mov/cli/to_command.hpp"
 #include "mov/core/hwm.hpp"
 #include "mov/core/hwm_stats.hpp"
 #include "mov/core/provider/capabilities.hpp"
 #include "mov/core/station_table.hpp"
+#include "mov/core/time.hpp"
 #include "mov/core/unit_system.hpp"
 #include "mov/fetch/describe.hpp"
 #include "mov/fetch/error.hpp"
@@ -77,6 +79,17 @@ struct Diagnostic {
 
 /// Why the fetched stations do not make one table (fetch fails, exit 1).
 [[nodiscard]] Diagnostic describe(const io::AssembleError& error);
+
+/// Why a station's series is not on the datum of --datum.
+[[nodiscard]] Diagnostic describe(const NotOnDatum& error,
+                                  std::string_view station);
+/// Values of `station` before `known_from` are left out: how high its zero was
+/// then is not known.
+/// The warning that --datum does not apply to a series of the station.
+[[nodiscard]] Diagnostic datum_not_applied(const core::gauge::SeriesKey& series,
+                                           std::string_view station);
+[[nodiscard]] Diagnostic height_unknown_before(core::Time known_from,
+                                               std::string_view station);
 
 /// The text of a few narrow core errors, for the usage errors built from
 /// them.

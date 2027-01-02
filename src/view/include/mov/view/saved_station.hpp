@@ -11,6 +11,7 @@
 #include <variant>
 #include <vector>
 
+#include "mov/core/provider/networks.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/type_list.hpp"
 #include "mov/io/station_catalog.hpp"
@@ -22,9 +23,9 @@ namespace mov::view {
 /// §4.8, decisions 62 and 84): a catalog station only, since a project
 /// station belongs to a session. Stored as `<provider token>:<id>`
 /// ("noaa_coops:8761724"), and kept whether or not an installed catalog
-/// has it. One alternative per io::CatalogProviders entry.
+/// has it. One alternative per core::AppNetworks entry.
 using SavedStation =
-    core::apply_types<core::map_types<io::CatalogProviders, CatalogRef>,
+    core::apply_types<core::map_types<core::AppNetworks, CatalogRef>,
                       std::variant>;
 
 /// The most favorites the settings keep.

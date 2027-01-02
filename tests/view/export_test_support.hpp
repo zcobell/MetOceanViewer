@@ -123,7 +123,8 @@ inline const Kind discharge{
   std::vector<view::SeriesInput> inputs;
   for (core::TimeSeries& s : all) {
     const view::InputRole role = one_role.value_or(role_of(s));
-    inputs.push_back({.series = std::move(s), .role = role});
+    inputs.push_back(
+        {.series = std::move(s), .role = role, .surface = std::nullopt});
   }
   return std::make_shared<const view::DisplayedSeries>(
       view::display_series(std::move(inputs), core::UnitSystem::metric));

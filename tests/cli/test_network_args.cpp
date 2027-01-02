@@ -369,7 +369,7 @@ TEST_CASE("stations: list, show and build", "[cli][stations]") {
       stations_of({"stations", "build", "--provider", "coops", "-o",
                    "noaa_coops.json", "--partial", "--timeout", "600"});
   const auto& b = std::get<cli::StationsBuild>(build.action);
-  CHECK(b.provider == cli::ProviderName::coops);
+  CHECK(b.network == mov::core::DataSource::noaa_coops);
   CHECK(b.output == std::variant<std::filesystem::path, cli::ToStdout>{
                         std::filesystem::path{"noaa_coops.json"}});
   CHECK(build.network.strictness == mov::fetch::Strictness::lenient);

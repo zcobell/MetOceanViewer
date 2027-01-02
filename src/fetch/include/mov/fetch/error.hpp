@@ -19,6 +19,7 @@
 #include <variant>
 #include <vector>
 
+#include "mov/core/provider/gauge.hpp"
 #include "mov/core/provider/ndbc.hpp"
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/time.hpp"
@@ -112,6 +113,13 @@ struct UnsupportedRange {
                                    UnsupportedRange) = default;
 };
 
+/// A plain gauge's request named a series that the network's plan does not
+/// know: a catalog of another version of the program offers it.
+struct UnknownSeries {
+  core::gauge::SeriesKey key;
+  friend bool operator==(const UnknownSeries&, const UnknownSeries&) = default;
+};
+
 /// Which paging rule a page broke (docs/providers-design.md §5.2, N B1).
 enum class PagingRule : std::uint8_t {
   no_progress,  ///< its first row is not after the previous page's last
@@ -201,9 +209,9 @@ using Error =
     detail::Prepend<io::Error, TransportError, HttpError, RateLimited,
                     ServiceError, NoData, AmbiguousSeries, WrongCollection,
                     DeadlineExceeded, Unalignable, UnsupportedRange,
-                    PagingError, DuplicateSeries, UnitWithoutExchanges,
-                    UnitLimit, ClockOutOfRange, TaskFailed, OutOfMemory,
-                    UnitMismatch, MetaMismatch>::type;
+                    UnknownSeries, PagingError, DuplicateSeries,
+                    UnitWithoutExchanges, UnitLimit, ClockOutOfRange,
+                    TaskFailed, OutOfMemory, UnitMismatch, MetaMismatch>::type;
 static_assert(detail::unique_alternatives<Error>,
               "every alternative of fetch::Error is a distinct type");
 
@@ -265,10 +273,10 @@ struct CatalogPart {
   std::uint32_t index;
   friend constexpr bool operator==(CatalogPart, CatalogPart) = default;
 };
-/// A CO-OPS catalog build's datums.json of listed station `index` (0 for
-/// the first, in the order of the station lists' merge). Apart from
-/// CatalogPart so that a refresh tells a lost datums.json, which keeps the
-/// station's table, from a lost station list (decision 89).
+/// A catalog build's request for the datums of listed station `index` (0 for
+/// the first, in the order of the list): CO-OPS' datums.json, or a plain
+/// network's own. Apart from CatalogPart so that a refresh tells lost datums,
+/// which keeps the station's table, from a lost station list.
 struct DatumsPart {
   std::uint32_t index;
   friend constexpr bool operator==(DatumsPart, DatumsPart) = default;
@@ -380,6 +388,10 @@ struct Fetched {
   /// When the value was asked of the network, if it was kept since then;
   /// nullopt for one that has just come.
   std::optional<core::Time> cached_at = std::nullopt;
+  /// From when asking again may bring newer data: until then the service has
+  /// none, and a fetch that is to renew the value gets it again. nullopt when
+  /// the service says nothing about it, or the value is of a past that is over.
+  std::optional<core::Time> newer_from = std::nullopt;
   friend bool operator==(const Fetched&, const Fetched&) = default;
 };
 

@@ -57,7 +57,15 @@ enum class VerticalDatum : std::uint8_t {
   nn2000,
   /// Chart datum, as the agency that gives the heights defines it. Each has
   /// its own, and another at each port.
-  cd
+  cd,
+  /// Australian Height Datum.
+  ahd,
+  /// Tokyo Peil, the mean sea level of Tokyo Bay: Japan's height datum.
+  tp,
+  /// Canadian Geodetic Vertical Datum of 1928 and of 2013. They differ by
+  /// decimeters that vary with the place.
+  cgvd28,
+  cgvd2013
 };
 
 namespace detail {
@@ -148,6 +156,22 @@ inline constexpr std::array datum_table{
               .token = "CD",
               .label = "Chart datum",
               .same = SameSurface::at_one_station},
+    DatumInfo{.datum = VerticalDatum::ahd,
+              .token = "AHD",
+              .label = "Australian Height Datum (AHD)",
+              .same = SameSurface::everywhere},
+    DatumInfo{.datum = VerticalDatum::tp,
+              .token = "TP",
+              .label = "Tokyo Peil (TP)",
+              .same = SameSurface::everywhere},
+    DatumInfo{.datum = VerticalDatum::cgvd28,
+              .token = "CGVD28",
+              .label = "CGVD28",
+              .same = SameSurface::everywhere},
+    DatumInfo{.datum = VerticalDatum::cgvd2013,
+              .token = "CGVD2013",
+              .label = "CGVD2013",
+              .same = SameSurface::everywhere},
 };
 static_assert(indexed_by_enumerator(datum_table, &DatumInfo::datum));
 // That no row is missing at the end, a switch in test_datum_constexpr.cpp asks:
@@ -191,6 +215,9 @@ static_assert(std::ranges::none_of(
     &DatumAlias::text));
 
 }  // namespace detail
+
+/// Every datum, in the order of the enumerators.
+inline constexpr auto every_vertical_datum = detail::all_datums;
 
 /// The upper-case token: "MLLW", "NAVD88", "STND".
 [[nodiscard]] constexpr std::string_view to_string(VerticalDatum d) noexcept {

@@ -117,7 +117,11 @@ HttpRequest NetworkAccess::request(const Network& n,
                      io::wire::row_of(io::wire::origin_of(wire.target)))) {
     r.api_key = n.key_;
   }
-  r.if_none_match = wire.if_none_match;
+  std::visit(
+      core::Overloaded{
+          [&r](const fetch::Get& get) { r.if_none_match = get.if_none_match; },
+          [&r](const fetch::Post& post) { r.form = to_form_body(post.form); }},
+      wire.method);
   return r;
 }
 

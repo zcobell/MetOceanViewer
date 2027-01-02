@@ -179,6 +179,7 @@ TEST_CASE("a station of a run's current is compared by the speed",
             hourly({.quantity = q, .unit = core::SpeedUnit::meter_per_second},
                    {value}),
         .role = view::InputRole::other,
+        .surface = std::nullopt,
         .origin = origin};
   };
   constexpr core::ColumnIndex u{0};
@@ -326,6 +327,7 @@ TEST_CASE("a run gives its line, and that less the observations",
       return std::make_shared<const view::DisplayedSeries>(
           view::display_series({{.series = std::move(series),
                                  .role = role,
+                                 .surface = std::nullopt,
                                  .note = {.moved = "+0.1 m", .stated = {}}}},
                                core::UnitSystem::metric));
     };

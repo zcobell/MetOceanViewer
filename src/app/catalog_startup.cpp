@@ -19,6 +19,7 @@
 #include "mov/app/station_layers.hpp"
 #include "mov/app/to_message.hpp"
 #include "mov/app/usgs_key.hpp"
+#include "mov/core/provider/networks.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/type_list.hpp"
 #include "mov/fetch/describe.hpp"
@@ -34,7 +35,7 @@ namespace mov::app {
 namespace {
 
 /// The gate's waits: each catalog provider's load and the key step.
-constexpr std::size_t gate_waits = io::CatalogProviders::size + 1;
+constexpr std::size_t gate_waits = core::AppNetworks::size + 1;
 
 /// What a load left behind, in the log (Settings › Data sources shows it
 /// from load_report()).
@@ -63,7 +64,7 @@ void log_load(const CatalogLoad& load) {
 LayerBuilders layers_on_pool() {
   return []<class... P>(core::TypeList<P...> /*networks*/) {
     return LayerBuilders{LayerBuilder<P>{&build_layer_on_pool<P>}...};
-  }(io::CatalogProviders{});
+  }(core::AppNetworks{});
 }
 
 CatalogStartup::CatalogStartup(CatalogStartupServices services,

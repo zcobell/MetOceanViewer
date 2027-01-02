@@ -160,12 +160,14 @@ const QLocale german{QLocale::German, QLocale::Germany};
             read("coops_8729840_observed.json.gz",
                  coops::Observation{.series = core::coops::Observed::six_minute,
                                     .datum = datum}),
-        .role = view::InputRole::observed},
+        .role = view::InputRole::observed,
+        .surface = std::nullopt},
        {.series = read(
             "coops_8729840_predicted.json.gz",
             coops::Prediction{.interval = core::coops::PredictionInterval::six,
                               .datum = datum}),
-        .role = view::InputRole::predicted}},
+        .role = view::InputRole::predicted,
+        .surface = std::nullopt}},
       core::UnitSystem::metric);
   std::vector<app::ChartSeries> series;
   for (view::ShownSeries& s : shown.series) {

@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "mov/core/point_index.hpp"
+#include "mov/core/provider/networks.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/io/station_catalog.hpp"
 #include "mov/view/station_ref.hpp"
@@ -86,7 +87,7 @@ struct BuiltPayload {
 /// The source and payload of a catalog: its stations that have a type
 /// (core::station_types), in catalog order (by id). Runs on a worker: for
 /// the 16,902-site USGS catalog it formats about 2 MB of GeoJSON.
-/// Defined for every io::CatalogProviders entry.
+/// Defined for every core::AppNetworks entry.
 template <io::CatalogProvider P>
 [[nodiscard]] BuiltPayload build_station_payload(const io::Catalog<P>& catalog);
 

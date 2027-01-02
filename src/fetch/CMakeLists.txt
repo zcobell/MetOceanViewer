@@ -25,5 +25,19 @@ mov_add_module(
 # bodies in virtual time.
 target_sources(
     mov_fetch
-    PRIVATE spec_catalog.cpp spec_coops.cpp spec_finish.cpp spec_github.cpp spec_ndbc.cpp spec_series.cpp spec_usgs.cpp
+    PRIVATE
+        spec_catalog.cpp
+        spec_coops.cpp
+        spec_finish.cpp
+        spec_gauge.cpp
+        spec_github.cpp
+        spec_ndbc.cpp
+        spec_series.cpp
+        spec_usgs.cpp
 )
+
+# The networks of plain gauges: each one's plans.
+mov_network_files(network_files @_plan.cpp)
+if(network_files)
+    target_sources(mov_fetch PRIVATE ${network_files})
+endif()

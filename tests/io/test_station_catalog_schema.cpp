@@ -9,17 +9,25 @@
 #include <catch2/catch_test_macros.hpp>
 #include <filesystem>
 #include <nlohmann/json.hpp>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "mov/core/datum.hpp"
 #include "mov/core/provider/coops.hpp"
+#include "mov/core/provider/network.hpp"
+#include "mov/core/provider/networks.hpp"
+#include "mov/core/provider/station_type.hpp"
+#include "mov/core/station.hpp"
+#include "mov/core/to_vector.hpp"
+#include "mov/core/type_list.hpp"
 #include "mov/io/detail/station_catalog_text.hpp"
 #include "mov/test/scratch_dir.hpp"
 
 namespace {
 
+namespace core = mov::core;
 namespace tokens = mov::io::detail::catalog;
 
 const nlohmann::json& schema() {
@@ -84,6 +92,41 @@ TEST_CASE("the schema's enums are the reader's tokens, in enumerator order",
   std::ranges::sort(heights);
   std::ranges::sort(core_tokens);
   CHECK(heights == core_tokens);
+}
+
+TEST_CASE("the schema's plain gauges are core's, in enumerator order",
+          "[io][catalog][schema][gauge]") {
+  std::vector<std::string> networks;
+  core::for_each_type(core::EveryNetwork{}, [&networks]<class P>() {
+    networks.emplace_back(core::to_token(P::source));
+  });
+  CHECK(schema().at("properties").at("provider").at("enum") ==
+        nlohmann::json(networks));
+
+  const auto is_gauge = [](core::StationType type) {
+    return core::any_of_types(core::EveryNetwork{}, [type]<class P>() {
+      return core::PlainGauge<P> and P::source == core::source_of(type);
+    });
+  };
+  std::vector<std::string> types;
+  for (const core::StationType type : core::every_station_type) {
+    if (is_gauge(type)) {
+      types.emplace_back(core::to_token(type));
+    }
+  }
+  CHECK(schema()
+            .at("$defs")
+            .at("gauge_block")
+            .at("properties")
+            .at("type")
+            .at("enum") == nlohmann::json(types));
+
+  const auto datums =
+      core::to_vector(core::Enumerators<core::VerticalDatum>::values |
+                      std::views::transform([](core::VerticalDatum d) {
+                        return std::string{core::to_string(d)};
+                      }));
+  CHECK(enum_of("gauge_datum") == datums);
 }
 
 TEST_CASE("the schema names the format and accepts every 1.x version",

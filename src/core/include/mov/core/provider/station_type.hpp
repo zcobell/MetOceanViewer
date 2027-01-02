@@ -36,6 +36,21 @@ enum class StationType : std::uint8_t {
   usgs_stream,
   ndbc_buoy,
   ndbc_fixed,
+  kartverket_tide_gauge,
+  pegelonline_river,
+  pegelonline_coast,
+  uk_ea_tide_gauge,
+  uk_ea_river,
+  eccc_river,
+  jma_tides_tide_gauge,
+  ioos_water_level,
+  geonet_tide_gauge,
+  geonet_lake,
+  qld_rivers_river,
+  qld_tides_tide_gauge,
+  vic_rivers_river,
+  sa_water_river,
+  sa_water_tide_gauge,
 };
 
 /// One row of the type table.
@@ -75,6 +90,51 @@ inline constexpr std::array station_type_table{
     StationTypeInfo{.type = StationType::ndbc_fixed,
                     .source = DataSource::ndbc,
                     .token = "ndbc.fixed"},
+    StationTypeInfo{.type = StationType::kartverket_tide_gauge,
+                    .source = DataSource::kartverket,
+                    .token = "kartverket.tide_gauge"},
+    StationTypeInfo{.type = StationType::pegelonline_river,
+                    .source = DataSource::pegelonline,
+                    .token = "pegelonline.river"},
+    StationTypeInfo{.type = StationType::pegelonline_coast,
+                    .source = DataSource::pegelonline,
+                    .token = "pegelonline.coast"},
+    StationTypeInfo{.type = StationType::uk_ea_tide_gauge,
+                    .source = DataSource::uk_ea,
+                    .token = "uk_ea.tide_gauge"},
+    StationTypeInfo{.type = StationType::uk_ea_river,
+                    .source = DataSource::uk_ea,
+                    .token = "uk_ea.river"},
+    StationTypeInfo{.type = StationType::eccc_river,
+                    .source = DataSource::eccc,
+                    .token = "eccc.river"},
+    StationTypeInfo{.type = StationType::jma_tides_tide_gauge,
+                    .source = DataSource::jma_tides,
+                    .token = "jma_tides.tide_gauge"},
+    StationTypeInfo{.type = StationType::ioos_water_level,
+                    .source = DataSource::ioos,
+                    .token = "ioos.water_level"},
+    StationTypeInfo{.type = StationType::geonet_tide_gauge,
+                    .source = DataSource::geonet,
+                    .token = "geonet.tide_gauge"},
+    StationTypeInfo{.type = StationType::geonet_lake,
+                    .source = DataSource::geonet,
+                    .token = "geonet.lake"},
+    StationTypeInfo{.type = StationType::qld_rivers_river,
+                    .source = DataSource::qld_rivers,
+                    .token = "qld_rivers.river"},
+    StationTypeInfo{.type = StationType::qld_tides_tide_gauge,
+                    .source = DataSource::qld_tides,
+                    .token = "qld_tides.tide_gauge"},
+    StationTypeInfo{.type = StationType::vic_rivers_river,
+                    .source = DataSource::vic_rivers,
+                    .token = "vic_rivers.river"},
+    StationTypeInfo{.type = StationType::sa_water_river,
+                    .source = DataSource::sa_water,
+                    .token = "sa_water.river"},
+    StationTypeInfo{.type = StationType::sa_water_tide_gauge,
+                    .source = DataSource::sa_water,
+                    .token = "sa_water.tide_gauge"},
 };
 
 /// Every type, in enumerator order: the table's.
@@ -87,6 +147,7 @@ inline constexpr auto every_station_type =
 /// enumerator stops the build here (-Wswitch); the static_assert below then
 /// holds only once station_type_table has its row, in enumerator order.
 [[nodiscard]] constexpr bool is_last(StationType t) noexcept {
+  // #lizard forgives (one branch, however long the list)
   switch (t) {
     case StationType::coops_water_level:
     case StationType::coops_met:
@@ -94,8 +155,23 @@ inline constexpr auto every_station_type =
     case StationType::coops_predictions:
     case StationType::usgs_stream:
     case StationType::ndbc_buoy:
-      return false;
     case StationType::ndbc_fixed:
+    case StationType::kartverket_tide_gauge:
+    case StationType::pegelonline_river:
+    case StationType::pegelonline_coast:
+    case StationType::uk_ea_tide_gauge:
+    case StationType::uk_ea_river:
+    case StationType::eccc_river:
+    case StationType::jma_tides_tide_gauge:
+    case StationType::ioos_water_level:
+    case StationType::geonet_tide_gauge:
+    case StationType::geonet_lake:
+    case StationType::qld_rivers_river:
+    case StationType::qld_tides_tide_gauge:
+    case StationType::vic_rivers_river:
+    case StationType::sa_water_river:
+      return false;
+    case StationType::sa_water_tide_gauge:
       break;
   }
   return true;
@@ -117,9 +193,7 @@ using TypeSet = EnumSet<StationType>;
   return station_type_table[static_cast<std::size_t>(t)];
 }
 
-/// The type's token: "noaa_coops.water_level", "noaa_coops.met",
-/// "noaa_coops.air_gap", "noaa_coops.predictions", "usgs.stream",
-/// "ndbc.buoy", "ndbc.fixed".
+/// The type's token: "noaa_coops.water_level", "usgs.stream", "ndbc.buoy".
 [[nodiscard]] constexpr std::string_view to_token(StationType t) noexcept {
   return info(t).token;
 }
@@ -132,24 +206,8 @@ using TypeSet = EnumSet<StationType>;
 
 /// The provider whose stations have the type.
 [[nodiscard]] constexpr DataSource source_of(StationType t) noexcept {
-  switch (t) {
-    case StationType::coops_water_level:
-    case StationType::coops_met:
-    case StationType::coops_air_gap:
-    case StationType::coops_predictions:
-      return DataSource::noaa_coops;
-    case StationType::usgs_stream:
-      return DataSource::usgs;
-    case StationType::ndbc_buoy:
-    case StationType::ndbc_fixed:
-      break;
-  }
-  return DataSource::ndbc;
+  return info(t).source;
 }
-static_assert(std::ranges::all_of(station_type_table,
-                                  [](const StationTypeInfo& row) {
-                                    return source_of(row.type) == row.source;
-                                  }));
 
 namespace detail {
 

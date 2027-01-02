@@ -101,8 +101,9 @@ offset ourselves.
 - **Origins as a table.** `Origin` stays an enum; `base`, `host_of`, `policy` and the 404/400 meaning
   move to one row per origin, so a network adds one row. Every origin is https; the sources that needed
   http are gone, so there is no `http_only`.
-- **A form body.** `WireRequest` gets an optional form (names and values, encoded at the Qt edge). With
-  one, the request is a POST that reads, and is retried like a GET. N3a.
+- **A form body.** `WireRequest::method` is a `Get` or a `Post` with a form (names and values, encoded at the
+  Qt edge). Such a POST reads, and is retried like a GET. It follows a redirect only with status 307 or 308:
+  after a 301, 302 or 303 Qt asks again without the form, and would bring the answer to another question.
 - **404 meanings.** A row says what a 404 is: `fail`, `absent` or `read_body` (ERDDAP says in the body
   whether there were no rows or no such dataset).
 - **XML.** Generalize `ndbc_xml.cpp` into a small pull scanner in `src/io/wire/xml_scan.*`: nested
@@ -118,11 +119,12 @@ offset ourselves.
 - **A Refresh that fetches nothing says so.** Otherwise the button looks broken. The result carries the time
   from which the service may have newer data (answer's time plus interval), and the app shows "No newer data
   before 14:35". The time in the result is N3a's (`providers`), the words are N3b's (`app`).
-- **A pause begun by the body.** Hydstra says "too many requests" as error 221 inside an HTTP 200, and today only
-  a 429 or the headers pause a host. So `Wire::parse` may return `RateLimited{origin, retry_after}` as its
-  error, and the machine treats it as it treats a 429: the host is held, for every fetch, and the exchange is
-  tried again or ends, by the same bound. The pause length is the parser's (60 s for 221). N3a, tested with a
-  made-up body; N10 uses it.
+- **A pause begun by the body.** Hydstra says "too many requests" as error 221 inside an HTTP 200. The parser in
+  io returns `ServiceError::rate_limited(origin, text, retry_after)`, with the wait if it knows one (60 s for
+  221), and `fetch::refused` makes the `RateLimited` of a 429 of it: the host is held, for every fetch, and the
+  exchange is tried again or ends, by the same bound. The origin's row says `limits_in_body`: there an exchange
+  keeps its place at the gate until its body is read, so that no other request goes out before the pause. For
+  other origins the place is free when the body has arrived. Tested with a made-up body; N10 uses it.
 
 Starting limits, per host. Only Kartverket and Canada publish a number:
 
@@ -176,9 +178,11 @@ describes all eleven networks here. CO-OPS, USGS and NDBC keep their own code.
 6. **A request names a set of keys.** An observed series and its prediction go in one request
    (D160), and Queensland's one body is not fetched twice. What the user sees as one row of the menu is
    one set of keys.
-7. **Chunks are the network's plan.** The rules differ: 365 days and a check of the last time
-   (Kartverket), calendar years (IOOS, Victoria, South Australia), whole days plus `latest` (GeoNet). Shared
-   code joins the parts, cuts them to the range and turns an empty one into a gap. Nothing else.
+7. **Chunks are the network's plan.** The rules differ: whole 10 minute steps, at most 365 days of them
+   (Kartverket), calendar years (IOOS, Victoria, South Australia), whole days plus `latest` (GeoNet). A type of
+   the network's io part holds the rule (`wire::kartverket::DataWindow`), so that a chunk is a checked window
+   and `wire()` cannot fail; a plan does not check times in the answer. A window may reach beyond the range.
+   Shared code joins the parts, keeps the series that were asked for, and cuts them to the range. Nothing else.
 8. **Every visit names its cases.** A visit over `StationChoice`, `ProviderRequest` or `RawSeries` has
    one branch constrained by `core::PlainGauge`, and no `auto` branch. A network that fits none does
    not compile.
@@ -189,6 +193,37 @@ A scratch copy of this listing passed GCC 14 against the headers of 9455508b, to
 network (Kartverket's shape) and a two-stage one (the UK's). `Heights` and `Zero` were changed for Japan later
 and passed on their own. Left out here: `[[nodiscard]]`, `constexpr`, the
 deleted `&&` overloads, includes, and private constructors.
+
+**Built in N3a, the headers are the reference.** They differ from the listing in this:
+
+- `NetworkFacts` has a header of its own (`network_facts.hpp`), and the ranges of a query too (`query_range.hpp`).
+- `on_datum` returns `ShiftError`, as `core::shift` does: a height may also fail to convert. `gaps_before` is
+  the time from which the height is known, set only when values before it became gaps.
+- A series of an `OfferedSet` has a zero exactly when it is a height: `make` refuses a zero of another series
+  (`zero_of_no_height`) and a height without one (`height_without_zero`). Where the agency does not give the
+  zero's height it is `Zero::unknown(native)`. `keys_of` gives the keys of a menu's row, and `zero_of` the zero
+  that holds.
+- `Request` has a private constructor: `core::make_request`, or `Request::make` with what the station offers,
+  is the only way to one. A plan still gives the error `fetch::UnknownSeries` for a key that it does not know (an
+  old catalog may offer it) and never takes another series in its place.
+- `surface_of(key, zero, shown)` alone makes a `Surface`, the identity of "A surface is a series' zero" below. On a
+  national datum every series has the same surface. On `STND` it is the zero, and the series' key too when
+  the zero's height is not known. No call has a default for it: each says which one, or that there is none.
+- A `Wire` also has `series(request)`: the keys that were asked for. `join` leaves out every other series of a
+  body, so that the parser can read all it finds.
+- `join` unites what the parts say of a series' zero (`Zero::joined`): the heights of all, by `since`. Two
+  heights of one time that differ by more than rounding are `inconsistent_metadata`, as are two `mean_over`.
+  It answers `NoData` when no row lies in the range.
+- The catalog's stage is written as the data's is: a `CatalogWire` (`chunks`, `next`, `wire`, `parse`, `entries`,
+  `max_stations`) makes a `CatalogSpec`. A list of more than `max_stations` is the error `too_many_stations`, before
+  a request for each station goes out. Its request is `CatalogRequest<P>{header, current}` for a build and a
+  refresh alike, so `Network<P>` has no `build` and `refresh`.
+- A parser that reads the answer for one station takes the station and refuses another's answer
+  (`inconsistent_metadata`): a wrong code is an error, and never "no data". A known level whose height cannot be
+  read is an error too; one that the service does not list is absent.
+- `fetch::Fetched::newer_from` is the time of the next data.
+- `core::AppNetworks`, `core::app_station_types`, `core::AppRequest` and `providers::AppProviders` are the three networks that view and
+  app know. N3b deletes them.
 
 ```cpp
 // core/provider/network.hpp
@@ -550,7 +585,7 @@ What exists already and is used as it is: `StationId`, `GaugeStation`, `TimeSeri
 
 #### What changes around it
 
-- **One provider list.** `core::EveryNetwork` in `core/provider/networks.hpp` names all networks;
+- **One provider list.** (Until N3b view and app use `core::AppNetworks`.) `core::EveryNetwork` in `core/provider/networks.hpp` names all networks;
   `core::Networks` is the built ones of it (`P::built`, §4). `io::CatalogProviders`,
   `providers::DataProviders`, `core::ProviderRequest`, `cli::ProviderName`, and view's and app's variants
   are derived from `Networks`. Today three of them are written by hand in matching order. A provider's
@@ -620,8 +655,11 @@ them." What follows from it, each from the one fact and none by the network's na
 **A surface is a series' zero, not a station's.** Today a chart axis (`view/axis_key.hpp`, `StationDatum`) and the
 residual (`view/series_ops.cpp`) take two series of one station on `STND` or `CD` as one surface. With two zeros
 at a station (the UK's `Stage` and `Downstream Stage`, GeoNet's two sensors, Japan's observed and predicted levels)
-that puts them on one axis and subtracts one from the other. N3a gives both the series' zero as the identity,
-with a test for each: two zeros, two axes, and no residual.
+that puts them on one axis and subtracts one from the other. N3a gives both the series' zero as the identity
+(`core::gauge::surface_of`, in `view::SeriesInput` and `ShownSeries`), with a test for each: two zeros, two axes,
+and no residual. The residual is refused in `view::display_series`, which alone knows both series' zeros; it is
+refused too for a plain gauge's pair of which one surface is missing. N3b fills in the `surface` of a plain
+gauge's series. Two zeros shifted to one national datum share the axis and have a residual again.
 
 ### 2.4 Ids, escaping, file names
 
@@ -637,7 +675,8 @@ Written once, for every network:
   quoting.
 - **File names.** For an id, each byte outside `[A-Za-z0-9_-]` becomes `~` and two hex digits:
   `uk_ea-SU37~2F63`. Different ids so give different names, and today's names do not change. Over 96 bytes,
-  the first 87, `~`, and eight hex digits of the id's FNV-1a hash. This replaces the `static_assert` in
+  the first 87, `~`, and eight hex digits of the id's FNV-1a hash. An id with both capitals and small letters
+  gets the hash too, since Windows and macOS take `Ab` and `aB` for one file. This replaces the `static_assert` in
   `view::catalog_stem`. It lands in N3a as a function of `core`, so the CLI has it too.
 
 ### 2.5 File formats
@@ -764,23 +803,9 @@ Federal waterways only. State gauges (most small rivers) are not in it.
 
 ### 3.4 Kartverket
 
-- **Service** `https://vannstand.kartverket.no/tideapi.php`, XML only.
-- **Station list** `tide_request=stationlist&type=perm` (33), then `stationlevels` for each. 34 requests.
-- **Id rule** three capital letters. One type: `kartverket.tide_gauge`.
-- **Request** `tide_request=stationdata&stationcode=&refcode=&fromtime=&totime=&datatype=obs|pre&interval=10&tzone=0&lang=en`.
-  **A longer range is cut at 366 days without a word** (two years asked, one returned, probed): chunk by
-  at most 365 days and check the last time. A year is 3.8 MB before compression. Do not use
-  `locationdata`: it is a model of the place and differed by 0.4 cm at Bergen.
-- **Values** cm; UTC with `tzone=0`. Only `flag="obs"` and `"pre"` are taken; any other flag is a gap.
-  Ignore unknown elements: the docs say the format grows.
-- **Datums** `stationlevels` gives CD, LAT, MSL (1996–2014), MLW, MHW, HAT and NN2000 above one
-  another. Ny-Ålesund has no NN2000. Fetch on CD; the
-  app shifts. Default NN2000, else MSL.
-- **Predictions** yes, including the future: the predicted tide and D160's comparison work as for CO-OPS.
-- **History** from `obstime` (Bergen from 1988). Its "last" time is wrong (doc), so use only the first.
-- **Errors** HTTP 200 with `<error>`, at the top or inside a `<location>`; a location without `<data>` is
-  an empty answer.
-- **Licence** CC BY 4.0. Credit "Norwegian Mapping Authority, Hydrographic Service (Kartverket)".
+Built: `docs/networks/kartverket.md`. What N3a found to be otherwise than was written here: the first day of a
+gauge's record needs a request for each gauge, so it stays unknown; the service's own shift to NN2000 differs
+from the height that it publishes by 0.4 to 0.7 cm, and the published one is used.
 
 ### 3.5 New Zealand
 
@@ -1113,7 +1138,7 @@ agents of N7 to N16, so it is N3b's work and not the end's.
 | `core/provider/<token>.hpp` | id rule, `NetworkFacts`, `plain_gauge`, `built` |
 | `io/wire/<token>.hpp`, `.cpp` (JSON: `io/json/<token>.cpp`) | URLs, parsers of data, catalog and error bodies |
 | `fetch/plan/<token>.hpp`, `fetch/<token>_plan.cpp` | `Chunk`, the `Wire`, the catalog's spec, `gauge::Network<P>` |
-| `view/network/<token>.hpp` | the view's row |
+| `view/network/<token>.hpp` | the view's row (N3b) |
 | `src/<io, providers, view, app, cli>/network/<token>.cpp` | the explicit instantiations |
 | `tests/io/test_<token>.cpp`, `tests/fetch/test_<token>.cpp`, `tests/providers/live_<token>.cpp` | tests |
 | `tests/io/fuzz_<token>.cpp`, `tests/fixtures/io/<token>/` | fuzz target, recorded bodies |
@@ -1139,7 +1164,12 @@ Japan's tides, IOOS, GeoNet, both of Queensland, Victoria, South Australia), N3a
 list and command. The network's branch sets it to true. Readers treat the token of a network that is not
 built as they do an unknown one. Two steps go by token: CMake takes each
 `data/stations/<token>.json.gz` there is (a test wants one for every built network), and
-`update_station_snapshot.sh` asks the CLI for the names.
+`update_station_snapshot.sh` asks the CLI for the names (`metocean-data stations networks`).
+
+As built, CMake also takes the sources `json/<token>.cpp`, `wire/<token>.cpp`, `<token>_plan.cpp` and
+`network/<token>.cpp`, and the tests and fuzzers, that exist (`cmake/Networks.cmake`), so N3a made only these files for a network that is not
+built: `core/provider/<token>.hpp` and an empty `fetch/plan/<token>.hpp`, which `fetch/plan/networks.hpp`
+includes.
 
 Tests that write out rows today (`test_shell.cpp`, `test_station_layers.cpp`, the search chips) take their
 expected rows from the tables. One test with literal rows stays, for the order of countries and networks. It

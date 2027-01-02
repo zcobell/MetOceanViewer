@@ -26,6 +26,7 @@
 #include "mov/core/nearest_on_ground.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/point_index.hpp"
+#include "mov/core/provider/networks.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/core/time.hpp"
@@ -282,7 +283,7 @@ void for_each_source(const PairingInputs& inputs, const Wanted& wanted, F f) {
 [[nodiscard]] bool is_awaited(const PairingInputs& inputs, const Wanted& wanted,
                               PairedBy step) {
   const std::optional<GaugeSeries> asked = asked_of_gauges(wanted.what);
-  return asked and core::any_of_types(io::CatalogProviders{}, [&]<class P>() {
+  return asked and core::any_of_types(core::AppNetworks{}, [&]<class P>() {
            return NetworkSource<P>::step == step and
                   std::holds_alternative<Pending>(
                       std::get<NetworkGauges<P>>(inputs.gauges)) and

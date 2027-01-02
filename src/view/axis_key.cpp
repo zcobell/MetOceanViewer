@@ -16,6 +16,7 @@
 #include "mov/core/datum.hpp"
 #include "mov/core/meta.hpp"
 #include "mov/core/overloaded.hpp"
+#include "mov/core/provider/gauge.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/to_vector.hpp"
 #include "mov/view/station_ref.hpp"
@@ -34,7 +35,8 @@ AxisSource source_of(const StationRef& owner) {
       owner);
 }
 
-AxisDatum axis_datum(const core::SeriesMeta& meta, const StationRef& owner) {
+AxisDatum axis_datum(const core::SeriesMeta& meta, const StationRef& owner,
+                     const std::optional<core::gauge::Surface>& surface) {
   if (not core::datum_applicable(meta.quantity())) {
     return NoDatum{};
   }
@@ -43,7 +45,7 @@ AxisDatum axis_datum(const core::SeriesMeta& meta, const StationRef& owner) {
     return UnsetDatum{.source = source_of(owner)};
   }
   if (not core::comparable_across_stations(*datum)) {
-    return StationDatum{.datum = *datum, .station = owner};
+    return StationDatum{.datum = *datum, .station = owner, .surface = surface};
   }
   return CommonDatum{.datum = *datum};
 }
@@ -101,10 +103,11 @@ std::vector<AxisGroup> groups_of(std::span<const std::size_t> of,
 AxisKey::AxisKey(const AxisKey& other) = default;
 AxisKey& AxisKey::operator=(const AxisKey& other) = default;
 
-AxisKey axis_key(const core::SeriesMeta& meta, const StationRef& owner) {
+AxisKey axis_key(const core::SeriesMeta& meta, const StationRef& owner,
+                 const std::optional<core::gauge::Surface>& surface) {
   return AxisKey{{.quantity = core::axis_quantity(meta.quantity()),
                   .unit = axis_unit(meta, owner),
-                  .datum = axis_datum(meta, owner)}};
+                  .datum = axis_datum(meta, owner, surface)}};
 }
 
 std::vector<AxisGroup> axis_groups(std::span<const AxisKey> keys) {

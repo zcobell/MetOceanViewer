@@ -474,7 +474,7 @@ min/max index of the packed values (`docs/chart-design.md` §5.1 to §5.3):
 
 ### 2.11 Datums — `datum.hpp`, `datum_shift.hpp` (D18)
 
-`VerticalDatum` has eighteen enumerators: the SN §10.2 tokens plus `mtl`, `igld85` and
+`VerticalDatum` has twenty-two enumerators: the SN §10.2 tokens plus `mtl`, `igld85` and
 `stnd`, then the tidal datums of harmonics files, `hat`, `lat` and `dtl` (WP H2,
 `docs/harmonics-engine.md` §2.7), then those of the gauge networks outside the United States
 (`docs/networks-design.md` §2.1):
@@ -486,13 +486,17 @@ min/max index of the packed values (`docs/chart-design.md` §5.1 to §5.3):
 | `nn` | `NN` | Normalnull (NN) | yes |
 | `nn2000` | `NN2000` | Norway 2000 (NN2000) | yes |
 | `cd` | `CD` | Chart datum | no: each agency defines it port by port |
+| `ahd` | `AHD` | Australian Height Datum (AHD) | yes |
+| `tp` | `TP` | Tokyo Peil (TP) | yes |
+| `cgvd28` | `CGVD28` | CGVD28 | yes |
+| `cgvd2013` | `CGVD2013` | CGVD2013 | yes |
 
 The core enum is authoritative, and a new datum goes last, with the first source that has it. Its
 token, its label and whether it is comparable are one row of `detail::datum_table`; an enumerator
 without a row does not compile (an exhaustive switch in `test_datum_constexpr.cpp`).
 `Enumerators<VerticalDatum>` makes it a `DenseEnum` for `EnumSet`. `to_string` is the token, which
 files, tables and narrow rows have; `label` is for menus, sentences and the chart's axes, and is the
-token for the thirteen older datums, by which their users know them.
+token for the thirteen older datums and Canada's two, by which their users know them.
 `comparable_across_stations` is false for `stnd` and `cd` alone: they cannot be stated of a whole
 file, shifted onto by hand, or compared between two stations, and the chart gives each station and
 each of the two datums its own axis.

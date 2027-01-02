@@ -318,6 +318,9 @@ TEST_CASE("a cached result is a copy of its own, its trail the data's",
   REQUIRE(second);
   REQUIRE(*second);
   CHECK((*second)->value == (*first)->value);
+  // Of a range that is over, nothing newer will come.
+  CHECK((*first)->newer_from == std::nullopt);
+  CHECK((*second)->newer_from == std::nullopt);
   // A hit sent nothing: no stats.
   CHECK((*second)->trail.stats == mov::fetch::Stats{});
   CHECK((*first)->trail.stats.exchanges == 1);
@@ -476,12 +479,14 @@ TEST_CASE("the latest hour is asked for once per update of the service",
   };
   const auto first = fetch();
   CHECK(sent() == 1);
+  CHECK(first.newer_from == at(2026y / 11 / 1, 6h + 15min));
 
   SECTION("minutes later, by a read and by a renewal") {
     pass(3min);
     const auto second = fetch();
     CHECK(sent() == 1);
     CHECK(second.cached_at == at(2026y / 11 / 1, 6h));
+    CHECK(second.newer_from == first.newer_from);
     CHECK(second.value == first.value);
     CHECK(fetch(CacheUse::renew).cached_at == second.cached_at);
     CHECK(sent() == 1);

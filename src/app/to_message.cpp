@@ -21,6 +21,7 @@
 #include "mov/app/to_qstring.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/provider/capabilities.hpp"
+#include "mov/core/provider/gauge.hpp"
 #include "mov/core/provider/query.hpp"
 #include "mov/fetch/describe.hpp"
 #include "mov/fetch/thrown.hpp"
@@ -241,7 +242,11 @@ Message to_message(const core::QueryProblem& problem) {
               [](core::coops::NotOffered why) {
                 return coops_not_offered(why);
               },
-              [](core::usgs::NotOffered why) { return usgs_not_offered(why); }},
+              [](core::usgs::NotOffered why) { return usgs_not_offered(why); },
+              [](const core::gauge::NotOffered&) {
+                return QStringLiteral(
+                    "This station does not offer that series.");
+              }},
           problem),
       .details = {}};
 }

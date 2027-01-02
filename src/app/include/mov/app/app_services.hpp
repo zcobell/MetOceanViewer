@@ -138,10 +138,10 @@ class AppServices {
     return catalogs_;
   }
   /// A reference to each data provider, for the selection's fetch.
-  [[nodiscard]] providers::DataProviderRefs data_providers() noexcept {
+  [[nodiscard]] providers::AppProviderRefs data_providers() noexcept {
     return std::apply(
         [](auto&... provider) {
-          return providers::DataProviderRefs{provider...};
+          return providers::AppProviderRefs{provider...};
         },
         data_providers_);
   }
@@ -166,8 +166,8 @@ class AppServices {
   SecretStore secrets_;
   providers::Network network_;
   providers::CatalogStore catalogs_;
-  /// One per providers::DataProviders entry, each on network_.
-  core::apply_types<providers::DataProviders, std::tuple> data_providers_;
+  /// One per providers::AppProviders entry, each on network_.
+  core::apply_types<providers::AppProviders, std::tuple> data_providers_;
   providers::UpdateCheck update_check_;
 };
 

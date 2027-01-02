@@ -55,7 +55,7 @@ struct FakeNetwork {
   return out;
 }
 
-/// One of each data provider (mov::providers::DataProviders) on one
+/// One of each data provider (mov::providers::AppProviders) on one
 /// Network, and the references a fetch takes to them: the rigs' one place
 /// that knows the providers.
 class DataProviderSet {
@@ -63,18 +63,18 @@ class DataProviderSet {
   explicit DataProviderSet(Network& network)
       : providers_{[&network]<class... P>(core::TypeList<P...> /*list*/) {
           return std::tuple<P...>{P{network}...};
-        }(mov::providers::DataProviders{})} {}
+        }(mov::providers::AppProviders{})} {}
 
-  [[nodiscard]] mov::providers::DataProviderRefs refs() noexcept {
+  [[nodiscard]] mov::providers::AppProviderRefs refs() noexcept {
     return std::apply(
         [](auto&... provider) {
-          return mov::providers::DataProviderRefs{provider...};
+          return mov::providers::AppProviderRefs{provider...};
         },
         providers_);
   }
 
  private:
-  core::apply_types<mov::providers::DataProviders, std::tuple> providers_;
+  core::apply_types<mov::providers::AppProviders, std::tuple> providers_;
 };
 
 /// Drives a future to its end and checks that no job is left.

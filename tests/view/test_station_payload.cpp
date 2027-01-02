@@ -119,7 +119,7 @@ void check_invariant(const io::Catalog<P>& catalog) {
   }
 }
 
-void check_invariant(const io::StationCatalog& catalog) {
+void check_invariant(const mov::test::view::ShownCatalog& catalog) {
   std::visit([](const auto& c) { check_invariant(c); }, catalog);
 }
 

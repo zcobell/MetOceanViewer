@@ -193,9 +193,7 @@ Decoded<AnswerPart> Reader::answer_of(const Value& answer,
       .and_then([&] {
         return io::collect(
             [&] { return at(answer, "columns", size); },
-            [&] {
-              return left_out_if_newer(answer_draft_of(answer, warnings));
-            });
+            [&] { return if_readable(answer_draft_of(answer, warnings)); });
       })
       .transform([&](auto&& parts) {
         auto& [series, draft] = parts;

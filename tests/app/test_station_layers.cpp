@@ -34,6 +34,7 @@
 #include "mov/app/view_box.hpp"
 #include "mov/core/geo.hpp"
 #include "mov/core/mercator.hpp"
+#include "mov/core/provider/networks.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
 #include "mov/test/type_sets.hpp"
@@ -466,7 +467,7 @@ TEST_CASE("the shown types are the user's, remembered", "[app][layers]") {
   CHECK(rig.state->stationLayers()->shown() == mov::view::default_shown_types);
   const mov::view::TypeStates first =
       rig.settings.current().remembered.network_types;
-  CHECK(first.size() == mov::core::every_station_type.size());
+  CHECK(first.size() == mov::core::app_station_types.size());
   CHECK(first.at("ndbc.fixed"));
   CHECK_FALSE(first.at("noaa_coops.predictions"));
 

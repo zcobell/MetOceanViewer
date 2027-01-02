@@ -19,6 +19,7 @@
 #include "mov/test/must.hpp"
 
 namespace wire = mov::io::wire;
+using mov::providers::to_form_body;
 using mov::providers::to_qurl;
 
 TEST_CASE("a composed request encodes its parameters in order",
@@ -88,4 +89,11 @@ TEST_CASE("a verbatim link is sent as written", "[providers][url]") {
       wire::Origin::usgs, "/ogcapi/v1/collections/continuous/items", link);
   REQUIRE(v);
   CHECK(to_qurl(*v).toString(QUrl::FullyEncoded).toStdString() == link);
+}
+
+TEST_CASE("a form's names and values are escaped", "[providers][url]") {
+  CHECK(to_form_body({{.name = "a b", .value = "1+1=2&3"},
+                      {.name = "ort", .value = "K\xC3\xB6ln/Rhein"}})
+            .toStdString() == "a%20b=1%2B1%3D2%263&ort=K%C3%B6ln%2FRhein");
+  CHECK(to_form_body({}).isEmpty());
 }

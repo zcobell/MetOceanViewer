@@ -473,7 +473,7 @@ TEST_CASE("USGS: the site's series go to the sink, then its request's data",
   // The request sent is the sink's, made at that now.
   const SentRequest sent = member.sent();
   CHECK(sent.now == later);
-  CHECK(std::holds_alternative<core::ProviderRequest>(sent.request));
+  CHECK(std::holds_alternative<core::AppRequest>(sent.request));
   CHECK(sent.request == member.request_at(later));
   const auto* value = fetched_value<mov::providers::UsgsValue>(member.record());
   REQUIRE(value != nullptr);

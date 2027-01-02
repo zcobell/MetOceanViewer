@@ -227,6 +227,8 @@ constexpr std::array format_codes{
     Row<FormatErrc>{FormatErrc::unknown_provider,
                     "a station catalog of a network this version does not "
                     "know"},
+    Row<FormatErrc>{FormatErrc::too_many_stations,
+                    "a list of more stations than the network can have"},
     Row<FormatErrc>{FormatErrc::unsupported_feature,
                     "it needs a newer version of MetOceanViewer"},
     Row<FormatErrc>{FormatErrc::over_limit, "too much for one session"},
@@ -426,6 +428,8 @@ static_assert(in_order(warning_codes, WarningCode::session_datum_dropped));
       return "the service's gateway failed";
     case ServiceErrc::api_key_invalid:
       return "the API key was refused";
+    case ServiceErrc::rate_limited:
+      return "the service got too many requests";
     case ServiceErrc::unexpected_content:
       return "the service sent a page instead of data";
     case ServiceErrc::unknown:
@@ -616,6 +620,10 @@ static_assert(in_order(warning_codes, WarningCode::session_datum_dropped));
 [[nodiscard]] std::string text_of(const DuplicateSeries& e) {
   return std::format("the site lists series {} twice", e.id.view());
 }
+[[nodiscard]] std::string text_of(const UnknownSeries& e) {
+  return std::format("the network has no series \"{}\"",
+                     printable(e.key.view()));
+}
 [[nodiscard]] std::string text_of(const UnitWithoutExchanges& /*e*/) {
   return "a part of the fetch had no request";
 }
@@ -742,7 +750,7 @@ std::string describe(const UnitLabel& unit) {
             return std::format("station list part {}", c.index + 1);
           },
           [](const DatumsPart& d) {
-            return std::format("datums.json of listed station {}", d.index + 1);
+            return std::format("datums of listed station {}", d.index + 1);
           },
           [](const LatestRelease&) {
             return std::string{"the latest release"};

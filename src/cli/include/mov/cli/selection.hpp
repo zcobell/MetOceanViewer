@@ -17,6 +17,7 @@
 #include <filesystem>
 #include <functional>
 #include <numeric>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -24,6 +25,9 @@
 
 #include "mov/cli/network_command.hpp"
 #include "mov/cli/to_command.hpp"
+#include "mov/core/datum.hpp"
+#include "mov/core/provider/gauge.hpp"
+#include "mov/core/provider/network.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
 #include "mov/io/station_catalog.hpp"
@@ -115,6 +119,19 @@ template <io::CatalogProvider P>
     const UsgsQuery& query);
 [[nodiscard]] OfferCheck<core::provider::Ndbc> offer_check(
     const NdbcFetch& fetch);
+/// A plain gauge offers each of `wanted` (each station its first series when
+/// absent), and one of them can be put on `datum` when that is given.
+[[nodiscard]] std::expected<void, std::string> gauge_offer(
+    const core::gauge::OfferedSet& offered,
+    const std::optional<core::gauge::SeriesKeys>& wanted,
+    std::optional<core::VerticalDatum> datum);
+template <core::PlainGauge P>
+[[nodiscard]] OfferCheck<P> offer_check(const GaugeFetch<P>& fetch) {
+  return [series = fetch.series,
+          datum = fetch.datum](const io::CatalogEntry<P>& entry) {
+    return gauge_offer(entry.caps.series, series, datum);
+  };
+}
 /// For `stations list`: every station offers it.
 template <io::CatalogProvider P>
 [[nodiscard]] OfferCheck<P> offers_anything() {

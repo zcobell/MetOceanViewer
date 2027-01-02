@@ -26,6 +26,8 @@
 #include "mov/core/joined.hpp"
 #include "mov/core/provider/capabilities.hpp"
 #include "mov/core/provider/coops.hpp"
+#include "mov/core/provider/gauge.hpp"
+#include "mov/core/provider/network.hpp"
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/time.hpp"
@@ -87,6 +89,16 @@ Checked check_caps(const core::Capabilities<Ndbc>& caps, std::string_view id) {
 
 Checked check_caps(const core::Capabilities<Usgs>& caps, std::string_view id) {
   return detail::check_usgs_series(caps.series, id);
+}
+
+template <core::PlainGauge P>
+detail::GaugeBlock block_of(const core::Capabilities<P>& caps) {
+  return {.type = caps.type, .credit = caps.credit, .series = caps.series};
+}
+
+template <core::PlainGauge P>
+Checked check_caps(const core::Capabilities<P>& caps, std::string_view id) {
+  return detail::check_gauge_block(block_of(caps), id);
 }
 
 template <CatalogProvider P>
@@ -196,6 +208,11 @@ void append_block(std::string& out, const core::Capabilities<Ndbc>& caps) {
     append_height(m.member("elevation_m"), tokens::canonical(*caps.elevation));
   }
   m.close();
+}
+
+template <core::PlainGauge P>
+void append_block(std::string& out, const core::Capabilities<P>& caps) {
+  detail::append_gauge_block(out, block_of(caps));
 }
 
 template <CatalogProvider P>

@@ -4,19 +4,28 @@
 #include "mov/cli/fetched.hpp"
 
 #include <algorithm>
+#include <expected>
+#include <optional>
+#include <ranges>
 #include <span>
+#include <string>
 #include <utility>
 #include <variant>
 #include <vector>
 
 #include "mov/cli/network_command.hpp"
+#include "mov/core/datum.hpp"
+#include "mov/core/provider/gauge.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/timeseries.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/fetch/spec/coops.hpp"
 #include "mov/fetch/spec/series.hpp"
 #include "mov/io/part.hpp"
 
 namespace mov::cli {
+
+namespace gauge = core::gauge;
 
 std::vector<core::TimeSeries> columns_of(fetch::coops::Result value,
                                          const CoopsChoice& choice) {
@@ -54,6 +63,59 @@ std::vector<core::TimeSeries> columns_of(
     if (it != columns.end()) {
       out.push_back(std::move(*it));
     }
+  }
+  return out;
+}
+
+std::expected<std::vector<const gauge::OfferedSeries*>, gauge::SeriesKey>
+wanted_series(const gauge::OfferedSet& offered,
+              const std::optional<gauge::SeriesKeys>& wanted) {
+  if (not wanted) {
+    return std::vector{&offered.view().front()};
+  }
+  const auto missing =
+      std::ranges::find_if(wanted->view(), [&](const gauge::SeriesKey& key) {
+        return offered.find(key) == nullptr;
+      });
+  if (missing != wanted->view().end()) {
+    return std::unexpected{*missing};
+  }
+  return core::to_vector(
+      offered.view() |
+      std::views::filter([&](const gauge::OfferedSeries& series) {
+        return wanted->contains(series.key);
+      }) |
+      std::views::transform(
+          [](const gauge::OfferedSeries& series) { return &series; }));
+}
+
+std::expected<GaugeColumns, NotOnDatum> columns_of(
+    gauge::Answer answer, const gauge::OfferedSet& offered,
+    std::optional<core::VerticalDatum> datum) {
+  GaugeColumns out;
+  for (const gauge::OfferedSeries& series : offered.view()) {
+    const auto found = answer.find(series.key);
+    if (found == answer.end()) {
+      continue;
+    }
+    gauge::Answered& answered = found->second;
+    const gauge::Zero* const zero = gauge::zero_of(answered, &series);
+    core::TimeSeries values =
+        std::move(answered.series).with_label(std::string{series.label.view()});
+    if (datum and zero == nullptr) {
+      out.without_datum.push_back(series.key);
+    }
+    if (not datum or zero == nullptr) {
+      out.columns.push_back(std::move(values));
+      continue;
+    }
+    auto shifted = gauge::on_datum(std::move(values), *zero, *datum);
+    if (not shifted) {
+      return std::unexpected{
+          NotOnDatum{.series = series.key, .why = shifted.error()}};
+    }
+    out.gaps_before = std::max(out.gaps_before, shifted->gaps_before);
+    out.columns.push_back(std::move(shifted->series));
   }
   return out;
 }

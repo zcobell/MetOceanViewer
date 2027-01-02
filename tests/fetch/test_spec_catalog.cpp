@@ -262,7 +262,8 @@ TEST_CASE("the update check reads the latest release and its ETag",
   using Plan = OneStage<mov::fetch::github::ReleaseSpec>;
   SECTION("a release") {
     SpecDriver<Plan> driver{[](const WireRequest& w) {
-      CHECK(w.if_none_match == mov::fetch::EntityTag::make("W/\"old\""));
+      CHECK(std::get<mov::fetch::Get>(w.method).if_none_match ==
+            mov::fetch::EntityTag::make("W/\"old\""));
       return std::optional<Canned>{
           Canned{.body = fixture_text("io/github/latest_release.json"),
                  .etag = "W/\"new\""}};

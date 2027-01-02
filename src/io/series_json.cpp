@@ -225,7 +225,7 @@ void open_document(std::string& out) {
   out += "{";
   member(out, "format");
   jt::append_string(out, series_format);
-  out += ",\"version\":\"1.0\",\n \"stations\":[";
+  out += ",\"version\":\"1.1\",\n \"stations\":[";
 }
 
 void close_document(std::string& out, bool empty) {

@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "mov/core/point_index.hpp"
+#include "mov/core/provider/networks.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/to_vector.hpp"
 #include "mov/core/type_list.hpp"
@@ -44,7 +45,7 @@ static_assert(std::ranges::all_of(
              row.token != active_property;
     }));
 static_assert(io::PropertyName::make(active_property).has_value());
-static_assert(core::all_of_types(io::CatalogProviders{}, []<class P>() {
+static_assert(core::all_of_types(core::AppNetworks{}, []<class P>() {
   return column_count<P> <= io::PropertySchema::max_properties;
 }));
 
@@ -146,7 +147,7 @@ BuiltPayload build_station_payload(const io::Catalog<P>& catalog) {
   return detail::PayloadBuilder::build(catalog);
 }
 
-// One per io::CatalogProviders entry (a missing one is a link error).
+// One per core::AppNetworks entry (a missing one is a link error).
 template BuiltPayload build_station_payload(
     const io::Catalog<core::provider::Coops>&);
 template BuiltPayload build_station_payload(

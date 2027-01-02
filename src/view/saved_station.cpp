@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "mov/core/overloaded.hpp"
+#include "mov/core/provider/networks.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/type_list.hpp"
 #include "mov/io/station_catalog.hpp"
@@ -46,7 +47,7 @@ std::optional<SavedStation> parse_saved_station(std::string_view text) {
   const std::string_view id = text.substr(colon + 1);
   // A source of no catalog provider names no saved station.
   std::optional<SavedStation> found;
-  std::ignore = core::any_of_types(io::CatalogProviders{}, [&]<class P>() {
+  std::ignore = core::any_of_types(core::AppNetworks{}, [&]<class P>() {
     if (P::source != *source) {
       return false;
     }

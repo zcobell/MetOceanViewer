@@ -135,14 +135,17 @@ enum class Verdict : std::uint8_t {
 /// A service's refusal in a body the exchange accepted: an API gateway's
 /// failure is transient, retried with backoff as a 5xx is; station_or_system
 /// (a bad id or a passing outage) is retried, once (the machine counts);
-/// every other refusal fails at once, api_key_invalid included (never a
-/// silent retry without the key).
+/// rate_limited is a 429 (`refused`, spec/wire.hpp, makes it one); every other
+/// refusal fails at once, api_key_invalid included (never a silent retry
+/// without the key).
 [[nodiscard]] constexpr Verdict classify(io::wire::ServiceErrc code) noexcept {
   using io::wire::ServiceErrc;
   switch (code) {
     case ServiceErrc::station_or_system:
     case ServiceErrc::gateway:
       return Verdict::retry;
+    case ServiceErrc::rate_limited:
+      return Verdict::cool_down;
     case ServiceErrc::datum_unavailable:
     case ServiceErrc::range_exceeded:
     case ServiceErrc::invalid_parameter:

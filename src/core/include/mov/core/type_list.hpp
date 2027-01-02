@@ -8,6 +8,7 @@
 #include <concepts>
 #include <cstddef>
 #include <tuple>
+#include <type_traits>
 
 /// A list of types written once and read everywhere a set of types is
 /// enumerated: a provider list (decision 105, docs/rearchitecture-plan.md
@@ -57,6 +58,26 @@ struct AppendTypes<TypeList<T...>, Back...> {
   using type = TypeList<T..., Back...>;
 };
 
+template <class L, class... Back>
+struct AppendList;
+template <class... T, class... Back>
+struct AppendList<TypeList<T...>, TypeList<Back...>> {
+  using type = TypeList<T..., Back...>;
+};
+
+template <class L, template <class> class Pred>
+struct FilterTypes;
+template <template <class> class Pred>
+struct FilterTypes<TypeList<>, Pred> {
+  using type = TypeList<>;
+};
+template <class First, class... Rest, template <class> class Pred>
+struct FilterTypes<TypeList<First, Rest...>, Pred> {
+  using type = typename AppendList<
+      std::conditional_t<Pred<First>::value, TypeList<First>, TypeList<>>,
+      typename FilterTypes<TypeList<Rest...>, Pred>::type>::type;
+};
+
 template <class L, class U>
 struct CountOfType;
 template <class... T, class U>
@@ -100,6 +121,10 @@ using map_types = typename detail::MapTypes<L, F>::type;
 /// `TypeList<T..., Back...>` of `TypeList<T...>`.
 template <type_list L, class... Back>
 using append_types = typename detail::AppendTypes<L, Back...>::type;
+
+/// Those T of `TypeList<T...>` for which `Pred<T>::value`, in their order.
+template <type_list L, template <class> class Pred>
+using filter_types = typename detail::FilterTypes<L, Pred>::type;
 
 /// How many times L lists U.
 template <type_list L, class U>

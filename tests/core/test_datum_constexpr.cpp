@@ -35,12 +35,14 @@ using mov::test::infinity;
 namespace {
 
 constexpr std::array all_datums{
-    VerticalDatum::mhhw,   VerticalDatum::mhw,    VerticalDatum::mtl,
-    VerticalDatum::msl,    VerticalDatum::mlw,    VerticalDatum::mllw,
-    VerticalDatum::navd88, VerticalDatum::ngvd29, VerticalDatum::igld85,
-    VerticalDatum::stnd,   VerticalDatum::hat,    VerticalDatum::lat,
-    VerticalDatum::dtl,    VerticalDatum::odn,    VerticalDatum::nhn,
-    VerticalDatum::nn,     VerticalDatum::nn2000, VerticalDatum::cd};
+    VerticalDatum::mhhw,    VerticalDatum::mhw,    VerticalDatum::mtl,
+    VerticalDatum::msl,     VerticalDatum::mlw,    VerticalDatum::mllw,
+    VerticalDatum::navd88,  VerticalDatum::ngvd29, VerticalDatum::igld85,
+    VerticalDatum::stnd,    VerticalDatum::hat,    VerticalDatum::lat,
+    VerticalDatum::dtl,     VerticalDatum::odn,    VerticalDatum::nhn,
+    VerticalDatum::nn,      VerticalDatum::nn2000, VerticalDatum::cd,
+    VerticalDatum::ahd,     VerticalDatum::tp,     VerticalDatum::cgvd28,
+    VerticalDatum::cgvd2013};
 
 /// Whether `d` is an enumerator and no other number. Without a default, so the
 /// compiler asks for a new enumerator here, and then the count of the rows asks
@@ -65,6 +67,10 @@ constexpr bool is_enumerator(VerticalDatum d) {
     case VerticalDatum::nn:
     case VerticalDatum::nn2000:
     case VerticalDatum::cd:
+    case VerticalDatum::ahd:
+    case VerticalDatum::tp:
+    case VerticalDatum::cgvd28:
+    case VerticalDatum::cgvd2013:
       return true;
   }
   return false;
@@ -202,6 +208,10 @@ TEST_CASE("VerticalDatum tokens", "[core][datum][constexpr]") {
   STATIC_REQUIRE(to_string(VerticalDatum::nn) == "NN");
   STATIC_REQUIRE(to_string(VerticalDatum::nn2000) == "NN2000");
   STATIC_REQUIRE(to_string(VerticalDatum::cd) == "CD");
+  STATIC_REQUIRE(to_string(VerticalDatum::ahd) == "AHD");
+  STATIC_REQUIRE(to_string(VerticalDatum::tp) == "TP");
+  STATIC_REQUIRE(to_string(VerticalDatum::cgvd28) == "CGVD28");
+  STATIC_REQUIRE(to_string(VerticalDatum::cgvd2013) == "CGVD2013");
   STATIC_REQUIRE(all_datums.size() == mov::core::detail::all_datums.size());
 }
 
@@ -214,12 +224,14 @@ TEST_CASE(
   STATIC_REQUIRE(label(VerticalDatum::nn) == "Normalnull (NN)");
   STATIC_REQUIRE(label(VerticalDatum::nn2000) == "Norway 2000 (NN2000)");
   STATIC_REQUIRE(label(VerticalDatum::cd) == "Chart datum");
+  STATIC_REQUIRE(label(VerticalDatum::ahd) == "Australian Height Datum (AHD)");
+  STATIC_REQUIRE(label(VerticalDatum::tp) == "Tokyo Peil (TP)");
   constexpr std::array known_by_token{
       VerticalDatum::mhhw,   VerticalDatum::mhw,    VerticalDatum::mtl,
       VerticalDatum::msl,    VerticalDatum::mlw,    VerticalDatum::mllw,
       VerticalDatum::navd88, VerticalDatum::ngvd29, VerticalDatum::igld85,
       VerticalDatum::stnd,   VerticalDatum::hat,    VerticalDatum::lat,
-      VerticalDatum::dtl};
+      VerticalDatum::dtl,    VerticalDatum::cgvd28, VerticalDatum::cgvd2013};
   STATIC_REQUIRE(std::ranges::all_of(all_datums, [&](VerticalDatum d) {
     return (label(d) == to_string(d)) ==
            std::ranges::contains(known_by_token, d);

@@ -337,10 +337,41 @@ TEST_CASE("a refresh with no progress for two minutes is stopped",
   CHECK(rig.refresher.stopping());
   REQUIRE(
       mov::test::drive_until([&] { return not running(rig.refresher); }, 30s));
-  CHECK(last_as<mov::app::RefreshStalled>(rig.refresher) != nullptr);
+  const auto* stalled = last_as<mov::app::RefreshStalled>(rig.refresher);
+  REQUIRE(stalled != nullptr);
+  CHECK(stalled->rule == mov::app::StallRule::silent);
   CHECK(rig.fake.log->count(FakeLog::Kind::aborted) == 1);
   REQUIRE(rig.toasts.rowCount(QModelIndex{}) == 1);
   CHECK(toast_kind(rig.toasts, 0) == mov::app::Toast::Kind::warning);
+}
+
+TEST_CASE("a refresh whose server asks for pause after pause is stopped",
+          "[app][refresh][stall]") {
+  // The pause never ends here: the Network's clock stands still, and no sign
+  // of life is missed during it.
+  RefreshRig rig{[](const HttpRequest&) {
+                   return FakeResponse{
+                       .what = mov::test::providers::FakeAnswer{
+                           .status = 429, .body = "", .retry_after = "60"}};
+                 },
+                 mov::test::app::test_now()};
+  rig.layers.install<Ndbc>(layer_of<Ndbc>(mov::test::app::two_ndbc_stations()));
+  REQUIRE(rig.refresher.refresh<Ndbc>(RefreshTrigger::requested) ==
+          RefreshStart::started);
+  REQUIRE(mov::test::drive_until(
+      [&] { return rig.fake.log->count(FakeLog::Kind::completed) == 1; }, 30s));
+  // The pause is heard of on a later turn.
+  std::ignore = mov::test::drive_until([] { return false; }, 50ms);
+  rig.time.advance(CatalogRefresher::progress_timeout - 1s);
+  CHECK(running(rig.refresher));
+  CHECK_FALSE(rig.refresher.stopping());
+  rig.time.advance(1s);
+  CHECK(rig.refresher.stopping());
+  REQUIRE(
+      mov::test::drive_until([&] { return not running(rig.refresher); }, 30s));
+  const auto* stalled = last_as<mov::app::RefreshStalled>(rig.refresher);
+  REQUIRE(stalled != nullptr);
+  CHECK(stalled->rule == mov::app::StallRule::no_progress);
 }
 
 TEST_CASE("a refresh waits for a busy host, and gives up on a silent one",

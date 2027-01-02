@@ -1,7 +1,8 @@
-# Station catalog JSON, format `metoceanviewer-stations` 1.0
+# Station catalog JSON, format `metoceanviewer-stations` 1.1
 
 Normative spec of the file that lists one provider's stations and what each of them can
-serve: the NOAA CO-OPS, USGS and NDBC station layers of MetOceanViewer v5 and the stations
+serve: the station layers of MetOceanViewer v5 (NOAA CO-OPS, USGS, NDBC and the networks of plain
+gauges) and the stations
 the `metocean-data` CLI selects from (`docs/providers-design.md` §4.6 and §7, plan §6
 decisions 6, 23 and 33). It is published so that a third party can read or write a catalog
 without reading our code. The machine-readable structure is
@@ -30,7 +31,7 @@ Contents: 1 decisions, 2 scope, 3 encoding, 4 top level, 5 stations, 6 provider 
 | C3 | One station per line, sorted by id; every number rounded to the precision of its quantity; one canonical text per catalog (§7). | Two builds of the same lists differ only where a station changed: a snapshot diff is a review of what changed upstream. |
 | C4 | Missing means absent. `null` is never used; a default (no air gap, no predictions, an empty set) is written by leaving the member out. | One way to say "missing"; no sentinels (plan §7). |
 | C5 | Ids are in the provider's canonical form (`StationId<P>`), and a bad or repeated id is an error. | The source parsers skip bad rows and count them; a catalog therefore never contains one, and one that does was edited by hand or damaged. |
-| C6 | Each station carries one block named after its provider (`coops`, `usgs`, `ndbc`) holding what the station can serve (`core::Capabilities<P>`). | The CLI and the app's product picker ask `core::offered()` of exactly these facts, without the network. |
+| C6 | Each station carries one block named after its provider (`coops`, `usgs`, `ndbc`, and for a plain gauge its network's token) holding what the station can serve (`core::Capabilities<P>`). | The CLI and the app's product picker ask `core::offered()` of exactly these facts, without the network. |
 | C7 | Datum heights are meters above the station's MSL, keyed by datum token, MSL itself omitted, as in the harmonics format (HJ H6). | Maps 1:1 onto `core::DatumTable` (MSL pivot, decision 18) without a rebase, so a height reads back exactly. |
 | C8 | A reader refuses unknown members and tokens in a file of its own minor or an older one; in a newer minor it ignores and counts them. | A misspelt member (`"lst"` for `"last"`) is an error, not a station that never ended. |
 | C9 | `generated` more than one day after the reader's clock is an error. | A cache written by a clock running ahead would otherwise win the startup choice (§10) for as long as the skew lasts. |
@@ -76,13 +77,13 @@ predictions and datums; USGS sites with their map series (decision 33: instantan
 | Member | Type | Req. | Meaning |
 |---|---|---|---|
 | `format` | string | yes | Exactly `"metoceanviewer-stations"`. A file without it is not this format. |
-| `version` | string | yes | `"<major>.<minor>"`, each a decimal number without leading zeros. This spec is `1.0` (§9). |
-| `provider` | string | yes | `noaa_coops`, `usgs` or `ndbc`: the station netCDF `station_provider` tokens (SN §5) of the three catalog providers. A later minor may add a network's token (§9); a reader that does not know a token says so (`unknown_provider`, §8.1). |
+| `version` | string | yes | `"<major>.<minor>"`, each a decimal number without leading zeros. This spec is `1.1` (§9). |
+| `provider` | string | yes | `noaa_coops`, `usgs`, `ndbc`, or a network of plain gauges: `kartverket`, `pegelonline`, `uk_ea`, `eccc`, `jma_tides`, `ioos`, `geonet`, `qld_rivers`, `qld_tides`, `vic_rivers`, `sa_water`. They are the station netCDF `station_provider` tokens (SN §5). A later minor may add a network's token (§9); a reader that does not know a token says so (`unknown_provider`, §8.1). |
 | `generated` | timestamp | yes | When the catalog was built. The startup choice and the refresh rules compare it (§10). |
 | `sources` | array | yes | The documents the catalog was built from, each `{"url": text, "retrieved": timestamp}`, in the order they were fetched. May be empty (a hand-made catalog). At most 256. |
 | `stations` | array | yes | §5. May be empty. |
 
-Any other member is an error in a 1.0 file (C8).
+Any other member is an error in a file of 1.1 or older (C8).
 
 ---
 
@@ -92,12 +93,12 @@ Every station is an object with these members and the block of its provider (§6
 
 | Member | Type | Req. | Meaning |
 |---|---|---|---|
-| `id` | string | yes | The id in its provider's canonical form: CO-OPS `^[0-9]{7}$`; USGS `^[A-Z0-9]+-[A-Za-z0-9]+$` with the agency prefix upper case (`USGS-07374000`); NDBC `^[A-Z0-9]{4,7}$`, upper case (plan decision 38). Text that `StationId<P>::make` would change (surrounding space, a lower-case agency or NDBC id) is not canonical and is an error. |
+| `id` | string | yes | The id in its provider's canonical form: CO-OPS `^[0-9]{7}$`; USGS `^[A-Z0-9]+-[A-Za-z0-9]+$` with the agency prefix upper case (`USGS-07374000`); NDBC `^[A-Z0-9]{4,7}$`, upper case (plan decision 38); a plain gauge's as its network's page says (`docs/networks/`), always 1 to 80 printable ASCII bytes without a comma. Text that `StationId<P>::make` would change (surrounding space, a lower-case agency or NDBC id) is not canonical and is an error. |
 | `name` | text | yes | The station's name as the provider lists it; may be empty. |
 | `lon`, `lat` | number | yes | WGS 84 degrees. `lat` in [−90, 90]; `lon` in [−180, 360], which a reader brings into (−180, 180] (so −180 becomes 180). Writers write (−180, 180]. |
 | `first` | date | no | The first day the station reported, when the provider says. |
 | `last` | date | no | The last day; absent while the station is ongoing (never v4's 2050, L9). Not before `first`. |
-| `coops`, `usgs` or `ndbc` | object | yes | Exactly one, the catalog's provider's (§6). |
+| `coops`, `usgs`, `ndbc` or a network's token | object | yes | Exactly one, the catalog's provider's (§6). |
 
 ---
 
@@ -115,7 +116,7 @@ optional; an absent member is the default.
 | `air_gap` | boolean | `false` | An active `AIR GAP` sensor (the bridges of the air-gap list). |
 | `predictions` | token | `none` | From the tide-prediction list: `any_interval` (a harmonic station, type R), `hilo_only` (a subordinate station, type S, which serves high and low waters only), `none` (not in the list). Not the station's `tidal` flag (providers-design §1.1). |
 | `datums_offered` | array of tokens | `[]` | The datums the data API serves at the station that the core can name: `MHHW`, `MHW`, `MTL`, `MSL`, `MLW`, `MLLW`, `NAVD88`, `STND`, `IGLD85` (decision 32: never `NGVD29`). A station with an observed series also serves STND, listed or not; one without serves exactly these when it has `datums`, and MSL alone when it has none (`core::serves`; section 10). |
-| `datums` | object | absent | The station's datum table: heights in meters above its MSL, keyed by the core datum tokens (`MHHW`, `MHW`, `MTL`, `MLW`, `MLLW`, `NAVD88`, `NGVD29`, `IGLD85`, `STND`, `HAT`, `LAT`, `DTL`, `ODN`, `NHN`, `NN`, `NN2000`, `CD`; the last five are not yet numbered, §9). `MSL` is the pivot: absent, or exactly 0. Absent when the station's `datums.json` failed or listed no MSL (the Great Lakes stations); a writer MUST NOT write a table that has no MSL here. |
+| `datums` | object | absent | The station's datum table: heights in meters above its MSL, keyed by the core datum tokens (`MHHW`, `MHW`, `MTL`, `MLW`, `MLLW`, `NAVD88`, `NGVD29`, `IGLD85`, `STND`, `HAT`, `LAT`, `DTL`, `ODN`, `NHN`, `NN`, `NN2000`, `CD`, `AHD`, `TP`, `CGVD28`, `CGVD2013`; the last nine since 1.1, §9). `MSL` is the pivot: absent, or exactly 0. Absent when the station's `datums.json` failed or listed no MSL (the Great Lakes stations); a writer MUST NOT write a table that has no MSL here. |
 
 A token array lists each token at most once (at most 64 elements). Tokens are case-sensitive.
 
@@ -151,6 +152,38 @@ they do, the later-begun one wins. Each series:
 | `platform_type` | text | `""` | Its `type` (`buoy`, `fixed`, …). |
 | `elevation_m` | number | absent | Its `elev`, meters. |
 
+### 6.4 A plain gauge: `kartverket` and the others
+
+A gauge that offers a list of series, each with a zero of its own if it is a height
+(`core::Capabilities<P>` of a `core::PlainGauge`). The block has the same members in every network
+and is named by the network's token.
+
+| Member | Type | Req. | Meaning |
+|---|---|---|---|
+| `type` | token | yes | What kind of gauge it is, for the map and its filters: a station type of this network (`kartverket.tide_gauge`, `pegelonline.river`, `pegelonline.coast`, `uk_ea.tide_gauge`, `uk_ea.river`, `eccc.river`, `jma_tides.tide_gauge`, `ioos.water_level`, `geonet.tide_gauge`, `geonet.lake`, `qld_rivers.river`, `qld_tides.tide_gauge`, `vic_rivers.river`, `sa_water.river`, `sa_water.tide_gauge`). |
+| `credit` | text | no | Who measures here, where that is another than the network. |
+| `series` | array of objects | yes | What the gauge offers, 1 to 4,096, in the order a list of them shows; the first is the default. |
+
+Each series:
+
+| Member | Type | Req. | Meaning |
+|---|---|---|---|
+| `key` | string | yes | What a request names it by. Unique at the gauge; 1 to 128 bytes of text without a control character or a comma. |
+| `label` | text | yes | Its name for a reader. |
+| `quantity` | token | yes | A quantity of the registry, or a token of the network's own. |
+| `unit` | string | yes | Of the values as MetOceanViewer gives them, as udunits text. |
+| `role` | token | yes | `observed`, or `predicted` (tide tables). |
+| `predicted_by` | string | no | The `key` of the prediction of this observed series. |
+| `zero` | object | of a height | The zero its heights are counted from: present exactly when the quantity is a height that has a datum and the unit is one of length. Two series of one gauge can have different ones. Where nobody knows its height above another datum, `heights` is `[{"above":{}}]`. |
+| `first`, `last` | date | no | The series' period, as for a station. |
+
+A `zero` has `datum`, the datum token of the zero itself (`STND` and `CD` mean the zero of this series
+and of no other gauge), and `heights`, its history: at least one object `{"since": timestamp, "above":
+{datum: number}}`. `above` says how many meters each datum lies above the zero, from `since` on, until the
+next one's `since`; absent, nothing is known. The first object has no `since` if it holds from the
+beginning, and each of the others is later than the one before. To put a height on another datum,
+subtract what `above` says of that datum at the time of the value.
+
 ---
 
 ## 7. Canonical form
@@ -166,7 +199,8 @@ then always gives the same bytes:
   series by parameter, statistic and sublocation (none first), then by the day the epoch begins
   (unknown first), then by id. Token arrays in the order the tables list the tokens (the core
   enumerator order); datum heights in the order `MHHW`, `MHW`, `MTL`, `MLW`, `MLLW`, `NAVD88`,
-  `NGVD29`, `IGLD85`, `STND`, `HAT`, `LAT`, `DTL`, `ODN`, `NHN`, `NN`, `NN2000`, `CD`.
+  `NGVD29`, `IGLD85`, `STND`, `HAT`, `LAT`, `DTL`, `ODN`, `NHN`, `NN`, `NN2000`, `CD`, `AHD`, `TP`, `CGVD28`,
+  `CGVD2013`.
 - **Absent defaults.** Empty arrays, `false`, `none`, empty NDBC texts, an empty parameter
   name and an absent table are left out (C4); `name` is always written.
 - **Numbers.** Positions rounded to 1e-6 degrees (about 0.1 m), heights and elevations to
@@ -174,7 +208,7 @@ then always gives the same bytes:
   (`-87.2112`, `30`, `0`); a value that rounds to zero is `0`, never `-0`. Rounding is to
   the nearest decimal, ties to even on the exact binary value. A position is rounded before
   it is normalized, so −179.9999996 is written `180`.
-- **Times.** `generated` and `retrieved` floored to the second.
+- **Times.** `generated`, `retrieved` and `since` floored to the second.
 - **Text.** `"` and `\` escaped; U+0000–U+001F and U+007F as `\b`, `\f`, `\n`, `\r`, `\t`
   or `\u00xx` (lower-case hex); everything else as it is.
 
@@ -200,7 +234,7 @@ the value at fault (of its object when a member is missing) and the text from th
 | Error | Rule |
 |---|---|
 | `ParseError empty_input`, `not_json` | Nothing but white space; not JSON (where the parser stopped), including a NUL byte anywhere. |
-| `ParseError too_large` | Nesting deeper than 16; more than the reader's text limit; more stations than its element limit allows (a station costs 16 elements, a USGS series 1 more); more than 4,096 series at a station, 256 sources or 64 tokens in an array; more than 64 unknown members in one object, in a file of any minor (the bound keeps the reader's repeated-member check, and so the parse, linear). |
+| `ParseError too_large` | Nesting deeper than 16; more than the reader's text limit; more stations than its element limit allows (a station costs 16 elements, a USGS series or one of a plain gauge 1 more); more than 4,096 series at a station, 256 sources or 64 tokens in an array; more than 64 unknown members in one object, in a file of any minor (the bound keeps the reader's repeated-member check, and so the parse, linear). |
 | `FormatError not_this_format` | `format` absent, not a string, or another text (subject: the text). |
 | `FormatError bad_version` | `version` absent or not `<major>.<minor>` (subject: the text). |
 | `FormatError unsupported_version` | A major other than 1 (subject: the version). |
@@ -217,7 +251,7 @@ the value at fault (of its object when a member is missing) and the text from th
 | Warning | When |
 |---|---|
 | `minor_newer` | The file's minor version is newer than the reader's (subject: the version). |
-| `newer_content_ignored` | In such a file, the members and tokens the reader does not know, ignored, one warning per place with its count. The subject is a path: `licence`, `sources[].hash`, `stations[].tz`, `stations[].coops.currents`, and for a token `stations[].coops.met[]=rain_fall` or `stations[].coops.predictions=currents_only`. Past 32 distinct places the rest are counted under `other`. An ignored token leaves its default: an unknown `predictions` is `none`. |
+| `newer_content_ignored` | In such a file, the members and tokens the reader does not know, ignored, one warning per place with its count. The subject is a path: `licence`, `sources[].hash`, `stations[].tz`, `stations[].coops.currents`, and for a token `stations[].coops.met[]=rain_fall` or `stations[].coops.predictions=currents_only`. Past 32 distinct places the rest are counted under `other`. An ignored token leaves its default: an unknown `predictions` is `none`. A plain gauge's series (§6.4) with an unknown `role`, `zero.datum` or unit of a height (`stations[].kartverket.series[].role=forecast`) is left out, since its values would be shown as something else; so is a `predicted_by` that names it, and a gauge that has no other series or is of an unknown `type`. |
 
 ### 8.3 Order of checks
 
@@ -259,23 +293,24 @@ back sorted by id however the file orders them.
 | Change | Bump | Examples |
 |---|---|---|
 | Wording, examples | none | |
-| A new optional member, a new token in a set or in `predictions`, a new provider block member, a new provider (a network: its `provider` token and its block, decision 115) | minor | `1.1`: a station time zone; a CO-OPS met product; a BoM catalog |
+| A new optional member, a new token in a set or in `predictions`, a new provider block member, a new provider (a network: its `provider` token and its block, decision 115) | minor | A station time zone; a CO-OPS met product; the networks of 1.1 |
 | A change of meaning or unit of an existing member, a new required member, a removal | major | |
 
 | File | Reader behavior |
 |---|---|
 | Major 1, minor ≤ the reader's | Read strictly: unknown members and tokens are errors (C8). |
-| Major 1, newer minor | `minor_newer`; unknown members and tokens are ignored and counted (§8.2), a block of a network the reader does not know among them. |
+| Major 1, newer minor | `minor_newer`; unknown members and tokens are ignored and counted (§8.2), a block of a network the reader does not know among them. What of a plain gauge cannot be read without an unknown token is left out with it. |
 | Major 1, a `provider` the reader does not know | `unknown_provider` (§8.1), in any minor: the catalog of a newer program's network. A reader that loads several catalogs skips it and reads the others; MetOceanViewer opens each network's catalog by name, so it never meets one. |
 | Any other major | `unsupported_version`. |
 
-The schema describes 1.0 in full; its `version` pattern accepts every 1.x, so a validator can
-tell a wrong major from a newer minor. A newer-minor file usually fails the 1.0 schema's
+The schema describes 1.1 in full; its `version` pattern accepts every 1.x, so a validator can
+tell a wrong major from a newer minor. A newer-minor file usually fails the 1.1 schema's
 `additionalProperties`; that is expected. Writers write the newest version they implement.
 
-**Not yet numbered:** the reader and the schema take `ODN`, `NHN`, `NN`, `NN2000` and `CD` as members
-of `datums` in files that say `1.0`. No catalog has one, since CO-OPS lists none of them. The minor
-version that the new gauge networks bring takes them in.
+**1.1** (January 2027) adds the networks of plain gauges: their `provider` tokens and the one block
+they share (§6.4), and the national datums (`ODN`, `NHN`, `NN`, `NN2000`, `CD`, `AHD`, `TP`, `CGVD28` and `CGVD2013`) as members of a `datums` or an `above` object. A CO-OPS, USGS or NDBC catalog says 1.1 too, and holds nothing that 1.0
+had not. A token of a network that a program does not serve is unknown to it, whether the
+network is newer than the program or not.
 
 ---
 
@@ -372,7 +407,7 @@ tests read, write back byte for byte, and validate against the schema.
 
 <!-- worked-example:begin -->
 ```json
-{"format":"metoceanviewer-stations","version":"1.0","provider":"noaa_coops",
+{"format":"metoceanviewer-stations","version":"1.1","provider":"noaa_coops",
  "generated":"2026-10-15T16:50:00Z",
  "sources":[{"url":"https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations.json?type=waterlevels&expand=details,sensors","retrieved":"2026-10-15T16:49:00Z"},{"url":"https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations.json?type=airgap&expand=details,sensors","retrieved":"2026-10-15T16:49:00Z"},{"url":"https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations.json?type=tidepredictions","retrieved":"2026-10-15T16:49:00Z"}],
  "stations":[

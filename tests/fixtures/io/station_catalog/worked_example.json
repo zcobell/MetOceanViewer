@@ -1,4 +1,4 @@
-{"format":"metoceanviewer-stations","version":"1.0","provider":"noaa_coops",
+{"format":"metoceanviewer-stations","version":"1.1","provider":"noaa_coops",
  "generated":"2026-10-15T16:50:00Z",
  "sources":[{"url":"https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations.json?type=waterlevels&expand=details,sensors","retrieved":"2026-10-15T16:49:00Z"},{"url":"https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations.json?type=airgap&expand=details,sensors","retrieved":"2026-10-15T16:49:00Z"},{"url":"https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations.json?type=tidepredictions","retrieved":"2026-10-15T16:49:00Z"}],
  "stations":[

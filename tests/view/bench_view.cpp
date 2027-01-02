@@ -130,7 +130,7 @@ TEST_CASE("a station search at 40000 keys", "[.][benchmark][view]") {
 
 TEST_CASE("payload builds per station snapshot", "[.][benchmark][view]") {
   for (const char* provider : {"noaa_coops", "usgs", "ndbc"}) {
-    const io::StationCatalog catalog = snapshot(provider);
+    const mov::test::view::ShownCatalog catalog = snapshot(provider);
     BENCHMARK(std::string{"build_station_payload "} + provider) {
       return payload_of(catalog);
     };
@@ -436,10 +436,13 @@ TEST_CASE("display_series over a one-minute year", "[.][benchmark][view]") {
         water_level(year, core::Quantity::water_level_prediction);
     REQUIRE(core::residual({.observed = observed, .predicted = predicted}));
     BENCHMARK("display_series, a pair and its residual, English, " + kind) {
-      return view::display_series(
-          {{.series = observed, .role = view::InputRole::observed},
-           {.series = predicted, .role = view::InputRole::predicted}},
-          core::UnitSystem::english);
+      return view::display_series({{.series = observed,
+                                    .role = view::InputRole::observed,
+                                    .surface = std::nullopt},
+                                   {.series = predicted,
+                                    .role = view::InputRole::predicted,
+                                    .surface = std::nullopt}},
+                                  core::UnitSystem::english);
     };
     const view::PlotSeries drawn = view::PlotSeries::make(observed);
     const auto converted = core::convert(observed, core::UnitSystem::english);

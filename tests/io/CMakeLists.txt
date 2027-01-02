@@ -95,6 +95,7 @@ mov_add_test(
         test_gzip_pieces.cpp
         test_line_source.cpp
         bench_session.cpp
+        test_gauge_block.cpp
         test_session.cpp
         test_session_growth.cpp
         test_session_laws.cpp
@@ -103,7 +104,8 @@ mov_add_test(
     LIBRARIES mov::io ZLIB::ZLIB nlohmann_json::nlohmann_json
 )
 target_compile_definitions(mov_io_session_tests PRIVATE MOV_TEST_REPO_DIR="${PROJECT_SOURCE_DIR}")
-# session_text.hpp: the words of the format, which a test pins to its version.
+# session_text.hpp: the words of the format, which a test pins to its version;
+# json/gauge_block.hpp: a block that no catalog of a built network need have.
 target_include_directories(mov_io_session_tests PRIVATE "${PROJECT_SOURCE_DIR}/src/io")
 # The text and, for an input that starts as gzip, the packed bytes.
 mov_add_fuzz_test(fuzz_session SOURCES fuzz_session.cpp LIBRARIES mov::io CORPUS io/session MAX_LEN 1048576)
@@ -379,6 +381,14 @@ mov_add_fuzz_test(
 # with.
 mov_add_test(mov_io_xml_scan_tests SOURCES test_xml_scan.cpp LIBRARIES mov::io)
 mov_add_fuzz_test(fuzz_xml_scan SOURCES fuzz_xml_scan.cpp LIBRARIES mov::io CORPUS io/xml_scan MAX_LEN 65536)
+# The plain gauge networks' wire formats.
+mov_network_files(gauge_tests test_@.cpp)
+mov_add_test(mov_io_gauge_wire_tests SOURCES ${gauge_tests} test_built_gauges.cpp LIBRARIES mov::io)
+mov_network_files(gauge_fuzzers fuzz_@.cpp)
+foreach(fuzzer IN LISTS gauge_fuzzers)
+    string(REGEX REPLACE "^fuzz_(.*)\\.cpp$" "\\1" network "${fuzzer}")
+    mov_add_fuzz_test(fuzz_${network} SOURCES ${fuzzer} LIBRARIES mov::io CORPUS io/${network} MAX_LEN 16384)
+endforeach()
 # The scanner against a real XML reader, over the fuzz seeds and mutants
 # (label qt).
 if(MOV_ENABLE_QT)

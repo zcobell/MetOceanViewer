@@ -1,0 +1,10 @@
+<tide xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+xsi:noNamespaceSchemaLocation="http://api.sehavniva.no/stationinfo.xsd">
+<meta licenseurl="http://kartverket.no/data/lisens/"/>
+<stationinfo>
+<location name="Andenes" code="ANX" latitude="69.326067" longitude="16.134848" type="PERM"/>
+<location name="Bodø" code="BOO" latitude="67.292330" longitude="14.399770" type="PERM"/>
+<location name="Ny-Ålesund" code="NYA" latitude="78.928545" longitude="11.938015" type="PERM"/>
+<location name="Oslo" code="OSL" latitude="59.908559" longitude="10.734510" type="PERM"/>
+</stationinfo>
+</tide>

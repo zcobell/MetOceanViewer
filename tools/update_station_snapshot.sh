@@ -3,20 +3,21 @@
 # Copyright (c) 2026 Zach Cobell
 #
 # Rebuilds the station catalog snapshots compiled into the program,
-# data/stations/{noaa_coops,usgs,ndbc}.json.gz (decision 44; docs/cli.md
+# data/stations/<token>.json.gz, one for each network (decision 44; docs/cli.md
 # section 4, docs/providers-design.md section 7.1), from the live provider
 # APIs:
 #
-#   tools/update_station_snapshot.sh [--force] METOCEAN_DATA [coops|usgs|ndbc ...]
+#   tools/update_station_snapshot.sh [--force] METOCEAN_DATA [NETWORK ...]
 #
 # METOCEAN_DATA is a metocean-data built with the Qt layers (for example
-# build/dev-qt/src/cli/metocean-data). Without providers, all three are
-# built. Each is built with `stations build` into a temporary file beside
-# its snapshot, read back with `stations list --catalog`, compressed with
-# `gzip -n -9` (no name or time in the header, so with the same gzip the
-# same catalog gives the same bytes) and only then moved over the snapshot: a provider that
-# fails leaves its snapshot as it was. A build with fewer than half the
-# snapshot's stations is refused (the app's refresh rule) unless --force.
+# build/dev-qt/src/cli/metocean-data), and NETWORK a word that its `stations
+# networks` lists, such as coops. Without one, all are built. Each is built
+# with `stations build` into a temporary file beside its snapshot, read back
+# with `stations list --catalog`, compressed with `gzip -n -9` (no name or
+# time in the header, so with the same gzip the same catalog gives the same
+# bytes) and only then moved over the snapshot: a provider that fails leaves
+# its snapshot as it was. A build with fewer than half the snapshot's stations
+# is refused (the app's refresh rule) unless --force.
 # For each provider the script prints the old and new station counts, how
 # many ids were added and removed, and the sizes. The USGS build is one
 # large request; set MOV_USGS_API_KEY if USGS rate-limits it.
@@ -33,26 +34,25 @@ if [[ "${1:-}" == "--force" ]]; then
     shift
 fi
 if [[ $# -lt 1 ]]; then
-    echo "usage: $0 [--force] METOCEAN_DATA [coops|usgs|ndbc ...]" >&2
+    echo "usage: $0 [--force] METOCEAN_DATA [NETWORK ...]" >&2
     exit 2
 fi
 cli="$1"
 shift
+# A line for each network: its word, and the token that names its file.
+networks="$("${cli}" stations networks)"
 providers=("$@")
 if [[ ${#providers[@]} -eq 0 ]]; then
-    providers=(coops usgs ndbc)
+    while read -r word _; do
+        providers+=("${word}")
+    done <<<"${networks}"
 fi
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 data_dir="$(cd "${script_dir}/.." && pwd)/data/stations"
 
 snapshot_name() {
-    case "$1" in
-        coops) echo noaa_coops ;;
-        usgs) echo usgs ;;
-        ndbc) echo ndbc ;;
-        *) return 1 ;;
-    esac
+    awk -v word="$1" '$1 == word { print $2; found = 1 } END { exit !found }' <<<"${networks}"
 }
 
 # Station ids of a catalog's text on standard input, sorted, one a line (its

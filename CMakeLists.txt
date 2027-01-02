@@ -58,6 +58,7 @@ mov_declare_options()
 mov_create_option_targets()
 
 include(cmake/Layering.cmake)
+include(cmake/Networks.cmake)
 
 # Qt and the map, for src/providers, src/ui and their tests; the layering
 # check keeps them out of core, io and fetch. The exact Qt is QT_VERSION in tools/versions.env; this is

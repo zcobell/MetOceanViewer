@@ -87,7 +87,8 @@ struct ReleaseSpec {
       const core::StopToken& stop);
 
   [[nodiscard]] static WireRequest wire(const Target& target) {
-    return WireRequest{.target = target.request, .if_none_match = target.etag};
+    return WireRequest{.target = target.request,
+                       .method = Get{.if_none_match = target.etag}};
   }
   [[nodiscard]] static ParseResult<Parsed> parse(const Target& target,
                                                  Body body,

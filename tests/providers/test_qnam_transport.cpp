@@ -14,6 +14,7 @@
 #include <QUrl>
 #include <QtGlobal>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <chrono>
 #include <cstdint>
 #include <functional>
@@ -665,4 +666,48 @@ TEST_CASE("B23: after an update check and a fetch, no reply and no job is left",
     CHECK(real.manager().findChildren<QNetworkReply*>().isEmpty());
   }
   CHECK(server.requests().size() == 2);
+}
+
+TEST_CASE("a form is posted, and its reply read", "[providers][qnam]") {
+  const LocalHttpServer server{[](const ReceivedRequest& request) {
+    return ServerReply{.body = request.method + " " + request.body};
+  }};
+  QnamTransport transport;
+  HttpRequest request = get(server.url("/search?page=1"));
+  request.form = QByteArray{"station=SU37%2F63&type=Stage"};
+  const Completion got = exchange(transport, request);
+  CHECK(body(got) == "POST station=SU37%2F63&type=Stage");
+  REQUIRE(server.requests().size() == 1);
+  const ReceivedRequest& seen = server.requests().front();
+  CHECK(seen.target == "/search?page=1");
+  CHECK(seen.headers.at("content-type") == "application/x-www-form-urlencoded");
+  // An empty form is a POST too, and no form is a GET.
+  request.form = QByteArray{""};
+  CHECK(body(exchange(transport, request)) == "POST ");
+  CHECK(body(exchange(transport, get(server.url("/")))) == "GET ");
+}
+
+TEST_CASE("a form follows the redirects that keep it a form",
+          "[providers][qnam][redirect]") {
+  const LocalHttpServer server{[](const ReceivedRequest& request) {
+    if (request.target == "/final") {
+      return ServerReply{.body = request.method + " " + request.body};
+    }
+    return ServerReply{.status = request.target.mid(1).toInt(),
+                       .headers = {{"Location", "/final"}}};
+  }};
+  QnamTransport transport;
+  const auto posted_to = [&](const QByteArray& path) {
+    HttpRequest request = get(server.url(path));
+    request.form = QByteArray{"a=1"};
+    return exchange(transport, std::move(request));
+  };
+  const QByteArray kept = GENERATE(as<QByteArray>{}, "/307", "/308");
+  CHECK(body(posted_to(kept)) == "POST a=1");
+  CHECK(server.requests().size() == 2);
+  // Asked again without its form, the service would answer another question.
+  const QByteArray lost = GENERATE(as<QByteArray>{}, "/301", "/302", "/303");
+  CHECK(failure(posted_to(lost)) == TransportErrc::redirect_refused);
+  CHECK(server.requests().size() == 3);
+  CHECK(server.requests().back().target == lost);
 }

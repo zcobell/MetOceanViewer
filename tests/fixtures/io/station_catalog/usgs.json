@@ -1,4 +1,4 @@
-{"format":"metoceanviewer-stations","version":"1.0","provider":"usgs",
+{"format":"metoceanviewer-stations","version":"1.1","provider":"usgs",
  "generated":"2026-10-15T12:00:00Z",
  "sources":[{"url":"https://api.waterdata.usgs.gov/ogcapi/v0/collections/combined-metadata/items","retrieved":"2026-10-15T11:58:03Z"}],
  "stations":[

@@ -82,8 +82,7 @@ struct NetworkOptions {
   std::optional<core::Time> clock_start = std::nullopt;
   /// What the clock reads, for tests that move the time.
   ClockSources clock_sources = {};
-  /// In place of every origin's update interval, for tests: no service that
-  /// is asked today has one.
+  /// In place of every origin's update interval, for tests.
   std::optional<std::chrono::milliseconds> update_interval = std::nullopt;
 };
 

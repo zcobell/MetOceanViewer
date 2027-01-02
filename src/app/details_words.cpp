@@ -18,6 +18,7 @@
 #include "mov/core/datum.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/provider/coops.hpp"
+#include "mov/core/provider/gauge.hpp"
 #include "mov/core/provider/query.hpp"
 #include "mov/core/units.hpp"
 #include "mov/fetch/describe.hpp"
@@ -376,6 +377,12 @@ Message not_offered_words(const core::QueryProblem& problem,
             }();
             return Message{
                 .title = said,
+                .body = choose_another(QStringLiteral("parameter"), provider),
+                .details = {}};
+          },
+          [&provider](const core::gauge::NotOffered&) {
+            return Message{
+                .title = QStringLiteral("This station doesn't measure that."),
                 .body = choose_another(QStringLiteral("parameter"), provider),
                 .details = {}};
           }},

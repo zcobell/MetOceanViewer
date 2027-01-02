@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -18,9 +19,11 @@
 #include <variant>
 
 #include "mov/core/datum.hpp"
+#include "mov/core/datum_shift.hpp"
 #include "mov/core/enum_table.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/quantity.hpp"
+#include "mov/core/time.hpp"
 #include "mov/core/to_vector.hpp"
 #include "mov/core/unit_system.hpp"
 #include "mov/core/units.hpp"
@@ -182,6 +185,7 @@ constexpr std::array format_codes{
                          "unsupported_statistic"},
     TokenRow<FormatErrc>{FormatErrc::time_not_midnight, "time_not_midnight"},
     TokenRow<FormatErrc>{FormatErrc::unknown_provider, "unknown_provider"},
+    TokenRow<FormatErrc>{FormatErrc::too_many_stations, "too_many_stations"},
     TokenRow<FormatErrc>{FormatErrc::unsupported_feature,
                          "unsupported_feature"},
     TokenRow<FormatErrc>{FormatErrc::over_limit, "over_limit"},
@@ -608,6 +612,7 @@ std::string_view token(const fetch::Error& error) noexcept {
           [](const fetch::DuplicateSeries&) {
             return "fetch.duplicate_series";
           },
+          [](const fetch::UnknownSeries&) { return "fetch.unknown_series"; },
           [](const fetch::UnitWithoutExchanges&) {
             return "fetch.unit_without_exchanges";
           },
@@ -653,6 +658,48 @@ std::string token(const fetch::Warning& warning) {
                 w)};
           }},
       warning);
+}
+
+Diagnostic describe(const NotOnDatum& error, std::string_view station) {
+  const std::string why = std::visit(
+      core::Overloaded{[](const core::MissingOffset& missing) {
+                         return std::format("its height above {} is not known",
+                                            core::to_string(missing.datum));
+                       },
+                       [](const auto& /*no_height*/) {
+                         return std::string{
+                             "it is not a height above a known datum"};
+                       }},
+      error.why);
+  return Diagnostic{.severity = Severity::error,
+                    .code = "fetch.not_on_datum",
+                    .message = std::format("station {}: series {}: {}", station,
+                                           printable(error.series.view()), why),
+                    .subject = std::string{station}};
+}
+
+Diagnostic datum_not_applied(const core::gauge::SeriesKey& series,
+                             std::string_view station) {
+  return Diagnostic{
+      .severity = Severity::warning,
+      .code = "fetch.datum_not_applied",
+      .message = std::format(
+          "station {}: series {} is not a height: --datum does not apply to it",
+          station, printable(series.view())),
+      .subject = std::string{station}};
+}
+
+Diagnostic height_unknown_before(core::Time known_from,
+                                 std::string_view station) {
+  return Diagnostic{
+      .severity = Severity::warning,
+      .code = "fetch.height_unknown",
+      .message = std::format(
+          "station {}: no values before {:%F %H:%M} UTC on this datum: how "
+          "high "
+          "the gauge's zero was then is not known",
+          station, std::chrono::floor<std::chrono::minutes>(known_from)),
+      .subject = std::string{station}};
 }
 
 std::string_view describe(core::coops::NotOffered why) noexcept {

@@ -3,7 +3,7 @@
 
 // The station catalog: one provider's stations and what each can serve, as
 // the app's station layers and the CLI's selections use them, and its JSON
-// file format `metoceanviewer-stations` 1.0 (docs/station-catalog.md, the
+// file format `metoceanviewer-stations` 1.1 (docs/station-catalog.md, the
 // spec; docs/providers-design.md sections 4.6 and 7).
 
 #pragma once
@@ -24,6 +24,8 @@
 #include <vector>
 
 #include "mov/core/provider/capabilities.hpp"
+#include "mov/core/provider/gauge.hpp"
+#include "mov/core/provider/networks.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/type_list.hpp"
@@ -36,24 +38,16 @@ namespace mov::io {
 /// The `format` member of every catalog file.
 inline constexpr std::string_view catalog_format = "metoceanviewer-stations";
 
-/// The version this reader and writer implement: "1.0". A reader takes any
+/// The version this reader and writer implement: "1.1". A reader takes any
 /// 1.x; a newer minor is read with `minor_newer` and its unknown members and
 /// tokens ignored (docs/station-catalog.md section 9).
 inline constexpr unsigned catalog_major = 1;
-inline constexpr unsigned catalog_minor = 0;
+inline constexpr unsigned catalog_minor = 1;
 
-/// The providers a catalog can hold (those with Capabilities), in the one
-/// order every per-provider variant, tuple and table follows: the file's
-/// blocks, StationCatalog's alternatives, the app's networks
-/// (view::network_table). The order is free (a new network may go anywhere)
-/// and never shown or stored: files and settings name a provider by its
-/// token, never by its place. A new network is an entry here and in
-/// providers::DataProviders (and core::ProviderRequest), which a static_assert
-/// in mov/providers/data_providers.hpp keeps in step; the rest is the
-/// checklist of docs/adding-a-network.md (decision 105).
-using CatalogProviders =
-    core::TypeList<core::provider::Coops, core::provider::Usgs,
-                   core::provider::Ndbc>;
+/// The providers a catalog can hold, in the one order every per-provider
+/// variant and tuple follows. Files and settings name a provider by its token,
+/// never by its place.
+using CatalogProviders = core::Networks;
 static_assert(core::all_unique<CatalogProviders>,
               "CatalogProviders lists each provider once");
 
@@ -160,10 +154,10 @@ using StationCatalog =
 /// - `format` absent or another text: FormatError `not_this_format`.
 ///   `version` not "<major>.<minor>": `bad_version`; a major other than 1:
 ///   `unsupported_version` (subject: the version).
-/// - `provider` a token core does not know: FormatError `unknown_provider`
-///   (subject: the token), whatever else the file holds. A new network is a
-///   minor change (decision 115), so its catalog is not malformed, only of a
-///   network this program does not have.
+/// - `provider` a token of no network that is built: FormatError
+///   `unknown_provider` (subject: the token), whatever else the file holds. A
+///   new network is a minor change (decision 115), so its catalog is not
+///   malformed, only of a network this program does not have.
 /// - Then one failure, the first in the text among: the provider, the other
 ///   header members, the stations array, the first failing station (its own
 ///   members in their table order), a station of another provider, and the

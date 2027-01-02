@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/zcobell/MetOceanViewer/master/docs/schemas/series-v1.schema.json",
-  "title": "Series JSON, format metoceanviewer-series 1.0",
-  "description": "Normative structure of docs/series-json.md, version 1.x (this schema describes 1.0 in full; its version pattern accepts every 1.x). Rules the schema cannot express (a station's time axis and its series' arrays of equal length, times increasing, a status per sample consistent with its value) are in that document, section 5.",
+  "title": "Series JSON, format metoceanviewer-series 1.1",
+  "description": "Normative structure of docs/series-json.md, version 1.x (this schema describes 1.1 in full; its version pattern accepts every 1.x). Rules the schema cannot express (a station's time axis and its series' arrays of equal length, times increasing, a status per sample consistent with its value) are in that document, section 5.",
   "type": "object",
   "required": [
     "format",
@@ -66,7 +66,18 @@
             "harmonics",
             "adcirc",
             "dflowfm",
-            "user"
+            "user",
+            "kartverket",
+            "pegelonline",
+            "uk_ea",
+            "eccc",
+            "jma_tides",
+            "ioos",
+            "geonet",
+            "qld_rivers",
+            "qld_tides",
+            "vic_rivers",
+            "sa_water"
           ],
           "$comment": "the station netCDF station_provider tokens (core DataSource)"
         },
@@ -180,7 +191,11 @@
             "NHN",
             "NN",
             "NN2000",
-            "CD"
+            "CD",
+            "AHD",
+            "TP",
+            "CGVD28",
+            "CGVD2013"
           ]
         },
         "sublocation": {

@@ -10,6 +10,7 @@
 #include <utility>
 
 #include "mov/core/enum_table.hpp"
+#include "mov/core/provider/networks.hpp"
 #include "mov/core/provider/station_type.hpp"
 
 namespace mov::view {
@@ -25,7 +26,7 @@ struct StationTypeView {
   bool shown_by_default;
 };
 
-/// One row per core::StationType, in enumerator order (checked below): a
+/// One row per type of core::app_station_types, in its order (checked below): a
 /// new type is one more row here, beside its row of core's type table.
 inline constexpr std::array station_type_views{
     StationTypeView{.type = core::StationType::coops_water_level,
@@ -50,7 +51,7 @@ inline constexpr std::array station_type_views{
                     .label = "Fixed stations",
                     .shown_by_default = true},
 };
-static_assert(station_type_views.size() == core::every_station_type.size() and
+static_assert(station_type_views.size() == core::app_station_types.size() and
                   core::indexed_by_enumerator(station_type_views,
                                               &StationTypeView::type),
               "station_type_views has one row per station type, in "
@@ -69,7 +70,7 @@ static_assert(station_type_views.size() == core::every_station_type.size() and
 
 /// The types shown_by_default holds for: the shown types of a new session.
 inline constexpr core::TypeSet default_shown_types = std::ranges::fold_left(
-    core::every_station_type, core::TypeSet{},
+    core::app_station_types, core::TypeSet{},
     [](core::TypeSet shown, core::StationType t) {
       return shown_by_default(t) ? shown | core::TypeSet{t} : shown;
     });

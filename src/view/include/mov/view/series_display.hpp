@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "mov/core/meta.hpp"
+#include "mov/core/provider/gauge.hpp"
 #include "mov/core/series_ops.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
@@ -159,6 +160,10 @@ struct NamedNote {
 struct SeriesInput {
   core::TimeSeries series;
   InputRole role;
+  /// core::gauge::surface_of a plain gauge's heights; nullopt of every other
+  /// series. Without a default: a gauge's that is forgotten would share its
+  /// axis with another zero.
+  std::optional<core::gauge::Surface> surface;
   SeriesNote note{};
   SeriesOrigin origin{};
   /// The digits its values come with, where the values no longer say so
@@ -192,6 +197,19 @@ class ShownSeries {
     hidden_at_first_ = true;
     return std::move(*this);
   }
+
+  /// The same series, whose SeriesInput has `surface`.
+  [[nodiscard]] ShownSeries measured_from(
+      std::optional<core::gauge::Surface> surface) && {
+    surface_ = std::move(surface);
+    return std::move(*this);
+  }
+  [[nodiscard]] const std::optional<core::gauge::Surface>& surface()
+      const& noexcept {
+    return surface_;
+  }
+  [[nodiscard]] const std::optional<core::gauge::Surface>& surface() const&& =
+      delete;
 
   ShownSeries(const ShownSeries&) = default;
   ShownSeries(ShownSeries&&) = default;
@@ -263,6 +281,7 @@ class ShownSeries {
   ValueDigits digits_;
   SeriesOrigin origin_;
   SeriesNote note_;
+  std::optional<core::gauge::Surface> surface_;
   bool hidden_at_first_ = false;
 };
 

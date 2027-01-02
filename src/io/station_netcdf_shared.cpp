@@ -182,7 +182,7 @@ struct DatumSpelling {
 // aliases NAVD, NGVD, IGLD are parse_vertical_datum's own. The German leveling
 // networks, by which EPSG names NHN and NN, are not here: two that realize NHN
 // differ by centimeters.
-constexpr std::array<DatumSpelling, 32> datum_spellings{{
+constexpr std::array<DatumSpelling, 37> datum_spellings{{
     {.words = "north american vertical datum of 1988", .token = "NAVD88"},
     {.words = "north american vertical datum 1988", .token = "NAVD88"},
     {.words = "navd 88", .token = "NAVD88"},
@@ -216,6 +216,12 @@ constexpr std::array<DatumSpelling, 32> datum_spellings{{
     {.words = "norway normal null 2000", .token = "NN2000"},
     {.words = "normal null 2000", .token = "NN2000"},
     {.words = "chart datum", .token = "CD"},
+    {.words = "australian height datum", .token = "AHD"},
+    {.words = "tokyo peil", .token = "TP"},
+    {.words = "canadian geodetic vertical datum of 1928", .token = "CGVD28"},
+    {.words = "canadian geodetic vertical datum of 2013", .token = "CGVD2013"},
+    {.words = "canadian geodetic vertical datum of 2013 cgg2013",
+     .token = "CGVD2013"},
 }};
 
 /// `text` in lower case with every run of characters that are not letters or

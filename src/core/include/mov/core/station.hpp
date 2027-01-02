@@ -17,7 +17,9 @@
 #include <utility>
 
 #include "mov/core/ascii.hpp"
+#include "mov/core/enum_table.hpp"
 #include "mov/core/geo.hpp"
+#include "mov/core/provider/network_facts.hpp"
 #include "mov/core/tide/source_token.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/utf8.hpp"
@@ -33,7 +35,18 @@ enum class DataSource : std::uint8_t {
   harmonics,
   adcirc,
   dflowfm,
-  user
+  user,
+  kartverket,
+  pegelonline,
+  uk_ea,
+  eccc,
+  jma_tides,
+  ioos,
+  geonet,
+  qld_rivers,
+  qld_tides,
+  vic_rivers,
+  sa_water
 };
 
 namespace detail {
@@ -44,30 +57,66 @@ struct DataSourceToken {
 };
 
 // One row per enumerator, in enumerator order (checked below).
-inline constexpr std::array<DataSourceToken, 7> data_source_tokens{{
-    {.source = DataSource::noaa_coops, .token = "noaa_coops"},
-    {.source = DataSource::usgs, .token = "usgs"},
-    {.source = DataSource::ndbc, .token = "ndbc"},
-    {.source = DataSource::harmonics, .token = "harmonics"},
-    {.source = DataSource::adcirc, .token = "adcirc"},
-    {.source = DataSource::dflowfm, .token = "dflowfm"},
-    {.source = DataSource::user, .token = "user"},
-}};
+inline constexpr std::array data_source_tokens{
+    DataSourceToken{.source = DataSource::noaa_coops, .token = "noaa_coops"},
+    DataSourceToken{.source = DataSource::usgs, .token = "usgs"},
+    DataSourceToken{.source = DataSource::ndbc, .token = "ndbc"},
+    DataSourceToken{.source = DataSource::harmonics, .token = "harmonics"},
+    DataSourceToken{.source = DataSource::adcirc, .token = "adcirc"},
+    DataSourceToken{.source = DataSource::dflowfm, .token = "dflowfm"},
+    DataSourceToken{.source = DataSource::user, .token = "user"},
+    DataSourceToken{.source = DataSource::kartverket, .token = "kartverket"},
+    DataSourceToken{.source = DataSource::pegelonline, .token = "pegelonline"},
+    DataSourceToken{.source = DataSource::uk_ea, .token = "uk_ea"},
+    DataSourceToken{.source = DataSource::eccc, .token = "eccc"},
+    DataSourceToken{.source = DataSource::jma_tides, .token = "jma_tides"},
+    DataSourceToken{.source = DataSource::ioos, .token = "ioos"},
+    DataSourceToken{.source = DataSource::geonet, .token = "geonet"},
+    DataSourceToken{.source = DataSource::qld_rivers, .token = "qld_rivers"},
+    DataSourceToken{.source = DataSource::qld_tides, .token = "qld_tides"},
+    DataSourceToken{.source = DataSource::vic_rivers, .token = "vic_rivers"},
+    DataSourceToken{.source = DataSource::sa_water, .token = "sa_water"},
+};
 
-[[nodiscard]] constexpr bool rows_in_enumerator_order() noexcept {
-  return data_source_tokens.size() ==
-             static_cast<std::size_t>(DataSource::user) + 1 and
-         std::ranges::all_of(
-             std::views::iota(std::size_t{0}, data_source_tokens.size()),
-             [](std::size_t i) {
-               return static_cast<std::size_t>(data_source_tokens[i].source) ==
-                      i;
-             });
+/// Whether `s` is the last enumerator. A switch without a default, so a new
+/// enumerator stops the build here (-Wswitch); the static_assert below then
+/// holds only once data_source_tokens has its row.
+[[nodiscard]] constexpr bool is_last(DataSource s) noexcept {
+  // #lizard forgives (one branch, however long the list)
+  switch (s) {
+    case DataSource::noaa_coops:
+    case DataSource::usgs:
+    case DataSource::ndbc:
+    case DataSource::harmonics:
+    case DataSource::adcirc:
+    case DataSource::dflowfm:
+    case DataSource::user:
+    case DataSource::kartverket:
+    case DataSource::pegelonline:
+    case DataSource::uk_ea:
+    case DataSource::eccc:
+    case DataSource::jma_tides:
+    case DataSource::ioos:
+    case DataSource::geonet:
+    case DataSource::qld_rivers:
+    case DataSource::qld_tides:
+    case DataSource::vic_rivers:
+      return false;
+    case DataSource::sa_water:
+      break;
+  }
+  return true;
 }
-static_assert(rows_in_enumerator_order());
+static_assert(is_last(data_source_tokens.back().source) and
+                  indexed_by_enumerator(data_source_tokens,
+                                        &DataSourceToken::source),
+              "data_source_tokens has a row per DataSource, in order");
 
+[[nodiscard]] constexpr bool is_upper(char c) noexcept {
+  return c >= 'A' and c <= 'Z';
+}
 [[nodiscard]] constexpr bool is_upper_alnum(char c) noexcept {
-  return ascii::is_digit(c) or (c >= 'A' and c <= 'Z');
+  return ascii::is_digit(c) or is_upper(c);
 }
 }  // namespace detail
 
@@ -169,6 +218,13 @@ namespace provider {
 /// NOAA CO-OPS: ^[0-9]{7}$
 struct Coops {
   static constexpr DataSource source = DataSource::noaa_coops;
+  static constexpr bool built = true;
+  static constexpr NetworkFacts facts{
+      .credit = "NOAA CO-OPS",
+      .licence = "Public domain (United States government)",
+      .licence_url = "https://tidesandcurrents.noaa.gov/disclaimers.html",
+      .home_url = "https://tidesandcurrents.noaa.gov",
+      .caution = std::nullopt};
   [[nodiscard]] static constexpr std::string canonical(std::string_view id) {
     return std::string{id};
   }
@@ -181,6 +237,15 @@ struct Coops {
 /// agency prefix upper-cased ("usgs-07374000" -> "USGS-07374000").
 struct Usgs {
   static constexpr DataSource source = DataSource::usgs;
+  static constexpr bool built = true;
+  static constexpr NetworkFacts facts{
+      .credit = "U.S. Geological Survey",
+      .licence = "Public domain (United States government)",
+      .licence_url =
+          "https://www.usgs.gov/information-policies-and-instructions/"
+          "copyrights-and-credits",
+      .home_url = "https://waterdata.usgs.gov",
+      .caution = std::nullopt};
   [[nodiscard]] static constexpr std::string canonical(std::string_view id) {
     std::string out{id};
     const auto dash = std::ranges::find(out, '-');
@@ -209,6 +274,13 @@ struct Ndbc {
   static constexpr std::size_t min_length = 4;
   static constexpr std::size_t max_length = 7;
   static constexpr DataSource source = DataSource::ndbc;
+  static constexpr bool built = true;
+  static constexpr NetworkFacts facts{
+      .credit = "NOAA National Data Buoy Center",
+      .licence = "Public domain (United States government)",
+      .licence_url = "https://www.weather.gov/disclaimer",
+      .home_url = "https://www.ndbc.noaa.gov",
+      .caution = std::nullopt};
   [[nodiscard]] static constexpr std::string canonical(std::string_view id) {
     std::string out{id};
     std::ranges::transform(out, out.begin(), ascii::to_upper);

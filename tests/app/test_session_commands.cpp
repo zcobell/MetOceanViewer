@@ -718,7 +718,7 @@ TEST_CASE("a session that was opened in part is saved under another name",
     text.replace(at, old.size(), with);
   };
   put(R"("of":"model_minus_observed")", R"("of":"spectrum")");
-  put(R"("version":"1.0")", R"("version":"1.1")");
+  put(R"("version":"1.0")", R"("version":"1.2")");
   std::ofstream{path, std::ios::binary} << text;
   rig.commands->openFile(url_of(path));
   REQUIRE(rig.settle());

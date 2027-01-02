@@ -2,12 +2,20 @@
 // Copyright (c) 2026 Zach Cobell
 
 #include <format>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "commands.hpp"
 #include "mov/cli/command.hpp"
+#include "mov/cli/network_command.hpp"
+#include "mov/core/joined.hpp"
+#include "mov/core/provider/network.hpp"
+#include "mov/core/provider/networks.hpp"
+#include "mov/core/provider/station_type.hpp"
+#include "mov/core/type_list.hpp"
 #include "mov/core/version.hpp"
 
 namespace mov::cli {
@@ -22,7 +30,7 @@ Commands:
   convert     convert a station series file to station netCDF, IMEDS, CSV
               or JSON
   hwm-stats   statistics of a model against high-water marks
-  fetch       fetch station data from NOAA CO-OPS, USGS or NDBC
+  fetch       fetch station data from a gauge network
   stations    list, show or build the station catalogs
 
 Run 'metocean-data <command> --help' for a command's options.
@@ -102,8 +110,10 @@ divided by n).
 )";
 
 constexpr std::string_view fetch_help =
-    R"(Usage: metocean-data fetch coops|usgs|ndbc SELECTION --start T --end T
+    R"(Usage: metocean-data fetch NETWORK SELECTION --start T --end T
                            -o OUT|- [options]
+
+NETWORK is {}.
 
 Fetches station data and writes it to OUT (as convert does: station netCDF,
 IMEDS, CSV or JSON, by --format or the extension). OUT is written only when
@@ -148,6 +158,11 @@ ndbc:
   --column C[,C...]         standard-met columns (WSPD, WDIR, GST, WVHT,
                             DPD, APD, MWD, PRES, ATMP, WTMP, DEWP, VIS,
                             PTDY, TIDE); default: every column
+the other networks ({}):
+  --series KEY[,KEY...]     the station's series, by the keys that 'stations
+                            show' lists (default: its first)
+  --datum NAME              the heights on this datum, one that 'stations show'
+                            lists (default: as the network gives them)
 
 Run:
   --catalog FILE            the station catalog to select from (default: the
@@ -183,21 +198,24 @@ constexpr std::string_view stations_help =
        metocean-data stations show  --provider P --station ID
                                     [--format text|csv|json]
        metocean-data stations build --provider P -o FILE|-
+       metocean-data stations networks
 
-P is coops, usgs or ndbc.
+P is {}.
 
   list      the catalog's stations (all, or --station, --stations-file,
             --bbox or --near), with their types
   show      one station, its types and what it offers
   build     the provider's catalog from its station lists, written as a
             catalog file (the format of data/stations/*.json)
+  networks  the networks: each one's word, and the token that names its
+            catalog's file
 
   --type T[,T...]           list: only the stations of any of these types
                             (default: every type). coops: water_level,
                             met, air_gap, predictions (tide predictions
                             only, no gauge); usgs: stream; ndbc: buoy,
-                            fixed (a name, or the whole token as list
-                            prints it: noaa_coops.met)
+                            fixed{}.
+                            A name, or the whole token: noaa_coops.met
   --catalog FILE            list, show: read this catalog instead of the one
                             compiled in (or its newer cache)
   --partial                 build: keep a build that lost some of its
@@ -206,6 +224,32 @@ P is coops, usgs or ndbc.
   --api-key-file FILE       build (usgs): the API key (else
                             MOV_USGS_API_KEY)
 )";
+
+/// The words of the plain gauge networks.
+std::string gauge_words() {
+  std::vector<std::string_view> words;
+  core::for_each_type(core::Networks{}, [&words]<class P>() {
+    if constexpr (core::PlainGauge<P>) {
+      words.push_back(network_word(P::source));
+    }
+  });
+  return core::joined(words, ", ");
+}
+
+/// The station types of the plain gauge networks, each network on a line.
+std::string gauge_types() {
+  std::string lines;
+  core::for_each_type(core::Networks{}, [&lines]<class P>() {
+    if constexpr (core::PlainGauge<P>) {
+      lines +=
+          std::format(";\n{:28}{}: {}", "", network_word(P::source),
+                      core::joined(core::station_types_of<P>() |
+                                       std::views::transform(&core::name_of),
+                                   ", "));
+    }
+  });
+  return lines;
+}
 
 }  // namespace
 
@@ -218,9 +262,9 @@ std::string help_text(HelpTopic topic) {
     case HelpTopic::hwm_stats:
       return std::string{hwm_stats_help};
     case HelpTopic::fetch:
-      return std::string{fetch_help};
+      return std::format(fetch_help, network_choices(), gauge_words());
     case HelpTopic::stations:
-      return std::string{stations_help};
+      return std::format(stations_help, network_choices(), gauge_types());
   }
   std::unreachable();  // the switch is total
 }

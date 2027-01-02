@@ -8,6 +8,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <cstdint>
+#include <ranges>
 
 #include "mov/io/wire/origin_table.hpp"
 
@@ -80,10 +81,13 @@ TEST_CASE("only USGS takes the USGS key", "[io][wire][origin][key]") {
       with([](OriginRow& r) { r.in_flight_with_usgs_key = std::uint8_t{4}; })));
 }
 
-TEST_CASE("no service in use withholds a request", "[io][wire][origin]") {
-  STATIC_REQUIRE(std::ranges::all_of(origin_table, [](const OriginRow& row) {
-    return row.update_interval == minutes{0};
-  }));
+TEST_CASE("no service of the first networks withholds a request",
+          "[io][wire][origin]") {
+  // CO-OPS, USGS, NDBC and GitHub; the plain gauges' networks say when they
+  // have new data.
+  STATIC_REQUIRE(std::ranges::all_of(
+      origin_table | std::views::take(5),
+      [](const OriginRow& row) { return row.update_interval == minutes{0}; }));
 }
 
 TEST_CASE("a base is https and a server, nothing more", "[io][wire][origin]") {
