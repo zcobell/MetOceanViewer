@@ -126,7 +126,7 @@ class Export : public QObject {
   /// What a file of `planned` does not show by itself; of a refused one, whom
   /// it would leave out.
   [[nodiscard]] static view::MemberNotes notes_of(
-      const std::expected<view::ExportPlan, Refused>& planned);
+      std::expected<view::ExportPlan, Refused> planned);
   /// The chart of `of` as it is now, to be painted. `plan` and `notes` are of
   /// its state now.
   [[nodiscard]] ImageJob chart_image(const ExportSource& of,

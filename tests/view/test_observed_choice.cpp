@@ -198,6 +198,31 @@ TEST_CASE("CO-OPS: hourly heights where there are none of six minutes",
             .if_none == std::nullopt);
 }
 
+TEST_CASE("CO-OPS: the measured level without its prediction",
+          "[view][observed]") {
+  const io::Catalog<Coops> catalog = coops_that(on_four_datums);
+  const auto alone = [&catalog](const view::GaugeSeries& series) {
+    return view::measured_alone(
+        must(choice_of(catalog, series, any_time(catalog),
+                       {.runs = {on(VerticalDatum::navd88)}})));
+  };
+  const view::ObservedChoice level = alone(Quantity::water_level);
+  CHECK(coops_wish(level.first) ==
+        view::CoopsWish{
+            .product = cc::ObservedLevel{.series = cc::Observed::six_minute},
+            .datum = cc::Datum::navd88,
+            .datum_by = DatumBy::follows_run});
+  CHECK(coops_wish(level.if_none).product ==
+        cc::ProductChoice{cc::ObservedLevel{.series = cc::Observed::hourly}});
+  // What has none stays as it is, and so does a prediction that is compared.
+  for (const view::GaugeSeries& series :
+       {view::GaugeSeries{Quantity::wind_speed},
+        view::GaugeSeries{view::PredictedTide{}}}) {
+    CHECK(alone(series) == choice_of(catalog, series, any_time(catalog),
+                                     {.runs = {on(VerticalDatum::navd88)}}));
+  }
+}
+
 TEST_CASE("CO-OPS: a meteorological product, when the station has it",
           "[view][observed]") {
   const io::Catalog<Coops> catalog = coops_that(on_four_datums);

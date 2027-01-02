@@ -15,6 +15,7 @@
 #include "mov/core/geo.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/time.hpp"
+#include "mov/core/unit_system.hpp"
 #include "mov/view/layer_id.hpp"
 #include "mov/view/query_state.hpp"
 #include "mov/view/saved_answer.hpp"
@@ -125,6 +126,14 @@ using Arrival = std::variant<FetchedArrival, ProjectArrival>;
 
 /// What a display of `arrival` derives its series from.
 [[nodiscard]] SeriesSource source_of(const Arrival& arrival);
+/// The derivation of what a gauge answered, with the column that was asked of a
+/// buoy, and of a project station's series as its layer is now: nullopt where
+/// series_of has none. Every comparison of a run with a gauge is made of these.
+[[nodiscard]] Derivation derivation_of(const FetchedArrival& arrival,
+                                       core::UnitSystem units);
+[[nodiscard]] std::optional<Derivation> derivation_of(
+    const ProjectLayerListModel& layers, const view::ProjectStationRef& station,
+    core::UnitSystem units);
 /// The station that `arrival`'s series are of.
 [[nodiscard]] view::StationRef station_of(const Arrival& arrival);
 /// The instants asked for; nullopt for a project station.

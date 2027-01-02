@@ -157,6 +157,9 @@ using SeriesSource =
 /// column, whichever is shown.
 [[nodiscard]] std::vector<view::SeriesInput> all_inputs(const RawSeries& raw);
 
+/// How many samples `raw` holds, of all its series.
+[[nodiscard]] std::size_t samples_in(const RawSeries& raw);
+
 /// Whether `answer` has a value of `quantity`: a gauge that was out of order
 /// sends its times without one.
 [[nodiscard]] bool has_value_of(const AnswerSource& answer,

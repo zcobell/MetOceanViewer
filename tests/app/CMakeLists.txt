@@ -13,12 +13,17 @@ mov_add_test(
     SOURCES
         main.cpp
         bench_station_search.cpp
+        bench_all_stations.cpp
         bench_add_data.cpp
         bench_compare_chart.cpp
         bench_displayed.cpp
         test_add_data.cpp
         test_run_options.cpp
         test_app_services.cpp
+        test_all_stations.cpp
+        test_all_stations_job.cpp
+        test_all_stations_plan.cpp
+        test_all_stations_table.cpp
         test_appearance.cpp
         test_catalog_refresher.cpp
         test_catalog_startup.cpp
@@ -64,6 +69,7 @@ mov_add_test(
         test_hwm_plot.cpp
         test_plot_picture.cpp
         test_geo_point.cpp
+        test_kept_answers.cpp
         test_layer_forms.cpp
         test_layer_settings.cpp
         test_layer_words.cpp
@@ -109,7 +115,17 @@ mov_add_test(
         test_zone_offsets.cpp
     # mov_nc_fixtures: Add data's netCDF files of the kinds not read.
     LIBRARIES mov::app mov::test_manual_time mov::test_providers mov_nc_fixtures Qt6::Core
-    PARTS compare_data compare_announcer compare_chart station_fetch selection_fetch export details
+    PARTS
+        compare_data
+        compare_announcer
+        compare_chart
+        station_fetch
+        selection_fetch
+        export
+        details
+        sessions
+        session_commands
+        all_stations
 )
 mov_enforce_layer(mov_app_tests app)
 # The high-water marks' coordinate systems are looked up. The listener points

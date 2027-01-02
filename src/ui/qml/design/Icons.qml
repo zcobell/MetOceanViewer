@@ -56,6 +56,8 @@ QtObject {
     readonly property string add: "\ue145"
     readonly property string ads_click: "\ue762"
     readonly property string arrow_back: "\ue5c4"
+    readonly property string arrow_downward: "\ue5db"
+    readonly property string arrow_upward: "\ue5d8"
     readonly property string calendar_today: "\ue935"
     readonly property string check: "\ue668"
     readonly property string check_circle: "\uf0be"

@@ -15,6 +15,7 @@
 #include "mov/core/overloaded.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/time.hpp"
+#include "mov/core/unit_system.hpp"
 #include "mov/view/layer_id.hpp"
 #include "mov/view/query_state.hpp"
 #include "mov/view/saved_answer.hpp"
@@ -59,6 +60,24 @@ SeriesSource source_of(const Arrival& arrival) {
           },
           [](const ProjectArrival& a) { return SeriesSource{a.raw}; }},
       arrival);
+}
+
+Derivation derivation_of(const FetchedArrival& arrival,
+                         core::UnitSystem units) {
+  const auto* const buoy =
+      std::get_if<view::NdbcChoice>(&arrival.request.station);
+  return {.source = source_of(arrival),
+          .inputs = {.units = units,
+                     .column = buoy != nullptr ? buoy->column : std::nullopt}};
+}
+
+std::optional<Derivation> derivation_of(const ProjectLayerListModel& layers,
+                                        const view::ProjectStationRef& station,
+                                        core::UnitSystem units) {
+  return series_of(layers, station).transform([units](ProjectSeries series) {
+    return Derivation{.source = std::move(series),
+                      .inputs = {.units = units, .column = std::nullopt}};
+  });
 }
 
 FetchedArrival saved_arrival(std::shared_ptr<const view::SavedAnswer> answer,

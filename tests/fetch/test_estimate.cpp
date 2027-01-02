@@ -14,6 +14,7 @@
 #include "mov/core/station.hpp"
 #include "mov/core/time.hpp"
 #include "mov/fetch/estimate.hpp"
+#include "mov/fetch/policy.hpp"
 
 namespace {
 
@@ -71,4 +72,25 @@ TEST_CASE("a fetch starts with a request for each window or file",
       .range = last(days{3})};
   CHECK(first_requests(buoy, now) >= 1);
   CHECK(first_requests(buoy, now) <= 3);
+}
+
+TEST_CASE("how long many requests take, roughly", "[fetch][estimate]") {
+  using mov::fetch::Host;
+  using mov::fetch::KeyPresence;
+  using mov::fetch::RequestsByHost;
+  using mov::fetch::rough_duration;
+  using namespace std::chrono_literals;
+  RequestsByHost all{};
+  CHECK(mov::fetch::requests_in(all) == 0);
+  CHECK(rough_duration(all, KeyPresence::none) == 0ms);
+  // CO-OPS: 200 ms between two.
+  requests_to(all, Host::coops) = 1'200;
+  CHECK(rough_duration(all, KeyPresence::none) == 4min);
+  // The others are asked meanwhile, and the slowest decides.
+  requests_to(all, Host::ndbc) = 300;
+  CHECK(rough_duration(all, KeyPresence::none) == 4min);
+  requests_to(all, Host::usgs) = 3'000;
+  CHECK(rough_duration(all, KeyPresence::none) == 10min);
+  CHECK(rough_duration(all, KeyPresence::present) == 5min);
+  CHECK(mov::fetch::requests_in(all) == 4'500);
 }
