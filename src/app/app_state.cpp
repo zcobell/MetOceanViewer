@@ -258,6 +258,7 @@ AppState::AppState(AppStateServices services)
                    .clock = services.clock,
                    .saver = file_saver_},
                   std::move(services.plot_page)},
+      all_stations_{all_stations_services(services)},
       add_data_{add_data_services(services)},
       sessions_{sessions_services(services)},
       recent_sessions_{services.settings_store, sessions_},
@@ -267,6 +268,20 @@ AppState::AppState(AppStateServices services)
 }
 
 AppState::~AppState() = default;
+
+AllStations::Services AppState::all_stations_services(
+    const AppStateServices& services) noexcept {
+  return {.pairs = run_pairs_,
+          .query = query_,
+          .display = display_setting_,
+          .selection = selection_,
+          .saved = saved_answers_,
+          .saver = file_saver_,
+          .stations = stations(),
+          .providers = services.providers,
+          .clock = services.clock,
+          .timers = services.timer_source};
+}
 
 AddDataServices AppState::add_data_services(
     const AppStateServices& services) noexcept {

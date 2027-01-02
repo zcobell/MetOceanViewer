@@ -110,7 +110,19 @@ endif()
 mov_add_test(
     mov_ui_quick_tests
     QT
-    PARTS export compare_card session shell expanded_chart chart_motion details chart_view controls
+    PARTS
+        quit
+        export
+        compare_card
+        session
+        shell
+        expanded_chart
+        chart_motion
+        details
+        chart_view
+        controls
+        add_data
+        scatter_plot
     SOURCES
         quick_main.cpp
         test_quick_harness.cpp
@@ -125,6 +137,7 @@ mov_add_test(
         test_text_controls.cpp
         test_tokens.cpp
         test_about_dialog.cpp
+        test_all_stations_dialog.cpp
         test_also_here_row.cpp
         test_button.cpp
         test_calendar_field.cpp

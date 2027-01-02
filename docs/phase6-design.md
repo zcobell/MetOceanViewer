@@ -264,8 +264,8 @@ struct LayerPlan { ReadRequest read; std::optional<core::VerticalDatum> datum; L
 - **The statement of a quantity** is possible only for a series the file calls `value`, a unit and a
   datum only where the file has none. A statement that the layer's shift stands on cannot be taken
   back before the shift.
-- **"Compare all stations…"** comes with P19, and a layer of marks' drawing, menu and
-  classes came with P12 (§4.5).
+- **"Compare all stations…"** came with P19 (§3.6), and a layer of marks' drawing, menu and
+  classes with P12 (§4.5).
 - **The Shift dialog** asks for heights in the display units and for anything else in the series' own.
   A field that was not edited keeps the exact amount, of which it shows three decimals. A shift in
   time has a unit to choose (decision 155, `docs/gui-design.md` §4.9).
@@ -781,6 +781,71 @@ the run's start or later, since a run's first days are its spin-up. It shows how
 means, not how many gauges: a year at six minutes is 12 requests a gauge at CO-OPS. It runs as one
 job with progress and Cancel, at the lowest priority (`fetch::Priority::background`). A gauge that
 fails is a row with the reason.
+
+**The parts,** all in `app`:
+
+| Type | What it is |
+|---|---|
+| `all_stations_plan` | A pure function, run on the pool: of a copy of `RunPairs::inputs`, a run, the time to compare and the datum picked, the pairs of the run's stations, what is asked of each gauge, and how many requests that is. `over_another_time` makes it for another time without pairing again |
+| `AllStationsJob` | Asks and compares: a few `PairFetch` at background priority, then one pool task a gauge. It owns the plan and its inputs, and adds to both what gauges turn out to lack |
+| `KeptAnswers` | What the gauges answered, up to 10 million samples |
+| `compare_at_gauge` | The pool task (`gauge_work.hpp`): the series of a gauge and of the stations paired with it (`derive_series`), then `statistics_of`. What it gives is small: the measures and texts, in the units of both systems, not the matched values |
+| `table_row`, `file_row` | All words about a station, for the table and for the CSV (`all_stations_rows.hpp`) |
+| `AllStationsTable` | The list model: the rows, and the order they are shown in |
+| `AllStations` | The dialog's view-model. `AppState` owns it, and it owns the job and the table |
+
+- **One rule for a pair and for its numbers.** `pairing_of`, `run_times`, `observed_choice`,
+  `derivation_of`, `derive_series` and `statistics_of` are those of Details, and so are the words and
+  the buttons. The datum is chosen for the station's whole time, as Details chooses it, also when less
+  is compared. So a row has the numbers of that station's own card for the same time. A test compares
+  the two.
+- **The prediction stays out.** CO-OPS sends it with the level in Details, where it has a line; no
+  column here shows it. `measured_alone` asks for the same levels without it, in half of the requests.
+- **Two stations of a run can have one gauge.** Each is a row, and the gauge is asked once, also when
+  a station comes to it from another gauge while it is being asked.
+- **The numbers stay** until the run that was compared last is removed, another run is compared or
+  another session is opened: also when the dialog closes. Other units and another zone only word them
+  anew.
+- **The answers stay as far as there is room:** 10 million samples, some 240 MB. That is some 1,300 gauges
+  over a month at six minutes, or 110 over a year. What goes beyond that is compared and not kept, and
+  is downloaded again when another time is compared. An answer for a longer time serves a shorter one,
+  and takes its place. What the run that is shown does not ask for is dropped.
+- **The button says what it does.** "Compare"; "Compare again" for a time that not all rows are of;
+  "Try 2 again" where only failures are left, which asks for those alone; "Download again" where
+  nothing is left, which asks every gauge anew, those without data too: for a forecast, whose gauges
+  have more data by then. Enter in a field never downloads what is here.
+- **The downloads have a rough time beside them** from a minute on: "1,200 downloads, about 4 min".
+  `fetch::rough_duration` has it from each host's `HostPolicy`. For the time of an answer itself,
+  which decides at USGS, 0.4 s is assumed; it is not measured.
+- **A gauge without data** of the station's whole time is passed over for the next one, as Details
+  does. The job keeps this to itself: `RunPairs` hears of it when the station is selected. Where no
+  other gauge is there the row names the nearest, as Details does.
+- **A row without numbers says why,** one cause a sentence: the run has nothing in this time, or the
+  gauge has not, or it has data of other times only, or what its network answered. The gauge's name
+  stands beside it and is not repeated.
+- **From the table to a station:** a click, or Space, selects it and the dialog stays. Enter, a double
+  click or "Show station" closes the dialog, so that the station is seen.
+- **What ends the job:** Cancel, closing the dialog, and any change that gives other pairs or other
+  questions: the layer, its settings, the tolerance, the picked datum, another session. A catalog that
+  is refreshed and gives the same pairs does not. While a plan is made no gauge is asked, and one plan
+  is made at a time.
+- **A network that asks for a pause** holds one lane. The others go on with the other networks.
+- **No work on the GUI thread grows with the samples.** Rows are told to the view at most four times a
+  second while the job runs.
+- **5,000 stations,** each at a gauge of its own, in a build as it is shipped (RelWithDebInfo, dev
+  container, Xeon E5-2696 v4): the plan takes 58 ms on the pool and a sort 1.2 ms. With the gauges in
+  a file all are compared in 0.3 s. With them at CO-OPS, and a session with 100 answers open, the
+  download decides: 200 ms between two requests are five gauges a second, 17 minutes for all. In both
+  the GUI thread is busy for less than 12 ms at a time. Cancel takes it 23 ms and another zone 17 ms,
+  as each words or counts all rows; another layer's new name takes less than 0.01 ms, with the
+  dialog open or closed (`bench_all_stations.cpp`, tag `many_stations`).
+- **A session stores nothing of this.**
+
+**Tests:** the plan over generated runs (shared gauge, own file, no gauge, lists awaited, requests
+counted); the job with `FakeTransport` (a gauge that fails, Cancel, nothing asked twice, a pause, a
+plan on its way, a layer that goes, another session); what is kept, and its bound; each row against
+`ComparisonCard` for the whole time and for a later start; the order of the table; the CSV; the
+dialog's keys, names and way to the shift dialog; 5,000 stations.
 
 ### 3.7 Tests
 

@@ -269,6 +269,14 @@ QtObject {
     readonly property int statTileHeight: 76
     // The comparison's table in Details: its columns n, Bias, RMSE, R², Peak.
     readonly property list<int> comparisonColumns: [44, 66, 62, 42, 112]
+    // The table of all stations of a run: a row, the source's icon, the gauge's
+    // name at least, and the columns after it: the ID, which goes where there is
+    // no room, then distance, n, bias, RMSE, R² and peak. And a field for a time.
+    readonly property int stationsRowHeight: 38
+    readonly property int stationsIconWidth: 44
+    readonly property int stationsNameMinWidth: 150
+    readonly property list<int> stationsColumns: [96, 88, 76, 92, 92, 76, 196]
+    readonly property int timeFieldWidth: 184
     // "All measures": the table and its column of names at least; the room that
     // the runs' columns share, and one of them at least and at most.
     readonly property int measuresMinWidth: 700

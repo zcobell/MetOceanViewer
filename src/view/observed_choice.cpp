@@ -172,7 +172,32 @@ struct UsgsObserved {
   return found != series.end() ? &*found : nullptr;
 }
 
+[[nodiscard]] MemberChoice level_alone(const MemberChoice& choice) {
+  const auto* const coops = std::get_if<CoopsChoice>(&choice);
+  if (coops == nullptr) {
+    return choice;
+  }
+  CoopsWish wish = coops->wish();
+  const auto* const both =
+      std::get_if<core::coops::ObservedVsPredicted>(&wish.product);
+  if (both == nullptr) {
+    return choice;
+  }
+  wish.product =
+      core::coops::ObservedLevel{.series = core::coops::observed(both->grid)};
+  return CoopsChoice::wished(coops->station(), coops->caps(), wish)
+      .transform(
+          [](CoopsChoice alone) { return MemberChoice{std::move(alone)}; })
+      .value_or(choice);
+}
+
 }  // namespace
+
+ObservedChoice measured_alone(const ObservedChoice& choice) {
+  return {.first = level_alone(choice.first),
+          .if_none = choice.if_none.transform(
+              [](const MemberChoice& then) { return level_alone(then); })};
+}
 
 Offer ObservedOf<Coops>::offer(const core::Capabilities<Coops>& caps,
                                const GaugeSeries& series,
