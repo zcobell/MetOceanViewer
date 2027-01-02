@@ -21,6 +21,7 @@
 #include "mov/fetch/policy.hpp"
 #include "mov/fetch/retry.hpp"
 #include "mov/providers/api_key.hpp"
+#include "mov/providers/forward_clock.hpp"
 #include "mov/providers/transport.hpp"
 #include "mov/providers/user_agent.hpp"
 
@@ -52,8 +53,9 @@ enum class CacheUse : std::uint8_t {
 struct FetchOptions {
   fetch::Priority priority = fetch::Priority::interactive;
   fetch::Strictness strictness = fetch::Strictness::strict;
-  /// From the fetch's start, on the Network's steady clock: past it the
-  /// fetch fails DeadlineExceeded. A wall-clock change does not move it.
+  /// From the fetch's start, on the Network's clock: past it the fetch fails
+  /// DeadlineExceeded. A sleep of the computer counts, and so does a wall
+  /// clock that is set ahead (ForwardClock).
   std::optional<std::chrono::milliseconds> timeout = std::nullopt;
   /// The Network's (NetworkOptions::retry) when absent.
   std::optional<fetch::RetryPolicy> retry = std::nullopt;
@@ -69,11 +71,12 @@ struct NetworkOptions {
   std::size_t cache_bytes = std::size_t{256} << 20;
   std::size_t cache_entries = 64;
   /// The clock's reading when the Network is made (the system clock when
-  /// absent); it then advances with the steady clock only, so the gate's
-  /// spacing, cool-downs and timeouts are monotonic. Set for replays and
-  /// tests whose plans depend on `now` (NDBC's sources, the cache's
-  /// fresh-data rule).
+  /// absent). It never goes back (ForwardClock), so the gate's spacing,
+  /// cool-downs and timeouts are monotonic. Set for replays and tests whose
+  /// plans depend on `now` (NDBC's sources, the cache's fresh-data rule).
   std::optional<core::Time> clock_start = std::nullopt;
+  /// What the clock reads, for tests that move the time.
+  ClockSources clock_sources = {};
 };
 
 /// The fetches' hub (docs/providers-design.md §6.1), on the thread that
@@ -114,13 +117,10 @@ class Network final : public QObject {
   /// After every call on the gate: the jobs see whether their hosts are held,
   /// and the wake timer is set to the gate's next_wake().
   void after_gate();
-  /// The base reading plus the steady time since construction.
-  [[nodiscard]] core::Time now() const;
+  [[nodiscard]] core::Time now() const { return clock_.now(); }
 
   NetworkOptions options_;
-  std::chrono::steady_clock::time_point created_ =
-      std::chrono::steady_clock::now();
-  core::Time base_;
+  ForwardClock clock_;
   std::unique_ptr<Transport> transport_;
   std::optional<ApiKey> key_;
   fetch::OriginGate gate_;

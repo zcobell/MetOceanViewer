@@ -42,6 +42,7 @@
 #include "mov/test/fixture.hpp"
 #include "mov/test/must.hpp"
 #include "mov/test/providers/fake_transport.hpp"
+#include "mov/test/providers/manual_clocks.hpp"
 #include "mov/test/providers/provider_test_support.hpp"
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/scratch_dir.hpp"
@@ -432,6 +433,24 @@ TEST_CASE("a range that ends near now is not cached",
   REQUIRE(finish(provider.fetch(request)));
   REQUIRE(finish(provider.fetch(request)));
   CHECK(fake.log->requests.size() == 2);
+}
+
+TEST_CASE("after the computer slept a range that was new is over",
+          "[providers][network][cache][clock]") {
+  // The steady clock stood still meanwhile, as Linux's does.
+  ManualClocks clocks{at(2026y / 11 / 1, 6h)};
+  auto fake =
+      fake_network([](const HttpRequest& r) { return ok(coops_body(r)); },
+                   NetworkOptions{.clock_sources = clocks.sources()});
+  CoopsProvider provider{*fake.network};
+  const auto request =
+      one_minute(span(at(2026y / 11 / 1, 5h), at(2026y / 11 / 1, 6h)));
+  clocks.suspend(8h);
+  REQUIRE(finish(provider.fetch(request)));
+  const auto hit = finish(provider.fetch(request));
+  REQUIRE(hit);
+  REQUIRE(*hit);
+  CHECK((*hit)->cached_at == at(2026y / 11 / 1, 14h));
 }
 
 TEST_CASE("the API key goes to USGS only, never into a URL",

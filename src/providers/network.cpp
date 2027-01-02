@@ -138,9 +138,7 @@ Network::Network(NetworkOptions options, std::unique_ptr<Transport> transport,
                  QObject* parent)
     : QObject{parent},
       options_{std::move(options)},
-      base_{options_.clock_start.value_or(
-          std::chrono::time_point_cast<std::chrono::milliseconds>(
-              std::chrono::system_clock::now()))},
+      clock_{options_.clock_start, options_.clock_sources},
       transport_{std::move(transport)},
       gate_{fetch::KeyPresence::none},
       cache_{std::make_unique<detail::ResultCache>(options_.cache_bytes,
@@ -196,11 +194,6 @@ void Network::after_gate() {
   }
   const auto delay = std::max(std::chrono::milliseconds{0}, *wake - now());
   wake_.start(delay);
-}
-
-core::Time Network::now() const {
-  return base_ + std::chrono::duration_cast<std::chrono::milliseconds>(
-                     std::chrono::steady_clock::now() - created_);
 }
 
 }  // namespace mov::providers
