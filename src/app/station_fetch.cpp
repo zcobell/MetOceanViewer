@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <optional>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -89,11 +90,13 @@ StationFetch::~StationFetch() {
 }
 
 void StationFetch::start(view::EditedRequest request, core::Time now,
-                         providers::CacheUse cache, RequestBudget* budget) {
+                         providers::CacheUse cache, RequestBudget* budget,
+                         std::optional<core::Latest> latest) {
   Q_ASSERT(thread() == QThread::currentThread());
   stop();
   cache_ = cache;
   budget_ = budget;
+  latest_ = latest;
   dispatch(std::move(request), now, FetchStep{.number = 1, .count = 1});
 }
 
@@ -316,7 +319,8 @@ void StationFetch::tell(const FetchProgress& progress) {
 }
 
 providers::FetchOptions StationFetch::options() const {
-  return providers::FetchOptions{.priority = priority_, .cache = cache_};
+  return providers::FetchOptions{
+      .priority = priority_, .cache = cache_, .latest = latest_};
 }
 
 void StationFetch::on_stall() {

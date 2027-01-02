@@ -221,8 +221,8 @@ class Job final : public JobBase {
     longest_pause_ = options.retry.max_retry_after();
     promise_.start();
     watcher_.setFuture(promise_.future());
-    auto started =
-        Plan::start(std::move(request), options, NetworkAccess::now(network()));
+    began_ = NetworkAccess::now(network());
+    auto started = Plan::start(std::move(request), options, began_);
     machine_.emplace(std::move(started.machine));
     perform_all(started.steps);
     stepping_ = false;
@@ -617,7 +617,7 @@ class Job final : public JobBase {
         complete(finish.result->trail)) {
       store_->insert(Cached<Value>{.value = std::move(cache_copy_),
                                    .trail = finish.result->trail,
-                                   .arrived = NetworkAccess::now(network())});
+                                   .asked = began_});
     }
     cache_copy_.reset();
     Result result =
@@ -666,6 +666,8 @@ class Job final : public JobBase {
 
   Project project_;
   Store store_;
+  /// begin()'s time.
+  core::Time began_{};
   QPromise<Result> promise_;
   QFutureWatcher<Result> watcher_;
   std::shared_ptr<ProgressFeed> progress_ = std::make_shared<ProgressFeed>();
@@ -770,7 +772,7 @@ template <class V, class Out, class F>
             auto copy = guarded_fetch<fetch::Fetched<Out>>([&] {
               return fetch::Fetched<Out>{.value = project(V{*hit.value}),
                                          .trail = hit.trail,
-                                         .cached_at = hit.arrived};
+                                         .cached_at = hit.asked};
             });
             if (not copy) {
               return Result<Out>{std::unexpected{fetch::Failure{

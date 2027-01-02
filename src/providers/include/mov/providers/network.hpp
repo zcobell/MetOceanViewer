@@ -15,6 +15,7 @@
 #include <optional>
 #include <random>
 
+#include "mov/core/provider/query.hpp"
 #include "mov/core/time.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/fetch/gate.hpp"
@@ -60,6 +61,10 @@ struct FetchOptions {
   /// The Network's (NetworkOptions::retry) when absent.
   std::optional<fetch::RetryPolicy> retry = std::nullopt;
   CacheUse cache = CacheUse::read;
+  /// The span, when the request's range is the latest one before now. Its
+  /// instants move on every minute, so a result of it is kept under the span:
+  /// the same question some minutes later finds it.
+  std::optional<core::Latest> latest = std::nullopt;
 };
 
 struct NetworkOptions {
@@ -77,6 +82,9 @@ struct NetworkOptions {
   std::optional<core::Time> clock_start = std::nullopt;
   /// What the clock reads, for tests that move the time.
   ClockSources clock_sources = {};
+  /// In place of every origin's update interval, for tests: no service that
+  /// is asked today has one.
+  std::optional<std::chrono::milliseconds> update_interval = std::nullopt;
 };
 
 /// The fetches' hub (docs/providers-design.md §6.1), on the thread that

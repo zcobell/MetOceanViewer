@@ -1555,6 +1555,7 @@ struct FetchOptions {
   std::optional<std::chrono::milliseconds> timeout;  // from the fetch's start
   std::optional<fetch::RetryPolicy> retry;           // the Network's when absent
   CacheUse cache = CacheUse::read;                   // or renew (§6.5)
+  std::optional<core::Latest> latest;                // the span, if the range is the latest one (§6.5)
 };
 
 struct NetworkOptions {
@@ -1564,6 +1565,7 @@ struct NetworkOptions {
   std::size_t cache_entries = 64;
   std::optional<core::Time> clock_start;             // replays and tests
   ClockSources clock_sources;                        // tests: what the clock reads
+  std::optional<std::chrono::milliseconds> update_interval;  // tests: in place of the origins' (§6.5)
 };
 
 class Network final : public QObject {
@@ -2003,11 +2005,13 @@ disk (EX #14). The three data fetches and `UsgsProvider::series` use it; catalog
 and the update check do not.
 
 - **Keys** are requests, compared with `==` in a linear scan: requests are regular but
-  neither ordered nor hashed, and at most 64 entries make the scan cheap.
-- **Bounds.** Least recently used out first, by `cache_bytes` (256 MiB of estimated
-  size: 1 KiB an entry plus 24 B a sample) and `cache_entries` (64). Either bound 0
-  turns the cache off, as the CLI does. A value larger than the whole cache is not
-  kept.
+  neither ordered nor hashed, and at most 64 entries make the scan cheap. A request for the latest
+  data (`FetchOptions::latest`) of a network with an update interval is keyed by its span and not by
+  its instants, which are others every minute.
+- **Bounds.** What is too old to answer goes first, then the least recently used, by
+  `cache_bytes` (256 MiB of estimated size: 1 KiB an entry plus 24 B a sample) and
+  `cache_entries` (64). Either bound 0 turns the cache off, as the CLI does. A value
+  larger than the whole cache is not kept.
 - **What is cached.** A complete success only: a result whose trail has `UnitFailed` or
   `ChainStopped` (`fetch::lost_units`) is not. A request whose range ends within 2
   hours of now is not either (its data is still arriving); a daily request's end is
@@ -2017,9 +2021,10 @@ and the update check do not.
   twice for the same request within it: every complete result is kept, also one whose range
   reaches now, and answers until it is that old (`detail::CacheTerm`). That holds for
   `CacheUse::renew` too, since the service has nothing newer. CO-OPS, USGS, NDBC and GitHub have
-  0, which turns the rule off. Two limits: requests are compared whole, so a range that ends at
-  "now" to the millisecond never repeats, and a network with an interval must round its range out
-  to it before the request is made; and two equal fetches in flight at once are both sent.
+  0, which turns the rule off. The selected station's fetch says when its range is the latest one;
+  Compare asks for the instants that all its stations share, so there only an equal range repeats.
+- **Equal requests in flight** are both sent. The result of the one that was asked for later is
+  kept, whichever ends first.
 - **No copy on the `Network`'s thread.** The job's merge task copies the final value on
   the pool, and only when the cache would keep it (the bounds are read on the
   `Network`'s thread before the task starts). `Finish` inserts a
@@ -2039,9 +2044,9 @@ and the update check do not.
 - **`CacheUse::renew`** passes the cache over for reading: the fetch sends, unless the kept result
   is younger than the update interval. Its result
   replaces the one kept; when it fails, that one stays. The app's Refresh and Retry use it.
-- **A hit is as old as its data.** `Fetched::cached_at` is when the value came from the
-  network, by the `Network`'s clock; it is empty for one that has just come. The app's
-  "Updated 2 h ago" is of that time.
+- **A hit is as old as its request.** `Fetched::cached_at` is when the value was asked of
+  the network, by the `Network`'s clock, since what the service got later may not be in
+  it; it is empty for one that has just come. The app's "Updated 2 h ago" is of that time.
 
 ### 6.6 USGS site metadata
 
@@ -2470,7 +2475,7 @@ stable code to each (`fetch.<error>`, `fetch.<warning>`, `warning.<code>`, …;
 | Order and partial results (`test_network.cpp`) | completions out of order with the result in plan order; a lenient fetch with a parse error (`--partial`); a timeout ending a hung fetch |
 | Cancellation (`test_network.cpp`, `test_job_tasks.cpp`) | **`cancelChain()` on a two-level continuation reaches the job and aborts its exchange; `cancel()` on the continuation does not** (pins §1.5); cancel before send, during send, during a parse, during a merge, after finish; a cancelled fetch never starts its queued exchanges; a destroyed `Network` cancels its jobs before its transport, also with a parse in flight |
 | Origin gate | a 429 cools the origin down for every job; background work waits for interactive work |
-| Result cache | a hit gives a copy of its own; a lenient result that lost a unit, and a range that ends near now, are not cached; how long a result answers a read and a renewal, with and without an update interval (`test_job_tasks.cpp`) |
+| Result cache | a hit gives a copy of its own; a lenient result that lost a unit, and a range that ends near now, are not cached; how long a result answers a read and a renewal, with and without an update interval; the latest hour asked for again some minutes later; the later of two equal requests in flight is kept (`test_job_tasks.cpp`, `test_network.cpp`) |
 | Clock (`test_forward_clock.cpp`) | moves with the steady clock; forward after a sleep that stopped it; a wall clock set back, set ahead, and ahead and back |
 | Secrets | the key goes to USGS only and never into a URL; nothing a fetch logs names a URL or the key (L11) |
 | Catalog store (`test_catalog_store.cpp`) | the builds; snapshot or newer valid cache; a future-dated cache and another provider's; every `RefreshProblem`; a failed cache write; a clock behind the snapshot's build; a refresh stopped during the build (the exchange aborted, `settled` cancelled) and after it (the outcome still arrives); a default `RefreshStop`; the current catalog shared, not copied |

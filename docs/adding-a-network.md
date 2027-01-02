@@ -69,8 +69,9 @@ Research on the candidate networks is in `research/gauge-networks.md`.
    edit. The server must answer over https. Static_asserts there check the row.
    **[unchecked]** With `NotFound::read_body` the parser also gets 404 bodies: it returns
    `Absent` for "no data" and the service's refusal otherwise (`Body::status` says which it reads).
-   With an `update_interval`, the range is rounded out to it before the request is made, or no
-   request ever repeats and the interval does nothing.
+   With an `update_interval`, the provider's `fetch` passes its `FetchOptions` on to
+   `fetch_as_asked` (`data_providers.cpp`), as the others do: that keys a request for the latest
+   data by its span, so the same question is not sent twice within the interval.
 9. **[unchecked]** The provider's wire parsers (`src/io/wire/`), with their fixtures, fuzz
    targets and tests (house rule: every parser gets a test). XML is read with
    `detail::xml::Scanner`. An id that may hold a `/` goes in `Composed::segments`, not in

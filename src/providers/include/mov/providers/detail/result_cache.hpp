@@ -36,13 +36,14 @@
 
 namespace mov::providers::detail {
 
-/// A cached result: the value (shared, immutable), its trail, and when it came
-/// from the network, by the Network's clock.
+/// A cached result: the value (shared, immutable), its trail, and when its
+/// fetch began, by the Network's clock: what the service had then is in it,
+/// and what came to it later may not be.
 template <class V>
 struct Cached {
   std::shared_ptr<const V> value;
   fetch::Trail trail;
-  core::Time arrived;
+  core::Time asked;
 };
 
 /// Whether a fetch with this trail may be cached: a lenient fetch that lost
@@ -78,13 +79,13 @@ struct CacheTerm {
   [[nodiscard]] constexpr bool worth_keeping() const noexcept {
     return settled or update_interval > std::chrono::milliseconds{0};
   }
-  /// Whether a result that arrived at `arrived` answers a fetch at `now`.
+  /// Whether a result asked for at `asked` answers a fetch at `now`.
   /// One from a later time than now (the clock was set back) is of no known
   /// age, so it is not young.
-  [[nodiscard]] constexpr bool answers(CacheUse use, core::Time arrived,
+  [[nodiscard]] constexpr bool answers(CacheUse use, core::Time asked,
                                        core::Time now) const noexcept {
     return (use == CacheUse::read and settled) or
-           (now >= arrived and now - arrived < update_interval);
+           (now >= asked and now - asked < update_interval);
   }
 };
 
@@ -103,33 +104,41 @@ class ResultCache {
     if (it == entries_.end()) {
       return std::nullopt;
     }
-    const auto& cached = *static_cast<const Cached<V>*>(it->value.get());
-    if (not it->term.answers(use, cached.arrived, now)) {
+    if (not it->term.answers(use, it->asked, now)) {
       return std::nullopt;
     }
     entries_.splice(entries_.begin(), entries_, it);
-    return cached;
+    return *static_cast<const Cached<V>*>(it->value.get());
   }
 
-  /// Caches a result for `term`, in place of one of the same request, then
-  /// drops the least recently used entries past the bounds. A value larger than
-  /// the whole cache is not kept. The trail is stored as a hit reports it.
+  /// Caches a result for `term`, in place of one of the same request, unless
+  /// that was asked for later: of two equal requests in flight the older can
+  /// end last. What is too old at `now` to answer anything goes first, then the
+  /// least recently used entries past the bounds. A value larger than the whole
+  /// cache is not kept. The trail is stored as a hit reports it.
   template <class R, class V>
-  void insert(R request, Cached<V> cached, std::size_t bytes, CacheTerm term) {
+  void insert(R request, Cached<V> cached, std::size_t bytes, CacheTerm term,
+              core::Time now) {
     if (not keeps(bytes)) {
       return;
     }
+    drop_expired(now);
     if (const auto it = locate<R, V>(request); it != entries_.end()) {
+      if (it->asked > cached.asked) {
+        return;
+      }
       bytes_ -= it->bytes;
       entries_.erase(it);
     }
+    const core::Time asked = cached.asked;
     cached.trail = as_hit(std::move(cached.trail));
     entries_.push_front(
         Entry{.type = std::type_index{typeid(Key<R, V>)},
               .request = std::make_shared<const R>(std::move(request)),
               .value = std::make_shared<const Cached<V>>(std::move(cached)),
               .bytes = bytes,
-              .term = term});
+              .term = term,
+              .asked = asked});
     bytes_ += bytes;
     while (bytes_ > max_bytes_ or entries_.size() > max_entries_) {
       bytes_ -= entries_.back().bytes;
@@ -162,7 +171,17 @@ class ResultCache {
     std::shared_ptr<const void> value;
     std::size_t bytes;
     CacheTerm term;
+    /// The Cached's, which its type hides.
+    core::Time asked;
   };
+
+  void drop_expired(core::Time now) {
+    std::erase_if(entries_, [this, now](const Entry& e) {
+      const bool expired = not e.term.answers(CacheUse::read, e.asked, now);
+      bytes_ -= expired ? e.bytes : 0;
+      return expired;
+    });
+  }
 
   template <class R, class V>
   [[nodiscard]] std::list<Entry>::iterator locate(const R& request) {

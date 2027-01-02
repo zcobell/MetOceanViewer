@@ -14,6 +14,7 @@
 
 #include "mov/core/daily_series.hpp"
 #include "mov/core/overloaded.hpp"
+#include "mov/core/provider/query.hpp"
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
@@ -86,7 +87,8 @@ template <class V>
 [[nodiscard]] detail::CacheTerm term_of(fetch::Origin origin, core::Time end,
                                         const Network& network) {
   return {.settled = end + fresh_data <= NetworkAccess::now(network),
-          .update_interval = io::wire::row_of(origin).update_interval};
+          .update_interval = network.options().update_interval.value_or(
+              io::wire::row_of(origin).update_interval)};
 }
 
 [[nodiscard]] core::Time end_of(const cu::Request& r) {
@@ -103,6 +105,41 @@ template <class V>
                        }},
       r);
 }
+
+/// `request` over the range of `other`.
+template <class R>
+  requires requires(R r) { r.range; }
+[[nodiscard]] R over_range_of(R request, const R& other) {
+  request.range = other.range;
+  return request;
+}
+[[nodiscard]] cu::Request over_range_of(const cu::Request& request,
+                                        const cu::Request& other) {
+  return std::visit(
+      core::Overloaded{
+          [](cu::Continuous a, const cu::Continuous& b) -> cu::Request {
+            a.range = b.range;
+            return a;
+          },
+          [](cu::Daily a, const cu::Daily& b) -> cu::Request {
+            a.days = b.days;
+            return a;
+          },
+          [](const auto& a, const auto& /*b*/) -> cu::Request { return a; }},
+      request, other);
+}
+
+/// The key of a request for the latest data: two are equal for one span,
+/// whenever each was made.
+template <class R>
+struct LatestKey {
+  R request;
+  core::Latest latest;
+  friend bool operator==(const LatestKey& a, const LatestKey& b) {
+    return a.latest == b.latest and
+           over_range_of(a.request, b.request) == b.request;
+  }
+};
 
 /// A fetch through the session cache, keyed by `key`: a hit is the
 /// consumer's own copy, made on the pool and handed over on the Network's
@@ -134,11 +171,31 @@ template <class Plan, class Out, class Key, class Project>
             [&network, key = std::move(key), term](detail::Cached<V> cached) {
               const std::size_t bytes = cache_cost(*cached.value);
               NetworkAccess::cache(network).insert<Key, V>(
-                  key, std::move(cached), bytes, term);
+                  key, std::move(cached), bytes, term,
+                  NetworkAccess::now(network));
             }};
   }
   return detail::start_job<Plan, Out>(network, std::move(request), options,
                                       std::move(project), std::move(store));
+}
+
+/// A cached_fetch keyed by the request. One for the latest data, whose
+/// answers can be given again until the service has newer, is keyed by its
+/// span: its instants are others a minute later.
+template <class Plan, class Out, class Key, class Project>
+[[nodiscard]] Head<Result<Out>> fetch_as_asked(Network& network, Key key,
+                                               typename Plan::Request request,
+                                               const FetchOptions& options,
+                                               Project project,
+                                               detail::CacheTerm term) {
+  if (options.latest and not term.settled and term.worth_keeping()) {
+    return cached_fetch<Plan, Out>(
+        network,
+        LatestKey<Key>{.request = std::move(key), .latest = *options.latest},
+        std::move(request), options, std::move(project), term);
+  }
+  return cached_fetch<Plan, Out>(network, std::move(key), std::move(request),
+                                 options, std::move(project), term);
 }
 
 }  // namespace
@@ -150,7 +207,7 @@ Head<Result<CoopsValue>> CoopsProvider::fetch(Request request,
       term_of(fetch::Origin::coops_data, request.range.end(), *network_);
   Request key = request;
   auto station = request.station;
-  return cached_fetch<Plan, Value>(
+  return fetch_as_asked<Plan, Value>(
       *network_, std::move(key), std::move(request), options,
       [station = std::move(station)](fetch::coops::Result&& v) {
         return Value{.station = station, .data = std::move(v)};
@@ -169,7 +226,7 @@ Head<Result<UsgsValue>> UsgsProvider::fetch(Request request,
         using Plan = fetch::TwoStages<fetch::usgs::SeriesSpec<C>,
                                       fetch::usgs::Resolve, Spec>;
         auto station = r.station;
-        return cached_fetch<Plan, Value>(
+        return fetch_as_asked<Plan, Value>(
             *network_, key, std::move(r), options,
             [station = std::move(station)](typename Spec::Value&& v) {
               return Value{
@@ -200,7 +257,7 @@ Head<Result<NdbcValue>> NdbcProvider::fetch(Request request,
       term_of(fetch::Origin::ndbc, request.range.end(), *network_);
   Request key = request;
   auto station = request.station;
-  return cached_fetch<Plan, Value>(
+  return fetch_as_asked<Plan, Value>(
       *network_, std::move(key), std::move(request), options,
       [station = std::move(station)](io::Part&& part) {
         return Value{.station = station, .data = std::move(part)};
