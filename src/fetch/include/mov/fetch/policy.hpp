@@ -7,11 +7,17 @@
 // host (docs/providers-design.md §5.3). The retry timing is retry.hpp's,
 // the per-exchange limits limits.hpp's.
 
+#include <algorithm>
 #include <array>
 #include <chrono>
+#include <compare>
+#include <cstddef>
 #include <cstdint>
+#include <ranges>
+#include <utility>
 
 #include "mov/fetch/origin.hpp"
+#include "mov/io/wire/origin_table.hpp"
 #include "mov/io/wire/service.hpp"
 
 namespace mov::fetch {
@@ -33,12 +39,15 @@ enum class TransportErrc : std::uint8_t {
 /// What the fetch machine does with one exchange's outcome.
 enum class Verdict : std::uint8_t {
   accept,
-  /// CO-OPS's 400 (decision 40): the body is parsed for the service's
-  /// refusal, which then decides as a refusal in a 200 would; a body that
-  /// states none fails the unit HttpError with the status.
+  /// A 400 whose body may say why: it is parsed for the service's refusal,
+  /// which then decides as a refusal in a 200 would; a body that states none
+  /// fails the unit HttpError with the status.
   refusal,
+  /// A 404 whose body says what it means: as refusal, but a body that says
+  /// there is no data makes the exchange Absent.
+  absent_or_refusal,
   retry,
-  absent,     ///< NDBC's 404: the file does not exist, try the next one
+  absent,     ///< a 404 that says it all: there is none, try the next one
   cool_down,  ///< 429: the origin waits, then the exchange is retried
   fail,
 };
@@ -70,13 +79,13 @@ enum class Verdict : std::uint8_t {
   return status >= ok_first and status <= ok_last;
 }
 
-/// An HTTP status: 2xx is accepted; CO-OPS's 400 (both APIs) is read for
-/// its refusal (decision 40); 429 cools the origin down and retries; 500,
-/// 502, 503 and 504 are retried; NDBC's 404 means the file does not exist
-/// (the next spelling or source is tried); everything else, a status
-/// outside 100..599 included, fails without its body being read. Redirects
-/// are the transport's, so a 3xx that arrives here fails too.
-[[nodiscard]] constexpr Verdict classify(Origin origin, int status) noexcept {
+/// An HTTP status of the origin in `row`: 2xx is accepted; 429 cools the
+/// origin down and retries; 500, 502, 503 and 504 are retried; a 400 or 404 is
+/// what the row says; everything else, a status outside 100..599 included,
+/// fails without its body being read. Redirects are the transport's, so a 3xx
+/// that arrives here fails too.
+[[nodiscard]] constexpr Verdict classify(const io::wire::OriginRow& row,
+                                         int status) noexcept {
   constexpr int bad_request = 400;
   constexpr int not_found = 404;
   constexpr int too_many_requests = 429;
@@ -94,22 +103,33 @@ enum class Verdict : std::uint8_t {
       status == unavailable or status == gateway_timeout) {
     return Verdict::retry;
   }
-  if (status == not_found and origin == Origin::ndbc) {
-    return Verdict::absent;
+  if (status == not_found) {
+    switch (row.not_found) {
+      case io::wire::NotFound::absent:
+        return Verdict::absent;
+      case io::wire::NotFound::read_body:
+        return Verdict::absent_or_refusal;
+      case io::wire::NotFound::fail:
+        break;
+    }
   }
   if (status == bad_request and
-      (origin == Origin::coops_data or origin == Origin::coops_metadata)) {
+      row.bad_request == io::wire::BadRequest::read_body) {
     return Verdict::refusal;
   }
   return Verdict::fail;
 }
+[[nodiscard]] constexpr Verdict classify(Origin origin, int status) noexcept {
+  return classify(io::wire::row_of(origin), status);
+}
 
 /// Whether the machine reads the body of an answer with this verdict (a 2xx,
-/// or a CO-OPS 400 read for its refusal): the transport refuses such a body
-/// past the cap as body_too_large, and hands every other status on as a
-/// response, whatever its body.
+/// or a 400 or 404 whose body the origin's row says to read): the transport
+/// refuses such a body past the cap as body_too_large, and hands every other
+/// status on as a response, whatever its body.
 [[nodiscard]] constexpr bool reads_body(Verdict verdict) noexcept {
-  return verdict == Verdict::accept or verdict == Verdict::refusal;
+  return verdict == Verdict::accept or verdict == Verdict::refusal or
+         verdict == Verdict::absent_or_refusal;
 }
 
 /// A service's refusal in a body the exchange accepted: an API gateway's
@@ -149,30 +169,63 @@ enum class Priority : std::uint8_t {
 inline constexpr std::array<Priority, 3> every_priority{
     Priority::interactive, Priority::secondary, Priority::background};
 
-/// A server the origins live on: admission is per host (OriginGate), so
-/// the two CO-OPS origins, which share api.tidesandcurrents.noaa.gov, share
-/// its places, spacing and cool-downs. Origins stay distinct everywhere
-/// else (classify, the wire spellings).
-enum class Host : std::uint8_t { coops, usgs, ndbc, github };
+/// A server the origins live on, by the name in their rows: admission is per
+/// host (OriginGate), so the two CO-OPS origins, which share
+/// api.tidesandcurrents.noaa.gov, share its places, spacing and cool-downs.
+/// Origins stay distinct everywhere else (classify, the wire spellings). Only
+/// host_of makes one.
+class Host {
+ public:
+  /// Its place in every_host, for an array of one value per host.
+  [[nodiscard]] constexpr std::size_t index() const noexcept;
+  /// Its first origin's row, whose limits every origin on it has.
+  [[nodiscard]] constexpr const io::wire::OriginRow& row() const noexcept {
+    return io::wire::row_of(first_);
+  }
+  /// In the order of every_host.
+  friend constexpr auto operator<=>(Host, Host) = default;
 
-/// Every host, in enumerator order.
-inline constexpr std::array<Host, 4> every_host{Host::coops, Host::usgs,
-                                                Host::ndbc, Host::github};
+ private:
+  friend constexpr Host host_of(Origin origin) noexcept;
+
+  explicit constexpr Host(Origin first) noexcept : first_{first} {}
+
+  /// The first origin on it.
+  Origin first_;
+};
 
 [[nodiscard]] constexpr Host host_of(Origin origin) noexcept {
-  switch (origin) {
-    case Origin::coops_data:
-    case Origin::coops_metadata:
-      return Host::coops;
-    case Origin::usgs:
-      return Host::usgs;
-    case Origin::ndbc:
-      return Host::ndbc;
-    case Origin::github:
-      break;
-  }
-  return Host::github;
+  return Host{std::ranges::find(io::wire::origin_table,
+                                io::wire::host_name(io::wire::row_of(origin)),
+                                io::wire::host_name)
+                  ->origin};
 }
+
+namespace detail {
+
+/// Whether `origin` is the first on its host, which so is listed once.
+[[nodiscard]] constexpr bool names_its_host(Origin origin) noexcept {
+  return host_of(origin).row().origin == origin;
+}
+
+}  // namespace detail
+
+constexpr std::size_t Host::index() const noexcept {
+  return static_cast<std::size_t>(std::ranges::count_if(
+      every_origin | std::views::take(std::to_underlying(first_)),
+      detail::names_its_host));
+}
+
+/// Every host, in the order of its first origin.
+inline constexpr auto every_host = [] {
+  constexpr auto count = static_cast<std::size_t>(
+      std::ranges::count_if(every_origin, detail::names_its_host));
+  return [&]<std::size_t... I>(std::index_sequence<I...> /*hosts*/) {
+    std::array<Origin, count> first{};
+    std::ranges::copy_if(every_origin, first.begin(), detail::names_its_host);
+    return std::array{host_of(first[I])...};
+  }(std::make_index_sequence<count>{});
+}();
 
 /// How hard one host is pressed, across every job and its origins: at most
 /// `max_in_flight` exchanges at once, starts at least `min_spacing` apart.
@@ -182,26 +235,14 @@ struct HostPolicy {
   friend constexpr bool operator==(HostPolicy, HostPolicy) = default;
 };
 
-/// The per-host limits. CO-OPS publishes no number (throttling exists), and
-/// its data and metadata APIs are one server; USGS allows a keyed client
-/// more requests; NDBC is a file server, one at a time; the update check
-/// makes one request.
+/// The host's limits, from its origins' rows.
 [[nodiscard]] constexpr HostPolicy policy(Host host, KeyPresence key) noexcept {
-  using std::chrono::milliseconds;
-  constexpr std::uint8_t keyed_usgs = 4;
-  switch (host) {
-    case Host::coops:
-      return {.max_in_flight = 2, .min_spacing = milliseconds{200}};
-    case Host::usgs:
-      return {.max_in_flight =
-                  key == KeyPresence::present ? keyed_usgs : std::uint8_t{2},
-              .min_spacing = milliseconds{0}};
-    case Host::ndbc:
-      return {.max_in_flight = 1, .min_spacing = milliseconds{250}};
-    case Host::github:
-      break;
-  }
-  return {.max_in_flight = 1, .min_spacing = milliseconds{0}};
+  const io::wire::OriginRow& row = host.row();
+  return {
+      .max_in_flight = key == KeyPresence::present
+                           ? row.in_flight_with_usgs_key.value_or(row.in_flight)
+                           : row.in_flight,
+      .min_spacing = row.spacing};
 }
 
 }  // namespace mov::fetch

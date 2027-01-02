@@ -311,7 +311,7 @@ mov_add_test(
         test_coops_data.cpp
         test_coops_metadata.cpp
         measure_coops_json.cpp
-    CONSTEXPR_SOURCES test_wire_constexpr.cpp
+    CONSTEXPR_SOURCES test_origin_table_constexpr.cpp test_wire_constexpr.cpp
     LIBRARIES mov::io
 )
 # The depth fuzzer compares against nlohmann's own SAX parser (tests may

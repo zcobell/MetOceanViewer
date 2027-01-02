@@ -68,9 +68,9 @@ struct WireRequest {
 
 /// The body of an exchange the machine gave to the parse, as the parse sees
 /// it: the bytes (decompressed when the server sent Content-Encoding), the
-/// Content-Type, the ETag and the HTTP status: 2xx, or a status classify()
-/// reads for its refusal (CO-OPS's 400, decision 40), which a parse reads
-/// only for the refusal (never as data).
+/// Content-Type, the ETag and the HTTP status: 2xx, or a 400 or 404 whose body
+/// the origin's row says to read (CO-OPS's 400), which a parse reads only for
+/// the refusal, or at a 404 for "no data" (Absent), never as data.
 struct Body {
   static constexpr int ok = 200;
 

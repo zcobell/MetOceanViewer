@@ -109,12 +109,13 @@ HttpRequest NetworkAccess::request(const Network& n,
   HttpRequest r{.url = to_qurl(wire.target),
                 .origin = origin,
                 .user_agent = n.options_.user_agent.toUtf8()};
-  // The key goes to the USGS origin and nowhere else, decided by
-  // the URL the request goes to; the spec's origin agrees (a
+  // The key goes where the origin's row says, which is never over http,
+  // decided by the URL the request goes to; the spec's origin agrees (a
   // fetch test checks every spec).
   Q_ASSERT_X(io::wire::origin_of(wire.target) == origin, "fetch",
              "a target's origin is its URL's");
-  if (io::wire::origin_of(wire.target) == fetch::Origin::usgs and n.key_) {
+  if (n.key_ and io::wire::takes_usgs_key(
+                     io::wire::row_of(io::wire::origin_of(wire.target)))) {
     r.api_key = n.key_;
   }
   r.if_none_match = wire.if_none_match;

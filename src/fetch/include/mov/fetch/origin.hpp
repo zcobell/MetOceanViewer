@@ -3,10 +3,10 @@
 
 #pragma once
 
-// The origins fetch keys its policies by (docs/providers-design.md §4.1,
-// §5.3): io's (`mov/io/wire/origin.hpp`), where the scheme-host-port
-// triples live.
+// The origins fetch keys its policies by: io's
+// (`mov/io/wire/origin_table.hpp`), one row each.
 
+#include <algorithm>
 #include <array>
 
 #include "mov/io/wire/origin.hpp"
@@ -16,8 +16,11 @@ namespace mov::fetch {
 using io::wire::Origin;
 
 /// Every origin, in enumerator order.
-inline constexpr std::array<Origin, 5> every_origin{
-    Origin::coops_data, Origin::coops_metadata, Origin::usgs, Origin::ndbc,
-    Origin::github};
+inline constexpr auto every_origin = [] {
+  std::array<Origin, io::wire::origin_table.size()> out{};
+  std::ranges::transform(io::wire::origin_table, out.begin(),
+                         &io::wire::OriginRow::origin);
+  return out;
+}();
 
 }  // namespace mov::fetch
