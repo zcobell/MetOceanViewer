@@ -65,6 +65,7 @@ struct State {
   /// finished: on_finished runs inside the reply's own signal.
   std::unique_ptr<QNetworkReply> reply;
   QUrl url;
+  bool has_form;
   fetch::Origin origin;
   QPointer<QObject> receiver;
   Transport::Done done;
@@ -261,7 +262,13 @@ void on_redirected(const std::shared_ptr<State>& s, const QUrl& target) {
   if (s->over) {
     return;
   }
-  if (detail::same_origin(s->url, s->url.resolved(target))) {
+  // Qt asks again with a GET and no body, except after a 307 or a 308. A form
+  // that is lost makes it another question, and its answer would be taken for
+  // the first one's.
+  const bool keeps_its_form =
+      not s->has_form or
+      s->reply->operation() == QNetworkAccessManager::PostOperation;
+  if (keeps_its_form and detail::same_origin(s->url, s->url.resolved(target))) {
     Q_EMIT s->reply->redirectAllowed();
     return;
   }
@@ -342,6 +349,7 @@ Exchange QnamTransport::open(HttpRequest request, QObject* receiver, Done done,
   auto state = std::make_shared<State>(State{
       .reply = nullptr,
       .url = request.url,
+      .has_form = request.form.has_value(),
       .origin = request.origin,
       .receiver = receiver,
       .done = std::move(done),

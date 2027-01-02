@@ -24,7 +24,8 @@ namespace mov::providers {
 ///   from https to http, nor to another server); any other is
 ///   refused (redirect_refused) before a byte is sent there, so no header,
 ///   the API key included, leaves the origin (§1.5's probe: raw headers
-///   follow redirects).
+///   follow redirects). One of a form is followed only if it keeps the form
+///   (307, 308).
 /// - Limits (fetch::ExchangeLimits): Qt's transfer timeout is the
 ///   inactivity timeout; fetch::ThroughputCheck judges the decompressed
 ///   bytes read at every readyRead (too_slow, body_too_large); the
