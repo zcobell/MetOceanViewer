@@ -102,10 +102,9 @@ bool MemberRuns::units_are_changing() const {
   });
 }
 
-bool MemberRuns::first_on_their_way() const {
+bool MemberRuns::on_their_way() const {
   return std::ranges::any_of(entries_, [](const Entry& entry) {
-    const auto* const making = std::get_if<Making>(&entry.state);
-    return making != nullptr and not making->held;
+    return std::holds_alternative<Making>(entry.state);
   });
 }
 
