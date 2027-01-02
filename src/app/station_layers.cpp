@@ -45,7 +45,7 @@ using core::provider::Usgs;
   return fold_for_search(to_qstring(name));
 }
 
-/// The catalog's network tree, the home country first.
+/// The catalog's network tree, the home region first.
 [[nodiscard]] view::NetworkTree catalog_tree(
     std::optional<view::CountryCode> home) {
   return view::NetworkTree{view::catalog_networks(), home, fold};

@@ -97,7 +97,7 @@ QString to_qstring(std::string_view s) {
 }
 
 /// The row of a type, or of a provider, in a StationLayers' rows with
-/// every group open (as at first: one country, every network open).
+/// every group open (as at first: one region, every network open).
 int row_of(DS source, std::optional<ST> type = std::nullopt) {
   StationLayers layers;
   const NetworkTreeListModel& rows = *layers.network_tree();
@@ -149,13 +149,13 @@ TEST_CASE("the rows before anything is installed", "[app][layers]") {
   CHECK(cell(rows, coops, NetworkTreeListModel::KindRole)
             .value<NetworkTreeListModel::RowKind>() ==
         NetworkTreeListModel::RowKind::Network);
-  // One country: no country level, every network open.
+  // One region: no region level, every network open.
   CHECK(cell(rows, coops, NetworkTreeListModel::DepthRole) == 0);
   CHECK(cell(rows, coops, NetworkTreeListModel::ExpandableRole) == true);
   CHECK(cell(rows, coops, NetworkTreeListModel::ExpandedRole) == true);
   CHECK(cell(rows, coops, NetworkTreeListModel::CaptionRole) == QString{});
-  CHECK(cell(rows, coops, NetworkTreeListModel::BadgeRole) == QString{});
-  CHECK_FALSE(rows.countryLevel());
+  CHECK(cell(rows, coops, NetworkTreeListModel::CountryRole) == QString{});
+  CHECK_FALSE(rows.regionLevel());
   CHECK(rows.networkCount() == 3);
   // The predictions are off by default: CO-OPS is partly shown.
   CHECK(cell(rows, coops, NetworkTreeListModel::ShownRole) == false);

@@ -24,7 +24,7 @@
 #include "mov/view/network_table.hpp"
 
 /// The Data panel's "Observation networks" as a tree (docs/gui-design.md
-/// section 6.6, decision 113): country › network › type, each country and
+/// section 6.6, decision 113): region › network › type, each region and
 /// network a group the user opens and closes, with a filter over the names.
 /// Pure: NetworkTree holds the tree's shape, and its rows() are the rows
 /// the list shows for the shown types, the open groups and the filter.
@@ -74,8 +74,8 @@ struct TreeNetwork {
 /// rows itself (NetworkTree). The types are numbered across the list, in its
 /// order (network 0's types first): ShownTypes and the counts are indexed by
 /// that number, a TypeNumber. The app has one list, catalog_networks(); a tree
-/// takes any so that its tests can use one with several countries, which
-/// v5.0's catalog has not.
+/// takes any so that its tests can use one with several regions, which
+/// today's catalog has not.
 using NetworkList = std::vector<TreeNetwork>;
 
 /// The catalog providers (network_table) with their types in core's type
@@ -129,10 +129,10 @@ class ShownTypes {
 [[nodiscard]] ShownTypes catalog_shown(core::TypeSet shown);
 [[nodiscard]] core::TypeSet catalog_type_set(const ShownTypes& shown);
 
-/// A country's row.
-struct CountryNode {
-  Country country;
-  friend bool operator==(const CountryNode&, const CountryNode&) = default;
+/// A region's row.
+struct RegionNode {
+  Region region;
+  friend bool operator==(RegionNode, RegionNode) = default;
 };
 /// A network's row.
 struct NetworkNode {
@@ -145,9 +145,9 @@ struct TypeNode {
   TypeNumber type;
   friend bool operator==(TypeNode, TypeNode) = default;
 };
-/// One row of the tree. Countries and networks are groups, which open and
+/// One row of the tree. Regions and networks are groups, which open and
 /// close; types are leaves.
-using TreeNode = std::variant<CountryNode, NetworkNode, TypeNode>;
+using TreeNode = std::variant<RegionNode, NetworkNode, TypeNode>;
 
 /// A row the list shows.
 struct TreeRow {
@@ -155,7 +155,7 @@ struct TreeRow {
   /// for a tree, so the rows of one tree are always in increasing order of
   /// it, whatever is open or filtered.
   NodeIndex node;
-  /// 0 for the top level: countries, or networks without a country level.
+  /// 0 for the top level: regions, or networks without a region level.
   std::size_t depth;
   /// A group, with an open state.
   bool expandable;
@@ -199,7 +199,7 @@ class TreeFilter {
 
 /// What a filter matched, by kind of row.
 struct FilterSummary {
-  std::size_t countries = 0;
+  std::size_t regions = 0;
   std::size_t networks = 0;
   std::size_t types = 0;
   /// The networks that hold a matching type.
@@ -210,17 +210,22 @@ struct FilterSummary {
 /// The shape of the Data panel's network tree: every node in the order the
 /// rows show them, with its depth, its parent and the types under it.
 ///
-/// The order (decision 113): the country level exists only once the
-/// networks are in two countries or more; until then the networks are the
-/// top level. With it: the home country (the system locale's) first, then
-/// the others A–Z by name, then International. Within a country, networks
-/// by display_rank (then by their place in the list). It never changes
-/// while the app runs.
+/// The order: the region level exists only once the networks are in two
+/// regions or more; until then the networks are the top level. With it: the
+/// home region (that of the system locale's country) first, then the others
+/// A–Z by name, then International. Within a region, the home country's
+/// networks first, then by their country's name; a country's by display_rank
+/// (then by their place in the list). It never changes while the app runs.
+///
+/// A network's row names its country where its region has several
+/// (has_several_countries), since an agency's name rarely says it; but not
+/// while every network is of one country.
 ///
 /// A filter is words, each of which must be somewhere on a row's path (its
-/// country, network and type), in any order (matches_words): "noaa tide"
-/// finds CO-OPS' tide predictions. Names and filters are compared after the
-/// tree's fold, the one search uses (app::fold_for_search).
+/// region, network, the country the network's row names, and type), in any
+/// order (matches_words): "noaa tide" finds CO-OPS' tide predictions, "norway"
+/// Norway's networks. Names and filters are compared after the tree's fold,
+/// the one search uses (app::fold_for_search).
 class NetworkTree {
  public:
   /// Folds a name or a filter for comparison: case, accents. The fold of a
@@ -235,19 +240,22 @@ class NetworkTree {
   }
   /// The number of type numbers.
   [[nodiscard]] std::size_t type_count() const noexcept { return types_; }
-  /// Whether the countries are a level of the tree.
-  [[nodiscard]] bool has_country_level() const noexcept {
-    return country_level_;
-  }
+  /// Whether the regions are a level of the tree.
+  [[nodiscard]] bool has_region_level() const noexcept { return region_level_; }
 
   /// The number of nodes.
   [[nodiscard]] std::size_t size() const noexcept { return nodes_.size(); }
   [[nodiscard]] const TreeNode& node(NodeIndex node) const {
     return at(node).node;
   }
-  /// The node's name: its country's, network's or type's.
+  /// The node's name: its region's, network's or type's.
   [[nodiscard]] const std::string& name(NodeIndex node) const {
-    return at(node).name;
+    return at(node).name.text;
+  }
+  /// The country the node's row names beside its name: a network's, where its
+  /// region has several and the networks are not all of one; empty otherwise.
+  [[nodiscard]] const std::string& named_country(NodeIndex node) const {
+    return at(node).country.text;
   }
   [[nodiscard]] std::size_t depth(NodeIndex node) const {
     return at(node).depth;
@@ -270,11 +278,11 @@ class NetworkTree {
   [[nodiscard]] std::span<const TypeNumber> types_under(NodeIndex node) const {
     return at(node).types;
   }
-  /// The group key of a country's or network's node (group_states.hpp);
+  /// The group key of a region's or network's node (group_states.hpp);
   /// nullopt for a type's.
   [[nodiscard]] std::optional<std::string> group_key(NodeIndex node) const;
   /// Whether a group is open until the user says otherwise: a network is;
-  /// a country is when it is the home country (decision 113).
+  /// a region is when it is the home country's.
   [[nodiscard]] bool default_open(NodeIndex node) const;
   /// Whether a group is open: `groups`' state for it, else its default.
   /// False for a type.
@@ -287,7 +295,7 @@ class NetworkTree {
   ///
   /// With no filter: each node whose ancestors are all open. With one: only
   /// the nodes that match (every word is on the node's path, and at least
-  /// one in its own name, so a network's types do not all match with it),
+  /// one in its own row, so a network's types do not all match with it),
   /// their ancestors, and their descendants, each again only when its
   /// ancestors are open; opened_for gives the groups that opens. A
   /// collapsed row never hides something switched off without a word:
@@ -300,6 +308,9 @@ class NetworkTree {
   /// each, in order and not overlapping: what the row marks.
   [[nodiscard]] std::vector<NameRange> marks(NodeIndex node,
                                              const TreeFilter& filter) const;
+  /// The same in the country the node's row names (named_country).
+  [[nodiscard]] std::vector<NameRange> country_marks(
+      NodeIndex node, const TreeFilter& filter) const;
 
   /// `groups` with the ancestors of every node `filter` matches open: what
   /// the list shows while the filter is typed. The groups the user had
@@ -325,9 +336,8 @@ class NetworkTree {
   [[nodiscard]] std::string filter_caption(const TreeFilter& filter) const;
 
   /// The shown types a first run starts with (decision 122): `defaults`, but
-  /// with a country level, only the home country's networks' (decision 113: the
-  /// locale's country's networks are on). With no network in the home country,
-  /// or no home, `defaults`.
+  /// with a region level, only the home region's networks'. With no network in
+  /// the home region, a home country in no region, or no home, `defaults`.
   [[nodiscard]] ShownTypes start_shown(const ShownTypes& defaults) const;
   /// `shown` after the user flips the eye or switch of `node` to `on`:
   /// every type under it on, or off.
@@ -335,12 +345,18 @@ class NetworkTree {
                                      bool on) const;
 
  private:
+  /// A text of a row, and its fold.
+  struct RowText {
+    std::string text;
+    std::string folded;
+  };
   struct Node {
     TreeNode node;
-    std::string name;
-    std::string folded;
-    /// The folded names from the top level down to this one's, separated
-    /// by spaces.
+    RowText name;
+    /// Empty for none (named_country).
+    RowText country;
+    /// The folded texts from the top level's row down to this one's,
+    /// separated by spaces.
     std::string folded_path;
     std::size_t depth;
     std::optional<NodeIndex> parent;
@@ -356,6 +372,8 @@ class NetworkTree {
            std::views::transform([](std::size_t i) { return NodeIndex{i}; });
   }
   [[nodiscard]] static bool matches(const Node& node, const TreeFilter& filter);
+  [[nodiscard]] std::vector<NameRange> marks_in(const RowText& label,
+                                                const TreeFilter& filter) const;
   /// Per node, for `filter`: whether it matches, and whether it belongs in
   /// the rows (it, an ancestor or a descendant matches; every node while
   /// the filter is empty).
@@ -370,12 +388,13 @@ class NetworkTree {
                                        bool expanded) const;
 
   NetworkList networks_;
-  std::optional<CountryCode> home_;
+  /// The home country's region; nullopt for a country in none, or no home.
+  std::optional<Region> home_;
   Fold fold_;
   /// Each network's first type number.
   std::vector<std::size_t> first_type_;
   std::size_t types_ = 0;
-  bool country_level_ = false;
+  bool region_level_ = false;
   std::vector<Node> nodes_;
 };
 

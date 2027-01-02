@@ -27,8 +27,8 @@
 namespace mov::view {
 
 /// A catalog provider, its name as the Data panel shows it, and where it
-/// sits there: under the country of the agency that runs it, or
-/// International (decision 113), at its rank among that country's networks.
+/// sits there: under the region of the country of the agency that runs it, or
+/// under International, at its rank among that country's networks.
 struct NetworkInfo {
   core::DataSource source;
   std::string_view label;
@@ -44,7 +44,7 @@ struct NetworkInfo {
 /// at the same place (docs/adding-a-network.md). That order numbers
 /// per-provider state (Network) and is never shown: every list of networks
 /// the user sees is in display_order's, or the Data panel's, which puts the
-/// home country first (network_tree.hpp).
+/// home region first (network_tree.hpp).
 inline constexpr std::array network_table{
     NetworkInfo{.source = core::DataSource::noaa_coops,
                 .label = "NOAA CO-OPS",
@@ -73,7 +73,7 @@ static_assert(std::ranges::all_of(network_table,
               "display_rank is unique within a country");
 static_assert(std::ranges::all_of(network_table,
                                   [](const NetworkInfo& row) {
-                                    return has_name(row.country);
+                                    return region_of(row.country).has_value();
                                   }),
               "every network's country has a row in country_table");
 
@@ -142,8 +142,8 @@ inline constexpr Network network_of = Network::of<P>();
 /// Every network, in network_table's order.
 inline constexpr auto every_network = Network::every();
 
-/// The order networks are listed in, `rows` being a network table: by
-/// country (country_before), then by display_rank. Each entry is a row's
+/// The order networks are listed in, `rows` being a network table: by region
+/// and country (listed_before), then by display_rank. Each entry is a row's
 /// place in `rows`.
 template <std::size_t N>
 [[nodiscard]] constexpr std::array<std::size_t, N> listed_order(
@@ -153,13 +153,13 @@ template <std::size_t N>
   std::ranges::sort(order, [&rows](std::size_t a, std::size_t b) {
     return rows[a].country == rows[b].country
                ? rows[a].display_rank < rows[b].display_rank
-               : country_before(rows[a].country, rows[b].country);
+               : listed_before(rows[a].country, rows[b].country);
   });
   return order;
 }
 
 /// Every network in the order the user sees them listed: the search's
-/// source chips, Settings' Data sources, and the Data panel within a country.
+/// source chips, Settings' Data sources, and the Data panel within a region.
 inline constexpr auto display_order =
     []<std::size_t... I>(std::index_sequence<I...> /*networks*/) {
       constexpr auto order = listed_order(network_table);

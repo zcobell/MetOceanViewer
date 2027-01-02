@@ -123,7 +123,7 @@ QString row_name(const QuickHarness& harness, int index) {
   return node->text(QAccessible::Name);
 }
 
-/// The switch of a type row, or the eye of a network or country row.
+/// The switch of a type row, or the eye of a network or region row.
 QQuickItem* row_control(const QQuickItem& row, const char* name) {
   auto* const control = row.findChild<QQuickItem*>(QString::fromLatin1(name));
   INFO("control " << name);

@@ -30,9 +30,10 @@ constexpr std::string_view path = "united states noaa co-ops tide predictions";
 
 TEST_CASE("group keys: this version's, and any version's",
           "[view][network_tree]") {
-  STATIC_REQUIRE(view::group_key(view::united_states) == "country:US");
-  STATIC_REQUIRE(view::group_key(view::International{}) ==
-                 "country:international");
+  STATIC_REQUIRE(view::group_key(view::Region::north_america) ==
+                 "region:north_america");
+  STATIC_REQUIRE(view::group_key(view::Region::australia_new_zealand) ==
+                 "region:australia_new_zealand");
   STATIC_REQUIRE(view::network_group_key("noaa_coops") == "network:noaa_coops");
   // Every key this version makes can be saved.
   STATIC_REQUIRE(std::ranges::all_of(
@@ -40,18 +41,20 @@ TEST_CASE("group keys: this version's, and any version's",
         // A copy: with -fsanitize=undefined GCC 14 takes no address inside
         // the table as constant.
         const view::Country country = row.country;
-        return view::is_group_key(view::group_key(country)) and
+        const auto region = view::region_of(country);
+        return region.has_value() and
+               view::is_group_key(view::group_key(*region)) and
                view::is_group_key(
                    view::network_group_key(mov::core::to_token(row.source)));
       }));
   // A later version's kind of group, or token.
-  STATIC_REQUIRE(view::is_group_key("region:north-sea"));
+  STATIC_REQUIRE(view::is_group_key("basin:north-sea"));
   STATIC_REQUIRE(view::is_group_key("network:uk.ea-2"));
-  STATIC_REQUIRE(not view::is_group_key("country:"));
-  STATIC_REQUIRE(not view::is_group_key(":US"));
-  STATIC_REQUIRE(not view::is_group_key("Country:US"));
-  STATIC_REQUIRE(not view::is_group_key("country:U S"));
-  STATIC_REQUIRE(not view::is_group_key("country:US:x"));
+  STATIC_REQUIRE(not view::is_group_key("region:"));
+  STATIC_REQUIRE(not view::is_group_key(":europe"));
+  STATIC_REQUIRE(not view::is_group_key("Region:europe"));
+  STATIC_REQUIRE(not view::is_group_key("region:eu rope"));
+  STATIC_REQUIRE(not view::is_group_key("region:europe:x"));
   STATIC_REQUIRE(not view::is_group_key("usgs"));
   STATIC_REQUIRE(not view::is_group_key(""));
   STATIC_REQUIRE(not view::is_group_key("network:" +

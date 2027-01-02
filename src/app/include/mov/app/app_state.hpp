@@ -124,8 +124,8 @@ struct AppStateServices {
   PlotPageSource plot_page;
   /// Where images are painted (FileSaverServices::image_pool).
   QThreadPool& image_pool;
-  /// The home country (system_country): first in the Data panel (decision
-  /// 113), and the one whose networks a first run shows (decision 122).
+  /// The home country (system_country): its region is first in the Data
+  /// panel, and a first run shows that region's networks.
   std::optional<view::CountryCode> home_country;
 };
 

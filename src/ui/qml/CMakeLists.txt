@@ -84,6 +84,7 @@ qt_add_qml_module(
         MapPointerArea.qml
         MapStationLabel.qml
         MapZoomer.qml
+        MarkedLabel.qml
         MeasuresDialog.qml
         NetworkTree.qml
         NetworkTreeRow.qml

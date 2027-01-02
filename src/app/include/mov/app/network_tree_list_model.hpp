@@ -36,7 +36,7 @@ struct TreeCounts {
 };
 
 /// The Data panel's "Observation networks" (docs/gui-design.md §6.6, decision
-/// 113): the rows of a view::NetworkTree that show, country › network ›
+/// 113): the rows of a view::NetworkTree that show, region › network ›
 /// type, each with its eye or switch, its caption and its count in view.
 /// It holds the user's open groups, the filter and what the open state
 /// was before the filter; the shown types and the counts are its owner's
@@ -72,32 +72,32 @@ class NetworkTreeListModel : public QAbstractListModel {
   Q_PROPERTY(bool nothingMatches READ nothingMatches NOTIFY filterChanged FINAL)
   /// How many networks the tree holds ("3 networks" by the heading).
   Q_PROPERTY(int networkCount READ networkCount CONSTANT FINAL)
-  /// The countries are a level of the tree (two countries or more).
-  Q_PROPERTY(bool countryLevel READ countryLevel CONSTANT FINAL)
+  /// The regions are a level of the tree (two regions or more).
+  Q_PROPERTY(bool regionLevel READ regionLevel CONSTANT FINAL)
 
  public:
   /// What a row is.
-  enum class RowKind : quint8 { Country, Network, Type };
+  enum class RowKind : quint8 { Region, Network, Type };
   Q_ENUM(RowKind)
 
   enum Role : int {
     /// The row's RowKind.
     KindRole = Qt::UserRole + 1,
     /// The network's provider token: its color and glyph
-    /// (Tokens.sourceStyles); empty on a country row.
+    /// (Tokens.sourceStyles); empty on a region row.
     ProviderRole,
-    /// The type's token; empty on a country or network row.
+    /// The type's token; empty on a region or network row.
     TypeRole,
-    /// A country row's code ("US"); empty for International and on the
-    /// other rows.
-    BadgeRole,
+    /// The country a network row names ("Norway"); empty where there is
+    /// no need to, and on the other rows (view::NetworkTree::named_country).
+    CountryRole,
     /// The row's name.
     LabelRole,
     /// 0 on the top level, then 1 and 2.
     DepthRole,
-    /// A country or network row, which opens and closes.
+    /// A region or network row, which opens and closes.
     ExpandableRole,
-    /// An open country or network row.
+    /// An open region or network row.
     ExpandedRole,
     /// The eye or switch is on: every type under the row is shown.
     ShownRole,
@@ -107,7 +107,7 @@ class NetworkTreeListModel : public QAbstractListModel {
     /// off"); empty for none.
     CaptionRole,
     /// Stations in view: of a type, shown or not; of a network, the
-    /// stations drawn (each once); of a country, its networks' sum.
+    /// stations drawn (each once); of a region, its networks' sum.
     /// Undefined in QML while not known.
     InViewRole,
     /// Whether InViewRole is known.
@@ -116,6 +116,8 @@ class NetworkTreeListModel : public QAbstractListModel {
     /// start, length, start, length... in UTF-16 units: a QList<int>, empty
     /// for none.
     MarksRole,
+    /// The same in CountryRole's text.
+    CountryMarksRole,
   };
 
   /// What the user's switch asks: the shown types after the flip.
@@ -158,8 +160,8 @@ class NetworkTreeListModel : public QAbstractListModel {
   }
   [[nodiscard]] bool nothingMatches() const;
   [[nodiscard]] int networkCount() const;
-  [[nodiscard]] bool countryLevel() const noexcept {
-    return tree_.has_country_level();
+  [[nodiscard]] bool regionLevel() const noexcept {
+    return tree_.has_region_level();
   }
 
   /// The user flipped the eye or switch of `row` to `on`: passes the shown
@@ -214,9 +216,6 @@ class NetworkTreeListModel : public QAbstractListModel {
   [[nodiscard]] QVariant node_data(const view::TreeRow& row, int role) const;
   /// data() for the other roles: the row's state now.
   [[nodiscard]] QVariant row_data(const Row& at, int role) const;
-  /// MarksRole's value.
-  [[nodiscard]] QList<int> marks(view::NodeIndex node) const;
-
   view::NetworkTree tree_;
   view::ShownTypes shown_;
   TreeCounts counts_;
