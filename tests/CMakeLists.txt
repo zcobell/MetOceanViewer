@@ -148,6 +148,11 @@ function(_mov_test_executable name)
     mov_enable_static_analysis(${name})
     set_property(GLOBAL APPEND PROPERTY MOV_TEST_TARGETS ${name})
     if(arg_DISCOVER)
+        # An instrumented build takes longer, up to eight times.
+        set(case_timeout 60)
+        if(MOV_ENABLE_COVERAGE OR MOV_ENABLE_SANITIZER_ADDRESS)
+            set(case_timeout 240)
+        endif()
         # PRE_TEST: list tests when ctest runs, not at build time, so
         # discovery sees the same runtime environment (DLL paths, sanitizer
         # options).
@@ -156,7 +161,7 @@ function(_mov_test_executable name)
             DISCOVERY_MODE PRE_TEST
             TEST_PREFIX "${name}:"
             EXTRA_ARGS --warn NoAssertions
-            PROPERTIES TIMEOUT 60
+            PROPERTIES TIMEOUT ${case_timeout}
         )
     elseif(NOT arg_NO_TEST)
         add_test(NAME ${name} COMMAND ${name} --warn NoAssertions)
