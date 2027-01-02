@@ -784,7 +784,8 @@ The answer itself says `CC_40_BY`.
 - **Station list** A POST to `/Data/Data_List`, the request of the portal's own List page: one per parameter
   (47 discharge, 23 water level, 24 tide height), all rows on one page. JSON with id, name, position and the
   first and last time of each data set; 820 kB for all three, 1 to 5 s each. It is the page's address and not
-  a published one, so it may change; then the refresh fails and the snapshot stays.
+  a published one. So the app never asks it: only the maintainer's snapshot build does, once a release, and
+  this network's list is not refreshed in between.
 - **Count**, with data in the last week, field visits left out: 245 river stations (239 with level, 149 with
   discharge, 143 with both) and 18 tide stations. Four of the 18 are sea gauges (Venus Bay, Robe, Stenhouse Bay,
   Cowell), three of them since November 2025 only. The other 14 stand in the Coorong and at the Murray
