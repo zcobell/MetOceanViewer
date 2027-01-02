@@ -1,8 +1,8 @@
 # Release plan
 
 **Status: proposed 2026-12-29. Decided so far: no signing (plan §6, decision 165). Step 1 of §6 is
-done. The owner wants no alpha or beta yet: first come development builds, which are no releases
-(2026-12-30). Nothing has run on GitHub.** How a version of MetOceanViewer v5
+done. Development builds run on GitHub since 2026-12-30. A public test version, 5.0.0-alpha.1, comes
+before 5.0.0 (owner, 2027-01-02).** How a version of MetOceanViewer v5
 gets onto the GitHub release page with its packages. How the packages themselves are made is in
 [packaging.md](packaging.md).
 
@@ -89,10 +89,14 @@ job has to move to `macos-26` before then.
 3. A development build: push `v5` to `package-test`. Repair the macOS and Windows jobs until all three
    packages are there; each repair is another push.
 4. The owner installs the DMG and the Windows installer from the run's artifacts.
-5. Later, with the owner's word, `v5.0.0-alpha.1` or `v5.0.0-beta.1`: the first run of the release's
-   own jobs. The owner publishes the draft or deletes it.
-6. Clean the branch and merge it into `master` (§7).
-7. At 5.0.0: protect `v*` tags, tag, test the draft, publish.
+5. The gauge networks, then the last review of everything together and its fixes.
+6. Clean the branch (§7, steps 1 to 4): the new branch, not yet merged.
+7. With the owner's word, the tag `v5.0.0-alpha.1` on the cleaned branch: the first run of the
+   release's own jobs. A tag on `v5` would keep the old history on GitHub for good, and its source
+   archive would hold the working documents. The owner publishes the draft or deletes it. A repair is
+   `alpha.2`; someone on an alpha is told of 5.0.0, but not of the next alpha.
+8. Merge the cleaned branch into `master` (§7, step 5).
+9. At 5.0.0: protect `v*` tags, tag, test the draft, publish.
 
 ## 7. Before the merge into `master` (owner, 2026-12-29)
 
@@ -122,6 +126,5 @@ that step 2 does not grow.
 ## 8. For the owner to decide
 
 1. The tag first and a draft to publish (§2), or everything public without a last look.
-2. Alphas or betas before 5.0.0, and whether others may see them. Not yet (2026-12-30); development
-   builds come first.
+2. Decided (2027-01-02): a public test version before 5.0.0, named 5.0.0-alpha.1.
 3. Decided (decision 170) and done: the DMG's window says how to open the application the first time.
