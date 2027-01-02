@@ -488,7 +488,8 @@ min/max index of the packed values (`docs/chart-design.md` §5.1 to §5.3):
 | `cd` | `CD` | Chart datum | no: each agency defines it port by port |
 
 The core enum is authoritative, and a new datum goes last, with the first source that has it. Its
-token, its label and whether it is comparable are one row of `detail::datum_table`.
+token, its label and whether it is comparable are one row of `detail::datum_table`; an enumerator
+without a row does not compile (an exhaustive switch in `test_datum_constexpr.cpp`).
 `Enumerators<VerticalDatum>` makes it a `DenseEnum` for `EnumSet`. `to_string` is the token, which
 files, tables and narrow rows have; `label` is for menus, sentences and the chart's axes, and is the
 token for the thirteen older datums, by which their users know them.
@@ -505,13 +506,13 @@ reference is preset to 0, so a row restating it must be 0 (else
 `ConflictingHeight{reference}`); the first conflicting or non-finite row in input order is
 reported. **MSL is not required**: a gauge that knows its own zero and a national datum has a
 table. The table holds its heights above a pivot, MSL where it is known and else the first known
-datum in enumerator order, so `==` does not depend on the reference; a height that overflows
+datum in enumerator order, so the same heights given above two references are equal tables where the
+differences are exact (one that rounds can differ in its last digit); a height that overflows
 above the pivot is `NonFiniteHeight{datum}`. `knows(d)` asks for a datum, `offset(from, to)`
 works between any two known ones (`MissingOffset` names the first unknown), and
-`height_above_msl` is nullopt without MSL. Who needs MSL asks: CO-OPS' `parse_datums` keeps a
-table only if it knows MSL (`core::serves` stands on that), the station catalog writes its
-`datums` only then, and the harmonics types are above MSL by definition. The default table knows
-MSL alone. Known gap: `offset(a, b)` is a plain subtraction, so heights near ±1e308 m could give
+`height_above_msl` is nullopt without MSL. Who needs MSL asks: `core::serves`, CO-OPS'
+`parse_datums`, which keeps no table without it, and the station catalog, which writes none. The
+harmonics types are above MSL by definition. The default table knows MSL alone. Known gap: `offset(a, b)` is a plain subtraction, so heights near ±1e308 m could give
 an infinite `Length`; not worth an error type. F12 (`tests/fixtures/core/datum/offsets.csv`): the legacy CSV
 columns are *offsets* (the value to add to the pivot-datum series), which are the negated
 heights above the pivot; the fixture carries heights and `test_datum.cpp` checks the

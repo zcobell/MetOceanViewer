@@ -51,9 +51,10 @@ struct Asked {
     return app::button_text(way, stations());
   }
   /// Of the run against `gauge`, which is on MLLW.
-  [[nodiscard]] app::Reason of(const view::NotCompared& why,
-                               const view::StationRef& gauge,
-                               bool gauge_is_shown = true) const {
+  [[nodiscard]] app::Reason of(
+      const view::NotCompared& why, const view::StationRef& gauge,
+      bool gauge_is_shown = true,
+      core::VerticalDatum run_datum = core::VerticalDatum::navd88) const {
     return app::reason_of(why,
                           {.run = run,
                            .gauge = gauge,
@@ -62,7 +63,7 @@ struct Asked {
                            .within = mov::test::app::five_days()},
                           {.run = QStringLiteral("Fine mesh"),
                            .gauge = QStringLiteral("Pensacola"),
-                           .run_datum = core::VerticalDatum::navd88,
+                           .run_datum = run_datum,
                            .gauge_datum = core::VerticalDatum::mllw},
                           rig.pairs.inputs(),
                           {.zone = QTimeZone::utc(), .now = rig.time.now()});
@@ -96,6 +97,17 @@ TEST_CASE("the button beside a reason says what it does",
   CHECK(asked.button(app::ShowTime{.time = mov::test::app::five_days()}) ==
         QStringLiteral("Show that time"));
   CHECK(asked.button(app::TryAgain{}) == QStringLiteral("Try again"));
+}
+
+TEST_CASE("a gauge that is not on the run's datum says which it lacks",
+          "[app][comparison_reason]") {
+  const Asked asked;
+  const app::Reason reason =
+      asked.of(ComparisonErrc::datums_differ, pensacola(), true,
+               core::VerticalDatum::odn);
+  CHECK(reason.text ==
+        QStringLiteral("Pensacola has no Ordnance Datum (Newlyn)."));
+  CHECK(std::holds_alternative<app::ShiftRun>(reason.way_out));
 }
 
 TEST_CASE("what helps a run without measures", "[app][comparison_reason]") {

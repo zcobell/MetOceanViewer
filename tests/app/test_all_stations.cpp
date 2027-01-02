@@ -84,6 +84,15 @@ using namespace std::chrono_literals;
 
 }  // namespace
 
+TEST_CASE("the dialog calls the run's datum by its name",
+          "[app][all_stations]") {
+  AllStationsRig rig{
+      {at_gauge(0)}, 1, storm_asked_for, {}, core::VerticalDatum::odn};
+  rig.open();
+  CHECK(rig.all.subtitle().endsWith(
+      QStringLiteral(" · on Ordnance Datum (Newlyn)")));
+}
+
 TEST_CASE("opening the dialog asks nothing and says what it takes",
           "[app][all_stations]") {
   // Two stations at one gauge, one at another, and one far from any.

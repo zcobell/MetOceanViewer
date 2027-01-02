@@ -65,8 +65,7 @@ struct Capabilities<provider::Coops> {
   /// An AIR GAP sensor with status 1 (the bridges of the air-gap list).
   bool air_gap = false;
   coops::Predictions predictions = coops::Predictions::none;
-  /// Heights from datums.json; nullopt when that failed or had no MSL, so a
-  /// table here knows MSL.
+  /// Heights from datums.json; nullopt when that failed or had no MSL.
   std::optional<DatumTable> datums;
   /// The datums.json names that are coops::Datum values. What the station
   /// serves follows from these, `observed` and `datums`: serves().
@@ -96,8 +95,8 @@ struct Capabilities<provider::Ndbc> {
 /// with an observed series serves STND (the zero its data is collected to,
 /// listed or not) and every datum datums.json lists. A station without one
 /// (prediction-only, or met or air gap with predictions) has no collected
-/// data to hold STND: it serves exactly the datums of its table (which
-/// always holds MSL), and MSL alone when it has no table. The data API
+/// data to hold STND: it serves exactly the datums of a table that knows
+/// MSL, and MSL alone when it has none. The data API
 /// refuses the rest: on 2026-12-16 8764311 (`"datums": null`) answered
 /// predictions at MSL only, and 9450623 (STND, MHHW and MHW listed, no MSL,
 /// so no table) refused STND, MHHW, MHW, MLW and MLLW and answered at MSL.
@@ -107,7 +106,8 @@ struct Capabilities<provider::Ndbc> {
     return datum == coops::Datum::stnd or caps.datums_offered.contains(datum);
   }
   return datum == coops::Datum::msl or
-         (caps.datums.has_value() and caps.datums_offered.contains(datum));
+         (caps.datums.has_value() and caps.datums->knows(VerticalDatum::msl) and
+          caps.datums_offered.contains(datum));
 }
 
 /// Whether the station offers the product at some datum: its level kind,

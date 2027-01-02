@@ -150,8 +150,20 @@ inline constexpr std::array datum_table{
               .same = SameSurface::at_one_station},
 };
 static_assert(indexed_by_enumerator(datum_table, &DatumInfo::datum));
-static_assert(datum_table.size() ==
-              static_cast<std::size_t>(VerticalDatum::cd) + 1);
+// That no row is missing at the end, a switch in test_datum_constexpr.cpp asks:
+// a new enumerator stops the build there.
+
+/// Whether `name` of every row is a text, and of no two rows the same.
+template <class Proj>
+[[nodiscard]] constexpr bool names_each(Proj name) {
+  std::array<std::string_view, datum_table.size()> names{};
+  std::ranges::transform(datum_table, names.begin(), name);
+  std::ranges::sort(names);  // an empty one is then the first
+  return not names.front().empty() and
+         std::ranges::adjacent_find(names) == names.end();
+}
+static_assert(names_each(&DatumInfo::token));
+static_assert(names_each(&DatumInfo::label));
 
 inline constexpr std::array all_datums = [] {
   std::array<VerticalDatum, datum_table.size()> all{};
@@ -170,6 +182,13 @@ inline constexpr std::array datum_aliases{
     DatumAlias{.text = "NGVD", .datum = VerticalDatum::ngvd29},
     DatumAlias{.text = "IGLD", .datum = VerticalDatum::igld85},
 };
+// The parser asks the tokens first: an alias that is one would never be found.
+static_assert(std::ranges::none_of(
+    datum_aliases,
+    [](std::string_view alias) {
+      return std::ranges::contains(datum_table, alias, &DatumInfo::token);
+    },
+    &DatumAlias::text));
 
 }  // namespace detail
 
@@ -179,16 +198,15 @@ inline constexpr std::array datum_aliases{
 }
 
 /// What a menu or a sentence calls the datum, in UTF-8: "NAVD88", "Ordnance
-/// Datum (Newlyn)". Where there is room for a word only, and in every file, it
-/// is the token.
+/// Datum (Newlyn)". Where there is room for a word only, and where a file has a
+/// field for the datum, it is the token.
 [[nodiscard]] constexpr std::string_view label(VerticalDatum d) noexcept {
   return detail::datum_table[static_cast<std::size_t>(d)].label;
 }
 
 /// Whether heights against `d` at two stations are heights against the same
 /// kind of surface, so that they may be compared: every datum but STND, a
-/// station's own zero, and CD, which each agency defines port by port. A new
-/// datum does not compile until its row says which it is.
+/// station's own zero, and CD, which each agency defines port by port.
 [[nodiscard]] constexpr bool comparable_across_stations(
     VerticalDatum d) noexcept {
   return detail::datum_table[static_cast<std::size_t>(d)].same ==
@@ -293,10 +311,13 @@ class DatumSheet {
   /// The height that every other is put on: MSL's, or without one the first
   /// datum's that has a height. The reference has one, so there is a first.
   [[nodiscard]] constexpr double pivot() const noexcept {
-    return heights_[datum_index(VerticalDatum::msl)].value_or(
-        std::ranges::find_if(heights_, [](const std::optional<double>& h) {
-          return h.has_value();
-        })->value_or(0.0));
+    if (const auto& msl = heights_[datum_index(VerticalDatum::msl)]) {
+      return *msl;
+    }
+    const auto first = std::ranges::find_if(
+        heights_, [](const std::optional<double>& h) { return h.has_value(); });
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access): found by has_value
+    return **first;
   }
 
   [[nodiscard]] constexpr const PerDatum<double>& heights() const noexcept {
@@ -310,8 +331,9 @@ class DatumSheet {
 }  // namespace detail
 
 /// The heights that a station knows of its datums, above one of them: MSL
-/// where it is known, else the first in the order of VerticalDatum. So two
-/// tables that say the same are equal, whatever each was given relative to.
+/// where it is known, else the first in the order of VerticalDatum. So the same
+/// heights given relative to two datums are equal tables, if the differences
+/// are exact: where one rounds, the last digit can differ.
 /// Many gauges know their own zero and a national datum and no MSL: who needs
 /// MSL asks for it (knows, height_above_msl).
 class DatumTable {
@@ -347,7 +369,11 @@ class DatumTable {
   /// nullopt if the table knows no `d`, or no MSL. MSL itself is 0.
   [[nodiscard]] constexpr std::optional<Length> height_above_msl(
       VerticalDatum d) const noexcept {
-    return knows(VerticalDatum::msl) ? height(d) : std::nullopt;
+    if (not knows(VerticalDatum::msl)) {
+      return std::nullopt;
+    }
+    const auto above = offset(d, VerticalDatum::msl);
+    return above ? std::optional{*above} : std::nullopt;
   }
 
   /// height[from] - height[to]: the amount added to a series in `from` to

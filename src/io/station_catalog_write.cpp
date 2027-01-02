@@ -4,6 +4,7 @@
 // Writing a station catalog: its canonical text (docs/station-catalog.md
 // section 7).
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <expected>
@@ -20,6 +21,7 @@
 #include "json_blocks.hpp"
 #include "mov/core/datum.hpp"
 #include "mov/core/enum_set.hpp"
+#include "mov/core/filter_map.hpp"
 #include "mov/core/geo.hpp"
 #include "mov/core/joined.hpp"
 #include "mov/core/provider/capabilities.hpp"
@@ -150,17 +152,22 @@ void append_block(std::string& out, const core::Capabilities<Coops>& caps) {
     append_set(m.member("datums_offered"), caps.datums_offered,
                tokens::datum_token);
   }
-  // The member's heights are above MSL. A table without it has none to write,
-  // and an empty object would be read as a station that knows MSL.
+  // An object without members is read as a table that knows MSL.
   if (caps.datums and caps.datums->knows(core::VerticalDatum::msl)) {
+    const auto above_msl = core::filter_map(
+        core::Enumerators<core::VerticalDatum>::values |
+            std::views::filter([](core::VerticalDatum d) {
+              return d != core::VerticalDatum::msl;
+            }),
+        [&table = *caps.datums](core::VerticalDatum d) {
+          return table.height_above_msl(d).transform([d](core::Length h) {
+            return core::DatumHeight{.datum = d, .height = h};
+          });
+        });
     Members heights{m.member("datums")};
-    for (const core::VerticalDatum d :
-         core::Enumerators<core::VerticalDatum>::values) {
-      const auto h = caps.datums->height_above_msl(d);
-      if (h and d != core::VerticalDatum::msl) {
-        append_height(heights.member(core::to_string(d)), *h);
-      }
-    }
+    std::ranges::for_each(above_msl, [&heights](const core::DatumHeight& row) {
+      append_height(heights.member(core::to_string(row.datum)), row.height);
+    });
     heights.close();
   }
   m.close();

@@ -672,8 +672,8 @@ class DatumsReader {
     if (not table) {
       return io::detail::fail(inconsistent(table.error()));
     }
-    // A table here stands for the datums the station serves (core::serves). One
-    // without MSL serves its predictions at MSL alone.
+    // The catalog's file has heights above MSL only: a table without it would
+    // be gone once the catalog is written and read.
     if (table->knows(VerticalDatum::msl)) {
       out.table = *table;
     }

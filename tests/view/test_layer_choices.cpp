@@ -34,12 +34,12 @@ Names symbols(const std::vector<core::Unit>& units) {
 
 TEST_CASE("every datum that means the same at two stations can be chosen",
           "[view][choices]") {
-  for (const core::VerticalDatum datum :
-       core::Enumerators<core::VerticalDatum>::values) {
-    CAPTURE(core::to_string(datum));
-    CHECK(std::ranges::count(view::datum_choices, datum) ==
-          (core::comparable_across_stations(datum) ? 1 : 0));
-  }
+  CHECK(core::to_vector(view::datum_choices |
+                        std::views::transform([](core::VerticalDatum datum) {
+                          return core::to_string(datum);
+                        })) == Names{"NAVD88", "NGVD29", "IGLD85", "MSL", "LAT",
+                                     "MLLW", "MLW", "MTL", "DTL", "MHW", "MHHW",
+                                     "HAT", "ODN", "NHN", "NN", "NN2000"});
 }
 
 TEST_CASE("every quantity but a difference can be chosen", "[view][choices]") {

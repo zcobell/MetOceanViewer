@@ -376,19 +376,14 @@ class Datums {
 
   /// Both sets as a core DatumTable, for shift. It knows MSL, which the
   /// heights are above.
-  [[nodiscard]] constexpr DatumTable table() const noexcept {
-    std::array<DatumHeight, detail::all_datums.size()> rows{};
-    std::size_t count = 0;
-    for (const VerticalDatum d : detail::all_datums) {
-      if (const auto h = height(d); h and d != VerticalDatum::msl) {
-        rows[count] = DatumHeight{.datum = d, .height = *h};
-        ++count;
-      }
-    }
-    // Finite heights of distinct datums, MSL not among them, above MSL:
+  [[nodiscard]] constexpr DatumTable table() const {
+    const auto rows = filter_map(detail::all_datums, [this](VerticalDatum d) {
+      return height(d).transform(
+          [d](Length h) { return DatumHeight{.datum = d, .height = h}; });
+    });
+    // Finite heights of distinct datums above MSL, whose own is 0:
     // from_heights has nothing to refuse.
-    const auto table = DatumTable::from_heights(VerticalDatum::msl,
-                                                std::span{rows}.first(count));
+    const auto table = DatumTable::from_heights(VerticalDatum::msl, rows);
     assert(table.has_value());
     return *table;
   }

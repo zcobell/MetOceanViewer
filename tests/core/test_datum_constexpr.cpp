@@ -7,7 +7,9 @@
 #include <array>
 #include <catch2/catch_test_macros.hpp>
 #include <concepts>
+#include <iterator>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string_view>
 #include <type_traits>
@@ -39,6 +41,34 @@ constexpr std::array all_datums{
     VerticalDatum::stnd,   VerticalDatum::hat,    VerticalDatum::lat,
     VerticalDatum::dtl,    VerticalDatum::odn,    VerticalDatum::nhn,
     VerticalDatum::nn,     VerticalDatum::nn2000, VerticalDatum::cd};
+
+/// Whether `d` is an enumerator and no other number. Without a default, so the
+/// compiler asks for a new enumerator here, and then the count of the rows asks
+/// for its row.
+constexpr bool is_enumerator(VerticalDatum d) {
+  switch (d) {
+    case VerticalDatum::mhhw:
+    case VerticalDatum::mhw:
+    case VerticalDatum::mtl:
+    case VerticalDatum::msl:
+    case VerticalDatum::mlw:
+    case VerticalDatum::mllw:
+    case VerticalDatum::navd88:
+    case VerticalDatum::ngvd29:
+    case VerticalDatum::igld85:
+    case VerticalDatum::stnd:
+    case VerticalDatum::hat:
+    case VerticalDatum::lat:
+    case VerticalDatum::dtl:
+    case VerticalDatum::odn:
+    case VerticalDatum::nhn:
+    case VerticalDatum::nn:
+    case VerticalDatum::nn2000:
+    case VerticalDatum::cd:
+      return true;
+  }
+  return false;
+}
 
 constexpr Length metres(double v) { return Length::in(v, LengthUnit::meter); }
 
@@ -184,9 +214,23 @@ TEST_CASE(
   STATIC_REQUIRE(label(VerticalDatum::nn) == "Normalnull (NN)");
   STATIC_REQUIRE(label(VerticalDatum::nn2000) == "Norway 2000 (NN2000)");
   STATIC_REQUIRE(label(VerticalDatum::cd) == "Chart datum");
-  STATIC_REQUIRE(std::ranges::all_of(all_datums, [](VerticalDatum d) {
-    return d > VerticalDatum::dtl or label(d) == to_string(d);
+  constexpr std::array known_by_token{
+      VerticalDatum::mhhw,   VerticalDatum::mhw,    VerticalDatum::mtl,
+      VerticalDatum::msl,    VerticalDatum::mlw,    VerticalDatum::mllw,
+      VerticalDatum::navd88, VerticalDatum::ngvd29, VerticalDatum::igld85,
+      VerticalDatum::stnd,   VerticalDatum::hat,    VerticalDatum::lat,
+      VerticalDatum::dtl};
+  STATIC_REQUIRE(std::ranges::all_of(all_datums, [&](VerticalDatum d) {
+    return (label(d) == to_string(d)) ==
+           std::ranges::contains(known_by_token, d);
   }));
+}
+
+TEST_CASE("every datum has a row in the table", "[core][datum][constexpr]") {
+  STATIC_REQUIRE(std::ssize(mov::core::detail::datum_table) ==
+                 std::ranges::count_if(std::views::iota(0, 256), [](int value) {
+                   return is_enumerator(static_cast<VerticalDatum>(value));
+                 }));
 }
 
 TEST_CASE("every token round-trips", "[core][datum][constexpr]") {

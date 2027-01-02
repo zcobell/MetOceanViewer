@@ -452,7 +452,10 @@ coordinates. xarray promotes the byte status flag to float32 because of its `_Fi
 (Ordnance Datum Newlyn), `NHN` (Normalhöhennull), `NN` (Normalnull), `NN2000` (Normal Null 2000, Norway) and `CD` (chart datum as
 the agency defines it; not one surface from station to station), which are not yet numbered (§13). A CF
 `geopotential_datum_name` or `vertical_datum` long name maps onto them too ("Highest Astronomical Tide", "Lowest Astronomical
-Tide", "Diurnal Tide Level"). The enum in `core` (`VerticalDatum`) is authoritative; no datum is
+Tide", "Diurnal Tide Level"), and so do the names of the other countries' datums: "Ordnance Datum Newlyn" and "Norway Normal Null 2000"
+(EPSG datums 5101 and 1096; also "Normal Null 2000"), "Normalhöhennull" or "Normalhoehennull", "Normalnull" and "Chart Datum". EPSG has
+no datum of the names NHN and NN, but the leveling networks that realize them ("Deutsches Haupthoehennetz 1992", "2016"), which differ by
+centimeters and are not taken for either. Nor is the chart datum of a named country ("Norwegian Chart Datum"). The enum in `core` (`VerticalDatum`) is authoritative; no datum is
 represented by **omitting** the attribute, never by `"none"`. A generic USGS parameter known not to be a height (`core::detail::datum_free_tokens`: `usgs_63680` turbidity, `usgs_00400` pH and others) carries none, like `wind_speed`. Unknown token on read => warning `W-DATUM-UNKNOWN`, datum treated as unspecified (no guessing; the text is kept in
 diagnostics). Datum shifts are applied in `core` (decision 18), never in the reader/writer. The attribute is not CF; CF's own channel for a vertical datum is a compound `crs_wkt`
 or `geopotential_datum_name` (App. F), which cannot express tidal datums and would imply a geoid relation; we keep one explicit attribute instead.
@@ -581,7 +584,7 @@ successful result (`Read`).
   masks and counts nothing is read and says nothing. An ancillary target that is not whole numbers is skipped (`W-SKIPPED-VARIABLE`).
 - **Datum.** `vertical_datum` of the variable, else its `geopotential_datum_name`, else the `geopotential_datum_name` of its `grid_mapping` variable. The text is a token (`NAVD88`, `MLLW`, ...), an
   alias or a long name (`North American Vertical Datum of 1988`, `mean lower low water`, `mean sea level`, `National Geodetic Vertical Datum of 1929`, `International Great Lakes Datum 1985`, `station
-  datum`). Any other text is no datum, with `W-DATUM-UNKNOWN`; other attributes (`comment`) are never parsed.
+  datum`, `Ordnance Datum Newlyn`; §10.2). Any other text is no datum, with `W-DATUM-UNKNOWN`; other attributes (`comment`) are never parsed.
 - **Out-of-order and repeated times.** A series is stably sorted by time and, of equal times, the first row is kept (`W-TIMES-REORDERED`: descents, `W-DUPLICATE-TIMES-DROPPED`,
   `W-CONFLICTING-DUPLICATE-TIMES`: dropped rows that differ), as IMEDS does. The shared axis of an orthogonal file is sorted for all stations together. A catalog (`inspect`) counts
   what the file holds; a read can return fewer samples.

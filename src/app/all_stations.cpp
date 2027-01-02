@@ -544,8 +544,7 @@ QString AllStations::subtitle() const {
                               .arg(having, tolerance_text(job_.asked()->inputs))
                         : having};
   if (plan->datum) {
-    parts << QStringLiteral("on %1").arg(
-        to_qstring(core::to_string(*plan->datum)));
+    parts << QStringLiteral("on %1").arg(to_qstring(core::label(*plan->datum)));
   }
   return parts.join(QStringLiteral(" · "));
 }
