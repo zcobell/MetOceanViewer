@@ -301,6 +301,7 @@ TEST_CASE("a save that is cancelled leaves the file and the changes",
 }
 
 TEST_CASE("a save that is cancelled too late has saved", "[app][sessions]") {
+  mov::test::GlobalPool pool{1};
   SavedRig rig;
   add_run(rig, "a.nc");
   const auto path = rig.files / "one.movs";
@@ -308,7 +309,10 @@ TEST_CASE("a save that is cancelled too late has saved", "[app][sessions]") {
   std::vector<Sessions::End> ends;
   QObject::connect(&sessions, &Sessions::saveEnded, &sessions,
                    [&](Sessions::End end) { ends.push_back(end); });
+  // Written in save_as() itself, it would be told there.
+  pool.hold(1);
   REQUIRE(sessions.save_as(path) == Sessions::SaveStart::started);
+  pool.release();
   // The loop does not run: the file is there, and nobody here knows.
   const auto give_up = std::chrono::steady_clock::now() + 30s;
   while (not std::filesystem::exists(path) and

@@ -42,6 +42,7 @@
 #include "mov/core/skill.hpp"
 #include "mov/core/to_vector.hpp"
 #include "mov/core/units.hpp"
+#include "mov/test/global_pool.hpp"
 #include "mov/test/must.hpp"
 #include "mov/test/providers/fake_transport.hpp"
 #include "mov/test/qt_drive.hpp"
@@ -233,6 +234,7 @@ TEST_CASE("a row's reason is told once", "[app][compare_runs]") {
 }
 
 TEST_CASE("lines of a shift from before are not drawn", "[app][compare_runs]") {
+  mov::test::GlobalPool pool{1};
   Rig rig;
   rig.landed(pensacola());
   std::vector<double> firsts;
@@ -243,8 +245,10 @@ TEST_CASE("lines of a shift from before are not drawn", "[app][compare_runs]") {
     }
   });
   // The second of the two is asked for before the first is there.
+  pool.hold(1);
   rig.feed.set_measure(ModelMeasure{rig.fine});
   mov::test::app::shift(rig.projects, rig.fine, 1.0);
+  pool.release();
   REQUIRE(rig.draws(SeriesRole::model));
   // And what a late one would tell, two turns after the last is made.
   int idle = 0;
