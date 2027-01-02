@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/zcobell/MetOceanViewer/master/docs/schemas/harmonics-v1.schema.json",
+  "$id": "https://raw.githubusercontent.com/zcobell/MetOceanViewer/main/docs/schemas/harmonics-v1.schema.json",
   "title": "Tidal harmonics file, format metoceanviewer-harmonics 1.0",
   "description": "Normative structure of docs/harmonics-json.md, version 1.x (this schema describes 1.0 in full; its version pattern accepts every 1.x so that a newer minor is distinguishable from a wrong major). Semantic rules the schema cannot express (unique ids, resolvable references, speed checksums, case-insensitive name uniqueness, compound terms, licence parsing) are in that document, section 10. The enums marked 'drift-tested' are checked against the core enums by a CI test.",
   "type": "object",

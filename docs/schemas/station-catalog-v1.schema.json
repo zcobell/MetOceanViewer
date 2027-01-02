@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/zcobell/MetOceanViewer/master/docs/schemas/station-catalog-v1.schema.json",
+  "$id": "https://raw.githubusercontent.com/zcobell/MetOceanViewer/main/docs/schemas/station-catalog-v1.schema.json",
   "title": "Station catalog, format metoceanviewer-stations 1.1",
   "description": "Normative structure of docs/station-catalog.md, version 1.x (this schema describes 1.1 in full; its version pattern accepts every 1.x so that a newer minor is distinguishable from a wrong major). Rules the schema cannot express (unique station ids, real calendar dates, ranges in order, a station's series (only a repeated series id), the clock) are in that document, section 8. The enums marked 'drift-tested' are checked against the core enums by the catalog tests.",
   "type": "object",

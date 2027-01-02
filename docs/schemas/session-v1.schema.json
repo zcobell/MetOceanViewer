@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/zcobell/MetOceanViewer/master/docs/schemas/session-v1.schema.json",
+  "$id": "https://raw.githubusercontent.com/zcobell/MetOceanViewer/main/docs/schemas/session-v1.schema.json",
   "title": "A line of a session, format metoceanviewer-session 1.1 (draft)",
   "description": "The structure of each line of a .movs file (docs/session-format.md), one line at a time: which line comes where, and whether a place that is named is there, is in that document. It describes version 1.1 in full; the version's pattern takes every 1.x, so that a newer minor version is told from another major one.",
   "oneOf": [

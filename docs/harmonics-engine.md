@@ -1368,8 +1368,8 @@ Decided by the owner on 2026-10-08:
    currents (§9.1).
 
 5. **Schema URL.** The schema `$id` is
-   `https://raw.githubusercontent.com/zcobell/MetOceanViewer/master/docs/schemas/harmonics-v1.schema.json`.
-   It resolves once v5 merges to `master`.
+   `https://raw.githubusercontent.com/zcobell/MetOceanViewer/main/docs/schemas/harmonics-v1.schema.json`.
+   It resolves once v5 is on `main`.
 6. **Licence.** The spec text and the schema are GPL-3.0-or-later, like the code.
 7. **Format name.** The format keeps the name `metoceanviewer-harmonics`.
 

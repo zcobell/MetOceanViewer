@@ -90,18 +90,20 @@ job has to move to `macos-26` before then.
    packages are there; each repair is another push.
 4. The owner installs the DMG and the Windows installer from the run's artifacts.
 5. The gauge networks, then the last review of everything together and its fixes.
-6. Clean the branch (§7, steps 1 to 4): the new branch, not yet merged.
-7. With the owner's word, the tag `v5.0.0-alpha.1` on the cleaned branch: the first run of the
+6. Clean the branch (§7, steps 1 to 4) and push it as `main` (§7, step 5). `master` stays the default
+   branch until step 8, so that the project's page shows v4 while that is the release.
+7. With the owner's word, the tag `v5.0.0-alpha.1` on `main`: the first run of the
    release's own jobs. A tag on `v5` would keep the old history on GitHub for good, and its source
    archive would hold the working documents. The owner publishes the draft or deletes it. A repair is
    `alpha.2`; someone on an alpha is told of 5.0.0, but not of the next alpha.
-8. Merge the cleaned branch into `master` (§7, step 5).
+8. Just before 5.0.0, `main` becomes the default branch.
 9. At 5.0.0: protect `v*` tags, tag, test the draft, publish.
 
-## 7. Before the merge into `master` (owner, 2026-12-29)
+## 7. Before the move to `main` (owner, 2026-12-29 and 2027-01-02)
 
-`master` gets a short history of logical commits, without the working documents and without
-decisions made and undone. On 2026-12-29 `v5` is 1,237 commits ahead of it, 353 of them merges.
+The default branch of v5 is `main`, and no longer `master`. It gets a short history of logical
+commits, without the working documents and without decisions made and undone. On 2026-12-29 `v5` is
+1,237 commits ahead of `master`, 353 of them merges.
 
 1. Wait until every open branch is merged and the owner has tested the application.
 2. **Documents.** What a user or a contributor needs stays, shortened: the command line, the file
@@ -118,7 +120,12 @@ decisions made and undone. On 2026-12-29 `v5` is 1,237 commits ahead of it, 353 
 4. Keep the old history as a bundle outside GitHub, and compare once more before anything on GitHub
    is replaced or deleted. That step needs the owner's word. GitHub may still show an old
    commit to someone who has its hash.
-5. Merge the new branch into `master` without squashing it further.
+5. Set the branch names in `ci.yml` and the addresses in the README, then push the new branch as
+   `main`. The push and the change of the default branch each need the owner's word.
+6. **`master` stays, as v4's branch, and is not renamed.** Every installed v4 reads
+   `mov_release_revision.txt` from `raw.githubusercontent.com/zcobell/MetOceanViewer/master/` for its
+   update check, and GitHub does not redirect raw addresses of a renamed branch. To tell v4's users of
+   v5, that file on `master` names 5.0.0 and its page; the owner decides whether.
 
 From now on, comments in new code give their reason and cite no document or decision number, so
 that step 2 does not grow.
