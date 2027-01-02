@@ -3,6 +3,7 @@
 
 #include "mov/core/file_name.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <format>
@@ -37,13 +38,22 @@ namespace {
       });
 }
 
+// Two such ids can differ in case alone, and be one name to a file system that
+// folds it.
+[[nodiscard]] bool has_both_cases(std::string_view id) {
+  return std::ranges::any_of(id,
+                             [](char c) { return ascii::to_lower(c) != c; }) and
+         std::ranges::any_of(id,
+                             [](char c) { return ascii::to_upper(c) != c; });
+}
+
 }  // namespace
 
 std::string in_file_name(std::string_view id) {
   constexpr std::size_t hash_bytes = 9;  // '~' and eight digits
   std::string name = escaped(id);
-  if (name.size() > max_id_in_file_name) {
-    name.resize(max_id_in_file_name - hash_bytes);
+  if (name.size() > max_id_in_file_name or has_both_cases(id)) {
+    name.resize(std::min(name.size(), max_id_in_file_name - hash_bytes));
     name += std::format("~{:08X}", fnv_1a(id));
   }
   return name;

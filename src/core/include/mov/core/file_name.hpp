@@ -18,7 +18,8 @@ inline constexpr std::size_t max_id_in_file_name = 96;
 /// letter, a digit, `_` and `-` is `~` and its two hexadecimal digits
 /// ("SU37/63" is "SU37~2F63"), so two ids give two names. One that would be
 /// longer than max_id_in_file_name is cut, and ends with `~` and the FNV-1a
-/// hash (32 bits) of the whole id.
+/// hash (32 bits) of the whole id. So does one with letters of both cases:
+/// where a file system folds the case, "Ab1" and "aB1" would be one file.
 [[nodiscard]] std::string in_file_name(std::string_view id);
 
 /// How the name of a station's file begins: the network's token, '-' and the
