@@ -436,13 +436,14 @@ TEST_CASE("a chart without series exports nothing", "[app][export]") {
 
 TEST_CASE("an export writes the chart's CSV", "[app][export]") {
   const ScratchDir dir;
-  Rig rig;
+  Rig rig{content_from(gauge_specs()), 0};  // held until go_on()
   int changes = 0;
   QObject::connect(rig.saver.get(), &FileSaver::busyChanged,
                    [&] { ++changes; });
   rig.save(Format::Csv, dir / "a.csv");
   CHECK(rig.saver->busy());
   CHECK(changes == 1);
+  rig.meeting.go_on();
   rig.finish();
   CHECK(changes == 2);
   CHECK(entry_names(dir.path()) == std::vector<std::string>{"a.csv"});
@@ -734,8 +735,9 @@ TEST_CASE("a PDF cancelled once it is laid out is not painted",
           "[app][export][image]") {
   const ScratchDir dir;
   write_bytes(dir / "target", "old");
-  Rig rig;
+  Rig rig{content_from(gauge_specs()), 0};  // held until go_on()
   rig.save(Format::Pdf, dir / "target");
+  rig.meeting.go_on();
   // Laid out; its continuation has not run, since no event loop has.
   const auto deadline = std::chrono::steady_clock::now() + 30s;
   while (rig.meeting.polls() < 2 or rig.image_pool.activeThreadCount() > 0) {
@@ -980,7 +982,8 @@ TEST_CASE("cancel before the pool runs the export", "[app][export]") {
   const ScratchDir dir;
   write_bytes(dir / "target", "old");
   GlobalPool pool{1};
-  Rig rig;
+  // An image is not made on the global pool: it is held at its first poll.
+  Rig rig{content_from(gauge_specs()), 0};
   const Format format =
       GENERATE(Format::Csv, Format::StationNetcdf, Format::Png, Format::Pdf);
   pool.hold(1);
@@ -1005,6 +1008,7 @@ TEST_CASE("cancel before the pool runs the export", "[app][export]") {
   // It stays as long as that takes.
   rig.time.advance(NotificationListModel::lifetime * 2);
   CHECK(cancelling());
+  rig.meeting.go_on();
   pool.release();
   check_cancelled(rig, dir);
 }
@@ -1378,7 +1382,7 @@ TEST_CASE("quitting asks nothing once the export was cancelled",
 
 TEST_CASE("quitting asks once about the session and the export",
           "[app][export][quit]") {
-  const GlobalPool pool{4};
+  GlobalPool pool{4};
   const ScratchDir dir;
   write_bytes(dir / "target", "old");
   GuardRig rig{content_from(gauge_specs()), 0};
@@ -1407,9 +1411,12 @@ TEST_CASE("quitting asks once about the session and the export",
     const bool saved = GENERATE(true, false);
     CAPTURE(saved);
     rig.commands.saveFirst();
+    // A session written at once would end the question inside saveTo().
+    pool.hold(4);
     rig.commands.saveTo(url_of(dir / (saved ? "a.movs" : "gone/a.movs")));
     // Not before the session is safe.
     CHECK(rig.saver->saving());
+    pool.release();
     REQUIRE(rig.session.settle());
     CHECK(rig.agreed == (saved ? 1 : 0));
     CHECK(rig.agreed_freely);
@@ -1431,17 +1438,20 @@ TEST_CASE("quitting asks once about the session and the export",
 
 TEST_CASE("a quit that waited for the session still asks about the export",
           "[app][export][quit]") {
-  const GlobalPool pool{4};
+  GlobalPool pool{4};
   const ScratchDir dir;
   GuardRig rig{content_from(gauge_specs()), 0};
   mov::test::app::add_table(*rig.session.state->projectLayers(),
                             mov::test::app::run_table(),
                             QStringLiteral("run.nc"));
   rig.save(Format::Csv, dir / "target");
+  // The session is still being written when the question comes.
+  pool.hold(4);
   REQUIRE(rig.session.sessions->save_as(dir / "a.movs") ==
           app::Sessions::SaveStart::started);
   CHECK_FALSE(rig.guard.requestQuit());
   CHECK_FALSE(rig.guard.asking());
+  pool.release();
   REQUIRE(rig.session.settle());
   CHECK(rig.guard.asking());
   CHECK(rig.agreed == 0);
@@ -1501,7 +1511,7 @@ TEST_CASE("a log out that asks leaves the export to the answer",
 
 TEST_CASE("a log out that waited for a save cancels the export",
           "[app][export][quit]") {
-  const GlobalPool pool{4};
+  GlobalPool pool{4};
   const ScratchDir dir;
   write_bytes(dir / "target", "old");
   GuardRig rig{content_from(gauge_specs()), 0};
@@ -1509,9 +1519,12 @@ TEST_CASE("a log out that waited for a save cancels the export",
                             mov::test::app::run_table(),
                             QStringLiteral("run.nc"));
   rig.save(Format::Csv, dir / "target");
+  // The session is still being written when the question comes.
+  pool.hold(4);
   REQUIRE(rig.session.sessions->save_as(dir / "a.movs") ==
           app::Sessions::SaveStart::started);
   CHECK_FALSE(rig.guard.request_log_out());
+  pool.release();
   REQUIRE(rig.session.settle());
   CHECK(rig.asked == 0);
   CHECK(rig.agreed == 1);

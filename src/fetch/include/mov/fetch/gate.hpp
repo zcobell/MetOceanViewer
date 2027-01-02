@@ -156,11 +156,9 @@ class OriginGate {
     void forget_empty_turns();
   };
 
-  [[nodiscard]] HostState& state(Host host) {
-    return hosts_[static_cast<std::size_t>(std::to_underlying(host))];
-  }
+  [[nodiscard]] HostState& state(Host host) { return hosts_[host.index()]; }
   [[nodiscard]] const HostState& state(Host host) const {
-    return hosts_[static_cast<std::size_t>(std::to_underlying(host))];
+    return hosts_[host.index()];
   }
 
   /// The earliest time spacing and the cool-down allow a start at `h`.
@@ -177,6 +175,7 @@ class OriginGate {
 
   KeyPresence key_;
   std::uint8_t turn_after_;
+  /// By Host::index().
   std::array<HostState, every_host.size()> hosts_{};
   /// Where each ticket is: its host, while queued or in flight.
   std::map<Key, Host> where_;

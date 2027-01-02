@@ -375,6 +375,9 @@ struct Options {
   /// Origins already cooling down at start: a later stage inherits the
   /// earlier stage's cool-downs.
   CoolingOrigins cooling{};
+  /// What a status means at an origin: as its row says. Only a test gives
+  /// another, for a meaning that no row has.
+  Verdict (*judge)(Origin, int) noexcept = &classify;
 };
 
 }  // namespace mov::fetch

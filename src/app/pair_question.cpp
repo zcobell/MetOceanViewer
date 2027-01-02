@@ -82,13 +82,13 @@ bool answers(const PairQuestion& asked, const PairQuestion& question) {
 fetch::Host host_of(const view::GaugeRef& gauge) {
   return std::visit(
       core::Overloaded{[](const view::CatalogRef<core::provider::Coops>&) {
-                         return fetch::Host::coops;
+                         return fetch::host_of(fetch::Origin::coops_data);
                        },
                        [](const view::CatalogRef<core::provider::Usgs>&) {
-                         return fetch::Host::usgs;
+                         return fetch::host_of(fetch::Origin::usgs);
                        },
                        [](const view::CatalogRef<core::provider::Ndbc>&) {
-                         return fetch::Host::ndbc;
+                         return fetch::host_of(fetch::Origin::ndbc);
                        }},
       gauge);
 }

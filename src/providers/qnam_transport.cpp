@@ -95,7 +95,8 @@ struct State {
 
 [[nodiscard]] std::optional<std::int64_t> integer_header(
     const QByteArray& value) {
-  const std::string_view text = view(value.trimmed());
+  const QByteArray trimmed = value.trimmed();  // the view's: it must outlive it
+  const std::string_view text = view(trimmed);
   std::int64_t out = 0;
   const auto [end, ec] =
       std::from_chars(text.data(), text.data() + text.size(), out);
@@ -184,7 +185,7 @@ struct State {
   // Qt refuses a compressed body past the decompression threshold with
   // UnknownContentError (299), the status kept. It also reports statuses it
   // has no error for (a 429 among them) as 299. So the cap applies to a
-  // body the machine reads (a 2xx, a CO-OPS 400: decision 40); any other
+  // body the machine reads (fetch::reads_body); any other
   // status is a response for the machine, its Retry-After included.
   if (error == QNetworkReply::UnknownContentError and
       reply.hasRawHeader("Content-Encoding") and

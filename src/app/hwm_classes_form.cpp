@@ -101,13 +101,16 @@ bool HwmClassesForm::apply() {
   if (marks == nullptr or not classes) {
     return false;
   }
-  if (for_new_layers_) {
+  const core::MarkUnit unit = marks->data()->content.unit;
+  const bool for_new_layers = for_new_layers_;
+  // Last, and of values alone: both tell, and whoever hears of it can take the
+  // layer away, or this form's edit.
+  classify(*marks, *classes);
+  if (for_new_layers) {
     settings_.update([&](view::UserSettings& settings) {
-      settings.preferences.hwm_classes.set(marks->data()->content.unit,
-                                           *classes);
+      settings.preferences.hwm_classes.set(unit, *classes);
     });
   }
-  classify(*marks, *classes);
   return true;
 }
 

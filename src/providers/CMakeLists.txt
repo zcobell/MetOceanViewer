@@ -16,6 +16,7 @@ mov_add_module(
         catalog.cpp
         data_providers.cpp
         describe.cpp
+        forward_clock.cpp
         network.cpp
         qnam_transport.cpp
         serial_queue.cpp

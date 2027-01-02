@@ -36,6 +36,10 @@ namespace mov::app {
 class MemberId {
  public:
   friend constexpr auto operator<=>(MemberId, MemberId) = default;
+  /// To name it in a message.
+  [[nodiscard]] constexpr std::uint64_t value() const noexcept {
+    return value_;
+  }
 
  private:
   friend class CompareSet;

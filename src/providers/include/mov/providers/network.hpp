@@ -15,12 +15,14 @@
 #include <optional>
 #include <random>
 
+#include "mov/core/provider/query.hpp"
 #include "mov/core/time.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/fetch/gate.hpp"
 #include "mov/fetch/policy.hpp"
 #include "mov/fetch/retry.hpp"
 #include "mov/providers/api_key.hpp"
+#include "mov/providers/forward_clock.hpp"
 #include "mov/providers/transport.hpp"
 #include "mov/providers/user_agent.hpp"
 
@@ -39,7 +41,8 @@ using Result = std::expected<fetch::Fetched<V>, fetch::Failure>;
 /// What a fetch does with the results of before, which the Network keeps.
 enum class CacheUse : std::uint8_t {
   read,  ///< takes the one of its request, and sends nothing
-  /// Always sends, and replaces that one; when it fails, the older one stays
+  /// Sends, and replaces that one; when it fails, the older one stays. Only
+  /// one younger than the service's update interval is taken all the same
   renew,
 };
 
@@ -51,12 +54,17 @@ enum class CacheUse : std::uint8_t {
 struct FetchOptions {
   fetch::Priority priority = fetch::Priority::interactive;
   fetch::Strictness strictness = fetch::Strictness::strict;
-  /// From the fetch's start, on the Network's steady clock: past it the
-  /// fetch fails DeadlineExceeded. A wall-clock change does not move it.
+  /// From the fetch's start, on the Network's clock: past it the fetch fails
+  /// DeadlineExceeded. A sleep of the computer counts, and so does a wall
+  /// clock that is set ahead (ForwardClock).
   std::optional<std::chrono::milliseconds> timeout = std::nullopt;
   /// The Network's (NetworkOptions::retry) when absent.
   std::optional<fetch::RetryPolicy> retry = std::nullopt;
   CacheUse cache = CacheUse::read;
+  /// The span, when the request's range is the latest one before now. Its
+  /// instants move on every minute, so a result of it is kept under the span:
+  /// the same question some minutes later finds it.
+  std::optional<core::Latest> latest = std::nullopt;
 };
 
 struct NetworkOptions {
@@ -68,11 +76,15 @@ struct NetworkOptions {
   std::size_t cache_bytes = std::size_t{256} << 20;
   std::size_t cache_entries = 64;
   /// The clock's reading when the Network is made (the system clock when
-  /// absent); it then advances with the steady clock only, so the gate's
-  /// spacing, cool-downs and timeouts are monotonic. Set for replays and
-  /// tests whose plans depend on `now` (NDBC's sources, the cache's
-  /// fresh-data rule).
+  /// absent). It never goes back (ForwardClock), so the gate's spacing,
+  /// cool-downs and timeouts are monotonic. Set for replays and tests whose
+  /// plans depend on `now` (NDBC's sources, the cache's fresh-data rule).
   std::optional<core::Time> clock_start = std::nullopt;
+  /// What the clock reads, for tests that move the time.
+  ClockSources clock_sources = {};
+  /// In place of every origin's update interval, for tests: no service that
+  /// is asked today has one.
+  std::optional<std::chrono::milliseconds> update_interval = std::nullopt;
 };
 
 /// The fetches' hub (docs/providers-design.md §6.1), on the thread that
@@ -113,13 +125,10 @@ class Network final : public QObject {
   /// After every call on the gate: the jobs see whether their hosts are held,
   /// and the wake timer is set to the gate's next_wake().
   void after_gate();
-  /// The base reading plus the steady time since construction.
-  [[nodiscard]] core::Time now() const;
+  [[nodiscard]] core::Time now() const { return clock_.now(); }
 
   NetworkOptions options_;
-  std::chrono::steady_clock::time_point created_ =
-      std::chrono::steady_clock::now();
-  core::Time base_;
+  ForwardClock clock_;
   std::unique_ptr<Transport> transport_;
   std::optional<ApiKey> key_;
   fetch::OriginGate gate_;

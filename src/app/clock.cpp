@@ -3,29 +3,18 @@
 
 #include "mov/app/clock.hpp"
 
-#include <chrono>
 #include <optional>
+#include <utility>
 
 #include "mov/core/time.hpp"
+#include "mov/providers/forward_clock.hpp"
 
 namespace mov::app {
 
-namespace {
+SteadyWallClock::SteadyWallClock(std::optional<core::Time> start,
+                                 providers::ClockSources sources)
+    : clock_{start, std::move(sources)} {}
 
-[[nodiscard]] core::Time system_now() {
-  return std::chrono::time_point_cast<std::chrono::milliseconds>(
-      std::chrono::system_clock::now());
-}
-
-}  // namespace
-
-SteadyWallClock::SteadyWallClock(std::optional<core::Time> start)
-    : created_{std::chrono::steady_clock::now()},
-      base_{start ? *start : system_now()} {}
-
-core::Time SteadyWallClock::now() const {
-  return base_ + std::chrono::duration_cast<std::chrono::milliseconds>(
-                     std::chrono::steady_clock::now() - created_);
-}
+core::Time SteadyWallClock::now() const { return clock_.now(); }
 
 }  // namespace mov::app

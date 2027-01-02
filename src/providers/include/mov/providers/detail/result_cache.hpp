@@ -18,6 +18,7 @@
 // and the O(n) copy is the pool's.
 
 #include <algorithm>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
@@ -31,16 +32,18 @@
 
 #include "mov/core/time.hpp"
 #include "mov/fetch/error.hpp"
+#include "mov/providers/network.hpp"
 
 namespace mov::providers::detail {
 
-/// A cached result: the value (shared, immutable), its trail, and when it came
-/// from the network, by the Network's clock.
+/// A cached result: the value (shared, immutable), its trail, and when its
+/// fetch began, by the Network's clock: what the service had then is in it,
+/// and what came to it later may not be.
 template <class V>
 struct Cached {
   std::shared_ptr<const V> value;
   fetch::Trail trail;
-  core::Time arrived;
+  core::Time asked;
 };
 
 /// Whether a fetch with this trail may be cached: a lenient fetch that lost
@@ -62,41 +65,80 @@ struct Cached {
   return trail;
 }
 
+/// How long a kept result answers its request.
+struct CacheTerm {
+  /// Whether the range was over, and its data in, when it was asked for: then
+  /// the result answers for the whole session.
+  bool settled;
+  /// How often the service has new data (io::wire::OriginRow): until then
+  /// asking again brings nothing, so every result answers, even to a fetch
+  /// that is to renew it.
+  std::chrono::milliseconds update_interval{0};
+
+  /// Whether a result of this term answers anything.
+  [[nodiscard]] constexpr bool worth_keeping() const noexcept {
+    return settled or update_interval > std::chrono::milliseconds{0};
+  }
+  /// Whether a result asked for at `asked` answers a fetch at `now`.
+  /// One from a later time than now (the clock was set back) is of no known
+  /// age, so it is not young.
+  [[nodiscard]] constexpr bool answers(CacheUse use, core::Time asked,
+                                       core::Time now) const noexcept {
+    return (use == CacheUse::read and settled) or
+           (now >= asked and now - asked < update_interval);
+  }
+};
+
 class ResultCache {
  public:
   ResultCache(std::size_t max_bytes, std::size_t max_entries)
       : max_bytes_{max_bytes}, max_entries_{max_entries} {}
 
-  /// The entry cached for `request`, or nullopt; a hit becomes the most
-  /// recently used. O(entries) comparisons, no copy of a value.
+  /// The entry cached for `request` whose term answers this use at `now`, or
+  /// nullopt; a hit becomes the most recently used. O(entries) comparisons, no
+  /// copy of a value.
   template <class R, class V>
-  [[nodiscard]] std::optional<Cached<V>> find(const R& request) {
+  [[nodiscard]] std::optional<Cached<V>> find(const R& request, CacheUse use,
+                                              core::Time now) {
     const auto it = locate<R, V>(request);
     if (it == entries_.end()) {
       return std::nullopt;
     }
+    if (not it->term.answers(use, it->asked, now)) {
+      return std::nullopt;
+    }
     entries_.splice(entries_.begin(), entries_, it);
-    return *static_cast<const Cached<V>*>(entries_.front().value.get());
+    return *static_cast<const Cached<V>*>(it->value.get());
   }
 
-  /// Caches a result (replacing one of the same request), then drops the
-  /// least recently used entries past the bounds. A value larger than the
-  /// whole cache is not kept. The trail is stored as a hit reports it.
+  /// Caches a result for `term`, in place of one of the same request, unless
+  /// that was asked for later: of two equal requests in flight the older can
+  /// end last. What is too old at `now` to answer anything goes first, then the
+  /// least recently used entries past the bounds. A value larger than the whole
+  /// cache is not kept. The trail is stored as a hit reports it.
   template <class R, class V>
-  void insert(R request, Cached<V> cached, std::size_t bytes) {
+  void insert(R request, Cached<V> cached, std::size_t bytes, CacheTerm term,
+              core::Time now) {
     if (not keeps(bytes)) {
       return;
     }
+    drop_expired(now);
     if (const auto it = locate<R, V>(request); it != entries_.end()) {
+      if (it->asked > cached.asked) {
+        return;
+      }
       bytes_ -= it->bytes;
       entries_.erase(it);
     }
+    const core::Time asked = cached.asked;
     cached.trail = as_hit(std::move(cached.trail));
     entries_.push_front(
         Entry{.type = std::type_index{typeid(Key<R, V>)},
               .request = std::make_shared<const R>(std::move(request)),
               .value = std::make_shared<const Cached<V>>(std::move(cached)),
-              .bytes = bytes});
+              .bytes = bytes,
+              .term = term,
+              .asked = asked});
     bytes_ += bytes;
     while (bytes_ > max_bytes_ or entries_.size() > max_entries_) {
       bytes_ -= entries_.back().bytes;
@@ -128,7 +170,18 @@ class ResultCache {
     std::shared_ptr<const void> request;
     std::shared_ptr<const void> value;
     std::size_t bytes;
+    CacheTerm term;
+    /// The Cached's, which its type hides.
+    core::Time asked;
   };
+
+  void drop_expired(core::Time now) {
+    std::erase_if(entries_, [this, now](const Entry& e) {
+      const bool expired = not e.term.answers(CacheUse::read, e.asked, now);
+      bytes_ -= expired ? e.bytes : 0;
+      return expired;
+    });
+  }
 
   template <class R, class V>
   [[nodiscard]] std::list<Entry>::iterator locate(const R& request) {

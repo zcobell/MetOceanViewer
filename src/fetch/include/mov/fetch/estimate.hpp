@@ -14,7 +14,6 @@
 #include <cstdint>
 #include <functional>
 #include <ranges>
-#include <utility>
 
 #include "mov/core/provider/coops.hpp"
 #include "mov/core/provider/ndbc.hpp"
@@ -48,7 +47,7 @@ namespace mov::fetch {
 using RequestsByHost = std::array<std::size_t, every_host.size()>;
 [[nodiscard]] constexpr std::size_t& requests_to(RequestsByHost& all,
                                                  Host host) noexcept {
-  return all[static_cast<std::size_t>(std::to_underlying(host))];
+  return all[host.index()];
 }
 [[nodiscard]] constexpr std::size_t requests_in(
     const RequestsByHost& all) noexcept {
@@ -65,8 +64,8 @@ inline constexpr std::chrono::milliseconds assumed_answer_time{400};
   return std::ranges::max(
       every_host | std::views::transform([&](Host host) {
         const HostPolicy limits = policy(host, key);
-        const auto count = static_cast<std::chrono::milliseconds::rep>(
-            requests[static_cast<std::size_t>(std::to_underlying(host))]);
+        const auto count =
+            static_cast<std::chrono::milliseconds::rep>(requests[host.index()]);
         return count * std::max(limits.min_spacing,
                                 assumed_answer_time / limits.max_in_flight);
       }));

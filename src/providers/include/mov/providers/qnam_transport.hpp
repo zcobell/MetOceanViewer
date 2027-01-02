@@ -20,8 +20,8 @@ namespace mov::providers {
 /// - Each reply is owned by its Exchange alone (B23): unparented, deleted
 ///   later when the exchange ends or is aborted.
 /// - Redirects: UserVerifiedRedirectPolicy, at most 3; a redirect is
-///   followed only to the request's own scheme, host and port (every
-///   request is https, so only to the same https origin); any other is
+///   followed only to the request's own scheme, host and port (so never
+///   from https to http, nor to another server); any other is
 ///   refused (redirect_refused) before a byte is sent there, so no header,
 ///   the API key included, leaves the origin (§1.5's probe: raw headers
 ///   follow redirects).

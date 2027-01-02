@@ -1074,6 +1074,37 @@ TEST_CASE("closing the dialog lets the files that need options go",
   CHECK(rig.projects.count() == 0);
 }
 
+TEST_CASE("a file that goes as the pane moves on from it is not read",
+          "[app][add_data][options]") {
+  Rig rig;
+  rig.add.addFiles(
+      {fixture_url(marks_csv), fixture_url("io/hwm/hwm_dry_marks.csv")});
+  rig.drive();
+  REQUIRE(rig.add.askingCount() == 2);
+  QObject::connect(rig.add.selected(), &mov::app::SelectedFile::changed,
+                   &rig.add, [&rig] { rig.add.closeDialog(); });
+  rig.add.add(0);
+  CHECK(rig.files().empty());
+  CHECK(rig.settled());
+  CHECK(rig.projects.count() == 0);
+}
+
+TEST_CASE("files that go while they are held back are not asked for",
+          "[app][add_data][options]") {
+  Rig rig;
+  rig.add.addFiles({fixture_url(marks_csv),
+                    fixture_url("io/hwm/hwm_dry_marks.csv"),
+                    fixture_url(marks_csv)});
+  rig.drive();
+  REQUIRE(rig.add.readyCount() == 3);
+  QObject::connect(&rig.add, &AddData::filesChanged, &rig.add,
+                   [&rig] { rig.add.closeDialog(); });
+  rig.add.addAll();  // holds the two that the user has not seen
+  CHECK(rig.files().empty());
+  CHECK(rig.settled());
+  CHECK(rig.projects.count() == 0);
+}
+
 TEST_CASE("only a row that needs options is added",
           "[app][add_data][options]") {
   Rig rig;

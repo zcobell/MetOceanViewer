@@ -524,7 +524,7 @@ int ComparisonCard::line_of(const Run& run) const {
 comparison_words::MeasureTexts ComparisonCard::texts_of(
     std::size_t run, const view::Compared& compared) const {
   return comparison_words::measures(QLocale{}, compared,
-                                    observed_by(run)->notation());
+                                    numbers().result->notations[run]);
 }
 
 Reason ComparisonCard::reason_of_row(std::size_t run,
@@ -700,7 +700,8 @@ QString ComparisonCard::note_text() const {
       all, [](const view::Comparison& run) { return run.has_value(); });
   return comparison_words::note(
       QLocale{}, peaks,
-      observed_by(static_cast<std::size_t>(measured - all.begin()))->notation(),
+      numbers()
+          .result->notations[static_cast<std::size_t>(measured - all.begin())],
       core::peak_is_lowest(table().quantity), times());
 }
 

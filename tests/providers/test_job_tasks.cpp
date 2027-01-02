@@ -16,6 +16,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <expected>
+#include <memory>
 #include <optional>
 #include <thread>
 #include <tuple>
@@ -331,6 +332,122 @@ TEST_CASE("a cache that is off keeps nothing", "[providers][cache]") {
   CHECK(on.enabled());
   CHECK(on.keeps(1000));
   CHECK(not on.keeps(1001));
+}
+
+TEST_CASE("how long a kept result answers", "[providers][cache]") {
+  using std::chrono::minutes;
+  const mov::core::Time arrived{std::chrono::sys_days{
+      std::chrono::year{2026} / std::chrono::October / 1}};
+  // Whether a fetch finds the answer that was kept for `term`, `later`.
+  const auto found = [&](detail::CacheTerm term, CacheUse use, minutes later) {
+    detail::ResultCache cache{1000, 4};
+    cache.insert<int, int>(1,
+                           {.value = std::make_shared<const int>(7),
+                            .trail = {},
+                            .asked = arrived},
+                           10, term, arrived);
+    CHECK_FALSE(cache.find<int, int>(2, use, arrived + later).has_value());
+    return cache.find<int, int>(1, use, arrived + later).has_value();
+  };
+  SECTION("a range that is over, for the session, unless it is renewed") {
+    constexpr detail::CacheTerm term{.settled = true};
+    CHECK(term.worth_keeping());
+    CHECK(found(term, CacheUse::read, minutes{0}));
+    CHECK(found(term, CacheUse::read, minutes{10'000}));
+    CHECK_FALSE(found(term, CacheUse::renew, minutes{0}));
+    CHECK_FALSE(found(term, CacheUse::renew, minutes{-1}));
+  }
+  SECTION("a range that reaches now, until the service has newer data") {
+    constexpr detail::CacheTerm term{.settled = false,
+                                     .update_interval = minutes{15}};
+    CHECK(term.worth_keeping());
+    for (const CacheUse use : {CacheUse::read, CacheUse::renew}) {
+      CHECK(found(term, use, minutes{14}));
+      CHECK_FALSE(found(term, use, minutes{15}));
+      // The clock was set back.
+      CHECK_FALSE(found(term, use, minutes{-1}));
+      // The range is over by then, but it was asked for before it was.
+      CHECK_FALSE(found(term, use, minutes{10'000}));
+    }
+  }
+  SECTION("a range that is over is renewed once per update") {
+    constexpr detail::CacheTerm term{.settled = true,
+                                     .update_interval = minutes{15}};
+    CHECK(found(term, CacheUse::renew, minutes{14}));
+    CHECK_FALSE(found(term, CacheUse::renew, minutes{15}));
+    CHECK(found(term, CacheUse::read, minutes{15}));
+  }
+  SECTION("without an interval a range that reaches now is never kept") {
+    constexpr detail::CacheTerm term{.settled = false};
+    CHECK_FALSE(term.worth_keeping());
+    CHECK_FALSE(found(term, CacheUse::read, minutes{0}));
+  }
+}
+
+namespace {
+
+constexpr mov::core::Time october{
+    std::chrono::sys_days{std::chrono::year{2026} / std::chrono::October / 1}};
+constexpr detail::CacheTerm over{.settled = true};
+constexpr detail::CacheTerm quarter_hour{
+    .settled = false, .update_interval = std::chrono::minutes{15}};
+
+/// Keeps `value` for request `key`, asked for at `asked`.
+void keep_in(detail::ResultCache& cache, int key, int value,
+             mov::core::Time asked, mov::core::Time now,
+             detail::CacheTerm term = over) {
+  cache.insert<int, int>(key,
+                         {.value = std::make_shared<const int>(value),
+                          .trail = {},
+                          .asked = asked},
+                         10, term, now);
+}
+
+/// The value that is kept for `key`, if it answers at `now`.
+std::optional<int> kept(detail::ResultCache& cache, int key,
+                        mov::core::Time now) {
+  return cache.find<int, int>(key, CacheUse::read, now)
+      .transform([](const detail::Cached<int>& c) { return *c.value; });
+}
+
+}  // namespace
+
+TEST_CASE("of two equal requests in flight the later one is kept",
+          "[providers][cache]") {
+  using std::chrono::minutes;
+  detail::ResultCache cache{1000, 4};
+  const auto now = october + minutes{10};
+  SECTION("when it ends first") {
+    keep_in(cache, 1, 2, october + minutes{3}, now);
+    keep_in(cache, 1, 1, october, now);
+    CHECK(kept(cache, 1, now) == 2);
+  }
+  SECTION("when it ends last") {
+    keep_in(cache, 1, 1, october, now);
+    keep_in(cache, 1, 2, october + minutes{3}, now);
+    CHECK(kept(cache, 1, now) == 2);
+  }
+  CHECK(cache.size() == 1);
+  CHECK(cache.bytes() == 10);
+}
+
+TEST_CASE("an answer that is too old to give makes room first",
+          "[providers][cache]") {
+  using std::chrono::minutes;
+  detail::ResultCache cache{1000, 2};
+  keep_in(cache, 1, 1, october, october);
+  keep_in(cache, 2, 2, october, october, quarter_hour);
+  const auto now = october + minutes{15};
+  // 1 is the least recently used, and still answers; 2 never will again.
+  keep_in(cache, 3, 3, now, now, quarter_hour);
+  CHECK(cache.size() == 2);
+  CHECK(cache.bytes() == 20);
+  CHECK(kept(cache, 1, now) == 1);
+  CHECK(kept(cache, 3, now) == 3);
+  // With none too old, the least recently used goes.
+  keep_in(cache, 4, 4, now, now);
+  CHECK(kept(cache, 1, now) == std::nullopt);
+  CHECK(kept(cache, 3, now) == 3);
 }
 
 TEST_CASE("a continuation on the Network's thread may start the next fetch",
